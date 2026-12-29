@@ -69,7 +69,7 @@ interface SideThreadOrigin {
 
 /** A queued message's own actions, at the top of its sheet (spec/15 § Queued messages). */
 export interface QueuedActions {
-  /** Send this and every message above it now; absent when the model can't interrupt. */
+  /** Send this and every message above it now; absent when it would do nothing. */
   promote: (() => void) | undefined;
   /** Open the message's in-place editor; absent while it is already open. */
   edit: (() => void) | undefined;
@@ -291,7 +291,7 @@ export function MessageLongPress({
       delayLongPress={350}
       accessibilityHint={
         queued !== undefined
-          ? `${hint !== undefined ? `${hint}. ` : ''}Long-press to send now, edit or remove`
+          ? `${hint !== undefined ? `${hint}. ` : ''}Long-press to ${queued.promote ? 'send now, ' : ''}edit or remove`
           : 'Long-press to copy or select the text'
       }
     >

@@ -73,6 +73,7 @@ export const SERVER_ROUTE_WORDS: Readonly<Record<string, string>> = {
   'POST /api/chats/query': 'Find your chats',
   'POST /api/chats/bulk': 'Change several chats at once',
   'GET /api/chats/counts': 'See how many chats you have',
+  'GET /api/chats/asks': 'See what your chats are waiting to ask you',
   'GET /api/chats': 'See your chats',
   'POST /api/chats/read': 'Mark chats as read',
   'POST /api/chats/unread': 'Mark chats as unread',

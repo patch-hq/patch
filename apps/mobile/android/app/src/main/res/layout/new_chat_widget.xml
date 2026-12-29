@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+  <LinearLayout
+      android:id="@+id/new_chat_root"
+      android:layout_width="match_parent"
+      android:layout_height="68dp"
+      android:layout_gravity="center_vertical"
+      android:background="@drawable/widget_panel_bg"
+      android:gravity="center_vertical"
+      android:orientation="horizontal"
+      android:paddingHorizontal="16dp">
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="serif"
+        android:text="patch"
+        android:textColor="@color/home_ink"
+        android:textSize="17sp"
+        android:textStyle="italic" />
+    <ImageView
+        android:layout_width="7dp"
+        android:layout_height="7dp"
+        android:layout_marginStart="6dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_dot" />
+    <TextView
+        android:layout_width="0dp"
+        android:layout_height="44dp"
+        android:layout_weight="1"
+        android:layout_marginHorizontal="12dp"
+        android:background="@drawable/widget_field"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:paddingHorizontal="16dp"
+        android:text="@string/new_chat_field"
+        android:textColor="@color/home_muted"
+        android:textSize="14sp" />
+    <ImageView
+        android:id="@+id/new_chat_mic"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/widget_button"
+        android:contentDescription="@string/new_chat_mic"
+        android:padding="11dp"
+        android:src="@drawable/ic_widget_mic" />
+  </LinearLayout>
+</FrameLayout>

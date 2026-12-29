@@ -66,3 +66,43 @@ describe('HostHealthTracker', () => {
     });
   });
 });
+
+describe('HostHealthTracker strain', () => {
+  const GBn = 1024 ** 3;
+  const disk = (freeGb: number) => ({ diskTotalBytes: 100 * GBn, diskFreeBytes: freeGb * GBn });
+
+  it('warns about disk at once and tells the listener only when the warning changes', () => {
+    const changed: string[] = [];
+    const tracker = new HostHealthTracker({ onStrainChange: (h) => changed.push(h) });
+    tracker.observe(report(disk(50)));
+    expect(tracker.strain('h1')).toEqual([]);
+    expect(changed).toEqual([]);
+    tracker.observe(report(disk(6)));
+    expect(tracker.strain('h1')).toEqual([{ resource: 'disk', usedPercent: 94 }]);
+    tracker.observe(report(disk(7)));
+    expect(changed).toEqual(['h1']);
+    tracker.observe(report(disk(50)));
+    expect(tracker.strain('h1')).toEqual([]);
+    expect(changed).toEqual(['h1', 'h1']);
+  });
+
+  it('warns about cpu only once load has held for three reports', () => {
+    const tracker = new HostHealthTracker();
+    tracker.observe(report({ load1: 12 }));
+    tracker.observe(report({ load1: 12 }));
+    expect(tracker.strain('h1')).toEqual([]);
+    tracker.observe(report({ load1: 12 }));
+    expect(tracker.strain('h1')).toEqual([{ resource: 'cpu', usedPercent: 300 }]);
+    tracker.observe(report({ load1: 1 }));
+    expect(tracker.strain('h1')).toEqual([]);
+  });
+
+  it('clears when the host goes offline', () => {
+    const changed: string[] = [];
+    const tracker = new HostHealthTracker({ onStrainChange: (h) => changed.push(h) });
+    tracker.observe(report(disk(6)));
+    tracker.observe({ type: 'host.offline', hostId: 'h1' });
+    expect(tracker.strain('h1')).toEqual([]);
+    expect(changed).toEqual(['h1', 'h1']);
+  });
+});

@@ -6,6 +6,13 @@
   <color name="home_ink">#1c1814</color>
   <color name="home_muted">#857d72</color>
   <color name="home_rule">#ece7da</color>
+  <color name="home_soft">#efebde</color>
+  <color name="home_line">#e3ddc8</color>
+  <color name="home_ink_2">#4a4239</color>
+  <color name="home_faint">#b3aca0</color>
+  <color name="home_accent_tint">#e3ecdb</color>
+  <color name="home_waiting_tint">#ecc99a</color>
+  <color name="home_waiting_ink">#7a4208</color>
   <color name="status_ready">#4f7a3e</color>
   <color name="status_waiting">#c46a12</color>
   <color name="status_failed">#a64a3a</color>
@@ -20,4 +27,49 @@
   <string name="shortcut_call_manager" translatable="false">Call Manager</string>
   <string name="shortcut_manager_voice_note" translatable="false">Manager voice note</string>
   <string name="shortcut_new_chat" translatable="false">New chat</string>
+  <string name="new_chat_widget_description" translatable="false">Start a chat, typed or spoken</string>
+  <string name="new_chat_field" translatable="false">New chat…</string>
+  <string name="new_chat_mic" translatable="false">Voice chat</string>
+  <string name="chats_widget_label" translatable="false">Chats</string>
+  <string name="chats_widget_description" translatable="false">All your chats</string>
+  <string name="one_chat_widget_label" translatable="false">One chat</string>
+  <string name="one_chat_widget_description" translatable="false">Step through your chats and answer them</string>
+  <string name="notifications_widget_label" translatable="false">Notifications</string>
+  <string name="notifications_widget_description" translatable="false">What Patch has told you</string>
+  <string name="home_unpaired" translatable="false">Not paired — open Patch</string>
+  <string name="home_unreachable" translatable="false">Can’t reach your server — open Patch</string>
+  <string name="home_no_chats" translatable="false">No chats yet</string>
+  <string name="home_nothing_new" translatable="false">Nothing new</string>
+  <string name="home_new" translatable="false">%d new</string>
+  <string name="home_waiting" translatable="false">needs you</string>
+  <string name="home_failed" translatable="false">failed</string>
+  <string name="home_ready" translatable="false">ready</string>
+  <string name="home_running" translatable="false">running</string>
+  <string name="home_read" translatable="false">read</string>
+  <string name="home_position" translatable="false">%1$d / %2$d</string>
+  <string name="home_previous" translatable="false">Previous chat</string>
+  <string name="home_next" translatable="false">Next chat</string>
+  <string name="home_approve" translatable="false">Approve</string>
+  <string name="home_deny" translatable="false">Deny</string>
+  <string name="home_open" translatable="false">Open</string>
+  <string name="home_reply" translatable="false">Reply…</string>
+  <string name="home_reply_to" translatable="false">Reply to %s</string>
+  <string name="home_send" translatable="false">Send</string>
+  <string name="home_close" translatable="false">Close</string>
+  <string name="home_sending" translatable="false">Sending…</string>
+  <string name="home_sent" translatable="false">Sent</string>
+  <string name="home_not_sent" translatable="false">Not sent — server unreachable. Tap again to retry.</string>
+  <string name="home_refused" translatable="false">Open the chat to answer this</string>
+  <plurals name="home_need_you" translatable="false">
+    <item quantity="one">%d needs you</item>
+    <item quantity="other">%d need you</item>
+  </plurals>
+
+  <style name="HomeReplySheet" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowIsTranslucent">true</item>
+    <item name="android:windowBackground">@android:color/transparent</item>
+    <item name="android:backgroundDimEnabled">true</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
 </resources>

@@ -22,16 +22,17 @@ import {
   useChatStore,
 } from '@patch/client';
 import { deriveChatTitle } from '../lib/labels';
+import { homeLine } from '../lib/badge';
 
 /** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */
 type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
 /**
  * What a subscriber can wait on: `structure` (which chats are listed where, and in what order), `status` (badge
- * and attention), `titles` (names and hosts), `recent` (the chats the feed follows) and `ready` (what the
- * status-bar chip and the Unread widget say).
+ * and attention), `titles` (names and hosts), `recent` (the chats the feed follows) and `home` (what the
+ * status-bar chip and the home-screen widgets say).
  */
-type Channel = 'structure' | 'status' | 'titles' | 'recent' | 'ready';
-const CHANNELS: readonly Channel[] = ['structure', 'status', 'titles', 'recent', 'ready'];
+type Channel = 'structure' | 'status' | 'titles' | 'recent' | 'home';
+const CHANNELS: readonly Channel[] = ['structure', 'status', 'titles', 'recent', 'home'];
 
 function perChannel<T>(make: (channel: Channel) => T): Record<Channel, T> {
   return Object.fromEntries(CHANNELS.map((c) => [c, make(c)])) as Record<Channel, T>;
@@ -42,6 +43,7 @@ const FIELDS: Partial<Record<Channel, readonly (keyof Facet)[]>> = {
   structure: ['section', 'folder', 'key'],
   status: ['badge', 'pending', 'attention'],
   titles: ['name', 'title', 'hostId'],
+  home: ['section', 'badge', 'attention', 'title', 'recency', 'line', 'askedAt'],
 };
 type Rows = Readonly<Record<string, ChatRow>>;
 
@@ -60,6 +62,10 @@ interface Facet {
   /** Needs attention and drawn in Pinned or a folder: what the status-bar chip counts. */
   ready: boolean;
   recency: number;
+  /** The line under the chat's name on the home screen. */
+  line: string;
+  /** When a chat waiting on the user last changed, so a new ask is seen; 0 for any other. */
+  askedAt: number;
   name: string | null;
   title: string;
   hostId: string;
@@ -106,6 +112,8 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
     attention: needsAttention(row),
     ready: needsAttention(row) && (section === 'pinned' || section === 'folders'),
     recency: -row.lastUserActivity,
+    line: homeLine(row, badge),
+    askedAt: badge === 'permission' ? row.lastUpdated : 0,
     name: row.name,
     title: deriveChatTitle(row),
     hostId: row.hostId,
@@ -271,14 +279,11 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
       if (prev === undefined) continue;
       remove(id, prev);
       facets.delete(id);
-      changed.structure = changed.status = changed.titles = true;
-      changed.ready ||= prev.ready;
+      changed.structure = changed.status = changed.titles = changed.home = true;
       changed.recent = noteUpdated(id, undefined, rows) || changed.recent;
       continue;
     }
     changed.recent = noteUpdated(id, row.lastUpdated, rows) || changed.recent;
-    // The ready surfaces show a ready chat's preview and time, which no facet holds.
-    changed.ready ||= prev?.ready === true;
     const next = facetOf(row, rows, now);
     if (prev !== undefined && sameFacet(prev, next)) continue;
     if (prev !== undefined) remove(id, prev);
@@ -290,7 +295,6 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
         changed[channel] = true;
       }
     }
-    changed.ready ||= next.ready;
   }
   if (changed.structure) armWake();
   for (const channel of Object.keys(changed) as Channel[]) {
@@ -360,6 +364,8 @@ export const roster = {
   attention: (): ReadonlySet<string> => attention,
   /** The chats the status-bar chip and the Unread widget show, in the attention queue's order. */
   ready: (): readonly string[] => readyIds,
+  /** The chats the Chats and One chat widgets step through: everything in Pinned and the project folders. */
+  home: (): string[] => [...sections.pinned, ...[...folders.values()].flat()],
   recent: (): string[] => recent.map((r) => r.id),
   /** The chats the user can swipe between, in the Chats tab's top-to-bottom order. */
   order: (): string[] => swipeLists().flat(),

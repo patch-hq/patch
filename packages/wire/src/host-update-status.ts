@@ -4,6 +4,7 @@
 // `describeUpdateStatus`, so they cannot disagree.
 
 import { z } from 'zod';
+import { strainSummary } from './host-health.js';
 import type { HostInfoEvent } from './events.js';
 
 /** How long an update is held or failing before the host calls it stuck. */
@@ -179,6 +180,10 @@ export function hostIssues(report: HostReport): HostIssue[] {
       title: 'The agent sandbox is unavailable',
       detail: remedy ? `${reason}. ${remedy}` : reason,
     });
+  }
+  if (report.strain && report.strain.length > 0) {
+    const { title, detail } = strainSummary(report.strain);
+    issues.push({ id: 'strain', title, detail });
   }
   return issues;
 }

@@ -114,6 +114,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/batch/end",
   "POST /api/batch/check-in-now",
   "POST /api/batch/opened {"chatId":"x"}",
+  "GET /api/chats/asks",
   "GET /api/notifications",
   "POST /api/notifications/read "x"",
   "GET /api/healthz",

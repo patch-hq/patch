@@ -17,6 +17,7 @@ import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import { Platform, View, useColorScheme } from 'react-native';
 import { startReadySurfaces } from '../src/lib/ready/readySurfaces';
+import { onVoiceChatTap } from '../src/lib/ready/homeWidgets';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
 import { preloadCallSounds } from '../src/lib/callSounds';
@@ -41,6 +42,7 @@ import { SnoozeSheet } from '../src/components/SnoozeSheet';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import { ContextSheet } from '../src/components/chat/ContextSheet';
 import { OfflineLine } from '../src/components/OfflineLine';
+import { HostStrainLine } from '../src/components/HostStrainLine';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import {
@@ -72,6 +74,7 @@ type NavTarget =
   | `/reports/${string}`
   | `/settings/hosts?hostId=${string}`
   | '/new-chat'
+  | '/new-chat?call=call'
   | '/share'
   | '/(tabs)/chats'
   | '/(tabs)/settings'
@@ -270,7 +273,14 @@ function RootLayout(): React.ReactElement | null {
   const onScreen = pathname === '/screen';
   useShakeToCapture(pathname);
 
-  // The status-bar "N ready" chip and the Unread widget (spec/15 § Ready chip).
+  // The New chat widget's mic (spec/15 § Home-screen widgets). A link may only open a
+  // screen, so the tap arrives from this app's own widget and not as one.
+  React.useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    return onVoiceChatTap(() => navigateWhenReady('/new-chat?call=call'));
+  }, [navigateWhenReady]);
+
+  // The status-bar "N ready" chip and the home-screen widgets (spec/15 § Ready chip).
   // Android only; a tablet used as a screen is a display, not the user's phone.
   React.useEffect(() => {
     if (Platform.OS !== 'android' || onScreen) return undefined;
@@ -349,6 +359,7 @@ function RootLayout(): React.ReactElement | null {
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
           {onScreen ? null : <OfflineLine />}
+          {onScreen ? null : <HostStrainLine />}
           {onScreen ? null : (
             <SettingsGate quiet>
               <CallStrip />

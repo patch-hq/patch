@@ -1,9 +1,10 @@
-// Agent-notification log REST (spec/09 § bell).
+// What the user has been told, and what is being asked of them (spec/09 § bell, § Waiting on you).
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Registry } from '../registry.js';
 import type { NotificationLog } from './log.js';
+import type { NeedsYouNotifier } from './needs-you.js';
 import { authed } from '../http/authed.js';
 
 const ReadBody = z.union([
@@ -13,12 +14,23 @@ const ReadBody = z.union([
 
 export function registerNotificationLogRoutes(
   app: FastifyInstance,
-  deps: { registry: Registry; log: NotificationLog },
+  deps: {
+    registry: Registry;
+    log: NotificationLog;
+    needsYou: Pick<NeedsYouNotifier, 'waitingAsks'>;
+  },
 ): void {
   app.get(
     '/api/notifications',
     authed(deps.registry, async (req, reply) => {
       return reply.code(200).send(deps.log.snapshot());
+    }),
+  );
+
+  app.get(
+    '/api/chats/asks',
+    authed(deps.registry, async (_req, reply) => {
+      return reply.code(200).send({ asks: await deps.needsYou.waitingAsks() });
     }),
   );
 
