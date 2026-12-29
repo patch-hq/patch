@@ -110,11 +110,12 @@ export function upsample16kTo24k(pcm: Int16Array): Int16Array {
 
 /** A response.create, and what the reply was asked for by. */
 interface ResponseRequest extends ReplyFor {
+  spoken: boolean;
   msg: Record<string, unknown>;
 }
 
-/** What asked for a reply to the user's words, the server's own turn detection included: it starts one only for them. */
-const HEARD: ReplyFor = { spoken: true };
+/** A reply asked for by the user's words. */
+const HEARD = { spoken: true };
 
 class OpenAIRealtimeAdapter implements EngineAdapter {
   readonly label = 'openai-realtime';
@@ -151,6 +152,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   private unconfirmed?: ResponseRequest;
   /** The request the reply now going answers; none when the server's own turn detection started it. */
   private reply?: ResponseRequest | undefined;
+  /** Whether the reply now going is the user's: OpenAI says when each one begins and ends. */
+  private spoken = true;
 
   constructor(
     private readonly host: VoiceCall,
@@ -379,6 +382,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       case 'response.created':
         this.responseInFlight = true;
         if (!this.unconfirmed) this.reply = undefined;
+        this.host.whose.ended();
+        this.spoken = this.host.whose.began();
         this.unconfirmed = undefined;
         if (this.host.getState() !== 'speaking') this.host.setState('thinking');
         return;
@@ -397,7 +402,10 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       case 'response.function_call_arguments.done':
         if (ev.call_id && ev.name) {
           this.responseHadToolCall = true;
-          void this.handleToolCall(ev.call_id, ev.name, ev.arguments ?? '{}', this.reply ?? HEARD);
+          void this.handleToolCall(ev.call_id, ev.name, ev.arguments ?? '{}', {
+            spoken: this.spoken,
+            asked: this.reply?.asked,
+          });
         }
         return;
       case 'response.done':
@@ -440,29 +448,32 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   }
 
   /** Ask for the reply to what was just said. One response at a time: with one still going, this one follows it. */
-  private askForReply(by: ReplyFor): void {
+  private askForReply(by: Omit<ResponseRequest, 'msg'>): void {
     this.requestResponse({ type: 'response.create' }, by);
   }
 
   /**
    * The only place a response.create is sent. Realtime runs one response at a time, so a
    * request made during one (a tool result, a push, a hand-off answer) waits its turn.
-   * Plain "reply to the conversation" requests coalesce: one reply covers every item added. What the user asked for
-   * keeps a reply of its own, since one Patch asked for may do less.
+   * Plain "reply to the conversation" requests coalesce: one reply covers every item added.
    */
   private requestResponse(
     msg: Record<string, unknown>,
-    { spoken, asked = this.host.gate.stamp() }: ReplyFor,
+    { spoken, asked = this.host.gate.stamp() }: Omit<ResponseRequest, 'msg'>,
   ): void {
     if (this.host.closed) return;
     if (this.responseInFlight) {
       const plain = msg['response'] === undefined;
       const waiting = plain
-        ? this.responseQueue.find((q) => q.msg['response'] === undefined && q.spoken === spoken)
+        ? this.responseQueue.find((q) => q.msg['response'] === undefined)
         : undefined;
-      if (!waiting) this.responseQueue.push({ msg, spoken, asked });
-      // One reply answers both, so it may do what the lesser of the two may.
-      else if (waiting.asked && asked) waiting.asked = lowerStamp(waiting.asked, asked);
+      if (!waiting) {
+        this.responseQueue.push({ msg, spoken, asked });
+        return;
+      }
+      waiting.spoken ||= spoken;
+      // One reply answers both speakers, so it may do what the lesser of the two may.
+      if (waiting.asked && asked) waiting.asked = lowerStamp(waiting.asked, asked);
       return;
     }
     this.send({ msg, spoken, asked });
@@ -472,6 +483,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     this.responseInFlight = true;
     this.unconfirmed = request;
     this.reply = request;
+    if (request.spoken) this.host.whose.heard();
+    else this.host.whose.given();
     this.sendJson(request.msg);
   }
 
@@ -605,7 +618,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     callId: string,
     name: string,
     rawArgs: string,
-    { spoken, asked }: ReplyFor,
+    { spoken, asked }: Omit<ResponseRequest, 'msg'>,
   ): Promise<void> {
     let args: Record<string, unknown> = {};
     try {

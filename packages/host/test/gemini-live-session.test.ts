@@ -1149,7 +1149,9 @@ describe('GeminiLiveSession — only the person sets anything going', () => {
     ws.serverSend(speech());
     await session.speak('An agent wrote this.');
     handOff(ws);
-    await vi.waitFor(() => expect(passed).toHaveLength(1));
+    await vi.waitFor(() => expect(answered(ws)).toHaveLength(1));
+    expect(passed).toHaveLength(1);
+    ws.serverSend(speech());
     endTurn(ws);
     handOff(ws);
     await vi.waitFor(() => expect(answered(ws)).toHaveLength(2));
