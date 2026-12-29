@@ -1,6 +1,6 @@
 // For tests only. Playwright drives an Electron app through the Node inspector or a
 // debugging port, both of which the shipped app refuses (EnableNodeCliInspectArguments
-// is off, src/refused-switches.ts). This makes a throwaway copy of the built app with
+// is off, src/shipped-app.ts). This makes a throwaway copy of the built app with
 // that one fuse on, signed ad hoc on a Mac; every other fuse stays as shipped, and the
 // built app is not touched. Start the copy with --inspect=0 to use a debugging port.
 //

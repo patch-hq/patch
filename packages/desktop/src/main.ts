@@ -1,8 +1,8 @@
 // Electron main process — group 19 desktop shell.
 //
 // Surfaces:
-//   - Main BrowserWindow loads the deployed web SPA (PATCH_DESKTOP_SERVER_URL) in
-//     production, the vite dev server in dev (default :5173).
+//   - Main BrowserWindow loads the screens this app carries, or in a run from source
+//     PATCH_DESKTOP_SERVER_URL (default: the vite dev server on :5173).
 //   - System tray (macOS menu-bar). Click → BrowserWindow popover modeled on
 //     design/web-hi-fi-menubar.html (manager + recents). Right-click →
 //     context menu (Open Patch / Quit Patch).
@@ -143,7 +143,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
-import { refusal } from './refused-switches';
+import { refusal, TEST_ENV } from './shipped-app';
 import { ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog, readUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
@@ -164,10 +164,13 @@ import { WebBundleSync } from './web-bundle/sync';
 
 const machineName = (): string => loadFirstRun().machineName();
 
+/** The app as it ships: not a run from source, nor the copy with the inspector fuse on that tests drive. */
+const SHIPPED = app.isPackaged && inspector.url() === undefined;
+if (SHIPPED) for (const name of TEST_ENV) delete process.env[name];
+
 // NO server address is built into the app (spec/05 § Desktop first run). A
-// packaged app learns which server it uses from the first run and remembers it;
-// `pnpm dev` runs against the local vite SPA; PATCH_DESKTOP_SERVER_URL (not the host's PATCH_SERVER_URL, which the app may inherit) overrides either
-// way (a developer's escape hatch, never a default).
+// shipped app learns which server it uses from the first run and remembers it;
+// `pnpm dev` runs against the local vite SPA, or the server PATCH_DESKTOP_SERVER_URL names.
 const DEV_SERVER_URL = 'http://localhost:5173/app/';
 /** The SPA's base URL, once known. Set before any window is created. */
 let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? '' : DEV_SERVER_URL);
@@ -2155,6 +2158,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
   if (process.env['PATCH_DESKTOP_SERVER_URL'] || !app.isPackaged) return 'ready';
   const firstRun = loadFirstRun();
   const userData = app.getPath('userData');
+  console.log('[patch] start: finding its server');
   let setup: ReturnType<typeof showSetupWindow> | null = null;
   const openSetup = (offerMove: boolean): ReturnType<typeof showSetupWindow> => {
     const opened = showSetupWindow(offerMove);
@@ -2186,7 +2190,6 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       setup = openSetup(true);
       if (await offerMoveToApplications(setup.ui)) return 'stop';
     }
-    console.log('[patch] start: bringing up the server');
     const launched = await firstRun.launch({
       userData,
       keyStore,
@@ -2233,7 +2236,8 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       });
       // A first run has only just installed and started the host; restarting it
       // while it connects would be the very hang this exists to cure.
-      if (!launched.firstRun) ensureLocalHost(launched.credential, origin);
+      if (!launched.firstRun && launched.credential !== null)
+        ensureLocalHost(launched.credential, origin);
     }
     UPSTREAM_URL = `${launched.origin}/app/`;
     // The window runs the screens this app carries, served from here; only data comes from the server.
@@ -2260,6 +2264,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     servePageSignIn(ipc, {
       credential: launched.credential,
       deviceKey: readDeviceKey(keyFile, keyStore),
+      maySign: firstRun.isProofForNow,
       save: (credential) => firstRun.updateCredential(userData, keyStore, credential),
       pages: () => BrowserWindow.getAllWindows().map((w) => w.webContents),
     });
@@ -2379,11 +2384,7 @@ function showUpdatingWindow(version: string): () => void {
 }
 
 export function bootstrap(): void {
-  const refused = refusal({
-    packaged: app.isPackaged,
-    inspected: inspector.url() !== undefined,
-    hasSwitch: (name) => app.commandLine.hasSwitch(name),
-  });
+  const refused = SHIPPED ? refusal(process.argv, process.platform) : null;
   if (refused) {
     console.error(refused);
     app.exit(1);

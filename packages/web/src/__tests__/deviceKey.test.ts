@@ -12,7 +12,8 @@ const seed = Uint8Array.from({ length: 32 }, (_, i) => i);
 const b64 = (b: Uint8Array): string => Buffer.from(b).toString('base64url');
 const PUBLIC = b64(ed.getPublicKey(seed));
 
-const verifies = (signature: string, publicKey: string): boolean =>
+const verifies = (signature: string | null, publicKey: string): boolean =>
+  signature !== null &&
   ed.verify(
     Uint8Array.from(Buffer.from(signature, 'base64url')),
     Uint8Array.from(Buffer.from('proof')),

@@ -44,6 +44,7 @@ import {
   cookieToCdp,
   cookieUrl,
   downloadState,
+  electronPermission,
   permissionGranted,
   type AgentBrowserEndpoint,
   type CdpCookieParam,
@@ -320,7 +321,9 @@ export class AgentBrowser {
         const ctx = this.context(params['browserContextId']);
         ctx.grants.push({
           origin: typeof params['origin'] === 'string' ? params['origin'] : undefined,
-          permissions: (params['permissions'] as string[] | undefined) ?? [],
+          permissions: ((params['permissions'] as string[] | undefined) ?? []).map(
+            electronPermission,
+          ),
         });
         return {};
       }

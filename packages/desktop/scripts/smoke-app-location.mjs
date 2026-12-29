@@ -38,13 +38,14 @@ if (shots) mkdirSync(shots, { recursive: true });
 const log = (m) => console.log(`[smoke-app-location] ${m}`);
 // Electron's userData for this app on a Mac.
 const DATA = join(homedir(), 'Library', 'Application Support', '@patch', 'desktop');
+const SERVER_LABEL = 'io.github.patch-hq.server';
+const SERVER_AGENT = join(homedir(), 'Library', 'LaunchAgents', `${SERVER_LABEL}.plist`);
 
-/** The loopback server a remembered "This computer" setup uses, if there is one. */
-function rememberedOrigin() {
-  const file = join(DATA, 'connection.json');
-  if (!existsSync(file)) return null;
-  const { connection } = JSON.parse(readFileSync(file, 'utf8'));
-  return connection.mode === 'local' ? `http://127.0.0.1:${connection.port}` : null;
+/** The loopback address this computer's own server runs at, if it has one. */
+function localOrigin() {
+  if (!existsSync(SERVER_AGENT)) return null;
+  const read = ['-extract', 'EnvironmentVariables.PORT', 'raw', SERVER_AGENT];
+  return `http://127.0.0.1:${execFileSync('plutil', read, { encoding: 'utf8' }).trim()}`;
 }
 
 async function answering(origin) {
@@ -54,7 +55,7 @@ async function answering(origin) {
   return r?.ok ? await r.json().catch(() => ({})) : null;
 }
 
-const before = rememberedOrigin();
+const before = localOrigin();
 if (before && (await answering(before))) {
   log(
     `before launch, a server is already answering on ${before}: ${JSON.stringify(await answering(before))}`,
@@ -235,10 +236,8 @@ if (oldArg) {
 }
 // Quit as a person does (⌘Q, or Quit in the Dock). The server is its own
 // launchd agent and the app only a window, so it must still be answering.
-// The window's own origin is the app's (patch://app); the server is the loopback
-// one the app remembers.
-const origin = rememberedOrigin();
-if (!origin) fail('the app remembers no local server to check');
+const origin = localOrigin();
+if (!origin) fail('this computer has no server agent to check');
 await browser.close().catch(() => undefined);
 execFileSync('osascript', ['-e', `tell application id "${APP_ID}" to quit`]);
 await until('the app to quit', 30_000, async () => exited, { exitOk: true });
@@ -247,7 +246,7 @@ await new Promise((r) => setTimeout(r, 5000));
 if (!(await answering(origin))) fail(`the server on ${origin} stopped when the app quit`);
 log(`the server on ${origin} kept running after the app quit`);
 // Remove the agent so the next smoke run starts from a clean machine.
-execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/io.github.patch-hq.server`]);
+execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${SERVER_LABEL}`]);
 await until(
   `the server on ${origin} to stop once its agent is removed`,
   20_000,

@@ -97,7 +97,8 @@ function signIn() {
       return () => ipcRenderer.removeListener('patch:credential:changed', handler);
     },
     devicePublicKey: ipcRenderer.sendSync('patch:device-key') as string,
-    sign: (message: string) => ipcRenderer.sendSync('patch:device-key:sign', message) as string,
+    sign: (message: string) =>
+      ipcRenderer.sendSync('patch:device-key:sign', message) as string | null,
   };
 }
 

@@ -172,7 +172,7 @@ export interface PatchDesktopBridge {
     /** Another window saved one, or signed out; returns the unsubscribe. */
     onChange(cb: () => void): () => void;
     devicePublicKey: string;
-    sign(message: string): string;
+    sign(message: string): string | null;
   };
   /** Shells without `signIn`: the credential this launch brings the page, answered once. */
   takeCredential?(): Promise<string | null>;

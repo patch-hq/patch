@@ -1101,7 +1101,9 @@ copy and paste are the browser's own — rather than a picture of it.
   Page sessions are relayed to each tab's own debugger; the browser-level
   commands Playwright sends — targets, contexts, cookies, permissions,
   downloads — are answered from Electron's own APIs. A command the bridge does
-  not answer fails naming it.
+  not answer fails naming it. A page can be granted location, notifications and the
+  clipboard, never the microphone or camera: those were given to Patch, not to
+  whoever drives its browser.
 - Profiles. The signed-in profile is the app's own persistent partition,
   shared by every chat; a throwaway profile is an in-memory context of its own.
   The user agent carries no app or Electron token.

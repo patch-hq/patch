@@ -66,6 +66,14 @@ test('the app’s own calls carry its device key’s proof, once it has a key', 
   assert.ok(!provesRequest(publicKey, 'another', proof, now));
 });
 
+test('signing out leaves the server remembered and no credential for the next launch', () => {
+  for (const at of [main(), local()]) savedFile(at, keyStore).write(LOCAL);
+  updateCredential(dir, keyStore, null);
+  const signedOut = { ...LOCAL, credential: null };
+  assert.deepEqual(remembered(dir, keyStore), signedOut);
+  assert.deepEqual(savedFile(local(), keyStore).read(), signedOut);
+});
+
 test('with nothing remembered there is nothing to update', () => {
   updateCredential(dir, keyStore, 'new.new.new');
   assert.equal(remembered(dir, keyStore), null);
