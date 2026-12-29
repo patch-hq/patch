@@ -41,7 +41,7 @@ export function buildHostsArea(
   core: CoreArea,
   deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string; permissions: Permissions },
 ): HostsArea {
-  const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
+  const { log, registry, connections, hostLink, refuseAway } = core;
   const { hub, serverQueue, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
