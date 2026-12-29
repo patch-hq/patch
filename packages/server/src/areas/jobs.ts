@@ -21,6 +21,7 @@ import type { AddressBook } from '../jobs/webhook/addresses.js';
 import { importWebhookOutbox } from '../jobs/legacy-import.js';
 import { SubscriptionDelivery } from '../jobs/webhook/delivery.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
+import { maskOldRecords } from '../jobs/webhook/redact.js';
 import { RequestLog } from '../jobs/webhook/requests.js';
 import { registerWebhookManagementRoutes } from '../jobs/webhook/routes.js';
 import { attachWebhooksRpcBridge } from '../jobs/webhook/rpc-bridge.js';
@@ -246,6 +247,7 @@ export function buildJobsArea(
     undefined,
     opts.webhookRequestRetentionDays ?? 30,
   );
+  maskOldRecords(accountDir, jobs, jobLogs, requestLog, log);
   requestLog.start();
   const webhookService = new WebhookService({
     jobs,

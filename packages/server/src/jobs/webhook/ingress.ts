@@ -26,8 +26,8 @@ import { verifyCheck, type Verdict } from './check.js';
 import { deliveryOf } from './deliveries.js';
 import { echoReply, offeredSecret, type HandshakeReply } from './handshake.js';
 import { lastRequest, requestView } from './last.js';
+import { masker, maskedRequest, withoutProof } from './redact.js';
 import { MASK, type RequestLog } from './requests.js';
-import { proofHeaders } from './check.js';
 import type { WebhookRequest } from './source.js';
 
 export interface WebhookIngressDeps {
@@ -92,19 +92,11 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
 
   /** The latest rejection, kept for the editor: one small overwritten file, safe against an anonymous caller. */
   function keepRejection(address: WebhookAddress, req: WebhookRequest, verdict: Verdict): void {
-    deps.logs.writeLast(
-      address.id,
-      'rejected',
-      lastRequest(address.check, req, nowMs(), { verdict }),
-    );
+    deps.logs.writeLast(address.id, 'rejected', lastRequest(req, nowMs(), { verdict }));
   }
 
   function note(address: WebhookAddress, req: WebhookRequest, handled: Handled): void {
-    deps.logs.writeLast(
-      address.id,
-      'received',
-      lastRequest(address.check, req, nowMs(), { handled }),
-    );
+    deps.logs.writeLast(address.id, 'received', lastRequest(req, nowMs(), { handled }));
   }
 
   /** Filter and dispatch one job's action for a request its address accepted. */
@@ -116,7 +108,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     const jobId = job.id;
     const check = address.check.type;
     const signature = check === 'none' ? 'none' : 'ok';
-    const base0 = requestView(address, nowMs(), req.body, req.headers);
+    const base0 = requestView(address, nowMs(), req);
     // A job on a group is told which address the request came to (spec/08 § Webhook groups).
     // `webhook` sits beside `payload`, not inside it: a body is not always an object.
     const payload =
@@ -179,7 +171,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
   ): Promise<{ outcome: Outcome; handled: Handled }> {
     // The delivery names the sender, as a group's jobs are told which address a request came to.
     const payload = {
-      ...requestView(address, nowMs(), req.body, req.headers),
+      ...requestView(address, nowMs(), req),
       webhook: { id: address.id, name: address.name },
     };
     let passed: boolean;
@@ -302,6 +294,20 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         ].filter((j): j is HookJob => j.trigger.type === 'webhook' && jobFires(j));
         const wreq = requestOf(req);
         const at = nowMs();
+        // A handshake that hands over the secret comes before the check, which has nothing to
+        // check with yet. It is taken only while the address's window for one is open.
+        const offered = offeredSecret(address, wreq, at);
+        const shown = withoutProof(address, wreq);
+        const mask = masker([
+          address.secret,
+          address.previousSecret?.secret,
+          offered === 'closed' ? undefined : offered,
+        ]);
+        // A handshake's body carries the secret its sender offers, taken or not: it is kept for nobody.
+        const kept = maskedRequest(
+          offered === undefined ? shown : { ...shown, raw: Buffer.from(MASK) },
+          mask,
+        );
         /** Write the request to the log; a log that cannot be written is said so, never skipped. */
         const log = (
           outcome: WebhookRequestOutcome,
@@ -309,18 +315,8 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
             rejected?: WebhookRejection;
             signature?: WebhookSignatureDetail;
             reached?: WebhookReached[];
-            /** The secret a handshake handed over, which the address does not hold yet. */
-            offered?: string;
           } = {},
         ): void => {
-          const hidden = new Set(proofHeaders(address.check));
-          // A secret is never written to the log, wherever in the request the sender put it.
-          const secrets = [address.secret, address.previousSecret?.secret, extra.offered].filter(
-            (s): s is string => s !== undefined,
-          );
-          const scrub = (text: string): string =>
-            secrets.reduce((out, secret) => out.replaceAll(secret, MASK), text);
-          const body = wreq.raw.toString('utf8');
           try {
             deps.requests.append({
               addressId,
@@ -328,16 +324,9 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
               outcome,
               ...(extra.rejected ? { rejected: extra.rejected } : {}),
               ...(extra.signature ? { signature: extra.signature } : {}),
-              method: wreq.method,
-              headers: Object.fromEntries(
-                Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : scrub(v)]),
-              ),
-              raw:
-                extra.rejected?.code === 'handshake-closed'
-                  ? Buffer.from(MASK)
-                  : scrub(body) === body
-                    ? wreq.raw
-                    : Buffer.from(scrub(body)),
+              method: kept.method,
+              headers: kept.headers,
+              raw: kept.raw,
               reached: extra.reached ?? [],
             });
           } catch (err) {
@@ -347,26 +336,25 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
             );
           }
         };
-        const refuse = (verdict: Verdict & { ok: false }, status: number): FastifyReply => {
-          keepRejection(address, wreq, verdict);
-          log('rejected', {
-            rejected: verdict.rejection,
-            ...(verdict.signature ? { signature: verdict.signature } : {}),
-          });
-          deps.logger.warn({ addressId, rejection: verdict.rejection }, 'webhook: rejected');
+        const refuse = (
+          { rejection, signature: compared }: Verdict & { ok: false },
+          status: number,
+        ): FastifyReply => {
+          const signature = compared && { ...compared, signedText: mask(compared.signedText) };
+          const verdict = { ok: false as const, rejection, ...(signature ? { signature } : {}) };
+          keepRejection(address, kept, verdict);
+          log('rejected', { rejected: rejection, ...(signature ? { signature } : {}) });
+          deps.logger.warn({ addressId, rejection }, 'webhook: rejected');
           return reply.code(status).send({ error: 'rejected' });
         };
-        // A handshake that hands over the secret comes before the check, which has nothing to
-        // check with yet. It is taken only while the address's window for one is open.
-        const offered = offeredSecret(address, wreq, at);
         if (offered === 'closed') {
           return refuse({ ok: false, rejection: { code: 'handshake-closed' } }, 401);
         }
         if (offered !== undefined) {
           // Whoever posts first in the window sets the secret, so it is not a person's change.
           deps.jobs.patchAddress(addressId, { secret: offered });
-          note(address, wreq, 'handshake');
-          log('handshake', { offered });
+          note(address, kept, 'handshake');
+          log('handshake');
           return reply.code(200).send({ status: 'handshake' });
         }
         let verdict = verifyCheck(address.check, address.secret, wreq, at);
@@ -389,7 +377,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         }
         const handshake = echoReply(address.handshake, wreq);
         if (handshake) {
-          note(address, wreq, 'handshake');
+          note(address, kept, 'handshake');
           log('handshake');
           return sendHandshake(reply, handshake);
         }
@@ -397,19 +385,19 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         const results: Outcome[] = [];
         const handled: Handled[] = [];
         for (const job of jobs) {
-          const r = await run(job, address, wreq);
+          const r = await run(job, address, shown);
           results.push(r.outcome);
           handled.push(r.handled);
         }
         for (const sub of subs) {
-          const r = await deliver(sub, address, wreq);
+          const r = await deliver(sub, address, shown);
           results.push(r.outcome);
           handled.push(r.handled);
         }
         if (jobs.length + subs.length === 0) {
           deps.logger.info({ addressId }, 'webhook: accepted, no enabled job is listening');
         }
-        note(address, wreq, summarise(handled));
+        note(address, kept, summarise(handled));
         log('accepted', {
           reached: results.flatMap((r) => {
             if (NOT_REACHED.has(r.status)) return [];
