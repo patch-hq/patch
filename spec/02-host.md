@@ -1308,10 +1308,15 @@ enough, since outside content could press Approve on its own card. Every call bu
 the mode and whatever the chat was allowed before: the card says what that one call
 does (what it opens or types, which keys, which control, where it clicks), a spoken
 yes does not answer it, and approving it allows nothing after it. The chat has the
-screen for that call only; the session ends with it. Such a call sends no input while
-any card or question this host raised waits for an answer, in any chat: it is
-checked before every key and click, and fails with `approval_not_given`. While the
+screen for that call only; the session ends with it. While the
 host is Disabled, or the account has Computer use off, it is refused unasked.
+
+No agent answers a card for the person. No turn sends input while a sensitive
+action's card (`10-auth.md` § Sensitive actions) this host raised waits, in any chat,
+and a restricted turn sends none while any card or question does. An ordinary turn is
+not held by a tool approval or a question, or one left overnight would stop all screen
+work. It is checked before every key, click and `patch_screen_open`, and the call fails
+with `approval_not_given`; reading and screenshots go on.
 
 First use (design/screen-first-use). The card is one line, `Screen control on
 <host>`, with a tag naming a permission the system still needs (`Needs

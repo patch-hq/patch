@@ -49,16 +49,21 @@ export interface SessionDeps {
   /** A person took over from `chatId`: its approval is spent. */
   tookOver: (chatId: string) => void;
   stopped: StoppedChats;
+  /** Throws while a card waits that the call's input could answer in the person's place. */
+  mayInput: (kind: CallKind) => void;
+}
+
+/** What a call is. */
+export interface CallKind {
+  label: string;
+  /** It only reads: it may go first after a person hands back. */
+  reads: boolean;
+  /** A person allowed this one call and no other, for a restricted turn (spec/08 § Outside content). */
+  once: boolean;
 }
 
 /** Chats a person stopped: their calls fail until a person next writes to them. Outlives a host restart. */
 export type StoppedChats = Pick<Set<string>, 'has' | 'add' | 'delete'>;
-
-/** A person allowed this one call and no other (spec/08 § Outside content). */
-export interface AllowedOnce {
-  /** Throws while a card waits for a person's answer: what the call presses could be that card. */
-  clear(): void;
-}
 
 /** One tool call's claim on the screen; its signal fires when Stop, the chat's rest or Disabled drops it. */
 export interface ScreenCall {
@@ -208,7 +213,7 @@ export class ScreenSession {
    */
   async run<T>(
     call: ScreenCall,
-    kind: { label: string; reads: boolean; once?: AllowedOnce | undefined },
+    kind: CallKind,
     admit: Admit,
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
@@ -225,7 +230,7 @@ export class ScreenSession {
       };
       const mayInput = (): void => {
         live();
-        kind.once?.clear();
+        this.deps.mayInput(kind);
       };
       const guard: InputGuard = {
         step: async () => mayInput(),
@@ -250,7 +255,7 @@ export class ScreenSession {
       h.calls -= 1;
       h.lastFinished = this.deps.clock.now();
       // A call allowed once, or that failed before the agent had the screen, leaves nothing open behind it.
-      const over = kind.once !== undefined || !h.shown;
+      const over = kind.once || !h.shown;
       if (h.calls === 0 && over && !h.arming && h.driver === 'agent') this.end(h);
       else this.scheduleIdle(h);
     }

@@ -379,7 +379,7 @@ Approvals hold an agent that works through Patch. They are not a wall between an
 - Detached processes. The command line refuses the local key when it can see that a chat's process started it. A process that has detached from its chat, or been handed to another parent, is not recognised.
 - Windows. The command line cannot trace which process started it, so that check does not apply. The other checks do.
 - Opening a site. A chat that opens a tab on a site in the signed-in browser has that site's sign-in from then on, so naming other sites on a card limits what a call takes in passing, not what a chat may visit.
-- The screen under a restricted turn. A person allows one call as it is written, and a click is only a place in the last picture: what is there can have changed. The host stops such a call while a card it raised is open; it does not know of a card another host raised, so one shown in an app on this screen could be pressed.
+- The screen. A person allows a restricted turn one call as it is written, and a click is only a place in the last picture: what is there can have changed. The host holds back any turn's input while a card it raised waits (`02-host.md` § Screen control); it does not know of a card another host raised, so one shown in an app on this screen could be pressed.
 - Folder swap. A folder is fixed to the real directory when the person is asked and checked again just before the work starts. A directory swapped between that last check and the start is not caught.
 
 Closing the first three needs agents to run as a separate user or in a sandbox.

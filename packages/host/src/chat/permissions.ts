@@ -130,9 +130,14 @@ export class ChatPermissions {
     return this.requestsFor(chatId).length > 0;
   }
 
-  /** A card is waiting for its answer, in any chat. */
-  anyPending(): boolean {
-    return this.requests.size > 0;
+  /**
+   * Whether a card waits, in any chat, that input to this computer's screen could answer in the person's
+   * place: a sensitive action's, or any at all when outside content is behind the input.
+   */
+  heldFromScreen(restricted: boolean): boolean {
+    return [...this.requests.values()].some(
+      ({ ev }) => restricted || ev.request.sensitive !== undefined,
+    );
   }
 
   /**

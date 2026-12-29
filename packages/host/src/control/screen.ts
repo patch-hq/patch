@@ -18,7 +18,6 @@ import {
   ScreenStoppedError,
   ScreenUserDrivingError,
 } from '../screen/errors.js';
-import type { AllowedOnce } from '../screen/session.js';
 import {
   actWords,
   keysWords,
@@ -27,7 +26,6 @@ import {
   openWords,
   typeWords,
 } from '../screen/words.js';
-import { refused } from '../permission/gate.js';
 import { callerChat } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
@@ -88,30 +86,27 @@ export function registerScreen(
     }
   };
   // A restricted turn asks about each call, in `words`, whatever the computer's mode. What is allowed is that
-  // call alone, and it touches nothing while another card is open: it could be pressing Approve on it.
+  // call alone.
   const screenRoute = <D extends RouteDef & { body: object }>(
     entry: D,
     words: (body: RouteParts<D>['body'], chatId: string) => string,
-    run: (chatId: string, body: RouteParts<D>['body'], once?: AllowedOnce) => Promise<unknown>,
+    run: (chatId: string, body: RouteParts<D>['body'], once: boolean) => Promise<unknown>,
   ): void => {
     kit.route(
       app,
       entry,
       switchedOn<D>(({ body, req }, restricted) => {
         const chatId = callerChat(req);
-        if (!restricted) return { run: () => answer<D>(() => run(chatId, body)) };
+        if (!restricted) return { run: () => answer<D>(() => run(chatId, body, false)) };
         try {
           screen().mayAsk(chatId);
         } catch (err) {
           throw screenFailure(err);
         }
         const change = words(body, chatId);
-        const clear = (): void => {
-          if (deps.daemon.permissions.anyPending()) throw refused('approval_not_given', change);
-        };
         return {
           use: { action: 'computer.screen', subject: { computer: deps.daemon.hostId, change } },
-          run: () => answer<D>(() => run(chatId, body, { clear })),
+          run: () => answer<D>(() => run(chatId, body, true)),
         };
       }),
     );

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
-import type { ScreenMode } from '@patch/wire';
+import type { ScreenMode, SensitiveCard } from '@patch/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
@@ -158,6 +158,19 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
 
 const TYPE = { text: 'ab\n' };
 
+const READS = [
+  ['look', {}],
+  ['screenshot', {}],
+] as const;
+const INPUTS = [
+  ['open', { app: 'Patch' }],
+  ['open', { url: 'https://a.example' }],
+  ['act', { ref: 'r1', action: 'press' }],
+  ['mouse', { action: 'click', x: 1, y: 1 }],
+  ['keys', { keys: ['enter'] }],
+  ['type', TYPE],
+] as const;
+
 describe('the screen, under a restricted turn', () => {
   it.each(['enabled', 'ask', 'ask-when-in-use'] as const)(
     'asks about each call, in its own words, with the computer on %s',
@@ -235,13 +248,7 @@ describe('the screen, under a restricted turn', () => {
     const other = await t.d.spawner.spawn({ folder: tmpdir() });
     await t.call('/internal/screen/screenshot', {});
     t.d.permissions.raise(other, { requestId: 'card', tool: 'Bash', args: { command: 'x' } });
-    for (const [path, body] of [
-      ['open', { app: 'Patch' }],
-      ['act', { ref: 'r1', action: 'press' }],
-      ['mouse', { action: 'click', x: 1, y: 1 }],
-      ['keys', { keys: ['enter'] }],
-      ['type', TYPE],
-    ] as const) {
+    for (const [path, body] of INPUTS) {
       const res = await t.call(`/internal/screen/${path}`, body);
       expect([res.status, res.body.error]).toEqual([403, 'approval_not_given']);
     }
@@ -264,9 +271,50 @@ describe('the screen, under a restricted turn', () => {
 
   it('is held to the mode alone in an ordinary turn', async () => {
     const t = await setup();
-    t.d.permissions.raise(t.chatId, { requestId: 'card', tool: 'Bash', args: {} });
     expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
     expect(t.asked).toEqual([]);
+  });
+});
+
+describe('the screen, under an ordinary turn', () => {
+  const sensitive: SensitiveCard = { area: 'other-chats', title: 'Delete a chat', details: [] };
+
+  it('reads but sends no input while a sensitive card waits, in this chat or another', async () => {
+    const t = await setup();
+    const other = await t.d.spawner.spawn({ folder: tmpdir() });
+    for (const chat of [t.chatId, other]) {
+      void t.d.permissions.ask(chat, 'card', sensitive);
+      for (const [path, body] of READS) {
+        expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+      }
+      for (const [path, body] of INPUTS) {
+        const res = await t.call(`/internal/screen/${path}`, body);
+        expect([path, res.status, res.body.error]).toEqual([path, 403, 'approval_not_given']);
+      }
+      expect(t.did).toEqual([]);
+      t.d.permissions.respond({ requestId: 'card', decision: 'deny' });
+    }
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
+    expect(t.asked).toEqual([]);
+  });
+
+  it('stops at a sensitive card its own chat raises while it types', async () => {
+    const t = await setup();
+    t.typing.before = () => {
+      if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', sensitive);
+    };
+    const { status, body } = await t.call('/internal/screen/type', TYPE);
+    expect([status, body.error]).toEqual([403, 'approval_not_given']);
+    expect(t.did).toEqual(['a']);
+  });
+
+  it('goes on while an ordinary tool card or a question waits', async () => {
+    const t = await setup();
+    for (const tool of ['Bash', 'AskUserQuestion']) {
+      t.d.permissions.raise(t.chatId, { requestId: tool, tool, args: {} });
+    }
+    expect(t.d.permissions.requestsFor(t.chatId)).toHaveLength(2);
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
   });
 });
 

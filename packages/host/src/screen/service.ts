@@ -21,7 +21,7 @@ import { ScreenReach } from './reach.js';
 import {
   realClock,
   ScreenSession,
-  type AllowedOnce,
+  type CallKind,
   type Clock,
   type StoppedChats,
 } from './session.js';
@@ -49,6 +49,8 @@ export interface ScreenServiceDeps {
   sessionChanged: (chatId: string) => void;
   /** The chats Stop keeps off the screen. */
   stopped: StoppedChats;
+  /** Throws while a card waits that the call's input could answer in the person's place. */
+  mayInput: (kind: CallKind) => void;
   clock?: Clock;
   /** Tests shorten the wait for a system permission. */
   permissionWaitMs?: number;
@@ -100,6 +102,7 @@ export class ScreenService {
       },
       tookOver: (chatId) => this.gate.revoke(chatId),
       stopped: deps.stopped,
+      mayInput: deps.mayInput,
     });
   }
 
@@ -165,21 +168,20 @@ export class ScreenService {
     label: string,
     level: 'controls' | 'full',
     reads: boolean,
-    once: AllowedOnce | undefined,
+    once: boolean,
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
-    const allowedOnce = once !== undefined;
     let shot: Shot | undefined;
     const call = this.session.begin(chatId);
     try {
       // A chat that has the session is first told of, or made to wait for, a person who took over;
       // only then is it gated, since a take over spends its approval. One that has not asks first.
-      if (!this.session.holds(chatId)) await this.gate.pass(call, allowedOnce);
+      if (!this.session.holds(chatId)) await this.gate.pass(call, once);
       return await this.session.run(
         call,
         { label, reads, once },
         async (waiting) => {
-          await this.gate.pass(call, allowedOnce);
+          await this.gate.pass(call, once);
           await this.reach.need(level, {
             waiting,
             signal: call.signal,
@@ -190,7 +192,7 @@ export class ScreenService {
           try {
             return await work(guard);
           } finally {
-            if (allowedOnce) shot = this.lastShot.get(chatId);
+            if (once) shot = this.lastShot.get(chatId);
           }
         },
       );
@@ -239,11 +241,7 @@ export class ScreenService {
     return look && element && { app: look.app, element };
   }
 
-  async open(
-    chatId: string,
-    target: { app?: string; path?: string; url?: string },
-    once?: AllowedOnce,
-  ) {
+  async open(chatId: string, target: { app?: string; path?: string; url?: string }, once = false) {
     const given = [target.app, target.path, target.url].filter((v) => v !== undefined);
     if (given.length !== 1) throw new Error('give exactly one of app, path or url');
     const what = target.app ?? target.path ?? target.url ?? '';
@@ -260,7 +258,7 @@ export class ScreenService {
   look(
     chatId: string,
     opts: { app?: string; maxChars?: number },
-    once?: AllowedOnce,
+    once = false,
   ): Promise<ScreenLook> {
     const label = `Reading ${opts.app ?? 'the front app'}`;
     return this.act(chatId, label, 'controls', true, once, async () => {
@@ -278,7 +276,7 @@ export class ScreenService {
     ref: string,
     action: ScreenAction,
     value?: string,
-    once?: AllowedOnce,
+    once = false,
   ): Promise<{ element: ScreenElement }> {
     const verb = {
       press: 'Pressing',
@@ -293,7 +291,7 @@ export class ScreenService {
     });
   }
 
-  async screenshot(chatId: string, once?: AllowedOnce) {
+  async screenshot(chatId: string, once = false) {
     return this.act(chatId, 'Looking at the screen', 'full', true, once, () =>
       this.capture(chatId),
     );
@@ -315,7 +313,7 @@ export class ScreenService {
     };
   }
 
-  async mouse(chatId: string, req: PointerRequest, once?: AllowedOnce) {
+  async mouse(chatId: string, req: PointerRequest, once = false) {
     const label = {
       click: 'Clicking',
       double_click: 'Double-clicking',
@@ -359,7 +357,7 @@ export class ScreenService {
     });
   }
 
-  keys(chatId: string, keys: string[], once?: AllowedOnce) {
+  keys(chatId: string, keys: string[], once = false) {
     return this.act(
       chatId,
       `Pressing ${keys.join(', ')}`,
@@ -373,7 +371,7 @@ export class ScreenService {
     );
   }
 
-  type(chatId: string, text: string, once?: AllowedOnce) {
+  type(chatId: string, text: string, once = false) {
     return this.act(chatId, 'Typing', 'controls', false, once, async (guard) => {
       await this.deps.driver.type(text, guard);
       return {};

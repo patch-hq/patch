@@ -53,6 +53,7 @@ import { PendingWork } from './chat/pendingWork.js';
 import { WakeScheduler } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { BranchGraph } from './chat/branchGraph.js';
+import { refused } from './permission/gate.js';
 import { DISALLOWED_PATCH_TOOLS, Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
 import { ChatNotFoundError, refuseUnlessCapable } from './chat/errors.js';
@@ -311,6 +312,9 @@ export class Daemon implements ChatContext {
       chatName: (chatId) => this.chatState.get(chatId)?.name?.trim() || 'New chat',
       sessionChanged: (chatId) => this.emitState(chatId),
       stopped: stoppedChats(this.metaStore),
+      mayInput: ({ label, once }) => {
+        if (this.permissions.heldFromScreen(once)) throw refused('approval_not_given', label);
+      },
     });
     this.attachments = new ChatAttachments(this);
     this.agentChanges = new AgentChanges({
