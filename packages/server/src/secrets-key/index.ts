@@ -122,6 +122,7 @@ export function obtainKey(store: AccountKeyStore, accountDir: string): Buffer {
   if (LOCKED_FILES.some((name) => existsSync(join(accountDir, name)))) throw new KeyMissing();
   const made = randomBytes(32);
   store.set(made);
+  if (!store.get()?.equals(made)) throw new KeyStoreError('the key store did not keep the new key');
   return made;
 }
 

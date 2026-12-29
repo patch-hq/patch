@@ -133,9 +133,8 @@ describe('addresses', () => {
       });
       expect(
         JSON.parse(readFileSync(join(dir, 'addresses', `${address}.json`), 'utf8')),
-      ).toMatchObject({
-        secret: 'new',
-      });
+      ).not.toHaveProperty('secret');
+      expect(open().getAddress(address)?.secret).toBe('new');
     });
 
     it('a named new address is always new: the job moves to it and leaves the one it had', () => {
