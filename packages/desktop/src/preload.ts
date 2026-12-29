@@ -77,10 +77,33 @@ const serverOrigin = ipcRenderer.sendSync('patch:server-origin') as string;
 
 const shellVersion = ipcRenderer.sendSync('patch:shell-version') as string;
 
+// The sign-in, for a page served from this app's own screens: main keeps the credential and the
+// device key, and the page's storage holds neither (spec/10 § On the desktop).
+function signIn() {
+  const ask = (): string | null => ipcRenderer.sendSync('patch:credential') as string | null;
+  let credential = ask();
+  ipcRenderer.on('patch:credential:changed', () => (credential = ask()));
+  return {
+    credential: () => credential,
+    save(next: string | null): void {
+      credential = next;
+      ipcRenderer.send('patch:credential:save', next);
+    },
+    // Another window saved one, or signed out.
+    onChange(cb: () => void): () => void {
+      const handler = (): void => cb();
+      ipcRenderer.on('patch:credential:changed', handler);
+      return () => ipcRenderer.removeListener('patch:credential:changed', handler);
+    },
+    devicePublicKey: ipcRenderer.sendSync('patch:device-key') as string,
+    sign: (message: string) => ipcRenderer.sendSync('patch:device-key:sign', message) as string,
+  };
+}
+
 contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
   shellVersion,
-  ...(serverOrigin ? { serverOrigin } : {}),
+  ...(serverOrigin ? { serverOrigin, signIn: signIn() } : {}),
   // The server refused this page's screens as too old: fetch the server's, run them and reload.
   // Resolves 'applied' (the window is reloading) or 'current' (there is nothing newer to run).
   async updateWebBundle(): Promise<'applied' | 'current'> {
@@ -165,15 +188,6 @@ contextBridge.exposeInMainWorld('patch', {
     const handler = (_: unknown, off: boolean): void => cb(off);
     ipcRenderer.on('patch:notifications-off:changed', handler);
     return () => ipcRenderer.removeListener('patch:notifications-off:changed', handler);
-  },
-  // The credential this launch brings the page, answered once; null after that.
-  takeCredential(): Promise<string | null> {
-    return ipcRenderer.invoke('patch:credential:take') as Promise<string | null>;
-  },
-  // The page signed in afresh: main remembers the credential so a relaunch
-  // hands the page this one, not the one it was first given.
-  syncCredential(credential: string): void {
-    ipcRenderer.send('patch:credential', credential);
   },
   notify(payload: NotifyPayload): void {
     ipcRenderer.send('patch:notify', payload);

@@ -2,8 +2,8 @@
 // screens and the window loads them straight from disk under `patch://app/`, a
 // scheme the app itself serves. Nothing listens on a port, so the page's origin
 // is one fixed string that no build, port or network can change, and the
-// storage the browser keeps for an origin (the sign-in, the device key) stays
-// with the app for good. The page talks to the Patch server itself.
+// storage the browser keeps for an origin (layout, drafts) stays with the app
+// for good. The page talks to the Patch server itself.
 
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
