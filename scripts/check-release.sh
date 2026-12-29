@@ -22,7 +22,7 @@ if [ -e "$work/stable" ] && grep -qxF '  "channel": "stable",' release.json; the
   awk '/BEGIN SSH SIGNATURE/ { n++ } n == 2' release.json.sig > "$work/second.sig"
   signed_by stable "$work/second.sig"
 fi
-if ! grep -qxF "  \"version\": \"$version\"," release.json; then
+if [ "$(jq -r .version release.json)" != "$version" ]; then
   echo "release.json is not signed as version $version" >&2
   exit 1
 fi

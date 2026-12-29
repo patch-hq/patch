@@ -186,6 +186,8 @@ jobs:
         with: &verify-code
           fetch-depth: 0 # the version is the number of commits
           filter: blob:none
+          # This job's token can write issues, and the tests run every dependency's code.
+          persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
@@ -232,6 +234,7 @@ jobs:
           UNIT_SHARD: ${{ matrix.slice.unitShard }}
           PATCH_UNIT_TESTS: ${{ matrix.slice.tests }}
           SYSTEM: ${{ matrix.slice.system }}
+          SLICE: ${{ matrix.slice.name }}
           # Logs who sends any SIGKILL or group kill (scripts/ci-killtrace.cjs).
           NODE_OPTIONS: --require=${{ github.workspace }}/scripts/ci-killtrace.cjs
           PATCH_UNIT_REPORT: ${{ runner.temp }}/unit-report.json
@@ -266,16 +269,17 @@ jobs:
             files=$(node scripts/failed-test-files.mjs "$PATCH_UNIT_REPORT" "$RUNNER_TEMP/gate.log")
             [ -z "$files" ] || args+=(--unit-files="$files")
           fi
-          echo "::warning::${{ matrix.slice.name }} failed; running ${files:-all of it} again to tell an unreliable test from a real failure"
+          echo "::warning::$SLICE failed; running ${files:-all of it} again to tell an unreliable test from a real failure"
           gate
           echo unreliable=true >> "$GITHUB_OUTPUT"
       - name: Record an unreliable test
         if: steps.gate.outputs.unreliable == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SLICE: ${{ matrix.slice.name }}
           TITLE: 'Unreliable test on main: ${{ matrix.slice.name }}'
         run: |
-          body="${{ matrix.slice.name }} failed and then passed on the same commit (${{ github.sha }}). The first attempt's failures are in this job's log, before the warning: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          body="$SLICE failed and then passed on the same commit ($GITHUB_SHA). The first attempt's failures are in this job's log, before the warning: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
           open=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == env.TITLE) | .number" | head -n 1)
           if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
       # A test run must not rewrite committed files (a stray expo prebuild once
