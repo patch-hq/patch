@@ -160,6 +160,16 @@ describe('sending an answer', () => {
     expect(outbox.ahead('c1', blue).map((e) => e.localId)).toEqual([other]);
   });
 
+  it('leaves alone an earlier answer sent again as the new one is stored', async () => {
+    seed(...cards('a'));
+    const red = (await sendDecisionAnswer('c1', card('a'), { text: '', picks: ['A'] }))!;
+    outbox.refuse('c1', red, 'x');
+    const blue = sendDecisionAnswer('c1', card('a'), { text: '', picks: ['B'] });
+    sendAgain('c1', red);
+    await blue;
+    expect(outbox.get('c1', red)).toBeDefined();
+  });
+
   it('refuses to send what the rules do not allow, rather than send it', async () => {
     seed(...cards('a'));
     await expect(sendDecisionAnswer('c1', card('a'), { text: '' })).rejects.toThrow();
@@ -265,15 +275,39 @@ describe('a refusal that comes after the server took the answer', () => {
     expect(echo(localId)).toBeUndefined();
   });
 
-  it('is not sent to a server too old to know which card it answers', async () => {
+  it('is not sent to a server too old to know which card it answers, by Send again or a reconnect either, and goes once it is updated', async () => {
     seed(...cards('a'));
     usePresenceStore.setState({ serverProtocol: 28 });
     wire.sent = [];
-    expect(await sendDecisionAnswer('c1', card('a'), { text: 'x' })).toBeNull();
-    usePresenceStore.setState({ serverProtocol: null });
+    const localId = (await sendDecisionAnswer('c1', card('a'), { text: 'x', picks: ['A'] }))!;
+    await vi.advanceTimersByTimeAsync(0);
+    outbox.reconnected();
+    sendAgain('c1', localId);
     await vi.advanceTimersByTimeAsync(0);
     expect(wire.sent).toEqual([]);
+    expect(echo(localId)).toMatchObject({ content: 'x', answers: { picks: ['A'] } });
+    expect(outbox.get('c1', localId)).toMatchObject({
+      failure: { message: 'Patch server needs updating' },
+    });
     expect(ids(shownCards('c1'))).toEqual(['a']);
+
+    usePresenceStore.setState({ serverProtocol: 29 });
+    sendAgain('c1', localId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire.sent).toMatchObject([{ message: 'x', answers: { decisionId: 'a' }, localId }]);
+    usePresenceStore.setState({ serverProtocol: null });
+  });
+
+  it('stored before the server greeted is held back when it turns out too old', async () => {
+    seed(...cards('a'));
+    const localId = (await sendDecisionAnswer('c1', card('a'), { text: 'x' }))!;
+    await vi.advanceTimersByTimeAsync(0);
+    wire.sent = [];
+    usePresenceStore.setState({ serverProtocol: 28 });
+    outbox.reconnected();
+    usePresenceStore.setState({ serverProtocol: null });
+    expect(wire.sent).toEqual([]);
+    expect(outbox.get('c1', localId)).toHaveProperty('failure');
   });
 
   it('is gone on Discard, and the card stays up', async () => {

@@ -260,7 +260,7 @@ test.describe('decision cards', () => {
     expect(await sent(page)).toMatchObject([{ answers: { decisionId: 'd-yesno' } }]);
   });
 
-  test('a server too old to take an answer leaves the words and the card where they are', async ({
+  test('an answer a server is too old to take is kept as not sent, and the card is back', async ({
     page,
   }) => {
     await stub(page);
@@ -273,9 +273,9 @@ test.describe('decision cards', () => {
     );
     await page.getByTestId('composer-input').fill('carefully');
     await page.getByTestId('decision-yes').click();
-    await expect(page.getByTestId('composer-input')).toHaveValue('carefully');
-    await expect(page.getByTestId('decision-card')).toBeVisible();
-    expect(await sent(page)).toEqual([]);
+    await expect(page.getByText('Not sent: Patch server needs updating')).toBeVisible();
+    await expect(page.getByTestId('chat-stream')).toContainText('carefully');
+    await expect(page.getByTestId('decision-position')).toContainText('of 5');
   });
 
   test('Esc in the composer does not fold the dock', async ({ page }) => {

@@ -402,7 +402,7 @@ describe('answering', () => {
     expect(has(r, 'decision-card') || has(r, 'decision-fold-line')).toBe(true);
   });
 
-  it('a server too old to take an answer leaves the words and the card where they are', async () => {
+  it('an answer a server is too old to take is kept as not sent, and the card is back', async () => {
     seed([card({ id: 'a' })]);
     usePresenceStore.setState({ serverProtocol: 28 });
     const r = renderRN(<Dock />);
@@ -413,8 +413,9 @@ describe('answering', () => {
     usePresenceStore.setState({ serverProtocol: null });
     update(r, <Dock />);
     expect(sent).toEqual([]);
-    expect(findHost(r.root, byType('TextInput')).props.value).toBe('carefully');
-    expect(has(r, 'decision-card')).toBe(true);
-    expect(useUiStore.getState().errors).toHaveLength(1);
+    expect(outbox.turns()).toMatchObject([
+      { text: 'carefully', failure: { message: 'Patch server needs updating' } },
+    ]);
+    expect(has(r, 'decision-card') || has(r, 'decision-fold-line')).toBe(true);
   });
 });

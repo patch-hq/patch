@@ -89,6 +89,14 @@ export const outbox = new Outbox({
       })
       .finally(() => uploadProgress.clear(entry.localId, file.key)),
   send: (event, entry) => {
+    // Checked as it leaves, however it was sent (a resend and a reconnect too): an older server would pass the words on
+    // as a plain message and leave the card open.
+    const server = usePresenceStore.getState().serverProtocol;
+    if (entry.answers && server !== null && server < DECISION_ANSWERS_PROTOCOL) {
+      const reason = 'Patch server needs updating';
+      outbox.refuse(entry.chatId, entry.localId, reason, 'It is too old to take this answer.');
+      throw new Error(reason);
+    }
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {
       deliveryPlatform().send({
@@ -213,32 +221,20 @@ export function observeDelivery(event: WireEvent): void | false {
   return refused && event.seq === undefined ? false : undefined;
 }
 
-/** This chat's answers to a card that did not go. A new answer to it takes their place: it would wait behind them for ever. */
-const notSentAnswers = (chatId: string, decisionId: string | undefined): OutboxEntry[] =>
-  decisionId === undefined
-    ? []
-    : outbox
-        .turns()
-        .filter(
-          (e) =>
-            e.chatId === chatId && e.answers?.decisionId === decisionId && phaseOf(e) === 'notSent',
-        );
+/** Answer `localId` is stored: it takes the place of this chat's earlier answers to the card that did not go, which it would wait behind for ever. */
+function replaceNotSent(chatId: string, localId: string, decisionId: string): void {
+  for (const e of outbox.turns()) {
+    if (e.chatId !== chatId || e.localId === localId || e.answers?.decisionId !== decisionId)
+      continue;
+    if (phaseOf(e) === 'notSent') outbox.discard(chatId, e.localId);
+  }
+}
 
-/**
- * Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id.
- * Resolves with its localId, or null after saying why it could not be stored, or that the server is too old for an
- * answer: it would pass the words on as a plain message and leave the card open.
- */
+/** Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id. Resolves with its localId, or null after saying why it could not be stored. */
 export async function sendTurn(
   turn: Omit<OutboxTurn, 'disabledTools'> & Partial<Pick<OutboxTurn, 'disabledTools'>>,
   localId?: string,
 ): Promise<string | null> {
-  const server = usePresenceStore.getState().serverProtocol;
-  if (turn.answers && server !== null && server < DECISION_ANSWERS_PROTOCOL) {
-    sendRefused(new Error('Your Patch server is too old to take this answer. Update the server.'));
-    return null;
-  }
-  const replaced = notSentAnswers(turn.chatId, turn.answers?.decisionId);
   try {
     const edit = useToolsStore.getState().takeEdit(turn.chatId);
     const id = await outbox.enqueue(
@@ -246,7 +242,7 @@ export async function sendTurn(
       localId,
     );
     storageWorked();
-    for (const old of replaced) outbox.discard(old.chatId, old.localId);
+    if (turn.answers) replaceNotSent(turn.chatId, id, turn.answers.decisionId);
     return id;
   } catch (err) {
     sendRefused(err);
