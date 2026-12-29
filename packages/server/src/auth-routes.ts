@@ -40,7 +40,12 @@ import {
 import { openTypedCode, sealTypedCode } from '@patch/auth/typed-code';
 import { PAIR_SLOT_RE } from '@patch/relay';
 import { join } from 'node:path';
-import { SignInRequestStore, signInCaller, TooManySignInRequestsError } from './signin-requests.js';
+import {
+  askerName,
+  SignInRequestStore,
+  signInCaller,
+  TooManySignInRequestsError,
+} from './signin-requests.js';
 import type { DeviceNetworks } from './device-networks.js';
 import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
@@ -991,14 +996,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       deps.broadcast?.({
         type: 'signin.requested',
         id: created.id,
-        label: created.label,
+        label: askerName(created),
         expiresAt: created.expiresAt,
       });
       if (deps.pushSignInRequest) {
         deps
           .pushSignInRequest({
             id: created.id,
-            title: signInPrompt(created.label, context).title,
+            title: signInPrompt(askerName(created), context).title,
           })
           .catch((err: unknown) => {
             deps.logger.warn({ err: (err as Error).message }, 'sign-in request: push failed');
@@ -1152,9 +1157,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/signin/pending',
     authed(deps.registry, async (req, reply) => {
       return reply.code(200).send({
-        requests: signInStore
-          .pending(now())
-          .map((r) => ({ id: r.id, label: r.label, expiresAt: r.expiresAt, context: r.context })),
+        requests: signInStore.pending(now()).map((r) => ({
+          id: r.id,
+          label: askerName(r),
+          expiresAt: r.expiresAt,
+          context: r.context,
+        })),
       });
     }),
   );
@@ -1690,5 +1698,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
-  return { nonceStore, signInLabel: (id) => signInStore.get(id, now())?.label };
+  const signInLabel = (id: string): string | undefined => {
+    const request = signInStore.get(id, now());
+    return request && askerName(request);
+  };
+  return { nonceStore, signInLabel };
 }
