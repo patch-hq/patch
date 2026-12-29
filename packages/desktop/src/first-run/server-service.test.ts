@@ -14,6 +14,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeServer, withLocalSecret } from '../test-release.js';
 import { freePort, startLocalService } from './local-server.js';
 import {
   SERVER_SERVICE_LABEL,
@@ -45,12 +46,8 @@ function release(root: string, gitSha = 'abc1234', name = 'server-release'): str
       serverSha: gitSha,
     }),
   );
-  writeFileSync(
-    join(dir, 'server/dist/index.js'),
-    `require('node:http').createServer((q, r) => { r.setHeader('content-type','application/json'); r.end(JSON.stringify({ ok: true, gitSha: ${JSON.stringify(gitSha)} })); }).listen(Number(process.env.PORT), process.env.HOST);
-process.on('SIGTERM', () => process.exit(0));`,
-  );
-  return dir;
+  writeFileSync(join(dir, 'server/dist/index.js'), fakeServer(gitSha));
+  return withLocalSecret(dir);
 }
 
 const nodePath = process.execPath;

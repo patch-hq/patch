@@ -6,7 +6,7 @@
 import { BrowserWindow, net, protocol, session } from 'electron';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { keepSeed, newSeed } from '../device-key';
-import { writeWhole, type KeyStore } from '../key-store';
+import { openAs, sealAs, writeWhole, type KeyStore } from '../key-store';
 import { APP_ORIGIN, CARRY_PATH } from './app-scheme';
 import { holdsDeviceKey, settle, type Stored } from './origin-carry';
 
@@ -70,16 +70,18 @@ export async function settleSignIn(opts: {
       }
     }
     const { seed, keep } = settle(app, older);
-    writeWhole(heldFile, keyStore.seal(JSON.stringify(keep)));
+    writeWhole(heldFile, sealAs(keyStore, 'page-storage', JSON.stringify(keep)));
     keepSeed(keyFile, seed ?? newSeed(), keyStore);
     log(seed ? 'moved the device key into the key store' : 'made a device key in the key store');
   }
   if (existsSync(heldFile)) {
-    const held = keyStore.open(readFileSync(heldFile, 'utf8'), heldFile);
+    const held = JSON.parse(
+      openAs(keyStore, 'page-storage', readFileSync(heldFile, 'utf8'), heldFile),
+    ) as Stored;
     await session.defaultSession.clearStorageData({ storages: ['localstorage'] });
     await inOrigin(
       APP_ORIGIN,
-      `for (const [k, v] of Object.entries(${held})) localStorage.setItem(k, v); true`,
+      `for (const [k, v] of Object.entries(${JSON.stringify(held)})) localStorage.setItem(k, v); true`,
     );
     session.defaultSession.flushStorageData();
     rmSync(heldFile);

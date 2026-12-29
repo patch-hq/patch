@@ -1,9 +1,36 @@
 // Test only: releases signed the way CI signs one (scripts/sign-release.mjs), with a key
-// made for the test, and the verifier that trusts that key in place of the project's.
+// made for the test, and the verifier that trusts that key in place of the project's; and a
+// stand-in for the server a release holds.
 
 import { createHash, generateKeyPairSync } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { checkReleaseFile, checkReleaseIsNewer, compareVersions, verifyRelease } from '@patch/auth';
 import type { ReleaseVerifier } from './first-run-api';
+
+const TOKEN = `process.env.PATCH_DATA_DIR + '/local-admin.token'`;
+
+/** The source of a server that answers /api/healthz as the real one does, making its local secret as it starts. */
+export const fakeServer = (gitSha: string): string => `const fs = require('node:fs');
+if (!fs.existsSync(${TOKEN})) fs.writeFileSync(${TOKEN}, require('node:crypto').randomBytes(32).toString('hex'));
+require('node:http').createServer((req, res) => {
+  const challenge = new URL(req.url, 'http://x').searchParams.get('challenge');
+  const proof = require('node:crypto').createHmac('sha256', fs.readFileSync(${TOKEN}, 'utf8')).update('patch-local-server\\n' + challenge).digest('hex');
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify({ ok: true, version: '0.1.1', gitSha: ${JSON.stringify(gitSha)}, proof }));
+}).listen(Number(process.env.PORT), process.env.HOST);
+process.on('SIGTERM', () => process.exit(0));`;
+
+/** Gives a release a `local-secret` that prints the file `fakeServer` keeps, or fails saying it could not. */
+export function withLocalSecret(releaseDir: string): string {
+  mkdirSync(join(releaseDir, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(releaseDir, 'server/dist/scripts/local-secret.js'),
+    `try { process.stdout.write(require('node:fs').readFileSync(${TOKEN}, 'utf8')); }
+catch (e) { process.stderr.write('patch-server local-secret: no secret\\n'); process.exit(1); }`,
+  );
+  return releaseDir;
+}
 
 const sshString = (b: Buffer | string): Buffer => {
   const body = Buffer.from(b);

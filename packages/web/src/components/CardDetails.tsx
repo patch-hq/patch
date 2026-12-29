@@ -1,9 +1,15 @@
 // The values on an approval's card, in a box that scrolls. A long quote scrolls inside it. One arrow shows at a time,
 // beside the text, wherever `cardArrow` says there is more to read.
 
-import { useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { cardArrow, useShownText, type CardArrow, type CardQuote } from '@patch/client';
+import {
+  cardArrow,
+  useHeldApproval,
+  useShownText,
+  type CardArrow,
+  type CardQuote,
+} from '@patch/client';
 import { labelText, type CardDetail } from '@patch/wire';
 
 interface Reading {
@@ -13,10 +19,13 @@ interface Reading {
   boxScrolls: boolean;
   /** The quotes that scroll, by their place among the details. */
   scrolling: readonly number[];
+  /** The end of the box, or of a quote in it, has not been on screen yet. */
+  unread: boolean;
 }
 
 const scrolls = (el: HTMLElement): boolean => el.scrollHeight - el.clientHeight > 1;
 const hasMore = (el: HTMLElement): boolean => el.scrollHeight - el.clientHeight - el.scrollTop > 1;
+const atEnd = (el: HTMLElement): boolean => el.checkVisibility?.() !== false && !hasMore(el);
 const down = (el: HTMLElement): void =>
   el.scrollBy({ top: el.clientHeight * 0.8, behavior: 'smooth' });
 const region = (on: boolean, label: string) =>
@@ -47,8 +56,15 @@ function Arrow({
   );
 }
 
-function Quoted({ detail: { kind, value } }: { detail: CardDetail }): JSX.Element {
+function Quoted({
+  detail: { kind, value },
+  onDrawn,
+}: {
+  detail: CardDetail;
+  onDrawn: () => void;
+}): JSX.Element {
   const { text, more, showMore } = useShownText(value, kind === 'diff');
+  useEffect(onDrawn, [onDrawn, text]);
   return (
     <>
       {kind === 'diff'
@@ -71,12 +87,15 @@ function Quoted({ detail: { kind, value } }: { detail: CardDetail }): JSX.Elemen
 export function CardDetails({ details }: { details: readonly CardDetail[] }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const quotes = useRef(new Map<number, HTMLDivElement>());
-  const [{ arrow, more, boxScrolls, scrolling }, setReading] = useState<Reading>({
+  const read = useRef(new Set<HTMLElement>());
+  const [{ arrow, more, boxScrolls, scrolling, unread }, setReading] = useState<Reading>({
     arrow: null,
     more: false,
     boxScrolls: false,
     scrolling: [],
+    unread: true,
   });
+  useHeldApproval(unread);
 
   const measure = useCallback((): void => {
     const el = box.current!;
@@ -90,11 +109,17 @@ export function CardDetails({ details }: { details: readonly CardDetail[] }): JS
         more: hasMore(quote),
       });
     }
+    const parts = [el, ...quotes.current.values()];
+    for (const part of parts) {
+      const drawn = part === el || !part.querySelector('.card-quote-more');
+      if (drawn && atEnd(part)) read.current.add(part);
+    }
     setReading({
       arrow: cardArrow({ top: el.scrollTop, height: el.clientHeight, more: hasMore(el) }, places),
       more: hasMore(el),
       boxScrolls: scrolls(el),
       scrolling: [...quotes.current].filter(([, quote]) => scrolls(quote)).map(([i]) => i),
+      unread: parts.some((part) => !read.current.has(part)),
     });
   }, []);
 
@@ -142,7 +167,7 @@ export function CardDetails({ details }: { details: readonly CardDetail[] }): JS
                     data-testid={d.kind === 'command' ? 'permission-command' : 'card-quote'}
                     {...region(scrolling.includes(i), labelText(d))}
                   >
-                    <Quoted detail={d} />
+                    <Quoted detail={d} onDrawn={measure} />
                   </div>
                   {arrow?.at === 'quote' && arrow.index === i ? (
                     <Arrow

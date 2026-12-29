@@ -1,12 +1,13 @@
 // spec/14 § Artifacts — The library: every artifact, templates, and their pictures.
 
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
+import { KEEP_THUMB_MS, ThumbDrawer } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -120,6 +121,10 @@ it('keeps a page and its data as a template, and deleting it leaves the artifact
     payload: { x: '1' },
   });
   expect(byLink.statusCode).toBe(403);
+  // Nor by another spelling of its folder, which a disk that ignores case finds all the same.
+  const spelt = `/api/chats/_Templates/artifact/${id}`;
+  expect((await call('POST', `${spelt}/view`)).status).toBe(404);
+  expect((await call('PUT', `${spelt}/storage`, { x: '1' })).status).toBe(404);
 
   const again = await call('POST', '/api/artifact-templates', {
     chatId: 'c2',
@@ -182,3 +187,21 @@ for (const route of ['/thumb', '/live', '/storage']) new Image().src = '${own}' 
   expect((await fetch(at + row!.thumbUrl)).status).toBe(200);
   expect(asked).toEqual([`${own}/thumb`, own]);
 }, 60_000);
+
+it('draws one picture for all who ask at once, and does not try a page again that could not be drawn', async () => {
+  const drawer = new ThumbDrawer();
+  const address = vi.fn(() => {
+    throw new Error('no page');
+  });
+  const out = join(dir, 'x.jpg');
+  const asked = [drawer.draw(address, out), drawer.draw(address, out)];
+  for (const one of [...asked, drawer.draw(address, out)])
+    await expect(one).rejects.toThrow('no page');
+  await expect(drawer.draw(address, out)).rejects.toThrow('no page');
+  expect(address).toHaveBeenCalledTimes(1);
+
+  vi.useFakeTimers({ now: Date.now() + KEEP_THUMB_MS, toFake: ['Date'] });
+  await expect(drawer.draw(address, out)).rejects.toThrow('no page');
+  vi.useRealTimers();
+  expect(address).toHaveBeenCalledTimes(2);
+});

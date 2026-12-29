@@ -1,11 +1,6 @@
 import type { JSX } from 'react';
 import type { SensitiveCard as Card } from '@patch/wire';
-import {
-  answerPermission,
-  sensitiveCardView,
-  type ChatEventEntry,
-  type PermissionAnswer,
-} from '@patch/client';
+import { answerPermission, type ChatEventEntry, type PermissionAnswer } from '@patch/client';
 import { SensitiveCard } from '../../components/SensitiveCard.js';
 import { PermissionOutcome } from './PermissionOutcome.js';
 
@@ -26,10 +21,11 @@ export function SensitivePermission({
       : (answer: PermissionAnswer) => answerPermission({ chatId, requestId }, answer);
   function onKeyDown(e: React.KeyboardEvent): void {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-    const picked = sensitiveCardView(card).answers[Number(e.key) - 1];
-    if (!onAnswer || !picked) return;
+    const answers = e.currentTarget.querySelectorAll<HTMLElement>('.permission-buttons button');
+    const picked = answers[Number(e.key) - 1];
+    if (!picked) return;
     e.preventDefault();
-    onAnswer(picked.answer);
+    picked.click();
   }
   return (
     <div

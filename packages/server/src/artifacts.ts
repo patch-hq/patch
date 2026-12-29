@@ -21,10 +21,11 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
@@ -91,9 +92,10 @@ export interface ArtifactRoutesDeps {
 /** Keeps a quiet stream open through a proxy, and is when a link that has ended since is noticed. */
 const LIVE_BEAT_MS = 25_000;
 
-/** What the artifact pane asks of the page it frames: links open outside,
- * and Back/Forward, find and scroll position travel as messages. */
+/** What the artifact pane asks of the page it frames: links open outside (by the app where the frame
+ * may open nothing, as in the desktop app), and Back/Forward, find and scroll position travel as messages. */
 const ARTIFACT_CHROME = `<script>(function(){
+var open=window.open;window.open=function(u){try{parent.postMessage({type:'patch:open-link',url:new URL(u,location.href).href},'*')}catch(_){}return open.apply(window,arguments)};
 addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented)return;var h=a.getAttribute('href');if(!h||h.charAt(0)==='#'||!/^(https?:|mailto:|tel:)/i.test(a.href))return;e.preventDefault();window.open(a.href,'_blank','noopener')});
 function nav(){parent.postMessage({type:'patch:artifact-nav',canGoBack:navigation.canGoBack,canGoForward:navigation.canGoForward},'*')}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-go')return;if(d.dir==='back')history.back();else if(d.dir==='forward')history.forward()});
@@ -106,8 +108,9 @@ if(window.navigation){nav();navigation.addEventListener('navigatesuccess',nav)}
 
 /** Whether the server holds a page or file under this id. */
 export const artifactPublished = (dir: string, chatId: string, artifactId: string): boolean =>
-  existsSync(join(dir, chatId, `${artifactId}.html`)) ||
-  existsSync(join(dir, chatId, `${artifactId}.meta.json`));
+  ['html', 'meta.json'].some((kind) => existsSync(join(dir, chatId, `${artifactId}.${kind}`))) &&
+  // A disk that ignores case finds the folder by other spellings; what may be done in one goes by its name.
+  basename(realpathSync.native(join(dir, chatId))) === chatId;
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
   const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);

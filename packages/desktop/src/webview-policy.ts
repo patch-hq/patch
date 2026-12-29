@@ -11,6 +11,9 @@ export interface WebviewPreferences {
   preloadURL?: string;
   nodeIntegration?: boolean;
   contextIsolation?: boolean;
+  sandbox?: boolean;
+  webSecurity?: boolean;
+  allowRunningInsecureContent?: boolean;
   /** The session the guest loads in. Electron reads it from here, not from the element's `partition` attribute. */
   partition?: string;
 }
@@ -28,6 +31,10 @@ export function guardWebview(
   delete prefs.preloadURL;
   prefs.nodeIntegration = false;
   prefs.contextIsolation = true;
+  prefs.sandbox = true;
+  prefs.webSecurity = true;
+  prefs.allowRunningInsecureContent = false;
   prefs.partition = partition;
-  return routeWindowOpen(params['src'] ?? '').kind === 'external';
+  // The app sets no preference of its own, so an element that carries some was not made by it.
+  return !params['webpreferences'] && routeWindowOpen(params['src'] ?? '').kind === 'external';
 }

@@ -14,6 +14,8 @@ export interface EditorOptions {
   /** The text the change view compares against; null or absent shows a plain editor. */
   baseline?: string | null;
   readOnly?: boolean;
+  /** For reading a change to its end: the lines with no change near them are folded away, and the rest wrap. */
+  onlyChanges?: boolean;
   /** Let the on-screen keyboard correct words; CodeMirror turns it off otherwise. */
   autocorrect?: boolean;
   /** Put the cursor on this 1-based line and scroll it into view. */
@@ -59,7 +61,7 @@ export function createEditor(parent: HTMLElement, o: EditorOptions): Editor {
   const changes = new Compartment();
   const readOnly = o.readOnly === true;
   const baselineExtension = (text: string | null | undefined): Extension =>
-    text == null ? [] : changeView(text, readOnly);
+    text == null ? [] : changeView(text, readOnly, o.onlyChanges === true);
   let chunks = 0;
   const reportChunks = (state: EditorState): void => {
     const count = chunkCount(state);
@@ -85,7 +87,7 @@ export function createEditor(parent: HTMLElement, o: EditorOptions): Editor {
       reportChunks(update.state);
     }),
   ];
-  if (language.wrap) extensions.push(EditorView.lineWrapping);
+  if (language.wrap || o.onlyChanges) extensions.push(EditorView.lineWrapping);
   if (o.autocorrect) extensions.push(EditorView.contentAttributes.of({ autocorrect: 'on' }));
   if (readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false));
 

@@ -5,7 +5,9 @@ import {
   closeSync,
   fstatSync,
   ftruncateSync,
+  lstatSync,
   openSync,
+  readlinkSync,
   readSync,
   realpathSync,
   writeSync,
@@ -77,7 +79,16 @@ function realPathOf(path: string): string | undefined {
   }
 }
 
-/** Where `absPath` really is, as far as it exists. */
+/** Where the link at `path` leads, or undefined when it is not one. */
+function linkedFrom(path: string): string | undefined {
+  try {
+    return resolve(realpathSync.native(dirname(path)), readlinkSync(path));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where `absPath` really is, as far as it exists. A link to nothing leads where it says. */
 function realPlaceOf(absPath: string): string {
   let above = absPath;
   let rest = '';
@@ -85,9 +96,12 @@ function realPlaceOf(absPath: string): string {
     try {
       return join(realpathSync.native(above), rest);
     } catch (err) {
-      if (above === dirname(above)) throw err;
-      rest = join(basename(above), rest);
-      above = dirname(above);
+      const linked = absent(err) ? linkedFrom(above) : undefined;
+      if (linked === undefined) {
+        if (above === dirname(above)) throw err;
+        rest = join(basename(above), rest);
+      }
+      above = linked ?? dirname(above);
     }
   }
 }
@@ -172,7 +186,10 @@ export function pinFile(
 }
 
 /** `file`, or an error when it is not the chat's own: for what no single yes from a person would cover. */
-export function ownFile<F extends PinnedFile>(roots: ChatFileRoots, file: F): F {
+export function ownFile<F extends Pick<PinnedFile, 'own' | 'absPath'>>(
+  roots: ChatFileRoots,
+  file: F,
+): F {
   if (!file.own) throw outside(roots, file.absPath);
   return file;
 }
@@ -192,6 +209,14 @@ export function writePlaced(realPath: string, text: string): void {
   } finally {
     closeSync(fd);
   }
+}
+
+/** What is at a place `placeOf` judged, or a refusal when a link has been put on the way there since. */
+export function statPlaced({ absPath, realPath }: Pick<PinnedFile, 'absPath' | 'realPath'>): Stats {
+  const now = realPathOf(realPath);
+  if (now === undefined) throw new ArtifactNotFoundError(absPath);
+  if (now !== realPath) throw changed(realPath);
+  return lstatSync(realPath);
 }
 
 /** The first `max` bytes of a pinned file, or a refusal when another file has taken its place. */

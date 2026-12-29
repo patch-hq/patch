@@ -90,6 +90,49 @@ describe('an ordinary approval’s card (phone)', () => {
   });
 
   it.each([
+    [
+      'an ordinary',
+      { tool: 'mcp__x__y', toolArgs: { text: 'x' } },
+      'permission-option-approve',
+      'permission-option-deny',
+    ],
+    [
+      'a sensitive',
+      {
+        permissionSensitive: {
+          actionId: 'job.create',
+          area: 'jobs',
+          title: 'Create a job',
+          details: [{ label: 'Job', value: 'Sweep', kind: 'text' }],
+          canAlways: false,
+        } as const,
+      },
+      'sensitive-approve',
+      'sensitive-deny',
+    ],
+  ])(
+    '%s request whose values scroll can be approved once their end has been on screen',
+    (_name, over, approve, deny) => {
+      const root = show(over);
+      const box = () => findHost(root, byTestId('card-details')).props;
+      const press = (id: string) => findHost(root, byTestId(id)).props['onPress'];
+      const scrollTo = (y: number) =>
+        actSync(() => box()['onScroll']({ nativeEvent: { contentOffset: { y } } }));
+      actSync(() => {
+        box()['onLayout']({ nativeEvent: { layout: { height: 200 } } });
+        box()['onContentSizeChange'](300, 900);
+      });
+      expect(press(approve)).toBeUndefined();
+      expect(press(deny)).toBeDefined();
+      scrollTo(600);
+      expect(press(approve)).toBeUndefined();
+      scrollTo(700);
+      scrollTo(0);
+      expect(press(approve)).toBeDefined();
+    },
+  );
+
+  it.each([
     [900, 420],
     [500, 220],
     [300, 96],

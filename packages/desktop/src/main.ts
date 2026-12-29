@@ -54,6 +54,7 @@ import {
   webContents,
 } from 'electron';
 import * as inspector from 'node:inspector';
+import { userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -144,7 +145,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
-import { refusal, TEST_ENV } from './shipped-app';
+import { refusal, settleEnv } from './shipped-app';
 import { ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog, readUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
@@ -158,7 +159,7 @@ import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
 import { APP_URL } from './web-bundle/app-scheme';
 import { createIpcRegistry } from './ipc-registry';
 import { settleSignIn } from './web-bundle/origin-carry-electron';
-import { deviceKeyFile, readDeviceKey } from './device-key';
+import { deviceKeyFile, pageStorageFile, readDeviceKey } from './device-key';
 import { osKeyStore } from './key-store';
 import { servePageSignIn } from './page-sign-in';
 import { WebBundleSync } from './web-bundle/sync';
@@ -167,7 +168,7 @@ const machineName = (): string => loadFirstRun().machineName();
 
 /** The app as it ships: not a run from source, nor the copy with the inspector fuse on that tests drive. */
 const SHIPPED = app.isPackaged && inspector.url() === undefined;
-if (SHIPPED) for (const name of TEST_ENV) delete process.env[name];
+if (SHIPPED) settleEnv(process.env, process.platform, userInfo().shell);
 
 // NO server address is built into the app (spec/05 § Desktop first run). A
 // shipped app learns which server it uses from the first run and remembers it;
@@ -2251,7 +2252,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       candidates: [origin],
       portFile: join(userData, 'web-bundle', 'port.json'),
       keyFile,
-      heldFile: join(userData, 'page-storage.held'),
+      heldFile: pageStorageFile(userData),
       keyStore,
       log: (m) => console.log(`[patch] ${m}`),
     });
@@ -2471,6 +2472,7 @@ export function bootstrap(): void {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         buildAppMenuTemplate(app.getName(), {
+          devTools: !SHIPPED,
           openExternal: (url) => void shell.openExternal(url),
           switchServer: () => void switchServer(),
           reportProblem: () => {

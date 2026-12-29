@@ -3,7 +3,7 @@
 
 import type { JSX } from 'react';
 import type { SensitiveCard as Card } from '@patch/wire';
-import { sensitiveCardView, type PermissionAnswer } from '@patch/client';
+import { CardTexts, sensitiveCardView, useAllShown, type PermissionAnswer } from '@patch/client';
 import { CardDetails } from './CardDetails.js';
 
 export function SensitiveCard({
@@ -18,12 +18,17 @@ export function SensitiveCard({
   onAnswer?: ((answer: PermissionAnswer) => void) | undefined;
 }): JSX.Element {
   const { title, details, answers } = sensitiveCardView(card);
+  const { allShown, onText } = useAllShown();
   return (
     <div className="sensitive-card" data-testid="sensitive-card">
       <p className="sensitive-title" data-testid="sensitive-title">
         {title}
       </p>
-      {details.length > 0 ? <CardDetails details={details} /> : null}
+      {details.length > 0 ? (
+        <CardTexts value={onText}>
+          <CardDetails details={details} />
+        </CardTexts>
+      ) : null}
       {onAnswer ? (
         <div className="permission-buttons">
           {answers.map(({ answer, label }, i) => (
@@ -31,6 +36,7 @@ export function SensitiveCard({
               key={answer}
               type="button"
               data-testid={`sensitive-${answer}`}
+              disabled={!allShown && answer !== 'deny'}
               onClick={() => onAnswer(answer)}
             >
               {label}

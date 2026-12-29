@@ -18,16 +18,23 @@ vi.mock('node:dns/promises', () => ({
 }));
 
 /** What the network answers, in place of a connection. */
-const requests = vi.fn<(url: string, options: RequestOptions, body: Buffer) => Promise<Response>>();
+const requests =
+  vi.fn<(url: string, options: RequestOptions, body: Buffer) => Promise<Response | Readable>>();
 vi.mock('node:https', async (original) => ({
   ...(await original<typeof import('node:https')>()),
   request: (url: URL, options: RequestOptions) => {
     const req = new EventEmitter();
     const end = async (body: Buffer) => {
       const answer = await requests(String(url), options, body);
-      const res = Readable.from([Buffer.from(await answer.arrayBuffer())]);
-      const rawHeaders = [...answer.headers].flat();
-      req.emit('response', Object.assign(res, { statusCode: answer.status, rawHeaders }));
+      const [res, statusCode, rawHeaders] =
+        answer instanceof Response
+          ? [
+              Readable.from([Buffer.from(await answer.arrayBuffer())]),
+              answer.status,
+              [...answer.headers].flat(),
+            ]
+          : [answer, 200, []];
+      req.emit('response', Object.assign(res, { statusCode, rawHeaders }));
     };
     return Object.assign(req, { end });
   },
@@ -116,6 +123,38 @@ describe('publicFetch', () => {
       publicFetch('https://mcp.example.com/token', { method: 'POST', body: 'code' }),
     ).rejects.toThrow(/POST with a redirect/);
     expect(requests).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an answer without end', () => {
+  const MB = 1024 * 1024;
+
+  it('is dropped once it is past the limit', async () => {
+    let sent = 0;
+    const endless = new Readable({
+      read() {
+        sent += MB;
+        this.push(Buffer.alloc(MB));
+      },
+    });
+    requests.mockResolvedValue(endless);
+    await expect(publicFetch('https://mcp.example.com/a', {}, 3 * MB)).rejects.toThrow(
+      'larger than 3 MB',
+    );
+    expect(endless.destroyed).toBe(true);
+    expect(sent).toBeLessThan(8 * MB);
+  });
+
+  it('is not waited for: the request carries a time limit beside the caller’s own', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const own = new AbortController();
+    requests.mockResolvedValue(new Response('ok'));
+    await publicFetch('https://mcp.example.com/a', { signal: own.signal });
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    const { signal } = requests.mock.calls[0]![1];
+    expect(signal!.aborted).toBe(false);
+    own.abort();
+    expect(signal!.aborted).toBe(true);
   });
 });
 

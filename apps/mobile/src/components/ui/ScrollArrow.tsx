@@ -10,18 +10,33 @@ import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { CARD_ARROW_SIZE } from '@patch/client';
 import { radii, space, useTheme } from '../../lib/theme';
 
-/** Follows the ScrollView given `props`: what part of it shows, whether it scrolls, and whether there is more below. */
-export function useScrollArea() {
+interface Area {
+  content: number;
+  height: number;
+  top: number;
+}
+const below = ({ content, height, top }: Area): boolean => height > 0 && content - height - top > 1;
+
+/**
+ * Follows the ScrollView given `props`: what part of it shows, whether it scrolls, and whether there is more below.
+ * `atEnd` is called whenever it is found at its end.
+ */
+export function useScrollArea(atEnd: () => void) {
   const view = React.useRef<ScrollViewInstance>(null);
-  const [content, setContent] = React.useState(0);
-  const [height, setHeight] = React.useState(0);
-  const [top, setTop] = React.useState(0);
+  const at = React.useRef<Area>({ content: 0, height: 0, top: 0 });
+  const [area, setArea] = React.useState(at.current);
+  const { content, height, top } = area;
+  const moved = (change: Partial<Area>): void => {
+    at.current = { ...at.current, ...change };
+    setArea(at.current);
+    if (at.current.content > 0 && at.current.height > 0 && !below(at.current)) atEnd();
+  };
   const to = (y: number): void => view.current?.scrollTo({ y, animated: true });
   return {
     top,
     height,
     scrolls: height > 0 && content - height > 1,
-    more: height > 0 && content - height - top > 1,
+    more: below(area),
     to,
     down: () => to(top + height * 0.8),
     props: {
@@ -29,10 +44,10 @@ export function useScrollArea() {
       nestedScrollEnabled: true,
       persistentScrollbar: true,
       scrollEventThrottle: 32,
-      onContentSizeChange: (_: number, h: number) => setContent(h),
-      onLayout: (e: LayoutChangeEvent) => setHeight(e.nativeEvent.layout.height),
+      onContentSizeChange: (_: number, h: number) => moved({ content: h }),
+      onLayout: (e: LayoutChangeEvent) => moved({ height: e.nativeEvent.layout.height }),
       onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) =>
-        setTop(e.nativeEvent.contentOffset.y),
+        moved({ top: e.nativeEvent.contentOffset.y }),
     },
   };
 }

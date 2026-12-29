@@ -2,8 +2,6 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { RELEASE_MANIFEST, RELEASE_SIGNATURE } from '@patch/auth';
-import { processLoopLag } from '@patch/wire/loop-lag';
-import type { HealthzResponse } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
@@ -54,18 +52,6 @@ export function buildDownloadsArea(
 
   const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
   updateControl.setAutoUpdate(() => settings.current().autoUpdateHosts);
-
-  app.get(
-    '/api/healthz',
-    // At probe frequency the per-request log line would overwhelm structured-log search.
-    { logLevel: 'warn' },
-    async (): Promise<HealthzResponse> => ({
-      ok: true,
-      version: VERSION,
-      gitSha: GIT_SHA,
-      loopLag: processLoopLag.summary(),
-    }),
-  );
 
   // The phone cannot be paired until the app is installed. The versioned
   // filename (patch-<sha>.apk) makes each build a new URL and download name, or

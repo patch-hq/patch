@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openAs } from '../key-store.js';
 import { testKeyStore } from '../test-key-store.js';
 import { savedFile, type SavedConnection } from './connection.js';
 import { provesRequest } from '@patch/auth';
@@ -54,6 +55,39 @@ test('the first launch leaves neither file with a credential an agent can read',
   assert.deepEqual(remembered(dir, keyStore), REMOTE);
   for (const file of [main(), local()]) assert.ok(!readFileSync(file, 'utf8').includes('old.old'));
   assert.deepEqual(savedFile(local(), keyStore).read(), LOCAL);
+});
+
+for (const [what, sealed] of [
+  [
+    'only the credential',
+    (s: SavedConnection) => ({ connection: s.connection, sealed: keyStore.seal(s.credential!) }),
+  ],
+  ['the whole record', (s: SavedConnection) => ({ sealed: keyStore.seal(JSON.stringify(s)) })],
+] as const) {
+  test(`an app that sealed ${what} keeps its server, sign-in and key, and takes that form only once`, () => {
+    const seed = newSeed();
+    const held = join(dir, 'page-storage.held');
+    writeFileSync(deviceKeyFile(dir), keyStore.seal(seed));
+    writeFileSync(main(), JSON.stringify(sealed(REMOTE)));
+    writeFileSync(local(), JSON.stringify(sealed(LOCAL)));
+    writeFileSync(held, keyStore.seal('{"a":"b"}'));
+    assert.deepEqual(remembered(dir, keyStore), REMOTE);
+    assert.deepEqual(savedFile(local(), keyStore).read(), LOCAL);
+    assert.equal(openAs(keyStore, 'page-storage', readFileSync(held, 'utf8'), held), '{"a":"b"}');
+    const key = deviceKeyFile(dir);
+    assert.equal(openAs(keyStore, 'device-key', readFileSync(key, 'utf8'), key), seed);
+
+    // An old copy put back, naming another server.
+    const copy = { ...sealed(REMOTE), connection: { mode: 'remote', server: 'https://x.example' } };
+    writeFileSync(main(), JSON.stringify(copy));
+    assert.throws(() => remembered(dir, keyStore), /Delete it to set Patch up again/);
+  });
+}
+
+test('without a device key, a credential sealed by itself is not sent to the server named beside it', () => {
+  const sealed = keyStore.seal('old.old.old');
+  writeFileSync(main(), JSON.stringify({ connection: REMOTE.connection, sealed }));
+  assert.throws(() => remembered(dir, keyStore), /does not describe a connection/);
 });
 
 test('the app’s own calls carry its device key’s proof, once it has a key', () => {

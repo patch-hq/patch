@@ -13,10 +13,29 @@ test('strips preloads and Node, and forces the shared session', () => {
     preloadURL: 'file:///evil.js',
     nodeIntegration: true,
     contextIsolation: false,
+    sandbox: false,
+    webSecurity: false,
+    allowRunningInsecureContent: true,
   };
   const params: WebviewParams = { src: 'https://example.com/', partition: 'persist:other' };
   assert.equal(guardWebview(prefs, params, PARTITION), true);
-  assert.deepEqual(prefs, { nodeIntegration: false, contextIsolation: true, partition: PARTITION });
+  assert.deepEqual(prefs, {
+    nodeIntegration: false,
+    contextIsolation: true,
+    sandbox: true,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    partition: PARTITION,
+  });
+});
+
+test('an element that asks for preferences of its own does not attach', () => {
+  const src = 'https://example.com/';
+  assert.equal(
+    guardWebview({}, { src, webpreferences: 'enableBlinkFeatures=X' }, PARTITION),
+    false,
+  );
+  assert.equal(guardWebview({}, { src, webpreferences: '' }, PARTITION), true);
 });
 
 test('only http(s) may attach', () => {

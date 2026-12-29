@@ -14,7 +14,7 @@ import {
 } from '@patch/client';
 import { sendMessage } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { isSweepablePermission } from './timeline/timelineShared.js';
+import { isSweepablePermission, type ApprovalSweep } from './timeline/timelineShared.js';
 
 /**
  * What the user does to the open chat's pending things: answer permission and
@@ -86,18 +86,28 @@ export function useChatActions(
     [ws, chatId, pushError, resolvePermission],
   );
 
-  // A one-off sweep of what is outstanding now. Question cards and sensitive
-  // actions are skipped: no blanket approval can honestly answer them.
+  const [read, setRead] = useState<ReadonlySet<string>>(new Set());
+  const readRef = useRef(read);
+  readRef.current = read;
+  const onRead = useCallback(
+    (requestId: string) =>
+      setRead((held) => (held.has(requestId) ? held : new Set(held).add(requestId))),
+    [],
+  );
+
+  // A one-off sweep of what is outstanding now. Question cards, sensitive actions and
+  // what nobody has read to its end are skipped: no blanket approval can honestly
+  // answer them.
   const handleApproveAllPending = useCallback((): void => {
     timelineRef.current
-      .filter(isSweepablePermission)
+      .filter((e) => isSweepablePermission(e, readRef.current))
       .forEach((e) => handlePermission(e.requestId as string, true));
   }, [handlePermission]);
 
   // Approve-all only earns its place with more than one request to sweep.
-  const pendingApprovalCount = useMemo(
-    () => timeline.reduce((n, e) => (isSweepablePermission(e) ? n + 1 : n), 0),
-    [timeline],
+  const approvalSweep = useMemo<ApprovalSweep>(
+    () => ({ count: timeline.filter((e) => isSweepablePermission(e, read)).length, onRead }),
+    [timeline, read, onRead],
   );
 
   const handleQuestionAnswer = useCallback(
@@ -183,7 +193,7 @@ export function useChatActions(
   return {
     handlePermission,
     handleApproveAllPending,
-    pendingApprovalCount,
+    approvalSweep,
     handleQuestionAnswer,
     handleQuestionCancel,
     handleQuestionActivity,

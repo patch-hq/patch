@@ -19,6 +19,8 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkRehype from 'remark-rehype';
 import rehypeStringify from 'rehype-stringify';
+import { MAX_VIEW_FILE_BYTES } from './artifacts.js';
+import type { SizeLimit } from './chatFiles.js';
 
 /** Same ceiling as an `.html` page: the preview is published as one. */
 export const MAX_PREVIEW_HTML_BYTES = 2 * 1024 * 1024;
@@ -69,6 +71,12 @@ function head(content: Buffer): { text: string; truncated: boolean } {
     truncated: content.length > PREVIEW_TEXT_BYTES,
   };
 }
+
+/** How big a file may be and still have a preview: a document is read whole, a text only at its start. */
+export const previewLimit = (ext: string): SizeLimit => ({
+  label: 'file',
+  max: ext === '.docx' ? MAX_VIEW_FILE_BYTES : Infinity,
+});
 
 /** How much of a file its preview needs: a document whole, a text one byte past what is shown. */
 export const previewBytes = (ext: string): number =>

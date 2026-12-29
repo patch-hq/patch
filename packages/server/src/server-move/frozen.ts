@@ -6,10 +6,10 @@
 import type { SealedStore } from '../sealed-store.js';
 import type { FastifyInstance } from 'fastify';
 import { registerCallerAuthority } from '../caller/authority.js';
+import { registerHealthz } from '../healthz.js';
 import { createServer } from '../http/create-server.js';
 import { Registry } from '../registry.js';
-import { GIT_SHA, VERSION } from '../version.js';
-import { processLoopLag } from '@patch/wire/loop-lag';
+import { LOCAL_ADMIN_TOKEN } from '../server-secrets.js';
 import { registerMoveRoutes } from './routes.js';
 import type { MoveService } from './service.js';
 
@@ -30,12 +30,7 @@ export async function buildFrozen(opts: {
   });
   const registry = Registry.load(opts.dataDir, opts.secrets).freeze();
   registerCallerAuthority(app, registry);
-  app.get('/api/healthz', { logLevel: 'warn' }, async () => ({
-    ok: true as const,
-    version: VERSION,
-    gitSha: GIT_SHA,
-    loopLag: processLoopLag.summary(),
-  }));
+  registerHealthz(app, () => opts.secrets.get(LOCAL_ADMIN_TOKEN));
   registerMoveRoutes(app, { registry, moves: opts.moves });
   return app;
 }
