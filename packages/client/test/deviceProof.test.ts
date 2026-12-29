@@ -13,7 +13,7 @@ import { harness, type Harness } from './connection/support.js';
 const fetchMock = vi.fn();
 let h: Harness;
 beforeEach(() => {
-  usePresenceStore.setState({ serverProtocol: null, connection: 'disconnected' });
+  usePresenceStore.setState({ serverProtocol: null, connection: 'connecting' });
   fetchMock.mockReset().mockImplementation(async () => new Response('{}'));
   vi.stubGlobal('fetch', fetchMock);
   h = harness();
