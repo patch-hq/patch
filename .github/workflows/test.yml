@@ -259,8 +259,13 @@ jobs:
           set -o pipefail
           gate 2>&1 | tee "$RUNNER_TEMP/gate.log" && exit 0
           [ "$GITHUB_EVENT_NAME" = push ] || exit 1
-          files=$(node scripts/failed-test-files.mjs "$PATCH_UNIT_REPORT" "$RUNNER_TEMP/gate.log")
-          [ -z "$files" ] || args+=(--unit-files="$files")
+          if [ -n "${PATCH_BROWSER_SHARD-}" ]; then
+            files=$(node scripts/failed-test-files.mjs --browser "$RUNNER_TEMP/gate.log")
+            [ -z "$files" ] || args+=(--browser-files="$files")
+          else
+            files=$(node scripts/failed-test-files.mjs "$PATCH_UNIT_REPORT" "$RUNNER_TEMP/gate.log")
+            [ -z "$files" ] || args+=(--unit-files="$files")
+          fi
           echo "::warning::${{ matrix.slice.name }} failed; running ${files:-all of it} again to tell an unreliable test from a real failure"
           gate
           echo unreliable=true >> "$GITHUB_OUTPUT"

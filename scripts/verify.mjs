@@ -84,8 +84,20 @@ const BROWSER_SHARE =
   BROWSER_SHARD === undefined
     ? (CHANGED_SPECS ?? [])
     : browserShare(ALL_SPECS, ...BROWSER_SHARD.split('/').map(Number));
+// --browser-files=a.spec.ts runs only those of the shard, and the load targets if they are its
+// own: a slice's second attempt, as --unit-files below.
+const RERUN_SPECS = listArg('browser-files');
+if (
+  RERUN_SPECS !== null &&
+  (BROWSER_SHARD === undefined ||
+    RERUN_SPECS.length === 0 ||
+    !RERUN_SPECS.every((spec) => BROWSER_SHARE.includes(spec)))
+) {
+  console.error('verify: --browser-files needs PATCH_BROWSER_SHARD and specs of that shard');
+  process.exit(1);
+}
 const BROWSER_FILES = [
-  ...BROWSER_SHARE.map((spec) => `/e2e/${spec}$`),
+  ...(RERUN_SPECS ?? BROWSER_SHARE).map((spec) => `/e2e/${spec}$`),
   ...(CHANGED_SPECS && CHANGED_SPECS.length <= 10 ? ['--repeat-each=3'] : []),
 ];
 
