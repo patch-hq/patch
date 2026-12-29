@@ -236,6 +236,22 @@ describe('a route that names a chat', () => {
     },
   );
 
+  it('a subagent reads the chat it works for unasked, and asks to do anything to it', async () => {
+    const t = await setup('deny');
+    const helper = await t.daemon.spawner.spawn({
+      folder: t.folder,
+      subagent: { parentChatId: t.me, label: 'helper' },
+    });
+    for (const [method, url, body, needs] of NAMING_A_CHAT) {
+      // Its tool for ringing is off, which refuses it before anything is asked.
+      if (TOOLS_OF_A_CHAT.has(url)) continue;
+      const before = t.asked().length;
+      const asked = naming(t.me, url, body);
+      await t.call(chatAuth(helper), method, asked.url, asked.body);
+      expect(t.asked().slice(before), url).toEqual(needs === 'chat.read' ? [] : [[needs]]);
+    }
+  });
+
   it('continuing a related chat is put to the server, which allows it unless outside content is behind it', async () => {
     const t = await setup();
     await t.call(chatAuth(t.me), 'POST', `/chats/${t.child}/continue-turn`);

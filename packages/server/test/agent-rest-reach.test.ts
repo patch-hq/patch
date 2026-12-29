@@ -408,6 +408,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['/api/threads/manager/send-to', { message: 'go' }],
         ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
         [`/api/chats/${AGENT}/attachment`, {}],
+        [`/api/chats/${AGENT}/attachments/detach`, { ids: ['f1'] }],
         [`/api/chats/${AGENT}/goal`, { goals: null }],
         [`/api/chats/${AGENT}/todos`, { todos: [] }],
         [`/api/chats/${AGENT}/reminder`, { reminder: 'go' }],
@@ -417,6 +418,9 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         expect(res.status, `${mode} ${path}`).toBe(403);
         expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
       }
+      const file = `/api/chats/${AGENT}/attachment/f1`;
+      const taken = await rig.bridge(HOST, 'DELETE', file, undefined, 'helper');
+      expect(taken.body, mode).toMatchObject({ error: 'never_for_agents' });
     }
   });
 

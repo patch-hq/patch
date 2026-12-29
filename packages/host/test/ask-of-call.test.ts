@@ -13,6 +13,7 @@ function setup(open: boolean) {
     ['me', { chatId: 'me' }],
     ['child', { chatId: 'child', spawnedByChatId: 'me' }],
     ['stranger', { chatId: 'stranger' }],
+    ['helper', { chatId: 'helper', subagent: { parentChatId: 'me' } }],
   ]);
   const here = { endCall: vi.fn(async () => open), interruptOpenCall: vi.fn(() => open) };
   const viaServer = vi.fn(async (_req: object, _asking: object) => 'no_call');
@@ -53,6 +54,14 @@ describe('what an agent asks of a call', () => {
       expect(t.here.interruptOpenCall).not.toHaveBeenCalled();
     },
   );
+
+  it('goes to the server for a subagent and the chat it works for, and is done here the other way', async () => {
+    const t = setup(true);
+    for (const action of [SAY, END]) await t.ask('helper', 'me', action, {});
+    expect(t.viaServer).toHaveBeenCalledTimes(2);
+    expect(await t.ask('me', 'helper', END, {})).toBe('ended');
+    expect(t.viaServer).toHaveBeenCalledTimes(2);
+  });
 
   it.each(['me', 'child'])('is done here for %s when this host runs the call', async (chat) => {
     const t = setup(true);

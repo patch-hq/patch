@@ -372,6 +372,48 @@ describe('every route, asked for by an agent', () => {
     expect(await ids()).toEqual([AGENT, OTHER, 'chat-child']);
   });
 
+  it('a subagent does these to the chat it works for unasked, all of them reads, and nothing else', async () => {
+    await setMode('ask');
+    for (const chat of [{ chatId: 'parent' }, { chatId: 'helper', subagentOf: 'parent' }]) {
+      const spawned = { type: 'chat.spawned', hostId: 'host-a', folder: '/work', ...chat };
+      await rig.hostLink.emit(spawned as WireEvent, 'host-a');
+    }
+    const free: string[] = [];
+    for (const [key] of asked) {
+      const [method, route] = key.split(' ') as [string, string];
+      if (!/^\/api\/chats\/:/.test(route)) continue;
+      const path = route.replace(/:\w+/, 'parent').replace(/:\w+/g, 'thing-1');
+      const body = method === 'GET' ? undefined : {};
+      const before = rig.hostLink.sent.length;
+      const answered = rig
+        .bridge('host-a', method, path, body, 'helper')
+        .then(({ body }) => body as { error?: string; approvalId?: string } | null);
+      // What is let through may wait on the parent's computer, which never answers here.
+      const passedOn = vi.waitFor(() => {
+        expect(rig.hostLink.sent.slice(before)).toContainEqual(
+          expect.objectContaining({ event: expect.objectContaining({ chatId: 'parent' }) }),
+        );
+        return null;
+      }, 2_500);
+      const answer = await Promise.any([answered, passedOn]);
+      if (answer?.approvalId !== undefined) await cancel(answer.approvalId);
+      else if (answer?.error !== 'never_for_agents') free.push(key);
+    }
+    expect(free.sort()).toEqual([
+      'GET /api/chats/:chatId/artifact/:artifactId/share',
+      'GET /api/chats/:chatId/context',
+      'GET /api/chats/:chatId/context/blob/:sha',
+      'GET /api/chats/:chatId/jobs',
+      'GET /api/chats/:id',
+      'GET /api/chats/:id/artifacts',
+      'GET /api/chats/:id/artifacts/:artifactId',
+      'GET /api/chats/:id/background-task-stats',
+      'GET /api/chats/:id/history',
+      'GET /api/chats/:id/watch/:taskId/output',
+      'POST /api/chats/:id/goal-draft',
+    ]);
+  }, 60_000);
+
   it('an agent that may read the settings is not handed the secrets in them', async () => {
     const patch = (payload: object) =>
       rig.app.inject({ method: 'PATCH', url: '/api/settings', headers: web, payload });

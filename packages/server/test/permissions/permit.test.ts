@@ -119,6 +119,22 @@ describe('who may ask, and what is asked about', () => {
     }
   });
 
+  it('a subagent only reads the chat it works for unasked, whatever else an action does to it', async () => {
+    const FIELDS = {
+      ...{ change: 'x', text: 'x', what: 'recent', until: 'x', template: 'x', saved: 'x' },
+      ...{ chat: 'me', fromChat: 'helper', toChat: 'me' },
+    };
+    for (const action of ACTION_IDS) {
+      const fields = (ACTIONS[action].subject as z.AnyZodObject).shape;
+      if (!('chat' in fields) && !('toChat' in fields)) continue;
+      const subject = Object.fromEntries(Object.entries(FIELDS).filter(([name]) => name in fields));
+      const asked = send('me', 'x', { ...as('helper'), uses: [use(action, subject)] });
+      expect(why(await rig().permissions.permit(asked)), action).toBe(
+        action === 'chat.read' ? 'ok' : 'approval_required',
+      );
+    }
+  });
+
   it('takes a chat it has no record of for nobody’s own', async () => {
     const { permissions, state } = rig();
     expect(why(await permissions.permit(send('nobody')))).toBe('approval_required');

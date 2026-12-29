@@ -11,6 +11,7 @@ import {
   inLineage,
   lastsOf,
   lineageOf,
+  mayUnasked,
   mintsOf,
   SENSITIVE_ACTIONS_PROTOCOL,
   SENSITIVE_DENIAL_PROMPTS,
@@ -148,7 +149,7 @@ export class Permissions {
             request.lineage !== 'not-enough' &&
             (!restricted || this.whileRestricted(u, request)) &&
             targets.length > 0 &&
-            targets.every((row) => row && inLineage(lineageOf(source), lineageOf(row))),
+            targets.every((row) => row && mayUnasked(lineageOf(source), lineageOf(row), u.action)),
         };
       }),
     );

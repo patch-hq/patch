@@ -167,11 +167,11 @@ export const ROUTES = {
   'GET /api/chats/:chatId/attachment/:id': 'public',
   'DELETE /api/chats/:chatId/attachment/:id': agent(
     ['account'],
-    changeChat('Take a file off its next message'),
+    parentsOnly(changeChat('Take a file off its next message')),
   ),
   'POST /api/chats/:chatId/attachments/detach': agent(
     ['account'],
-    changeChat('Take files off its next message'),
+    parentsOnly(changeChat('Take files off its next message')),
   ),
   'POST /api/new-chat-drafts/:draftId/attachment': ['account'],
   'GET /api/new-chat-drafts/:draftId/attachment/:id': 'public',
