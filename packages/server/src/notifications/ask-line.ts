@@ -2,6 +2,7 @@
 // chat. An ask's key names it for as long as it stays open, so a push can tell a new ask from one already told.
 
 import {
+  labelText,
   requestView,
   stripMarkdown,
   type ChatSummary,
@@ -58,7 +59,7 @@ function requestLine(request: PermissionRequest['request']): { line: string; who
     ...(about === undefined ? [] : [about]),
     ...details
       .filter((d) => d.kind !== 'diff')
-      .map((d) => (d.kind === 'command' ? d.value : `${d.label}: ${d.value}`).trimEnd()),
+      .map((d) => (d.kind === 'command' ? d.value : `${labelText(d)}: ${d.value}`).trimEnd()),
   ];
   const text = parts.join(` ${BETWEEN} `);
   let line = [...text].slice(0, MAX_REQUEST_CHARS).join('');

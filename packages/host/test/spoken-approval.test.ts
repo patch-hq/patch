@@ -94,7 +94,7 @@ describe('approvalInWords', () => {
   test('a question names every argument, says a character is hidden, and says when there is more', () => {
     const question = (args: unknown) => approvalInWords(ev(args)).question;
     expect(question({ command: 'ls \u202e.', timeout: 5 })).toBe(
-      'Your agent wants to use Bash. ls hidden character .. timeout: 5. Yes or no?',
+      'Your agent wants to use Bash. ls hidden character .. argument timeout: 5. Yes or no?',
     );
     const more = /There is more on the chat's card\. Yes or no\?$/;
     expect(question({ command: 'ls', timeout: 5 })).not.toMatch(more);
@@ -102,8 +102,9 @@ describe('approvalInWords', () => {
     const long = Object.fromEntries(['a', 'b', 'c', 'd'].map((k) => [k, k.repeat(150)]));
     expect(question(long)).toMatch(more);
     expect(question(long).length).toBeLessThan(550);
-    const edit = { changes: [{ path: '/a', diff: '-x\n+y' }] };
-    expect(question(edit)).toMatch(/File: \/a\. There is more/);
+    const edit = ev({ changes: [{ path: '/a', diff: '-x\n+y' }] });
+    edit.request.fileChanges = true;
+    expect(approvalInWords(edit).question).toMatch(/File: \/a\. There is more/);
   });
 
   test('says when there is more than it read out', () => {

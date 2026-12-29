@@ -132,7 +132,9 @@ function spokenQuestion(request: ChatPermissionRequestEvent['request']): string 
   const texts = details.filter((d) => d.kind !== 'diff');
   const parts = [
     ...(about === undefined ? [] : [about]),
-    ...texts.map((d) => (d.kind === 'command' ? d.value : `${d.label}: ${d.value}`)),
+    ...texts.map((d) =>
+      d.kind === 'command' ? d.value : `${d.given ? 'argument ' : ''}${d.label}: ${d.value}`,
+    ),
   ].map((p) => p.replace(MARKED, ' hidden character ').replace(/\s+/g, ' ').trim());
   let room = MAX_QUESTION_CHARS;
   const said = parts.map((part) => {

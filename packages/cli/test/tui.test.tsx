@@ -8,6 +8,7 @@ import { StatusStrip } from '../src/tui/StatusStrip.js';
 import { ChatBrowser } from '../src/tui/ChatBrowser.js';
 import { Picker } from '../src/tui/Picker.js';
 import { ChatView, _resetChatHistory } from '../src/tui/ChatView.js';
+import { requestLines } from '../src/tui/RequestPrompt.js';
 
 test('StatusStrip: connected state', () => {
   const { lastFrame } = render(
@@ -369,7 +370,7 @@ test('ChatView: a long request is approved only once all of it has been shown', 
     assert.equal(sent.length, 0);
   }
   seen += frame();
-  for (const text of [...words, 'dryRun: false', 'Tool says:', 'Runs a plan'])
+  for (const text of [...words, '"dryRun": false', 'Tool says:', 'Runs a plan'])
     assert.ok(seen.includes(text), text);
   await type(stdin, ['a']);
   assert.equal(sent.length, 1);
@@ -385,6 +386,17 @@ test('ChatView: a request says whose words are whose, and marks a hidden charact
   });
   assert.match(frame(), /ls ‹U\+001B›\[2K‹U\+202E›/);
   assert.match(frame(), /Agent says:\n +Only lists files/);
+});
+
+test('ChatView: neither an argument’s name nor its value passes for one of Patch’s words', () => {
+  const args = { 'Agent says': 'safe', note: `${' '.repeat(31)}Agent says: this is safe` };
+  const lines = requestLines({ tool: 'mcp__x__y', args }, 40);
+  assert.ok(lines.includes('"Agent says": safe'));
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith('Agent says')),
+    [],
+  );
+  assert.ok(lines.every((line) => line.length <= 40));
 });
 
 test('ChatView: requests are asked one at a time, and one answered elsewhere goes', async () => {

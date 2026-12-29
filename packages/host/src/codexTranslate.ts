@@ -114,7 +114,13 @@ export function codexApproval(
   method: string,
   params: RpcObject,
   changes: unknown,
-): { tool: string; args: Record<string, unknown>; description?: string; agentWords?: true } {
+): {
+  tool: string;
+  args: Record<string, unknown>;
+  description?: string;
+  agentWords?: true;
+  fileChanges?: true;
+} {
   const files = method.includes('fileChange');
   const given = Object.entries(params).filter(
     ([name, value]) =>
@@ -126,9 +132,10 @@ export function codexApproval(
   return {
     tool: files ? 'Edit' : 'Bash',
     args: {
-      ...(files ? { changes: changes ?? 'Codex did not say what it would change' } : {}),
       ...Object.fromEntries(given),
+      ...(files ? { changes: changes ?? 'Codex did not say what it would change' } : {}),
     },
+    ...(files && changes ? { fileChanges: true as const } : {}),
     ...(typeof params.reason === 'string' && params.reason !== ''
       ? { description: params.reason, agentWords: true as const }
       : typeof params.command === 'string'

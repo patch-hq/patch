@@ -1,12 +1,14 @@
 // The card for an ordinary approval (spec/14 § Main chat panel — Permission prompts), as every app draws it: what the
-// tool was given, one way for every tool. All of it is text an agent or a tool chose, so an app draws it as plain
-// text, with every hidden character marked.
+// tool was given, one way for every tool, and all of it. It is text an agent or a tool chose, so an app draws it as
+// plain text, with every hidden character marked.
 
 import { unifiedLines, type DiffLine } from './diff-lines.js';
 import { markHidden, type Detail } from './sensitive/card.js';
 
 export interface CardDetail {
   label: string;
+  /** `label` is an argument's own name, which an agent or a tool chose, and not one of Patch's words. */
+  given?: true;
   value: string;
   /** `command` is a quote in the code font; `diff` one whose lines start with `+`, `-` or a space. */
   kind: Detail['kind'] | 'command' | 'diff';
@@ -18,6 +20,8 @@ export interface AskedRequest {
   description?: string | undefined;
   /** The description is the agent's own words. */
   agentWords?: boolean | undefined;
+  /** `args.changes` is the change to files the agent's program reported, and not an argument that looks like one. */
+  fileChanges?: boolean | undefined;
 }
 
 export interface RequestView {
@@ -29,6 +33,10 @@ export interface RequestView {
 
 export const AGENT_SAYS = 'Agent says';
 export const TOOL_SAYS = 'Tool says';
+
+/** The label where its style cannot show whose word it is: an argument's own name is in quotes. */
+export const labelText = ({ label, given }: CardDetail): string =>
+  given && !label.startsWith('"') ? `"${label}"` : label;
 
 /** Longer than this is read in a box of its own. */
 const MAX_LINE_CHARS = 200;
@@ -47,7 +55,7 @@ const boxed = (value: string): boolean => value.length > MAX_LINE_CHARS || value
 export const markCode = (text: string): string => text.split('\t').map(markHidden).join('\t');
 
 const shown = (label: string, value: string, kind: CardDetail['kind']): CardDetail => ({
-  label: markHidden(label).replace(/\s+/g, ' '),
+  label,
   value: markCode(value),
   kind,
 });
@@ -55,104 +63,145 @@ const shown = (label: string, value: string, kind: CardDetail['kind']): CardDeta
 const pathOf = (label: string, path: string): CardDetail =>
   shown(label, path, path.length > 1000 ? 'quote' : 'path');
 
-function argument(name: string, value: unknown): CardDetail {
+/** A value under one of Patch's labels. */
+function valueOf(label: string, value: unknown): CardDetail {
   const text =
     typeof value === 'string' && value !== '' ? value : (JSON.stringify(value, null, 2) ?? '');
-  return shown(name, text, boxed(text) ? 'quote' : 'text');
+  return shown(label, text, boxed(text) ? 'quote' : 'text');
 }
+
+/** An argument by its own name. One that is not a plain word is as JSON writes it, so it is seen where it ends. */
+const argument = (name: string, value: unknown): CardDetail => ({
+  ...valueOf(markHidden(/^[^\s"]+$/.test(name) ? name : JSON.stringify(name)), value),
+  given: true,
+});
+
+/** What of a record is not drawn some other way. */
+const others = (record: Args, drawn: readonly string[]): CardDetail[] =>
+  Object.keys(record)
+    .filter((key) => !drawn.includes(key) && record[key] !== undefined)
+    .map((key) => argument(key, record[key]));
+
+/** Where only one of two texts ends its last line, that is a change too. */
+const unended = (text: string, other: string): string =>
+  text !== '' && !text.endsWith('\n') && other.endsWith('\n')
+    ? `${text}\n\\ No newline at end`
+    : text;
 
 const SIGN: Record<DiffLine['kind'], string> = { add: '+', del: '-', context: ' ' };
 const diffText = (before: string, after: string): string =>
-  unifiedLines(before, after)
+  unifiedLines(unended(before, after), unended(after, before))
     .map((l) => SIGN[l.kind] + l.text)
     .join('\n');
 
-/** One file as an agent says it would change it. */
-type FileChange = { path: string } & (
-  | { diff: string; kind?: { type?: string; move_path?: string | null } }
-  | { before: string | null; after: string }
-);
+const changeRow = (text: string): CardDetail[] =>
+  text === '' ? [] : [shown('Change', text, 'diff')];
 
-const isFileChange = (v: unknown): v is FileChange =>
-  isRecord(v) &&
-  typeof v['path'] === 'string' &&
-  (typeof v['diff'] === 'string' || typeof v['after'] === 'string');
+const UNIFIED = /^(--- .*\n\+\+\+ .*\n)?@@ -\d/;
 
-/** Codex's diff of a new or deleted file is the file's text. */
-function changeText(change: FileChange): [label: string, text: string] {
-  if ('after' in change) {
-    const { before, after } = change;
-    return [before === null ? 'New file' : 'File', diffText(before ?? '', after)];
-  }
-  if (change.kind?.type === 'add') return ['New file', diffText('', change.diff)];
-  if (change.kind?.type === 'delete') return ['Deleted file', diffText(change.diff, '')];
-  return ['File', change.diff];
+/** A new or deleted file comes as its text, or as a diff already. */
+function wholeFile(type: 'add' | 'delete', text: string): string {
+  if (UNIFIED.test(text)) return text;
+  if (type === 'delete') return diffText(text, '');
+  const lines = text.replace(/\n$/, '').split('\n');
+  return lines.every((line) => line.startsWith('+')) ? lines.join('\n') : diffText('', text);
 }
 
-function fileChange(change: FileChange): CardDetail[] {
-  const [label, text] = changeText(change);
-  const movedTo = 'kind' in change ? change.kind?.move_path : undefined;
-  return [
-    pathOf(label, change.path),
-    ...(movedTo ? [pathOf('Moved to', movedTo)] : []),
-    ...(text === '' ? [] : [shown('Change', text, 'diff')]),
-  ];
+const FILE_LABEL = { add: 'New file', delete: 'Deleted file', update: 'File' };
+
+interface CodexKind {
+  type: keyof typeof FILE_LABEL;
+  move_path?: string | null;
+}
+
+/** All of `kind` is something the card can say. */
+const isCodexKind = (kind: unknown): kind is CodexKind =>
+  isRecord(kind) &&
+  Object.keys(kind).every((key) => key === 'type' || key === 'move_path') &&
+  typeof kind['type'] === 'string' &&
+  Object.hasOwn(FILE_LABEL, kind['type']) &&
+  kind['move_path'] !== '' &&
+  ['string', 'undefined'].includes(typeof (kind['move_path'] ?? undefined));
+
+/** One file as the agent's program reported it; null when it is in neither of the shapes known. */
+function fileRows(file: unknown): CardDetail[] | null {
+  if (!isRecord(file) || typeof file['path'] !== 'string') return null;
+  const { path, diff, kind, before, after } = file;
+  // Codex.
+  if (typeof diff === 'string') {
+    const known = isCodexKind(kind) ? kind : undefined;
+    const type = known?.type ?? 'update';
+    return [
+      pathOf(FILE_LABEL[type], path),
+      ...(known?.move_path ? [pathOf('Moved to', known.move_path)] : []),
+      ...changeRow(type === 'update' ? diff : wholeFile(type, diff)),
+      ...others(file, ['path', 'diff', ...(known ? ['kind'] : [])]),
+    ];
+  }
+  // ACP.
+  if (typeof after === 'string' && (before === null || typeof before === 'string')) {
+    return [
+      pathOf(before === null ? 'New file' : 'File', path),
+      ...changeRow(diffText(before ?? '', after)),
+      ...others(file, ['path', 'before', 'after']),
+    ];
+  }
+  return null;
+}
+
+/** Every file reported, or null when one of them is in no shape known: then they are listed as they came. */
+function reportedFiles(files: unknown): CardDetail[] | null {
+  if (!Array.isArray(files) || files.length === 0) return null;
+  const rows = files.map(fileRows);
+  if (!rows.every((r) => r !== null)) return null;
+  const rest = rows.slice(MAX_FILES).flat();
+  const listed = rows.slice(0, MAX_FILES).flat();
+  if (rest.length === 0) return listed;
+  const text = rest
+    .map((d) => (d.kind === 'diff' ? d.value : `${labelText(d)}: ${d.value}`))
+    .join('\n');
+  return [...listed, shown(`${files.length - MAX_FILES} more files`, text, 'diff')];
 }
 
 /** The files a request changes, and the arguments that say so. */
 function changes(
-  tool: string,
+  { tool, fileChanges }: AskedRequest,
   args: Args,
   drawn: boolean,
 ): { rows: CardDetail[]; from: string[] } | null {
-  const files = args['changes'];
-  if (Array.isArray(files) && files.length > 0 && files.every(isFileChange)) {
-    const rest = files.slice(MAX_FILES).flatMap(fileChange);
-    return {
-      rows: [
-        ...files.slice(0, MAX_FILES).flatMap(fileChange),
-        ...(rest.length === 0
-          ? []
-          : [
-              shown(
-                `${files.length - MAX_FILES} more files`,
-                rest
-                  .map((d) => (d.kind === 'diff' ? d.value : `${d.label}: ${d.value}`))
-                  .join('\n'),
-                'diff',
-              ),
-            ]),
-      ],
-      from: ['changes'],
-    };
-  }
+  const reported = fileChanges === true ? reportedFiles(args['changes']) : null;
+  if (reported) return { rows: reported, from: ['changes'] };
   const { file_path: path, old_string: before, new_string: after, content, edits } = args;
   if (typeof path !== 'string') return null;
   const file = pathOf('File', path);
-  const change = (from: string, to: string): CardDetail =>
-    shown('Change', diffText(from, to), 'diff');
   if (tool === 'Edit' && typeof before === 'string' && typeof after === 'string') {
     return {
-      rows: [file, ...(drawn ? [] : [change(before, after)])],
+      rows: [file, ...(drawn ? [] : changeRow(diffText(before, after)))],
       from: [
         'file_path',
         'old_string',
         'new_string',
-        ...(args['replace_all'] === true ? [] : ['replace_all']),
+        ...(args['replace_all'] === false ? ['replace_all'] : []),
       ],
     };
   }
-  if (tool === 'Write' && typeof content === 'string') {
+  if (tool === 'Write' && typeof content === 'string' && content !== '') {
     return {
-      rows: [file, ...(drawn ? [] : [change('', content)])],
+      rows: [file, ...(drawn ? [] : changeRow(diffText('', content)))],
       from: ['file_path', 'content'],
     };
   }
-  const isEdit = (e: unknown): e is { old_string: string; new_string: string } =>
+  const isEdit = (e: unknown): e is Args & { old_string: string; new_string: string } =>
     isRecord(e) && typeof e['old_string'] === 'string' && typeof e['new_string'] === 'string';
-  if (tool === 'MultiEdit' && Array.isArray(edits) && edits.every(isEdit)) {
+  if (tool === 'MultiEdit' && Array.isArray(edits) && edits.length > 0 && edits.every(isEdit)) {
     return {
-      rows: [file, ...edits.map((e) => change(e.old_string, e.new_string))],
+      rows: [
+        file,
+        ...edits.flatMap((e) => [
+          ...changeRow(diffText(e.old_string, e.new_string)),
+          ...others(e, ['old_string', 'new_string']),
+        ]),
+      ],
       from: ['file_path', 'edits'],
     };
   }
@@ -170,20 +219,21 @@ export function requestView(
   const tool = request.tool ?? 'Tool';
   const given = request.args;
   const args = isRecord(given) ? given : {};
-  const changed = changes(tool, args, diffDrawn);
+  const changed = changes(request, args, diffDrawn);
   const rows = changed?.rows ?? [];
   const left = { ...args };
   for (const name of changed?.from ?? []) delete left[name];
 
-  const command = left['command'];
+  // To an MCP server's tool a command is whatever that tool makes of it.
+  const command = tool.startsWith('mcp__') ? undefined : left['command'];
   if (typeof command === 'string' && command !== '') {
     rows.push(shown('Command', command, 'command'));
     delete left['command'];
   }
 
   const says: CardDetail[] = [];
-  const agentSaid = (words: unknown): void => {
-    if (typeof words === 'string' && words !== '') says.push(shown(AGENT_SAYS, words, 'quote'));
+  const agentSaid = (words: string): void => {
+    if (words !== '') says.push(shown(AGENT_SAYS, words, 'quote'));
   };
   const about = request.description?.trim() ?? '';
   // A computer from before `agentWords` sends the agent's words as the description too.
@@ -191,13 +241,13 @@ export function requestView(
     request.agentWords === true ||
     (tool === 'Bash' && about === String(args['description'] ?? '').trim()) ||
     (typeof args['itemId'] === 'string' && about === String(args['reason'] ?? '').trim());
-  if (said) {
+  if (said && about !== '') {
     for (const name of ['reason', 'title']) {
       if (typeof left[name] === 'string' && left[name].trim() === about) delete left[name];
     }
   }
   const own = tool === 'Bash' ? left['description'] : undefined;
-  if (typeof own === 'string') {
+  if (typeof own === 'string' && own !== '') {
     agentSaid(own);
     delete left['description'];
   }
@@ -208,11 +258,10 @@ export function requestView(
   if (names.length > MAX_ARGUMENTS) {
     const more = names.slice(MAX_ARGUMENTS);
     rows.push(
-      argument(`${more.length} more`, Object.fromEntries(more.map((name) => [name, left[name]]))),
+      valueOf(`${more.length} more`, Object.fromEntries(more.map((name) => [name, left[name]]))),
     );
   }
-  if (!isRecord(given) && given !== undefined && given !== null)
-    rows.push(argument('Input', given));
+  if (!isRecord(given) && given !== undefined && given !== null) rows.push(valueOf('Input', given));
 
   const plain =
     !said && about !== '' && about !== (typeof command === 'string' ? command.trim() : '');
@@ -224,7 +273,7 @@ export function requestView(
     tool: said && about === tool ? 'Tool call' : markHidden(tool),
     ...(plain && !fromTool && !boxed(about) ? { about: markHidden(about) } : {}),
     details: [...rows, ...says].filter(
-      (d) => !answered || d.kind === 'command' || d.label === AGENT_SAYS,
+      (d) => !answered || d.kind === 'command' || (d.label === AGENT_SAYS && !d.given),
     ),
   };
 }

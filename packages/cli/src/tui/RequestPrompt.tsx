@@ -3,7 +3,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Box, Text, useInput, useStdout } from 'ink';
-import { requestView, type AskedRequest } from '@patch/wire';
+import { labelText, requestView, type AskedRequest } from '@patch/wire';
 
 /** The status strip, the question under the request and the space around them. */
 const OTHER_ROWS = 6;
@@ -34,12 +34,13 @@ export function requestLines(request: AskedRequest, columns: number): string[] {
   return [
     `⚠ permission requested: ${tool}`,
     ...(about === undefined ? [] : [about]),
-    ...details.flatMap(({ label, value, kind }) =>
-      kind === 'text' || kind === 'path'
-        ? [`${label}: ${value}`]
-        : [`${label}:`, ...wrapped(value, columns - 2).map((line) => `  ${line}`)],
+    ...details.flatMap((d) =>
+      d.kind === 'text' || d.kind === 'path'
+        ? [`${labelText(d)}: ${d.value}`]
+        : [`${labelText(d)}:`, ...wrapped(d.value, columns - 4).map((line) => `  ${line}`)],
     ),
-  ].flatMap((line) => wrapped(line, columns));
+    // Set in, so that no value can start a line as if it were a label.
+  ].flatMap((line) => wrapped(line, columns - 2).map((part, i) => (i === 0 ? part : `  ${part}`)));
 }
 
 export function RequestPrompt({

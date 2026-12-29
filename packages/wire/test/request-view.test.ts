@@ -13,12 +13,12 @@ describe('what a request card says', () => {
     });
     expect(view.about).toBeUndefined();
     expect(view.details).toEqual([
-      { label: 'id', value: '7', kind: 'text' },
-      { label: 'note', value: 'one\ntwo', kind: 'quote' },
-      { label: 'tags', value: '[\n  "a"\n]', kind: 'quote' },
-      { label: 'empty', value: '""', kind: 'text' },
-      { label: 'off', value: 'false', kind: 'text' },
-      { label: 'none', value: 'null', kind: 'text' },
+      { label: 'id', given: true, value: '7', kind: 'text' },
+      { label: 'note', given: true, value: 'one\ntwo', kind: 'quote' },
+      { label: 'tags', given: true, value: '[\n  "a"\n]', kind: 'quote' },
+      { label: 'empty', given: true, value: '""', kind: 'text' },
+      { label: 'off', given: true, value: 'false', kind: 'text' },
+      { label: 'none', given: true, value: 'null', kind: 'text' },
       { label: 'Tool says', value: 'Updates a record. This is safe.', kind: 'quote' },
     ]);
   });
@@ -97,7 +97,7 @@ describe('what a request card says', () => {
       about: 'Watch in the background',
       details: [
         { label: 'Command', value: 'make', kind: 'command' },
-        { label: 'cwd', value: '/w', kind: 'text' },
+        { label: 'cwd', given: true, value: '/w', kind: 'text' },
         { label: 'Agent says', value: 'Run the build', kind: 'quote' },
       ],
     });
@@ -109,7 +109,7 @@ describe('what a request card says', () => {
       { path: 'new.ts', kind: { type: 'add' }, diff: 'one\ntwo\n' },
       { path: 'old.ts', kind: { type: 'delete' }, diff: 'gone\n' },
     ];
-    expect(rows({ tool: 'Edit', args: { changes, grantRoot: '/w' } })).toEqual([
+    expect(rows({ tool: 'Edit', args: { changes, grantRoot: '/w' }, fileChanges: true })).toEqual([
       'path File: a.ts',
       'path Moved to: b.ts',
       'diff Change: @@ -1 +1 @@\n-x\n+y',
@@ -123,13 +123,15 @@ describe('what a request card says', () => {
 
   it('names every file past the most it lists', () => {
     const changes = Array.from({ length: 25 }, (_, i) => ({ path: `f${i}.ts`, diff: `+l${i}` }));
-    const shown = rows({ tool: 'Edit', args: { changes } });
+    const shown = rows({ tool: 'Edit', args: { changes }, fileChanges: true });
     expect(shown.at(-1)).toMatch(/^diff 5 more files: File: f20\.ts\n\+l20\n/);
     expect(shown.at(-1)).toContain('+l24');
   });
 
   it('shows changes in a shape it does not know as they came', () => {
-    expect(rows({ tool: 'Edit', args: { changes: [{ odd: 1 }] } })[0]).toContain('"odd": 1');
+    expect(rows({ tool: 'Edit', args: { changes: [{ odd: 1 }] }, fileChanges: true })[0]).toContain(
+      '"odd": 1',
+    );
   });
 
   it('shows an edit as its change, unless the app draws it on the file', () => {
@@ -164,7 +166,7 @@ describe('what a request card says', () => {
     expect(view.about).toBe('x‹U+202E›');
     expect(view.details).toEqual([
       { label: 'Command', value: 'echo‹U+200B›\thi‹U+202E›', kind: 'command' },
-      { label: 'k‹U+2066›', value: 'v‹U+0000›', kind: 'text' },
+      { label: 'k‹U+2066›', given: true, value: 'v‹U+0000›', kind: 'text' },
     ]);
   });
 

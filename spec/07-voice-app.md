@@ -628,7 +628,7 @@ Streaming end-to-end: Kokoro starts speaking on the first sentence boundary whil
 If the chat the voice session is on becomes waiting for the user on a permission mid-voice-session, the host emits `chat.permission_request` over the WSS. Surface UI:
 
 - Phone / Web: the request's own card, and on the web a banner with Approve / Deny; on a call the banner also says "say yes / no".
-- On a call, and on a voice device, the host also has the voice say the request: the tool, what it would act on, and a yes or no question. A call with no voice agent asks in fixed words, from the same values as the request's card (`requestView`): each value by name, the agent's own after "Agent says", and that there is more on the card when it did not say all of it. It waits for a quiet moment and for anything the agent wrote first, and says one request at a time, oldest first.
+- On a call, and on a voice device, the host also has the voice say the request: the tool, what it would act on, and a yes or no question. A call with no voice agent asks in fixed words, from the same values as the request's card (`requestView`): each value by name, an argument as one, the agent's own after "Agent says", and that there is more on the card when it did not say all of it. It waits for a quiet moment and for anything the agent wrote first, and says one request at a time, oldest first.
 
 A spoken yes runs a tool, so it is held to the question it answers, on every engine (`packages/host/src/audio/spokenApproval.ts`):
 

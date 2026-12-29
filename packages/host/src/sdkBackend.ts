@@ -338,6 +338,8 @@ export interface SdkRunOptions {
     description?: string;
     /** `description` is the agent's own words. */
     agentWords?: true;
+    /** `args.changes` is the change to files the agent's program reported. */
+    fileChanges?: true;
     /** The SDK's own explanation of why it escalated (`auto`'s classifier verdict). */
     decisionReason?: string;
   }) => Promise<{

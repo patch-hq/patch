@@ -7,4 +7,5 @@ export const askedOf = (entry: ChatEventEntry): AskedRequest => ({
   args: entry.toolArgs,
   description: entry.permissionDescription,
   agentWords: entry.permissionAgentWords,
+  fileChanges: entry.permissionFileChanges,
 });

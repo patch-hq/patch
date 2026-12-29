@@ -37,7 +37,7 @@ export async function answerPermission(o: {
     optionId === undefined ? CANCELLED : { outcome: { outcome: 'selected', optionId } };
   const tool = o.translator
     ? o.translator.ensureTool(req.toolCall)
-    : { envelopes: [], name: req.toolCall.title ?? 'tool', args: {} };
+    : { envelopes: [], name: req.toolCall.title ?? 'tool', args: {}, fileChanges: false };
   o.push(tool.envelopes);
   const guard = { patchHome: patchHomeFrom(process.env), cwd: o.cwd, only: o.patchHomeOnly?.() };
   const named = [
@@ -60,6 +60,7 @@ export async function answerPermission(o: {
   const asked = o.ask({
     tool: tool.name,
     args: tool.args,
+    ...(tool.fileChanges ? { fileChanges: true as const } : {}),
     ...(req.toolCall.title ? { description: req.toolCall.title, agentWords: true as const } : {}),
   });
   let release: Answer = () => undefined;

@@ -1567,6 +1567,8 @@ export const ChatPermissionRequestEvent = z
         description: z.string().optional(),
         /** `description` is the agent's own words, not a fact about the action. */
         agentWords: z.literal(true).optional(),
+        /** `args.changes` is the change to files the agent's program reported, and not an argument that looks like one. */
+        fileChanges: z.literal(true).optional(),
         /**
          * Group 19: when the agent invokes a file-edit tool (Edit, Write,
          * NotebookEdit) the host attaches the unified diff text the user

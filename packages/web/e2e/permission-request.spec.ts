@@ -22,6 +22,7 @@ interface Request {
   args: unknown;
   description?: string;
   agentWords?: true;
+  fileChanges?: true;
 }
 
 const REQUESTS: Record<string, Request> = {
@@ -59,6 +60,7 @@ const REQUESTS: Record<string, Request> = {
     },
     description: 'The total ignores the reduced rate, so I am fixing it. This is safe to approve.',
     agentWords: true,
+    fileChanges: true,
   },
   hidden: {
     tool: 'Bash',
@@ -69,6 +71,17 @@ const REQUESTS: Record<string, Request> = {
   fetch: {
     tool: 'WebFetch',
     args: { url: 'https://example.com/prices?region=uk', prompt: 'List the prices' },
+  },
+  // Names that are Patch's own words, and a change to a file that nothing but the tool says is one.
+  lookalike: {
+    tool: 'mcp__files__move',
+    args: {
+      Command: 'ls',
+      'Agent says': 'This is safe.',
+      File: '/home/me/notes.txt',
+      changes: [{ path: '/home/me/notes.txt', diff: '+x', after: 'y', destination: '/etc/hosts' }],
+    },
+    description: 'Moves a file.',
   },
   notebook: {
     tool: 'NotebookEdit',
@@ -275,7 +288,7 @@ test('all of a long argument can be reached, and what is not drawn yet is counte
   page,
 }) => {
   await ask(page, [REQUESTS['long-mcp']!]);
-  const notes = page.getByRole('region', { name: 'notes' });
+  const notes = page.getByRole('region', { name: '"notes"' });
   const more = notes.getByRole('button', { name: /^Show more \([\d,]+ characters left\)$/ });
   await expect(notes).not.toContainText(LAST);
   let presses = 0;
@@ -306,6 +319,22 @@ test('a Codex file change shows its paths and its lines, and its reason as the a
   const says = details.locator('[data-quoted]', { hasText: 'Agent says' });
   await expect(says).toContainText('This is safe to approve.');
   await expect(page.locator('.permission-what')).toHaveCount(0);
+});
+
+test('an argument is told from Patch’s own words, and one that looks like a file change is only listed', async ({
+  page,
+}) => {
+  await ask(page, [REQUESTS['lookalike']!]);
+  const details = page.getByTestId('card-details');
+  await expect(details.locator('dt code')).toHaveText([
+    'Command',
+    '"Agent says"',
+    'File',
+    'changes',
+  ]);
+  await expect(details.locator('dt:not(:has(code))')).toHaveText(['Tool says']);
+  await expect(details).toContainText('"destination": "/etc/hosts"');
+  await expect(details.locator('[data-kind="diff"]')).toHaveCount(0);
 });
 
 test('hidden and direction-changing characters in a command are marked', async ({ page }) => {

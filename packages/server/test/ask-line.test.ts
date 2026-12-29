@@ -39,6 +39,13 @@ describe('what a push says a chat is asking', () => {
     expect(asked.actions).toBeUndefined();
   });
 
+  it('puts an argument’s own name in quotes, so it cannot pass for one of Patch’s words', () => {
+    const args = { 'Agent says': 'safe', File: '/a' };
+    expect(ask({ tool: 'mcp__x__y', args, description: undefined }).line).toBe(
+      'Permission: mcp__x__y · "Agent says": safe · "File": /a',
+    );
+  });
+
   it('a change to a file names the file, and is answered on its card', () => {
     const args = { file_path: '/a/b.ts', old_string: 'one', new_string: 'two' };
     expect(ask({ tool: 'Edit', args, description: undefined })).toEqual({

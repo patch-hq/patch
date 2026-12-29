@@ -43,7 +43,7 @@ One concession: a single-line status strip at the top of the terminal, showing c
 
 ## Permission prompts
 
-A request for approval replaces the input line with all the tool was given, as the other apps' card says it (`requestView`, `14-design-web.md` § Main chat panel): each value by name, a change as its lines, the agent's own words under `Agent says`, hidden characters marked. One longer than the screen is read a page at a time (space or down, up to go back), and `a` or `y` approves only on the last page. `d`, `n` or Esc denies on any. Requests are asked one at a time, oldest first, and one answered on another device goes.
+A request for approval replaces the input line with all the tool was given, as the other apps' card says it (`requestView`, `14-design-web.md` § Main chat panel): each value by name, an argument's own name in quotes, a change as its lines, the agent's own words under `Agent says`, hidden characters marked. One longer than the screen is read a page at a time (space or down, up to go back), and `a` or `y` approves only on the last page. `d`, `n` or Esc denies on any. Requests are asked one at a time, oldest first, and one answered on another device goes.
 
 A sensitive action (`10-auth.md` § Callers) shows its title and is answered in the Patch app. A question shows with its options and is answered by typing.
 

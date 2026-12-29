@@ -4,7 +4,7 @@
 import React from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { CARD_ARROW_SIZE, cardArrow, useShownText, type CardQuote } from '@patch/client';
-import type { CardDetail } from '@patch/wire';
+import { labelText, type CardDetail } from '@patch/wire';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ScrollArrow, useScrollArea } from '../ui/ScrollArrow';
 
@@ -25,6 +25,23 @@ const REST_OF_SCREEN = 180;
  */
 export const TranscriptRoom = React.createContext<number | null>(null);
 const QUOTED = new Set<CardDetail['kind']>(['quote', 'command', 'diff']);
+
+/** An argument's own name is code, so it cannot pass for one of Patch's words. */
+function ArgumentName({ name }: { name: string }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Text
+      style={{
+        fontFamily: fonts.mono,
+        fontSize: textMin,
+        color: colors.ink2,
+        backgroundColor: colors.lineSoft,
+      }}
+    >
+      {name}
+    </Text>
+  );
+}
 
 function QuotedText({ detail: { kind, value } }: { detail: CardDetail }): React.ReactElement {
   const colors = useTheme();
@@ -94,7 +111,7 @@ function Quote({
       }
     >
       <Text style={{ ...typography.meta, color: colors.ink3, paddingRight: gutter }}>
-        {detail.label}
+        {detail.given ? <ArgumentName name={detail.label} /> : detail.label}
       </Text>
       <View style={{ flexDirection: 'row' }}>
         <View
@@ -110,7 +127,7 @@ function Quote({
           <ScrollView
             {...props}
             testID="card-quote"
-            accessibilityLabel={detail.label}
+            accessibilityLabel={labelText(detail)}
             style={{ maxHeight: height * 0.25 }}
           >
             <View style={{ padding: space.md }}>
@@ -121,7 +138,7 @@ function Quote({
         <View style={{ width: gutter, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
           {arrow ? (
             <ScrollArrow
-              label={`Scroll ${detail.label.toLowerCase()}`}
+              label={`Scroll ${labelText(detail).toLowerCase()}`}
               testID="card-quote-more"
               onPress={down}
             />
@@ -195,7 +212,7 @@ function Details({ details }: { details: readonly CardDetail[] }): React.ReactEl
                     setLabelWidth((widest) => Math.max(widest, layout.width))
                   }
                 >
-                  {detail.label}
+                  {detail.given ? <ArgumentName name={detail.label} /> : detail.label}
                 </Text>
                 <View style={{ flex: 1 }}>
                   <Text style={{ ...typography.meta, color: colors.ink }}>{detail.value}</Text>
@@ -229,7 +246,7 @@ function Details({ details }: { details: readonly CardDetail[] }): React.ReactEl
         <View style={{ position: 'absolute', top: space.xs, right: EDGE }}>
           <ScrollArrow
             up
-            label={`Scroll up to ${details[arrow.index]!.label.toLowerCase()}`}
+            label={`Scroll up to ${labelText(details[arrow.index]!).toLowerCase()}`}
             testID="card-details-back"
             onPress={() => to(arrow.to)}
           />

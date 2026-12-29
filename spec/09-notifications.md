@@ -472,7 +472,7 @@ It fires on the transition into waiting for the user, so a re-sent state frame i
 
 Origin is deliberately not consulted here. A machine turn is silent when it finishes because nobody was waiting on it; a machine turn that stops to ask is the opposite — it is the run nobody is watching, and it stays stopped until a human answers. This is the same judgement that unarchives such a chat.
 
-The message names the chat and what is being asked: the question text itself for `AskUserQuestion`, otherwise what the tool was given, as the request's card says it (`requestView`): the tool, then each value, with the agent's own words after `Agent says`. The server writes it, so every phone and computer shows the same.
+The message names the chat and what is being asked: the question text itself for `AskUserQuestion`, otherwise what the tool was given, as the request's card says it (`requestView`): the tool, then each value, with an argument's own name in quotes and the agent's own words after `Agent says`. The server writes it, so every phone and computer shows the same.
 
 A request can be approved from a notification only when the notification holds all of it. One that is too long, changes a file, spans lines, has a hidden character, or would be altered as markdown is taken out of a notification says how it starts, ends in `…` and has no buttons. A chat's name is cut to 40 characters, so it cannot push the request out of view.
 
