@@ -23,6 +23,12 @@ export interface ReleaseSource {
   releasePublicKey?: string;
 }
 
+/** A release's manifest and the signature over it, as served. */
+interface SignedManifest {
+  manifest: Buffer;
+  signature: Buffer;
+}
+
 /** A verified release newer than the running build, and this host's build in it. */
 export interface AvailableRelease {
   manifest: ReleaseManifest;
@@ -40,7 +46,7 @@ export interface UpdateCheck {
    */
   awaitingArtifact?: boolean;
   /** What to download, when a build is available. */
-  release?: AvailableRelease;
+  release?: AvailableRelease & { signed: SignedManifest };
   /** Why no update is available / why the check could not be made. */
   reason: string;
   /**
@@ -51,8 +57,7 @@ export interface UpdateCheck {
   failed?: 'unreachable' | 'refused';
 }
 
-/** The release the server publishes, verified. Throws ReleaseRefused when it serves none that verifies. */
-export async function fetchRelease(source: ReleaseSource): Promise<ReleaseManifest> {
+async function fetchSigned(source: ReleaseSource): Promise<SignedManifest> {
   const get = async (name: string): Promise<Buffer> => {
     const url = `${source.serverUrl.replace(/\/+$/, '')}/api/host/${name}`;
     const res = await bounded(source.timeoutMs ?? UPDATE_STEP_TIMEOUT_MS, url, (signal) =>
@@ -65,9 +70,15 @@ export async function fetchRelease(source: ReleaseSource): Promise<ReleaseManife
     }
     return Buffer.from(await res.arrayBuffer());
   };
-  const manifest = await get(RELEASE_MANIFEST);
-  const signature = await get(RELEASE_SIGNATURE);
-  return verifyRelease(manifest, signature.toString('utf8'), source.releasePublicKey);
+  return { manifest: await get(RELEASE_MANIFEST), signature: await get(RELEASE_SIGNATURE) };
+}
+
+const verified = (signed: SignedManifest, source: ReleaseSource): ReleaseManifest =>
+  verifyRelease(signed.manifest, signed.signature.toString('utf8'), source.releasePublicKey);
+
+/** The release the server publishes, verified. Throws ReleaseRefused when it serves none that verifies. */
+export async function fetchRelease(source: ReleaseSource): Promise<ReleaseManifest> {
+  return verified(await fetchSigned(source), source);
 }
 
 /**
@@ -85,9 +96,11 @@ export async function checkForUpdate(
       reason: 'this host is not running from a built artifact, so it has no update target',
     };
   }
+  let signed: SignedManifest;
   let manifest: ReleaseManifest;
   try {
-    manifest = await fetchRelease(opts);
+    signed = await fetchSigned(opts);
+    manifest = verified(signed, opts);
   } catch (err) {
     return err instanceof ReleaseRefused
       ? { available: false, version: null, failed: 'refused', reason: err.message }
@@ -117,7 +130,7 @@ export async function checkForUpdate(
   return {
     available: true,
     version,
-    release: { manifest, host },
+    release: { manifest, host, signed },
     reason: 'a newer build is published',
   };
 }
