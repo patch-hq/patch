@@ -6,9 +6,10 @@ type FrameType = WireEvent['type'];
 
 /**
  * What a handler may say of a frame, which matters only when the frame came as a `change`: `stale` is that what it
- * meant is no longer the case, `later` that its host could not be reached. Nothing: taken.
+ * meant is no longer the case, `later` that its host could not be reached, `refused` why it
+ * cannot be done. Nothing: taken.
  */
-export type Verdict = 'stale' | 'later';
+export type Verdict = 'stale' | 'later' | { refused: string };
 
 export type Handler<T extends FrameType = FrameType> = (
   event: Extract<WireEvent, { type: T }>,

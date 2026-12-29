@@ -55,10 +55,10 @@ function marked(value: unknown, mark: string): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, marked(v, mark)]));
 }
 
-/** The view a webhook fire's prompt renders against: what the server or a gate added (`now`, `webhook`, `gate`) is not marked, and everything else came from the request and is. */
+/** The view a webhook fire's prompt renders against: what the server added (`now`, `webhook`) is not marked. The rest came from the request, or from a gate that was handed it, and is. */
 function markedView(view: unknown, mark: string): unknown {
-  const { now, webhook, gate, ...request } = view as Record<string, unknown>;
-  return { ...(marked(request, mark) as object), now, webhook, gate };
+  const { now, webhook, ...outside } = view as Record<string, unknown>;
+  return { ...(marked(outside, mark) as object), now, webhook };
 }
 
 /**

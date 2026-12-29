@@ -144,3 +144,16 @@ describe('a ring that ends stops ringing on every phone (spec/09 § `patch_call`
     expect(logger.warn).toHaveBeenCalled();
   });
 });
+
+describe('a command for a call no host has', () => {
+  const phone = { surfaceId: 'phone', surfaceKind: 'mobile' };
+  const cmd = (op: 'accept' | 'end') =>
+    ({ type: 'call.command', requestId: 'q', op, callId: 'forged' }) as const;
+
+  it('refuses to answer it, so the phone stops waiting, and takes ending it as done', async () => {
+    const { r, toHost } = relay(join(mkdtempSync(join(tmpdir(), 'patch-calls-')), 'calls.json'));
+    expect(await r.command(phone, cmd('accept'))).toEqual({ refused: expect.any(String) });
+    expect(await r.command(phone, cmd('end'))).toEqual({ type: 'call.ack', requestId: 'q' });
+    expect(toHost).toEqual([]);
+  });
+});

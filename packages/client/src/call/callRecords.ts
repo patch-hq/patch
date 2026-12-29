@@ -12,12 +12,13 @@ import {
   type CallSet,
 } from '@patch/wire/call-model';
 import type { CallRequest } from '@patch/wire/call-command';
+import { callStartRefused } from '../changes/kinds.js';
 import { changeNow } from '../changes/submit.js';
 
 export interface CallRecordHooks<S extends CallStore> {
   /** The surface's view of the call it holds, drawn from the records. */
   view(state: S, calls: CallSet, surfaceId: string | null): Partial<S>;
-  /** A start this surface asked for ended before it began: whatever it was waiting on is not pending any more. */
+  /** A start this surface asked for was refused, or ended before it began: whatever it was waiting on is not pending any more. */
   refused(state: S): Partial<S>;
   /** The "switched to" notice the view holds, if any; it goes after SWITCH_NOTICE_MAX_MS whatever the new chat does. */
   notice(state: S): object | null | undefined;
@@ -29,6 +30,7 @@ export function createCallRecordSlice<S extends CallStore>(
   get: () => S,
   hooks: CallRecordHooks<S>,
 ): CallStore {
+  callStartRefused.subscribe(() => set(hooks.refused));
   let expiring: object | null = null;
   const expireNotice = (): void => {
     const notice = hooks.notice(get());

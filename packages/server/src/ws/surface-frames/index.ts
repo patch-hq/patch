@@ -20,7 +20,7 @@ import { surfaceFrames, type SurfaceFrameDeps } from './surface.js';
 import { sendControlError, type FrameTable, type Handler, type Verdict } from './table.js';
 
 /** How a frame came out: taken, or why it was not. */
-type Answer = Verdict | { refused: string } | null;
+type Answer = Verdict | null;
 
 export type SurfaceFramesDeps = SurfaceFrameDeps &
   ChatFrameDeps &
