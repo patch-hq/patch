@@ -73,7 +73,7 @@ export function createChatCommands(
     async promote(id: string, localId: string, forSurfaceId: string | undefined): Promise<void> {
       const chatId = target(id);
       if (daemon.sessionTurns.promotable(chatId, localId, forSurfaceId)) {
-        await daemon.promoteInput(chatId);
+        await daemon.promoteInput(chatId, localId);
       }
     },
     edit: (id: string, localId: string, message: string, forSurfaceId: string | undefined) =>

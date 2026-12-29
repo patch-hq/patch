@@ -4235,7 +4235,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith(chatId);
+    expect(spy).toHaveBeenCalledWith(chatId, 'L8');
     expect(sent).toHaveLength(0);
   });
 

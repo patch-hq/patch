@@ -23,6 +23,7 @@ import {
   type SessionObserver,
 } from '../session/ChatSession.js';
 import { isRestrictedEntry, Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
+import type { MaybeAsync } from '../session/maybeAsync.js';
 import { SessionRegistry } from '../session/registry.js';
 import { recordedUserContent } from '../history.js';
 import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
@@ -75,6 +76,17 @@ interface BranchTurns {
   /** The messages shown to surfaces as waiting behind the agent's work: their queue position, and what was asked. */
   shownQueued: Map<string, { queueSeq: number; req: SendInputOptions }>;
   queueSeq: number;
+  /** The stops and interruptions under way. */
+  readonly endings: Set<Ending>;
+}
+
+/** A stop or an interruption the agent has been asked for and has not yet answered. */
+interface Ending {
+  readonly by: StopActor;
+  /** What the agent had not been heard to begin when it was asked: any of it that turns out to have begun was ended by this. */
+  readonly unheard: ReadonlySet<string>;
+  /** Whether a turn was heard to begin since. */
+  endedTurn: boolean;
 }
 
 /** What the provider says only once it has the message in hand. */
@@ -161,12 +173,34 @@ export class SessionTurns {
     }
   }
 
-  /** End the turn running now on the chat's active branch so what was handed behind it runs. */
-  async interrupt(chatId: string): Promise<void> {
-    const branchId = this.activeBranch(chatId);
-    await this.registry.get(chatId, branchId)?.interrupt();
-    // The agent's own error result for it is not passed on, so the turn ends here, not at the next settle.
-    await this.endOpenTurn(this.turnsOf(chatId, branchId), undefined);
+  /** End the turn running now on the chat's active branch so what was handed behind it runs: `message`, when it is for one. */
+  async interrupt(chatId: string, message?: string): Promise<void> {
+    const turns = this.turnsOf(chatId, this.activeBranch(chatId));
+    const session = this.registry.get(chatId, turns.branchId);
+    if (session === undefined) return;
+    const unheard = session.waitingUuids(message);
+    await this.askToEnd(turns, 'message', unheard, () => session.interrupt());
+    // The agent's own error result for it is not passed on, so the turn ends here, not at the next settle. One
+    // begun since is not what was interrupted.
+    const track = turns.loop?.run.track;
+    if (this.host.turnControl.stated(chatId, track) !== undefined)
+      await this.endOpenTurn(turns, undefined);
+  }
+
+  /** Ask the branch's agent to end what it is on. A turn heard to begin only before it answers was ended by this too (`begin`). */
+  private async askToEnd<T>(
+    turns: BranchTurns,
+    by: StopActor,
+    unheard: ReadonlySet<string>,
+    ask: () => Promise<T>,
+  ): Promise<{ answer: T; endedTurn: boolean }> {
+    const ending: Ending = { by, unheard, endedTurn: false };
+    turns.endings.add(ending);
+    try {
+      return { answer: await ask(), endedTurn: ending.endedTurn };
+    } finally {
+      turns.endings.delete(ending);
+    }
   }
 
   /**
@@ -237,7 +271,7 @@ export class SessionTurns {
 
   /** Stop one branch's running turn, or do nothing if it has none. */
   async stopBranch(chatId: string, branchId: string, by: StopActor): Promise<void> {
-    const stopped = this.stop(chatId, branchId);
+    const stopped = this.stop(chatId, by, branchId);
     // Stated before the turn can end, so the end it makes already carries it.
     this.host.turnControl.end(chatId, statedEndOf(by), branchId);
     await stopped;
@@ -253,15 +287,29 @@ export class SessionTurns {
     );
   }
 
-  /** Withdraw everything the branch's agent has not started and interrupt what it has; the active branch unless one is named. */
-  async stop(chatId: string, branchId = this.activeBranch(chatId)): Promise<number> {
-    this.branches.get(turnKey(chatId, branchId))?.runner?.withdraw();
-    const withdrawn = (await this.registry.get(chatId, branchId)?.stop()) ?? [];
+  /**
+   * Withdraw everything the branch's agent has not started and interrupt what it has; the active branch unless one is
+   * named. Says whether messages were withdrawn and no turn was heard to begin meanwhile whose end would speak for them.
+   */
+  async stop(
+    chatId: string,
+    by: StopActor,
+    branchId = this.activeBranch(chatId),
+  ): Promise<boolean> {
     const turns = this.turnsOf(chatId, branchId);
-    // Stop always ends the turn: one the agent is no longer there to end (its process gone) is ended here.
-    if (await this.endOpenTurn(turns, undefined)) this.release(chatId, turns);
+    turns.runner?.withdraw();
+    const session = this.registry.get(chatId, branchId);
+    if (session === undefined) return false;
+    const unheard = session.waitingUuids();
+    const asked = await this.askToEnd(turns, by, unheard, () => session.stop());
+    const { answer: withdrawn, endedTurn } = asked;
+    // Stop always ends the turn: one the agent is no longer there to end (its process gone) is ended here, and
+    // the branch is let go, whether or not the turn was ever heard to begin.
+    const ended = await this.endOpenTurn(turns, undefined);
+    const gone = session.state === 'closed' && !session.launchInFlight;
+    if (ended || (gone && turns.holds !== undefined)) this.release(chatId, turns);
     for (const entry of withdrawn) this.dequeued(chatId, turns, entry.localId, 'cancelled');
-    return withdrawn.length;
+    return withdrawn.length > 0 && !endedTurn;
   }
 
   /** A person cancels a message the agent has not begun; one it has is refused, as the surface that asked is told. */
@@ -605,6 +653,7 @@ export class SessionTurns {
         waiting: [],
         shownQueued: new Map(),
         queueSeq: 0,
+        endings: new Set(),
       };
       this.branches.set(key, turns);
     }
@@ -744,14 +793,29 @@ export class SessionTurns {
     };
   }
 
-  private started(chatId: string, turns: BranchTurns, entry: LedgerEntry): void {
-    if (turns.loop !== undefined) {
-      this.recordMerged(chatId, turns.loop.run, entry);
-      this.dequeued(chatId, turns, entry.localId, 'running', true);
-    } else {
+  private started(chatId: string, turns: BranchTurns, entry: LedgerEntry): MaybeAsync<void> {
+    const { loop } = turns;
+    if (loop === undefined) {
       this.begin(chatId, turns, entry, false);
       this.dequeued(chatId, turns, entry.localId, 'running');
+      return;
     }
+    // A turn ended on purpose takes nothing sent since: that is a turn of its own.
+    if (
+      this.host.turnControl.stated(chatId, loop.run.track) !== undefined &&
+      this.endingsOf(turns, entry).length === 0
+    )
+      return this.endOpenTurn(turns, undefined).then(() => {
+        if (!turns.side) this.host.intake.announceStopped(chatId);
+        return this.started(chatId, turns, entry);
+      });
+    this.recordMerged(chatId, loop.run, entry);
+    this.dequeued(chatId, turns, entry.localId, 'running', true);
+  }
+
+  /** The stops and interruptions under way that the message was already with the agent for. */
+  private endingsOf(turns: BranchTurns, entry: LedgerEntry): Ending[] {
+    return [...turns.endings].filter((ending) => ending.unheard.has(entry.uuid));
   }
 
   /** The turn the log holds open belongs to a runner that survived: it carries on, and writes no second start. */
@@ -794,6 +858,10 @@ export class SessionTurns {
     turns.last = run;
     turns.loop = new TurnLoop(host, run);
     if (!side) host.runs.set(chatId, new Promise<void>((resolve) => (turns.turnOver = resolve)));
+    for (const ending of this.endingsOf(turns, entry)) {
+      ending.endedTurn = true;
+      host.turnControl.end(chatId, statedEndOf(ending.by), run.track);
+    }
   }
 
   /** What a waiting turn was asked is on the record already: the person said it, whenever a process starts. */
@@ -953,7 +1021,7 @@ export class SessionTurns {
       return false;
     }
     turns.newSessionId ??= randomUUID();
-    this.started(chatId, turns, entries[0]);
+    await this.started(chatId, turns, entries[0]);
     await this.endOpenTurn(turns, error);
     return this.runnerOf(turns).takeAgain();
   }

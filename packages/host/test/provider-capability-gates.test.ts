@@ -78,7 +78,7 @@ describe('interrupt', () => {
     const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen' });
     const stop = vi.spyOn(daemon, 'stopChat');
     events.length = 0;
-    await daemon.promoteInput(chatId);
+    await daemon.promoteInput(chatId, 'u1');
     expect(stop).not.toHaveBeenCalled();
     expect(codes(events)).toEqual(['capability_unsupported']);
   });

@@ -398,7 +398,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       void daemon.intake.sendInput({ chatId, message: 'actually, this instead', localId: 'u2' });
       await tick();
 
-      await daemon.promoteInput(chatId);
+      await daemon.promoteInput(chatId, 'u2');
       // The promoted turn has started, so the drain has genuinely moved on...
       await waitFor(() => g.prompts.length === 2);
       // ...and the interrupted turn is not a settle: the drain goes on.
@@ -430,7 +430,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       void daemon.intake.sendInput({ chatId, message: 'stop, do this', localId: 'u1' });
       await tick();
 
-      await daemon.promoteInput(chatId);
+      await daemon.promoteInput(chatId, 'u1');
       await waitFor(() => g.prompts.length === 2);
       expect(settledOrigins(events, chatId)).toEqual([]);
 

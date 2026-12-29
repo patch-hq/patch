@@ -65,7 +65,7 @@ export interface StartedProcess {
 /** What the session tells its owner. */
 export interface SessionObserver {
   /** The agent began this message. */
-  started(entry: LedgerEntry): void;
+  started(entry: LedgerEntry): MaybeAsync<void>;
   /** What the agent said. */
   output(output: unknown): MaybeAsync<void>;
   /** Everything handed over has been worked through; the one place the chat is settled. */
@@ -164,6 +164,15 @@ export class ChatSession {
     return ledger.has(localId) || this.deps.inLog(localId) ? 'delivered' : 'unknown';
   }
 
+  /** The messages the agent has not been heard to begin; only those ahead of `before` when it is named. */
+  waitingUuids(before?: string): Set<string> {
+    const waiting = this.deps.ledger.in('accepted', 'handed');
+    const at = waiting.findIndex((e) => e.localId === before);
+    return new Set(
+      (before === undefined ? waiting : waiting.slice(0, Math.max(at, 0))).map((e) => e.uuid),
+    );
+  }
+
   /** The ledger's entry for a message the agent has not begun. */
   waitingEntry(localId: string): LedgerEntry | undefined {
     return this.deps.ledger.in('accepted', 'handed').find((e) => e.localId === localId);
@@ -217,11 +226,12 @@ export class ChatSession {
   /** Stop everything: messages not yet started are withdrawn, and the running turn is interrupted. Returns the ones withdrawn. */
   async stop(): Promise<LedgerEntry[]> {
     this.launchAbort?.abort();
+    const waiting = this.deps.ledger.in('accepted', 'handed');
     const withdrawn: LedgerEntry[] = [];
-    for (const entry of this.deps.ledger.in('accepted', 'handed')) {
-      if (await this.cancel(entry.localId)) withdrawn.push(entry);
-    }
+    for (const entry of waiting) if (await this.cancel(entry.localId)) withdrawn.push(entry);
     await this.stopCurrent();
+    // What a process ended before it was heard to begin is owed again, but not after a stop.
+    for (const entry of waiting) if (await this.cancel(entry.localId)) withdrawn.push(entry);
     return withdrawn;
   }
 
@@ -557,7 +567,7 @@ export class ChatSession {
         break;
       case 'started': {
         const entry = ledger.advance(event.uuid, 'started');
-        if (entry !== undefined) observer.started(entry);
+        if (entry !== undefined) return observer.started(entry);
         break;
       }
       case 'completed':
@@ -571,7 +581,7 @@ export class ChatSession {
       case 'requiresAction':
         observer.requiresAction();
         break;
-      case 'failed':
+      case 'failed': {
         if (isProcessLost(event.failure.error)) {
           // Only the process went: its exit, which follows, carries what it had begun on to a new one.
           this.closing ??= 'failed';
@@ -583,12 +593,12 @@ export class ChatSession {
         this.failureHandled = true;
         // A process that failed before it began what it was handed failed that, not nothing: handed on to the next
         // process unjudged, a failure that comes before any start would start one process after another.
-        if (ledger.in('started').length === 0) {
-          const [first] = ledger.in('handed');
-          const entry = first && ledger.advance(first.uuid, 'started');
-          if (entry) observer.started(entry);
-        }
-        return andThen(observer.failed(event.failure), (again) => {
+        const [first] = ledger.in('started').length === 0 ? ledger.in('handed') : [];
+        const begun = first && ledger.advance(first.uuid, 'started');
+        const judged = andThen(begun && observer.started(begun), () =>
+          observer.failed(event.failure),
+        );
+        return andThen(judged, (again) => {
           // What had started is what failed, whatever the provider reported: the ledger is the record of it.
           const started = ledger.in('started');
           if (again) ledger.retry(started);
@@ -599,6 +609,7 @@ export class ChatSession {
           this.deliverAfterExit = true;
           if (again) void this.deliverOwed();
         });
+      }
       case 'idle':
         // A message handed over as the agent finished is still to be run: the idle that follows it is the real one.
         if (ledger.unsettled) break;
