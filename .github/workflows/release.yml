@@ -335,6 +335,11 @@ jobs:
           path: ~/.gradle/caches/build-cache-1
           key: gradle-build-${{ steps.gradle.outputs.native }}
           restore-keys: gradle-build-
+      # Every entry reads as last used long ago, so that afterwards the ones this build read show.
+      - name: Mark the build cache unused
+        run: |
+          mkdir -p ~/.gradle/caches/build-cache-1
+          find ~/.gradle/caches/build-cache-1 -type f -exec touch -a -d 2000-01-01 {} +
       # The NDK is installed afresh each run, so its compiler is known by content,
       # not by mtime; React Native's precompiled headers need the pch sloppiness.
       - name: Compile native code through ccache
@@ -380,7 +385,6 @@ jobs:
           # it must install this APK (spec/11 § Mobile updates). Both apps run one bundle on one runtime.
           RUNTIME=$(node -e 'import("./scripts/build-mobile-update.mjs").then((m) => console.log(m.runtimeVersionOf()))')
           mkdir -p "$RUNNER_TEMP/apk"
-          touch "$RUNNER_TEMP/build-started"
           # The phone app (dev.patchhq.app) and Patch Voice (dev.patchhq.voice, spec/07 § Voice-only
           # app) are two flavours of one Android project, built by one gradle run.
           # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
@@ -409,14 +413,14 @@ jobs:
           collect_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
-      # Gradle marks an entry as it uses it. The rest are other releases' (their bundles, for
-      # one), which would only make the cache larger each time.
+      # The rest are other releases' (their bundles, for one), which would only make the cache
+      # larger each time.
       - name: Keep only what this build used in the build cache
         run: |
           set -euo pipefail
           cd ~/.gradle/caches/build-cache-1
           echo "before: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
-          find . -type f -regextype posix-extended -regex '\./[0-9a-f]{32}' ! -newer "$RUNNER_TEMP/build-started" -delete
+          find . -type f -regextype posix-extended -regex '\./[0-9a-f]{32}' ! -newerat 2001-01-01 -delete
           echo "after: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: artifact
