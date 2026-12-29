@@ -38,7 +38,7 @@ describe('the TV app’s bridge', () => {
   it('asks the channel for the token and sends frames over it', async () => {
     const channel = channelOf();
     const bridge = tvBridge({ PatchTvChannel: channel })!;
-    expect(await bridge.token()).toBe(TOKEN);
+    expect(await bridge.credential()).toEqual({ token: TOKEN });
     bridge.send(JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' }));
     expect(channel.posted).toEqual([
       { kind: 'token' },
@@ -46,17 +46,33 @@ describe('the TV app’s bridge', () => {
     ]);
   });
 
+  it('shows the server the proof an app with a key makes, each answer to the one who asked', async () => {
+    let n = 0;
+    const signer = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage: () => {
+        const answer = JSON.stringify({ token: TOKEN, proof: `proof${++n}` });
+        setTimeout(() => signer.onmessage?.({ data: answer }));
+      },
+    };
+    const bridge = tvBridge({ PatchTvChannel: channelOf(), PatchTvCredential: signer })!;
+    expect(await Promise.all([bridge.credential(), bridge.credential()])).toEqual([
+      { token: TOKEN, proof: 'proof1' },
+      { token: TOKEN, proof: 'proof2' },
+    ]);
+  });
+
   it('prefers the channel when both exist', async () => {
     const legacy = { send: vi.fn(), token: vi.fn(() => 'old') };
     const bridge = tvBridge({ PatchTvChannel: channelOf(), PatchTv: legacy })!;
-    expect(await bridge.token()).toBe(TOKEN);
+    expect(await bridge.credential()).toEqual({ token: TOKEN });
     expect(legacy.token).not.toHaveBeenCalled();
   });
 
   it('uses the interface of a TV app from before the channel', async () => {
     const sent: string[] = [];
     const bridge = tvBridge({ PatchTv: { send: (j) => sent.push(j), token: () => TOKEN } })!;
-    expect(await bridge.token()).toBe(TOKEN);
+    expect(await bridge.credential()).toEqual({ token: TOKEN });
     bridge.send('{"type":"screen_dismissed","pageId":"p1"}');
     expect(sent).toEqual(['{"type":"screen_dismissed","pageId":"p1"}']);
   });
@@ -72,7 +88,7 @@ describe('the TV app’s bridge', () => {
     const toSelf = vi.spyOn(window, 'postMessage');
     const stored = vi.spyOn(Storage.prototype, 'setItem');
 
-    expect(await tvBridge(host())!.token()).toBe(TOKEN);
+    expect(await tvBridge(host())!.credential()).toEqual({ token: TOKEN });
 
     expect(toChild).not.toHaveBeenCalled();
     expect(toSelf).not.toHaveBeenCalled();

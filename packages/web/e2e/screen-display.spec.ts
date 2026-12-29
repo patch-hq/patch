@@ -542,7 +542,18 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
       },
     };
     w.PatchTvChannel = channel;
+    const signer = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage: () =>
+        signer.onmessage?.({ data: JSON.stringify({ token: 'the-tvs', proof: '1.signed' }) }),
+    };
+    Object.assign(w, { PatchTvCredential: signer });
   }, TOKEN);
+  const asked: Array<Record<string, string>> = [];
+  await page.route('**/api/timers', (route) => {
+    asked.push(route.request().headers());
+    return route.fulfill({ json: { ok: true, message: 'ok' } });
+  });
   await page.goto(PAGE);
   await page.evaluate(
     (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
@@ -558,6 +569,18 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { sentToApp: string[] }).sentToApp))
     .toEqual([JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' })]);
+  // A call of the page's own shows the token and the proof only the app can make.
+  await page.evaluate(
+    (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
+    JSON.stringify({ type: 'timers', serverNow: Date.now(), timers: [timerOf('t1', 'Pasta')] }),
+  );
+  await page.locator('.tchip', { hasText: 'Pasta' }).click();
+  await page.getByRole('button', { name: '+1 min' }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toMatchObject({
+    authorization: 'Bearer the-tvs',
+    'x-patch-device-proof': '1.signed',
+  });
   expect(sockets).toEqual([]);
 });
 
