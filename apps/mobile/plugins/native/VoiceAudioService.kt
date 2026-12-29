@@ -42,7 +42,7 @@ import android.telecom.DisconnectCause
  * [TelecomCall]. Answer answers that same Telecom call, which then carries the
  * call when JS starts it; Decline and a ring that ends otherwise end it. JS asks
  * for a ring when the host's record of it arrives over the phone's own connection,
- * woken by the call's push if need be ([CallWakeTaskService]); [ring] rings once
+ * woken by the call's push if need be ([RingWakeTaskService]); [ring] rings once
  * per call.
  *
  * Started/stopped from JS via PatchVoiceAudioServiceModule. NO FALLBACK: if the

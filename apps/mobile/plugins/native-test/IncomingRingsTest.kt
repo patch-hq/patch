@@ -61,10 +61,11 @@ class IncomingRingsTest {
   }
 
   @Test
-  fun anEndedPushNamesItsCall() {
-    val data = PushData.of(mapOf("body" to """{"kind":"call_ended","callId":"c1"}"""))!!
-    assertEquals("call_ended", data.kind)
-    assertEquals("c1", data.callId)
+  fun aTimerPushNamesItsTimer() {
+    val data = PushData.of(mapOf("body" to """{"kind":"timer_ended","timerId":"t1"}"""))!!
+    assertEquals("timer_ended", data.kind)
+    assertEquals("t1", data.timerId)
+    assertNull(PushData.of(mapOf("kind" to "timer"))!!.timerId)
   }
 
   @Test

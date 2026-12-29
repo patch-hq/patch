@@ -55,10 +55,12 @@ export const PAD_POLL_MS = 5000;
  * window, so what the editor says to its surface arrives at its own window:
  * this passes those messages to the app. Every frame in a WebView can reach the
  * app's message channel, the design's included, so each message carries a key
- * only this script holds, and it does nothing outside `pages`.
+ * only this script holds, and it runs in the Pad's editor alone: `pad` and then one
+ * link, whichever link that is. The design's own files are deeper under the same address.
  */
-export const padBridge = (key: string, pages: string): string => `(function(){
-if(location.href.indexOf(${JSON.stringify(pages)})!==0)return;
+export const padBridge = (key: string, pad: string): string => `(function(){
+var pad=${JSON.stringify(pad)};
+if(location.href.indexOf(pad)!==0||!/^[^/?#]+\\/([?#]|$)/.test(location.href.slice(pad.length)))return;
 var key=${JSON.stringify(key)};
 window.addEventListener('message',function(e){
   if(e.source!==window||!e.data)return;
@@ -282,7 +284,7 @@ export default function PadScreen(): React.ReactElement {
           testID="pad-webview"
           ref={webView}
           source={{ uri }}
-          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey, padPages(uri))}
+          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey, uri.replace(/[^/]+\/$/, ''))}
           injectedJavaScriptBeforeContentLoadedForMainFrameOnly
           onMessage={onEditorMessage}
           {...heldTo(padPages(uri))}

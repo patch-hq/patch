@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.34',
+  version: '0.3.35',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -278,7 +278,9 @@ const config: ExpoConfig = {
   // 0.3.33: PatchApkInstaller.install takes the package to install as, which the JS passes.
   // 0.3.34: a call push wakes the JS task PatchCallWake, which rings once the server confirms the call;
   // an older APK rings from the push itself, and starts a decline task this JS does not have.
-  runtimeVersion: '0.3.34',
+  // 0.3.35: a call or timer push wakes the JS task PatchRingWake, which rings a timer through
+  // PatchVoiceAudioService.ringTimer; an older APK starts PatchCallWake, which this JS does not have.
+  runtimeVersion: '0.3.35',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
