@@ -125,6 +125,7 @@ export class RunnerLink {
       ...(launch.harness !== undefined ? { harness: launch.harness } : {}),
       ...(this.req.accountId !== undefined ? { accountId: this.req.accountId } : {}),
       controlContract: CONTROL_CONTRACT,
+      ...(this.req.restricted !== undefined ? { restricted: this.req.restricted } : {}),
       startedAt: Date.now(),
     });
     for (const [name, content] of Object.entries(launch.files ?? {}))

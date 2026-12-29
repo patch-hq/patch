@@ -198,6 +198,12 @@ agent was started without the hook that refuses the host's keys (`10-auth.md` §
 In one before contract 5 an ACP agent may have been told to stop asking, by its own auto-edit mode or an
 allow-always answer (§ Provider adapters).
 
+`turn.json` also says whether the process was started for restricted turns
+(`08-triggers-and-jobs.md` § Outside content), and a host that takes it over goes by that, not by the
+chat's messages, since a process may be there for a message that never began. One an older build left
+says nothing: it is never given a restricted message, and takes an ordinary one only when the chat's
+latest turn was ordinary.
+
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
 directions. The thread id is read back from that record, so a reattached process neither

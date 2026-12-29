@@ -24,8 +24,8 @@ export interface SessionSpec {
   effort: string | undefined;
   /** The agent a provider that hosts several runs the chat on. */
   agent?: string | undefined;
-  /** It runs restricted turns: its token says so, for it and whatever it leaves running. */
-  restricted: boolean;
+  /** It runs restricted turns: its token says so, for it and whatever it leaves running. Undefined, not known, matches neither. */
+  restricted: boolean | undefined;
   /** The control-socket contract the process's tools server was started speaking. */
   controlContract: number;
 }
