@@ -64,7 +64,7 @@ import {
 } from './views.js';
 import { startSession } from './session.js';
 import { reportCallToApp, reportFootToApp } from './appCall.js';
-import { reloadWhenStale } from './liveUpdate.js';
+import { askServerVersion, reloadIfStale } from './liveUpdate.js';
 import { pairedToken, tokenInAddress } from './pairing.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { OneWayCall } from './oneWay.js';
@@ -1136,7 +1136,9 @@ function render(): void {
   }
   syncBar(barred, now);
   syncBubbles(full && 'bubbles' in timers ? timers.bubbles : [], now);
-  setRinging(timers.kind === 'alarm');
+  const ringing = timers.kind === 'alarm';
+  setRinging(ringing);
+  reloadIfStale(ringing || dictating !== null || oneWay !== null);
 }
 
 /** Draw what the server sent: the pages and cards, the timers, or an error to show. */
@@ -1248,7 +1250,11 @@ function redrawOnStores(): void {
 
 if (native) {
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
-  window.patchStatus = (text) => showStatus(text, text !== '');
+  window.patchStatus = (text) => {
+    showStatus(text, text !== '');
+    // No problem to show: the app is connected, for the first time or again after a release.
+    if (text === '') report(askServerVersion());
+  };
   render();
   setInterval(render, 250);
 } else {
@@ -1273,7 +1279,6 @@ function start(stored: string | null): void {
   redrawOnStores();
   // Inside the Patch app, the app shows this page's call in its notification.
   reportCallToApp();
-  reloadWhenStale();
   render();
   setInterval(render, 250);
   void connect(deviceId);
