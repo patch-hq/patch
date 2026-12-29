@@ -196,6 +196,36 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
   await expect(page.locator('.tabs')).toBeHidden();
 });
 
+test('opens its control socket with a proof of its key, and a token that ran out is renewed, not dropped', async ({
+  page,
+}) => {
+  await playAccount(page);
+  const fresh = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen', exp: 9_999_999_999 })}.s`;
+  const signedWith: string[] = [];
+  await page.route('**/api/auth/renew', (route) => {
+    signedWith.push((route.request().postDataJSON() as { credential: string }).credential);
+    return route.fulfill({ json: { credential: fresh } });
+  });
+  await page.addInitScript((t) => {
+    if (!localStorage.getItem('patch.screen.token.v1')) {
+      localStorage.setItem('patch.screen.token.v1', t);
+    }
+  }, TOKEN);
+  const dials: string[][] = [];
+  await page.routeWebSocket('**/device/control', (ws) => {
+    dials.push(ws.protocols());
+    if (dials.length === 1) void ws.close({ code: 4401, reason: 'credential expired' });
+  });
+  await page.goto(PAGE);
+  await expect.poll(() => dials.length).toBe(2);
+  expect(signedWith).toEqual([TOKEN]);
+  expect(dials.map(([name, token]) => [name, token])).toEqual([
+    ['patch.device', TOKEN],
+    ['patch.device', fresh],
+  ]);
+  for (const [, , proof] of dials) expect(proof).toMatch(/^\d{10}\.[\w-]{86}$/);
+});
+
 test('a lone timer fills the screen; its buttons act on it', async ({ page }) => {
   const s = await open(page);
   s.screen([], null);
