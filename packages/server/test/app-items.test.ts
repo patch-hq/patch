@@ -10,7 +10,7 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { ChatSummary, WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
-import { isActive } from '../src/app-items/active.js';
+import { stateOf } from '../src/app-items/state.js';
 import { AppItemStore, APP_ITEMS_FILE } from '../src/app-items/store.js';
 import { AppUpdates } from '../src/app-items/updates.js';
 import { admitsHost } from '../src/caller/authority.js';
@@ -62,7 +62,7 @@ describe('AppItemStore', () => {
   });
 });
 
-describe('isActive', () => {
+describe('stateOf', () => {
   const row = (state: string, more: object = {}): ChatSummary =>
     ({
       status: 'active',
@@ -70,27 +70,54 @@ describe('isActive', () => {
       goalSet: null,
       backgroundTasks: 0,
       runningAgents: 0,
+      decisions: [],
+      lastUserActivity: 1,
+      lastActivityAt: 100,
       chatStatus: { state, since: 1 },
       ...more,
     }) as unknown as ChatSummary;
   const wake = { pendingWake: { fireAt: 9 } };
+  const plain = { ref: 'r', appId: 'a', id: 't', chatId: 'c1', title: 'T', posts: [] };
+  const post = (needs: string | null) => ({ id: 'p', at: 50, about: 'a', happened: 'h', needs });
+  const asked = { ...plain, posts: [post('Pick one')] };
+  const at = { alone: true, now: 200 };
 
   it.each([
-    ['running', row('running'), true],
-    ['idle', row('idle'), false],
-    ['asleep until a wake', row('idle', wake), true],
-    ['asleep on a watch', row('idle', { backgroundTasks: 1 }), true],
-    ['waiting for the person, with a wake set', row('waiting_for_user', wake), false],
-    ['its computer is off', row('host_offline', wake), false],
-    ['archived', row('idle', { ...wake, status: 'archived' }), false],
+    ['running', row('running'), 'active'],
+    ['stopped', row('idle'), 'done'],
+    ['asleep until a wake', row('idle', wake), 'active'],
+    ['asleep on a watch', row('idle', { backgroundTasks: 1 }), 'active'],
+    ['stopped on a permission, with a wake set', row('waiting_for_user', wake), 'pending'],
+    ['a decision card is open', row('idle', { decisions: [{}] }), 'pending'],
+    ['its computer is off', row('host_offline', wake), 'done'],
+    ['archived', row('idle', { ...wake, status: 'archived' }), 'done'],
     [
       'paused until a time',
       row('paused', { chatStatus: { state: 'paused', limit: { resumeAt: 5 } } }),
-      true,
+      'active',
     ],
-    ['paused until the person acts', row('paused'), false],
-    ['gone', undefined, false],
-  ])('%s', (_name, chat, active) => expect(isActive(chat)).toBe(active));
+    ['paused until the person acts', row('paused'), 'done'],
+    ['gone', undefined, 'done'],
+  ])('%s', (_name, chat, state) => expect(stateOf(plain, chat, at)).toBe(state));
+
+  it('a question stands over a working or sleeping agent, until it is answered', () => {
+    expect(stateOf(asked, row('running'), at)).toBe('pending');
+    expect(stateOf(asked, row('idle', wake), at)).toBe('pending');
+    expect(stateOf({ ...asked, answeredAt: 60 }, row('running'), at)).toBe('active');
+    expect(stateOf({ ...asked, posts: [post('x'), post(null)] }, row('idle'), at)).toBe('done');
+  });
+
+  it('writing in the chat answers its only item, and none of several', () => {
+    const wrote = row('running', { lastUserActivity: 60 });
+    expect(stateOf(asked, wrote, at)).toBe('active');
+    expect(stateOf(asked, wrote, { ...at, alone: false })).toBe('pending');
+  });
+
+  it('a message just sent is work before the chat shows it, for a minute', () => {
+    const sent = { ...asked, sentAt: 150, answeredAt: 150 };
+    expect(stateOf(sent, row('idle'), at)).toBe('active');
+    expect(stateOf(sent, row('idle'), { ...at, now: 150 + 60_000 })).toBe('done');
+  });
 });
 
 describe('AppUpdates', () => {
@@ -104,6 +131,7 @@ describe('AppUpdates', () => {
     const updates = new AppUpdates({
       store,
       logger: silent,
+      now: () => 1000,
       lookMs: 5,
       retryMs: [5, 5],
       roster: {
@@ -126,6 +154,7 @@ describe('AppUpdates', () => {
     rows.push({
       chatId: 'c1',
       status: 'active',
+      decisions: [],
       feedPos: 1,
       chatStatus: { state: 'running' },
     } as never);
@@ -176,7 +205,7 @@ describe('app item routes', () => {
       expect((await call(person, 'PUT', '/api/app/items/t1', tie)).status).toBe(401);
       expect((await call(todo, 'PUT', '/api/app/items/t1', tie)).body).toMatchObject({
         id: 't1',
-        active: false,
+        state: 'done',
         posts: [],
       });
       expect((await call(mail, 'GET', '/api/app/items/t1')).status).toBe(404);

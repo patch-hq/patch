@@ -3,8 +3,9 @@
 // with its key and a forged or repeated one does no harm.
 
 import type { Logger } from 'pino';
+import type { AppItemState } from '@patch/wire';
 import type { Roster } from '../roster.js';
-import { isActive } from './active.js';
+import { stateOf } from './state.js';
 import type { AppItemStore } from './store.js';
 
 const LOOK_MS = 2_000;
@@ -16,6 +17,7 @@ export interface AppUpdatesDeps {
   store: AppItemStore;
   roster: Pick<Roster, 'get' | 'feedPosition' | 'changedSince'>;
   logger: Logger;
+  now: () => number;
   fetch?: typeof fetch;
   lookMs?: number;
   retryMs?: readonly number[];
@@ -23,7 +25,7 @@ export interface AppUpdatesDeps {
 
 export class AppUpdates {
   private readonly errors = new Map<string, string>();
-  private readonly active = new Map<string, boolean>();
+  private readonly states = new Map<string, AppItemState>();
   /** Items each app is still to be told of. */
   private readonly owed = new Map<string, Set<string>>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
@@ -84,7 +86,7 @@ export class AppUpdates {
     this.look.unref();
   }
 
-  /** Reads the chats that changed since the last look, and tells the apps whose item turned active or inactive. */
+  /** Reads the chats that changed since the last look, and tells the apps whose item changed state. */
   private async readChats(): Promise<void> {
     if (this.feed === undefined) {
       this.feed = await this.o.roster.feedPosition();
@@ -94,11 +96,12 @@ export class AppUpdates {
       const rows = await this.o.roster.changedSince(this.feed, PAGE);
       for (const row of rows) {
         const items = this.o.store.itemsOfChat(row.chatId);
-        if (items.length === 0) continue;
-        const now = isActive(row);
-        if (this.active.get(row.chatId) === now) continue;
-        this.active.set(row.chatId, now);
-        for (const item of items) this.changed(item.appId, item.id);
+        for (const item of items) {
+          const state = stateOf(item, row, { alone: items.length === 1, now: this.o.now() });
+          if (this.states.get(item.ref) === state) continue;
+          this.states.set(item.ref, state);
+          this.changed(item.appId, item.id);
+        }
       }
       const last = rows.at(-1)?.feedPos;
       if (last !== undefined) this.feed = last;

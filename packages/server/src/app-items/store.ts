@@ -35,6 +35,9 @@ const StoredItem = z.object({
   title: z.string(),
   url: z.string().optional(),
   posts: z.array(AppPost),
+  /** When the app last sent a message about it, and last sent the person's own words. */
+  sentAt: z.number().optional(),
+  answeredAt: z.number().optional(),
 });
 export type StoredItem = z.infer<typeof StoredItem>;
 
@@ -155,15 +158,13 @@ export class AppItemStore {
 
   tie(appId: string, id: string, { chatId, title, url }: AppItemTie): StoredItem {
     const held = this.items(appId).find((i) => i.id === id);
-    const item: StoredItem = {
-      ref: held?.ref ?? randomBytes(4).toString('hex'),
+    const { url: _was, ...kept } = held ?? {
+      ref: randomBytes(4).toString('hex'),
       appId,
       id,
-      chatId,
-      title,
-      ...(url !== undefined ? { url } : {}),
-      posts: held?.posts ?? [],
+      posts: [],
     };
+    const item: StoredItem = { ...kept, chatId, title, ...(url !== undefined ? { url } : {}) };
     this.replace(held, item);
     return item;
   }
@@ -171,6 +172,12 @@ export class AppItemStore {
   untie(appId: string, id: string): void {
     const item = this.item(appId, id);
     this.write({ ...this.data, items: this.data.items.filter((i) => i !== item) });
+  }
+
+  /** A message about the item was sent to its chat. */
+  sent(item: StoredItem, byUser: boolean): void {
+    const at = this.o.now();
+    this.replace(item, { ...item, sentAt: at, ...(byUser ? { answeredAt: at } : {}) });
   }
 
   /** Keeps an agent's post on the item it named, or on the chat's only one. */

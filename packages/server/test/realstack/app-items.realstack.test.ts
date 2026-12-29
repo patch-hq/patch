@@ -28,10 +28,8 @@ const call = async (method: string, path: string, body?: object): Promise<AppIte
   expect(r.status).toBe(200);
   return (await r.json()) as AppItemView;
 };
-const active = (id: string, is: boolean): Promise<unknown> =>
-  until(`${id} to be ${is ? 'active' : 'inactive'}`, 30_000, async () => {
-    return (await call('GET', id)).active === is;
-  });
+const reads = (id: string, state: AppItemView['state']): Promise<unknown> =>
+  until(`${id} to be ${state}`, 30_000, async () => (await call('GET', id)).state === state);
 
 beforeAll(async () => {
   await stack.start();
@@ -49,10 +47,10 @@ afterAll(async () => {
 it('a message reaches the agent, its post reaches the app, and activity follows the chat', async () => {
   const chatId = await stack.spawnChat();
   await call('PUT', 't1', { chatId, title: 'Bus game' });
-  expect((await call('GET', 't1')).active).toBe(false);
+  expect((await call('GET', 't1')).state).toBe('done');
 
   await call('POST', 't1/messages', { message: '[hold:work] Build it', byUser: true });
-  await active('t1', true);
+  await reads('t1', 'active');
   const got = await until('the agent to read it', 30_000, () =>
     stack.received().find((r) => r.text.includes('Build it')),
   );
@@ -68,9 +66,18 @@ it('a message reaches the agent, its post reaches the app, and activity follows 
   expect((await stack.hostControl(chatId, 'POST', '/internal/app-post', post)).status).toBe(200);
   expect((await call('GET', 't1')).posts).toMatchObject([post]);
 
+  // The question stands when the agent stops, and the person's answer ends it.
   told.length = 0;
   stack.release('work');
-  await active('t1', false);
+  await reads('t1', 'pending');
+  await call('POST', 't1/messages', { message: '[hold:more] Looks good', byUser: true });
+  expect((await call('GET', 't1')).state).toBe('active');
+  await until('the agent to read the answer', 30_000, () =>
+    stack.received().find((r) => r.text.includes('Looks good')),
+  );
+  expect((await call('GET', 't1')).state).toBe('active');
+  stack.release('more');
+  await reads('t1', 'done');
   await until('the app to be told', 30_000, () => told.includes('t1'));
 
   await call('POST', 't1/messages', { message: 'A comment came in' });
@@ -85,10 +92,10 @@ it('a message reaches the agent, its post reaches the app, and activity follows 
     message: 'look again',
   });
   expect(slept).toMatchObject({ status: 200, body: { ok: true } });
-  await active('t1', true);
+  await reads('t1', 'active');
   told.length = 0;
   await stack.restartServerHard();
-  await active('t1', true);
+  await reads('t1', 'active');
   expect((await call('GET', 't1')).posts).toHaveLength(1);
   await until('the app to be told after the restart', 30_000, () => told.includes('t1'));
 }, 180_000);

@@ -18,8 +18,8 @@ import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
-import { isActive } from './active.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
+import { stateOf } from './state.js';
 import type { AppUpdates } from './updates.js';
 
 const ITEM_ID_MAX = 200;
@@ -34,6 +34,7 @@ export interface AppItemRoutesDeps {
   updates: AppUpdates;
   publicUrl: () => string;
   idGenerator: () => string;
+  now: () => number;
 }
 
 /** What the agent reads: which app and item it is about, the words, and how to answer there. */
@@ -73,7 +74,10 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       chatId: item.chatId,
       title: item.title,
       ...(item.url !== undefined ? { url: item.url } : {}),
-      active: isActive(row),
+      state: stateOf(item, row, {
+        alone: store.itemsOfChat(item.chatId).length === 1,
+        now: deps.now(),
+      }),
       lastActiveAt: row?.lastActivityAt ?? null,
       chatUrl: origin === '' ? null : `${origin}/app/chats/${encodeURIComponent(item.chatId)}`,
       posts: item.posts,
@@ -144,6 +148,8 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
         ...(body.byUser === true ? {} : { origin: 'machine' as const }),
       });
       if (!sent) throw new AppItemError(503, 'No host took the message');
+      store.sent(item, body.byUser === true);
+      updates.changed(from.id, item.id);
       return { ok: true, id: localId };
     }),
   );

@@ -31,14 +31,20 @@ export type AppPostBody = z.infer<typeof AppPostBody>;
 export const AppPost = z.object({ id: z.string(), at: z.number(), ...postParts });
 export type AppPost = z.infer<typeof AppPost>;
 
+/**
+ * `pending`: it waits for the person. `active`: the agent is working, or something is due to wake it.
+ * `done`: the agent has stopped.
+ */
+export const AppItemState = z.enum(['pending', 'active', 'done']);
+export type AppItemState = z.infer<typeof AppItemState>;
+
 /** An item as its app reads it. */
 export const AppItemView = z.object({
   id: z.string(),
   chatId: z.string(),
   title: z.string(),
   url: z.string().optional(),
-  /** The chat is working, or something is due to wake it. */
-  active: z.boolean(),
+  state: AppItemState,
   /** When the chat last did something; null for a chat that is gone. */
   lastActiveAt: z.number().nullable(),
   /** Opens the chat in Patch; null on a server with no address of its own. */
