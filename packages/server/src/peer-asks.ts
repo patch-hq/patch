@@ -39,10 +39,14 @@ export interface Refusing {
   error?: { code?: string; message?: string } | string;
 }
 
-/** Frames of these types, from the asked peer with the ask's `requestId`, go to `onFrame` until the answer arrives. */
+/**
+ * Frames of these types, from the asked peer with the ask's `requestId`, go to `onFrame` until the answer arrives.
+ * When the answer is a run of frames of one type ending in a final one, `onFrame` returns true for the final
+ * frame: the ask settles with it as the answer.
+ */
 export interface Streaming<F extends { type: string }, S extends F['type'] = F['type']> {
   types: readonly S[];
-  onFrame: (frame: Extract<F, { type: S }>) => void;
+  onFrame: (frame: Extract<F, { type: S }>) => boolean | void;
 }
 
 interface Waiting<F extends { type: string }> {
@@ -99,9 +103,12 @@ export function createAsks<
       return false;
     }
     if (streamed) {
-      w.stream?.onFrame(frame as never);
-      w.rearm?.();
-      return true;
+      const final = w.stream?.onFrame(frame as never) === true;
+      if (waiting.get(requestId) !== w) return true;
+      if (!final) {
+        w.rearm?.();
+        return true;
+      }
     }
     drop(requestId);
     w.settle({ kind: 'answer', answer: frame, peerId: from });
