@@ -147,7 +147,7 @@ describe('sending an answer', () => {
 
   it('takes the place of an answer to the same card that did not go, and goes itself', async () => {
     seed(...cards('a', 'b'));
-    usePresenceStore.setState({ connection: 'disconnected' });
+    usePresenceStore.setState({ connection: 'connecting' });
     const red = (await sendDecisionAnswer('c1', card('a'), { text: '', picks: ['A'] }))!;
     const other = (await sendDecisionAnswer('c1', card('b'), { text: '', picks: ['A'] }))!;
     outbox.refuse('c1', red, 'x');
