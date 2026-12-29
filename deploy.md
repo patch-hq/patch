@@ -89,7 +89,9 @@ only; delete it to go back. The jobs install Patch and a login service, so that
 runner must be a throwaway VM, and while the variable is set a release waits for
 it: nothing falls back to GitHub's. A release has Mac jobs to run side by side
 (one release's host beside the last one's app, which takes longer), so
-give the label two runners. A pull request can edit its own copy of a
+run two. The release's own jobs ask for that label with `-release` after it, and need a
+runner that has it. GitHub hands a runner the oldest job that fits, so with one label a
+runner meant for a release was often given an app's job. A pull request can edit its own copy of a
 workflow to ask for that label, so the runner itself must refuse any job whose
 ref is not `main` before its first step (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).
 

@@ -529,7 +529,7 @@ jobs:
   # app lands, this release carries the last one (the `sign` job).
   mac:
     if: github.repository == 'patch-hq/patch'
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER && format('{0}-release', vars.MAC_RUNNER) || 'macos-15' }}
     # Builds the host unsigned: this job runs dependency code, so it holds no
     # certificate. `mac-sign` signs what it uploads. Reads the previous release, to
     # see whether the app has to be built again (scripts/desktop-scope.mjs): a release
@@ -621,7 +621,7 @@ jobs:
       deployment: false
     # A job of its own, in its own throwaway VM on main, so no dependency code runs
     # where the certificate is.
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER && format('{0}-release', vars.MAC_RUNNER) || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
@@ -675,7 +675,7 @@ jobs:
   # Runs the host mac-sign made, with no secrets: the release waits for it.
   mac-verify:
     needs: [mac-sign]
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER && format('{0}-release', vars.MAC_RUNNER) || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 20
