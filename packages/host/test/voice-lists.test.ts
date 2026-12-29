@@ -1,6 +1,7 @@
 // The voices a host reports for each engine (spec/07 § Direct calls): read once and kept, so what is
 // kept has to be the provider's answer and never the server's silence.
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,12 +23,8 @@ afterEach(async () => {
 
 function hostWithDeepInfra() {
   const asks: Ask[] = [];
-  const broker = new CredentialBroker({
-    hostId: 'h1',
-    send: (e) => void asks.push(e as Ask),
-    isOnline: () => true,
-    logger,
-  });
+  const rig = serverAsksRig({ onSend: (e) => void asks.push(e as Ask) });
+  const broker = new CredentialBroker({ hostId: 'h1', asks: rig.asks, logger });
   const providerKeys = new ProviderKeyStore((id, use) => broker.get('providerKey', id, use));
   providerKeys.replaceAll([{ id: 'deepinfra', rev: '1' }]);
   const chatterbox = createDeepInfraTts({

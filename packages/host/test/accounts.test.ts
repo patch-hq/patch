@@ -1,12 +1,12 @@
 // Picking an account on `patch_spawn`, and listing/reordering the shared
 // accounts over the server link (spec/06 § Cross-chat tools).
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { testGate } from './helpers/gate.js';
@@ -256,7 +256,7 @@ describe('accounts routes', () => {
 
   it('503s when the server link is offline, naming it', async () => {
     const { daemon, jobs } = setup();
-    const client = new AccountsClient({ emit: () => undefined, isLinkOnline: () => false });
+    const client = new AccountsClient(serverAsksRig({ online: false }).asks);
     const app = await buildControl(
       testControlDeps({ localKey: KEY, daemon, jobs, accountsRpc: client.request }),
     );
@@ -276,16 +276,11 @@ describe('accounts routes', () => {
 
 describe('AccountsClient', () => {
   it('resolves on the matching response and rejects with the server code on a refusal', async () => {
-    const sent: WireEvent[] = [];
-    let n = 0;
-    const client = new AccountsClient({
-      emit: (e) => sent.push(e),
-      isLinkOnline: () => true,
-      idGen: () => `r${++n}`,
-    });
+    const { asks, sent, deliver } = serverAsksRig({ ids: ['r1', 'r2'] });
+    const client = new AccountsClient(asks);
     const ok = client.request({ op: 'list' }, {});
     expect(sent[0]).toMatchObject({ type: 'patch.accounts.request', requestId: 'r1', op: 'list' });
-    client.handleResponse({
+    deliver({
       type: 'patch.accounts.response',
       requestId: 'r1',
       ok: true,
@@ -297,7 +292,7 @@ describe('AccountsClient', () => {
       { op: 'strategy', backendId: 'claude-code', strategy: 'priority' },
       {},
     );
-    client.handleResponse({
+    deliver({
       type: 'patch.accounts.response',
       requestId: 'r2',
       ok: false,
@@ -307,11 +302,7 @@ describe('AccountsClient', () => {
   });
 
   it('times out loudly when the server never answers', async () => {
-    const client = new AccountsClient({
-      emit: () => undefined,
-      isLinkOnline: () => true,
-      requestTimeoutMs: 10,
-    });
+    const client = new AccountsClient(serverAsksRig().asks, 10);
     await expect(client.request({ op: 'list' }, {})).rejects.toMatchObject({ code: 'timeout' });
   });
 });
@@ -319,23 +310,20 @@ describe('AccountsClient', () => {
 describe('/server-api', () => {
   it('relays one REST call over the link and returns its status and body', async () => {
     const { daemon, jobs } = setup();
-    const sent: WireEvent[] = [];
-    let n = 0;
-    const api = new ServerApiClient({
-      emit: (e) => {
-        sent.push(e);
+    const rig = serverAsksRig({
+      ids: ['q1'],
+      onSend: () =>
         queueMicrotask(() =>
-          api.handleResponse({
+          rig.deliver({
             type: 'patch.api.response',
             requestId: 'q1',
             status: 409,
             body: { error: 'invalid_order' },
           }),
-        );
-      },
-      isLinkOnline: () => true,
-      idGen: () => `q${++n}`,
+        ),
     });
+    const { sent } = rig;
+    const api = new ServerApiClient(rig.asks);
     const app = await buildControl(
       testControlDeps({ localKey: KEY, daemon, jobs, serverApi: api.request }),
     );

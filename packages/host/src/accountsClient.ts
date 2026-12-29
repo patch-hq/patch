@@ -3,11 +3,10 @@
 // already holds. Same shape as `PadClient`. NO FALLBACK: an offline link, a
 // timeout or a server refusal all raise with the server's own reason.
 
-import type { LinkPort } from './linkPort.js';
-import { PendingRequests } from './pendingRequests.js';
 import type { WireEvent } from '@patch/wire';
-import { PatchAccountsResponseEvent, type ProviderBackendId } from '@patch/wire';
+import type { ProviderBackendId } from '@patch/wire';
 import { throwIfSensitive, type Asking } from './permission/asking.js';
+import type { ServerAsks } from './server-asks.js';
 
 export type AccountsRequest =
   | { op: 'list' }
@@ -35,49 +34,38 @@ export class AccountsRpcError extends Error {
   }
 }
 
-export interface AccountsClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
-  requestTimeoutMs?: number;
-  idGen?: () => string;
-}
-
 export class AccountsClient {
-  private readonly pending: PendingRequests;
+  constructor(
+    private readonly asks: ServerAsks,
+    private readonly requestTimeoutMs = 15_000,
+  ) {}
 
-  constructor(opts: AccountsClientOptions) {
-    this.pending = new PendingRequests({
-      emit: opts.emit,
-      isLinkOnline: opts.isLinkOnline,
-      timeoutMs: opts.requestTimeoutMs ?? 15_000,
-      idGen: opts.idGen,
-    });
-  }
-
-  /** Feed a `patch.accounts.response` in. True when it matched a waiting request. */
-  handleResponse(event: WireEvent): boolean {
-    if (event.type !== 'patch.accounts.response') return false;
-    const parsed = PatchAccountsResponseEvent.safeParse(event);
-    if (!parsed.success) return false;
-    return this.pending.settle(parsed.data.requestId, () => {
-      if (parsed.data.ok) return parsed.data.result;
-      throwIfSensitive(parsed.data.sensitive);
-      throw new AccountsRpcError(
-        parsed.data.error?.code ?? 'internal',
-        parsed.data.error?.message ?? 'the accounts request failed on the server',
-      );
-    });
-  }
-
-  request: AccountsRpc = (input, asking) =>
-    this.pending.send(
-      (requestId) =>
-        ({ type: 'patch.accounts.request', requestId, ...input, ...asking }) as WireEvent,
-      {
+  request: AccountsRpc = async (input, asking) => {
+    const answer = await this.asks.ask({
+      frame: (requestId) =>
+        ({ type: 'patch.accounts.request', requestId, ...input, ...asking }) as WireEvent & {
+          type: 'patch.accounts.request';
+        },
+      timeoutMs: this.requestTimeoutMs,
+      failures: {
         offline: () =>
           new AccountsRpcError('link_offline', 'accounts: host→server link is offline'),
+        lost: () =>
+          new AccountsRpcError(
+            'link_offline',
+            'accounts: host→server link dropped during the request',
+          ),
         timeout: (ms) =>
           new AccountsRpcError('timeout', `accounts: the server did not answer within ${ms}ms`),
       },
+    });
+    if (answer.ok) return answer.result;
+    throwIfSensitive(answer.sensitive);
+    throw new AccountsRpcError(
+      answer.error?.code ?? 'internal',
+      answer.error?.message ?? 'the accounts request failed on the server',
     );
+  };
 }
 
 /**
@@ -121,37 +109,29 @@ export type ServerApiRpc = (call: ServerApiCall) => Promise<ServerApiAnswer>;
 
 /** The host half of `patch.api.request`: one REST call to the server, over the link. */
 export class ServerApiClient {
-  private readonly pending: PendingRequests;
-
   constructor(
-    o: Pick<LinkPort, 'emit' | 'isLinkOnline'> & {
-      requestTimeoutMs?: number;
-      idGen?: () => string;
-    },
-  ) {
-    this.pending = new PendingRequests({
-      emit: o.emit,
-      isLinkOnline: o.isLinkOnline,
-      timeoutMs: o.requestTimeoutMs ?? 30_000,
-      idGen: o.idGen,
-    });
-  }
+    private readonly asks: ServerAsks,
+    private readonly requestTimeoutMs = 30_000,
+  ) {}
 
-  handleResponse(event: WireEvent): boolean {
-    if (event.type !== 'patch.api.response') return false;
-    return this.pending.settle(event.requestId, () => ({
-      status: event.status,
-      ...(event.body !== undefined ? { body: event.body } : {}),
-    }));
-  }
-
-  request: ServerApiRpc = (call) =>
-    this.pending.send(
-      (requestId) => ({ type: 'patch.api.request', requestId, ...call }) as WireEvent,
-      {
+  request: ServerApiRpc = async (call) => {
+    const answer = await this.asks.ask({
+      frame: (requestId) =>
+        ({ type: 'patch.api.request', requestId, ...call }) as WireEvent & {
+          type: 'patch.api.request';
+        },
+      timeoutMs: this.requestTimeoutMs,
+      failures: {
         offline: () =>
           new AccountsRpcError('link_offline', 'server api: host→server link is offline'),
+        lost: () =>
+          new AccountsRpcError(
+            'link_offline',
+            'server api: host→server link dropped during the call',
+          ),
         timeout: (ms) => new AccountsRpcError('timeout', `server api: no answer within ${ms}ms`),
       },
-    );
+    });
+    return { status: answer.status, ...(answer.body !== undefined ? { body: answer.body } : {}) };
+  };
 }

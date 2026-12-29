@@ -5,6 +5,7 @@
 // every rejection (unknown chat, escaping dir, empty folder, link down, a server
 // refusal) is a loud error and stamps nothing.
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -185,12 +186,8 @@ describe('POST /internal/pad', () => {
 
 describe('PadClient', () => {
   it('parks the request until the matching response arrives', async () => {
-    const sent: WireEvent[] = [];
-    const client = new PadClient({
-      emit: (e) => sent.push(e),
-      isLinkOnline: () => true,
-      idGen: () => 'r1',
-    });
+    const { asks, sent, deliver } = serverAsksRig({ ids: ['r1'] });
+    const client = new PadClient(asks);
     const p = client.request({ op: 'list', chatId: 'c1' });
     expect(sent[0]).toMatchObject({
       type: 'patch.pad.request',
@@ -198,28 +195,15 @@ describe('PadClient', () => {
       op: 'list',
       chatId: 'c1',
     });
-    expect(
-      client.handleResponse({ type: 'patch.pad.response', requestId: 'other', ok: true }),
-    ).toBe(false);
-    expect(
-      client.handleResponse({
-        type: 'patch.pad.response',
-        requestId: 'r1',
-        ok: true,
-        result: { pads: [] },
-      }),
-    ).toBe(true);
+    deliver({ type: 'patch.pad.response', requestId: 'other', ok: true });
+    deliver({ type: 'patch.pad.response', requestId: 'r1', ok: true, result: { pads: [] } });
     await expect(p).resolves.toEqual({ pads: [] });
   });
   it('rejects with the server’s message, when the link is down, and on timeout', async () => {
-    const client = new PadClient({
-      emit: () => {},
-      isLinkOnline: () => true,
-      idGen: () => 'r2',
-      requestTimeoutMs: 20,
-    });
+    const { asks, deliver } = serverAsksRig({ ids: ['r2'] });
+    const client = new PadClient(asks, 20);
     const p = client.request({ op: 'reply', chatId: 'c1', padId: 'x', text: 't' });
-    client.handleResponse({
+    deliver({
       type: 'patch.pad.response',
       requestId: 'r2',
       ok: false,
@@ -227,7 +211,7 @@ describe('PadClient', () => {
     });
     await expect(p).rejects.toThrow('no pad "x"');
     await expect(client.request({ op: 'list', chatId: 'c1' })).rejects.toThrow(/timed out/);
-    const down = new PadClient({ emit: () => {}, isLinkOnline: () => false });
+    const down = new PadClient(serverAsksRig({ online: false }).asks);
     await expect(down.request({ op: 'list', chatId: 'c1' })).rejects.toThrow(/offline/);
   });
 });

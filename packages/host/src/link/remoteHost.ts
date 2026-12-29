@@ -1,16 +1,22 @@
 // What this host asks of the server for a chat or for a person's own terminal: read, send to, stop, snooze or spawn a chat, wait for a reply, web bot auth. Every action on a chat goes through the server, which routes it to the owning host, this one included.
 
-import type { WireEvent } from '@patch/wire';
+import type { ServerRequest, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { createRemoteRelayCoordinator, RemoteRelayError } from '../remote-relay.js';
-import { createRemoteSpawnCoordinator, type RemoteSpawnRequest } from '../remote-spawn.js';
+import { RemoteSpawnError } from '../control/errors.js';
+import {
+  REMOTE_RELAY_TIMEOUT_MS,
+  RemoteRelayError,
+  throwIfRefused,
+  type Relayed,
+} from '../remote-relay.js';
+import { REMOTE_SPAWN_TIMEOUT_MS, type RemoteSpawnRequest } from '../remote-spawn.js';
+import type { ServerAsks } from '../server-asks.js';
 import { webBotAuthFromServer } from '../webBotAuth.js';
 import type { CallAction } from '../calls/callAction.js';
-import type { LinkPort } from '../linkPort.js';
-import type { Asking } from '../permission/asking.js';
-import type { FrameTable } from './router.js';
+import { throwIfSensitive, type Asking } from '../permission/asking.js';
 
-export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
+export interface RemoteHostDeps {
+  asks: ServerAsks;
   hostId: string;
   /** The server's address as configured: where its public web-bot-auth directory is named, never dialled from here. */
   configuredServerUrl: string;
@@ -32,62 +38,48 @@ export interface SendToResult {
 }
 
 export function createRemoteHost(d: RemoteHostDeps) {
-  const { hostId, logger } = d;
-  /** One coordinator per tool, each minting ids under its own prefix. */
-  const relay = <T>(
-    idPrefix: string,
-    response: string,
-    extra: { timeoutMs?: number | null } = {},
-  ) =>
-    createRemoteRelayCoordinator<T>({
-      emit: d.emit,
-      idPrefix,
-      ...extra,
-      onUnknownResponse: (requestId) =>
-        logger.warn({ requestId }, `${response} for an unknown request; dropping`),
+  const { hostId, asks } = d;
+  const offline = (tool: string): RemoteRelayError =>
+    new RemoteRelayError(
+      'host_not_registered',
+      `${tool}: the link to the Patch server is down; chats are reached through the server`,
+    );
+
+  /** Asks the server for `tool` and returns its answer, or throws what the owning host refused with. */
+  const relay = async <Q extends ServerRequest>(
+    tool: string,
+    a: {
+      frame: (requestId: string) => Q;
+      describeTimeout: () => string;
+      timeoutMs?: number | null;
+      /** A drop ends the wait at once where the server forgets the ask with the link. */
+      drop?: 'fail';
+      down?: 'hold';
+    },
+  ) => {
+    const answer = await asks.ask({
+      frame: a.frame,
+      timeoutMs: a.timeoutMs === undefined ? REMOTE_RELAY_TIMEOUT_MS : a.timeoutMs,
+      ...(a.drop ? { drop: a.drop } : {}),
+      ...(a.down ? { down: a.down } : {}),
+      failures: {
+        offline: () => offline(tool),
+        lost: () =>
+          new RemoteRelayError(
+            'host_not_registered',
+            `${tool}: the link to the Patch server dropped before the answer came`,
+          ),
+        timeout: () => new RemoteRelayError('sdk_error', a.describeTimeout()),
+      },
     });
-
-  const spawns = createRemoteSpawnCoordinator({
-    emit: d.emit,
-    onUnknownResponse: (requestId) =>
-      logger.warn({ requestId }, 'patch.spawn.response for an unknown request; dropping'),
-  });
-  const peeks = relay<{
-    chat_state: unknown;
-    events: unknown[];
-    truncated: boolean;
-    pending: unknown[];
-  }>('rpeek', 'patch.peek.response');
-  const histories = relay<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>(
-    'rhist',
-    'patch.history.response',
-  );
-  const sendTos = relay<SendToResult>('rsend', 'patch.send_to.response');
-  // The reply comes when the chat has answered, however long that takes; a dropped link fails every wait.
-  const replies = relay<{ text: string }>('rreply', 'patch.reply.response', { timeoutMs: null });
-  const stops = relay<undefined>('rstop', 'patch.stop.response');
-  const snoozes = relay<undefined>('rsnooze', 'patch.snooze.response');
-  const switches = relay<{ callId?: string }>('rcall', 'patch.call_switch.response');
-  // A clip is answered once it has been heard, up to two minutes on.
-  const callActions = relay<string>('ract', 'patch.call_action.response', { timeoutMs: 150_000 });
-  const signatures = relay<{ headers: Record<string, string> }>(
-    'wba',
-    'web_bot_auth.sign_response',
-  );
-
-  /** Refuse a call the server cannot take now, in words, rather than buffering it until it times out. */
-  const assertServerReads = (tool: string): void => {
-    if (!d.isLinkOnline()) {
-      throw new RemoteRelayError(
-        'host_not_registered',
-        `${tool}: the link to the Patch server is down; chats are reached through the server`,
-      );
-    }
+    throwIfRefused(answer as Relayed, 'the owning host refused the call without a reason');
+    return answer;
   };
+
   let movesCalls = false;
   /** A server that predates moving calls drops the frame unread, so it is said at once. */
   const assertServerMovesCalls = (tool: string): void => {
-    assertServerReads(tool);
+    if (!asks.isOnline()) throw offline(tool);
     if (movesCalls) return;
     throw new RemoteRelayError(
       'server_too_old',
@@ -99,66 +91,75 @@ export function createRemoteHost(d: RemoteHostDeps) {
     () =>
       `${tool}: the Patch server did not answer in time`;
 
-  const frames: FrameTable = {
-    'patch.spawn.response': (event) => spawns.resolve(event),
-    'patch.peek.response': (event) => {
-      // A reply with no requestId is a stray frame.
-      if (event.requestId !== undefined) peeks.resolve({ ...event, requestId: event.requestId });
-    },
-    'patch.history.response': (event) => {
-      if (event.requestId !== undefined)
-        histories.resolve({ ...event, requestId: event.requestId });
-    },
-    'patch.send_to.response': (event) =>
-      sendTos.resolve({
-        ...event,
-        result: {
-          queued: event.queued ?? false,
-          targetWasArchived: event.targetWasArchived ?? false,
-          ...(event.held ? { held: event.held } : {}),
-        },
-      }),
-    'patch.reply.response': (event) => replies.resolve(event),
-    'patch.stop.response': (event) => stops.resolve(event),
-    'patch.snooze.response': (event) => snoozes.resolve(event),
-    'patch.call_switch.response': (event) =>
-      switches.resolve({
-        ...event,
-        result: event.callId !== undefined ? { callId: event.callId } : {},
-      }),
-    'patch.call_action.response': (event) =>
-      callActions.resolve({ ...event, result: event.outcome ?? 'no_call' }),
-    'web_bot_auth.sign_response': (event) => {
-      if (event.hostId === hostId) signatures.resolve(event);
-    },
-  };
-
   return {
-    frames,
-    /** Fails every reply still awaited, after the link drops: the server forgets them too. */
-    failReplies: (message: string): void => replies.failAll('host_not_registered', message),
-    spawnViaServer: (req: RemoteSpawnRequest): Promise<{ chatId: string }> => {
-      assertServerReads('patch_spawn');
-      return spawns.spawn(d.isRestricted(req.sourceChatId) ? { ...req, restricted: true } : req);
+    async spawnViaServer(req: RemoteSpawnRequest): Promise<{ chatId: string }> {
+      const spawn = d.isRestricted(req.sourceChatId) ? { ...req, restricted: true as const } : req;
+      const where = `patch_spawn: host ${req.host}`;
+      const answer = await asks.ask({
+        frame: (requestId) => ({
+          type: 'patch.spawn',
+          sourceChatId: spawn.sourceChatId,
+          hostId: spawn.host,
+          folder: spawn.folder,
+          ...(spawn.model !== undefined ? { model: spawn.model } : {}),
+          prompt: spawn.prompt ?? '',
+          ...(spawn.preferredAccountId !== undefined
+            ? { preferredAccountId: spawn.preferredAccountId }
+            : {}),
+          ...(spawn.name !== undefined ? { name: spawn.name } : {}),
+          ...(spawn.permissionMode !== undefined ? { permissionMode: spawn.permissionMode } : {}),
+          ...(spawn.hidden !== undefined ? { hidden: spawn.hidden } : {}),
+          ...(spawn.goal !== undefined ? { goal: spawn.goal } : {}),
+          ...(spawn.disabledTools !== undefined ? { disabledTools: spawn.disabledTools } : {}),
+          ...(spawn.restricted ? { restricted: spawn.restricted } : {}),
+          requestId,
+        }),
+        timeoutMs: REMOTE_SPAWN_TIMEOUT_MS,
+        failures: {
+          offline: () => offline('patch_spawn'),
+          lost: () =>
+            new RemoteSpawnError(
+              'sdk_error',
+              `${where}: the link to the Patch server dropped; the chat may or may not have been created there`,
+            ),
+          timeout: (ms) =>
+            new RemoteSpawnError(
+              'sdk_error',
+              `${where} did not answer within ${Math.round(ms / 1000)}s; the chat may or may not have been created there`,
+            ),
+        },
+      });
+      if (answer.ok && answer.chatId !== undefined) return { chatId: answer.chatId };
+      throwIfSensitive(answer.sensitive);
+      throw new RemoteSpawnError(
+        answer.error?.code ?? 'sdk_error',
+        `${where} refused: ${
+          answer.error?.message ??
+          (answer.ok
+            ? 'the host reported the spawn done without naming the chat'
+            : 'the target host refused the spawn without a reason')
+        }`,
+      );
     },
-    webBotAuth: webBotAuthFromServer(d.configuredServerUrl, (url, directoryUrl) =>
-      signatures
-        .call(
-          (requestId) => ({
-            type: 'web_bot_auth.sign_request',
-            hostId,
-            requestId,
-            authority: new URL(url).host,
-            directoryUrl,
-          }),
-          () => `the Patch server did not sign ${new URL(url).host} in time`,
-        )
-        .then((result) => result.headers),
-    ),
+    webBotAuth: webBotAuthFromServer(d.configuredServerUrl, async (url, directoryUrl) => {
+      const host = new URL(url).host;
+      const answer = await relay('web bot auth', {
+        down: 'hold',
+        describeTimeout: () => `the Patch server did not sign ${host} in time`,
+        frame: (requestId) => ({
+          type: 'web_bot_auth.sign_request',
+          hostId,
+          requestId,
+          authority: host,
+          directoryUrl,
+        }),
+      });
+      return (answer.result as { headers: Record<string, string> }).headers;
+    }),
     async peekFromServer(req: Target & { limit?: number }, asking: Asking) {
-      assertServerReads('patch_peek');
-      return await peeks.call(
-        (requestId) => ({
+      const answer = await relay('patch_peek', {
+        describeTimeout: didNotAnswer('patch_peek'),
+        frame: (requestId) => ({
           type: 'patch.peek.request',
           sourceChatId: req.sourceChatId,
           targetChatId: req.targetChatId,
@@ -166,13 +167,18 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(req.limit !== undefined ? { limit: req.limit } : {}),
           ...asking,
         }),
-        didNotAnswer('patch_peek'),
-      );
+      });
+      return answer.result as {
+        chat_state: unknown;
+        events: unknown[];
+        truncated: boolean;
+        pending: unknown[];
+      };
     },
     async historyFromServer(req: Target & { fromSeq?: number; limit?: number }, asking: Asking) {
-      assertServerReads('patch_history');
-      return await histories.call(
-        (requestId) => ({
+      const answer = await relay('patch_history', {
+        describeTimeout: didNotAnswer('patch_history'),
+        frame: (requestId) => ({
           type: 'patch.history.request',
           sourceChatId: req.sourceChatId,
           targetChatId: req.targetChatId,
@@ -181,19 +187,24 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(req.limit !== undefined ? { limit: req.limit } : {}),
           ...asking,
         }),
-        didNotAnswer('patch_history'),
-      );
+      });
+      return answer.result as {
+        events: WireEvent[];
+        pending: WireEvent[];
+        nextFromSeq?: number;
+      };
     },
-    replyFromServer(req: Target & { localId: string }, asking: Asking): Promise<string> {
-      assertServerReads('the reply');
-      return replies
-        .call(
-          (requestId) => ({ type: 'patch.reply.request', requestId, ...req, ...asking }),
-          () => 'the reply never came',
-        )
-        .then((result) => result.text);
+    async replyFromServer(req: Target & { localId: string }, asking: Asking): Promise<string> {
+      // The reply comes when the chat has answered, however long that takes; a dropped link ends the wait.
+      const answer = await relay('the reply', {
+        timeoutMs: null,
+        drop: 'fail',
+        describeTimeout: () => 'the reply never came',
+        frame: (requestId) => ({ type: 'patch.reply.request', requestId, ...req, ...asking }),
+      });
+      return (answer.result as { text: string }).text;
     },
-    sendToViaServer(
+    async sendToViaServer(
       req: Target & {
         message: string;
         localId: string;
@@ -203,9 +214,10 @@ export function createRemoteHost(d: RemoteHostDeps) {
       },
       asking: Asking,
     ): Promise<SendToResult> {
-      assertServerReads('patch_send_to');
-      return sendTos.call(
-        (requestId) => ({
+      const answer = await relay('patch_send_to', {
+        describeTimeout: () =>
+          `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
+        frame: (requestId) => ({
           type: 'patch.send_to',
           sourceChatId: req.sourceChatId,
           targetChatId: req.targetChatId,
@@ -217,8 +229,12 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(req.confirmArchived ? { confirmArchived: true } : {}),
           ...asking,
         }),
-        () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
-      );
+      });
+      return {
+        queued: answer.queued ?? false,
+        targetWasArchived: answer.targetWasArchived ?? false,
+        ...(answer.held ? { held: answer.held } : {}),
+      };
     },
     /** What the server said of itself in its greeting. */
     serverMovesCalls(moves: boolean): void {
@@ -236,8 +252,9 @@ export function createRemoteHost(d: RemoteHostDeps) {
     ): Promise<{ callId?: string }> {
       assertServerMovesCalls('patch_switch_call');
       const restricted = asking.restricted === true || d.isRestricted(req.fromChatId);
-      return await switches.call(
-        (requestId) => ({
+      const answer = await relay('patch_switch_call', {
+        describeTimeout: didNotAnswer('patch_switch_call'),
+        frame: (requestId) => ({
           type: 'patch.call_switch',
           requestId,
           sourceChatId: req.sourceChatId,
@@ -248,8 +265,8 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...asking,
           ...(restricted ? { restricted: true as const } : {}),
         }),
-        didNotAnswer('patch_switch_call'),
-      );
+      });
+      return answer.callId !== undefined ? { callId: answer.callId } : {};
     },
     /** Act on a call another host runs: what came of it, `no_call` when there is none. */
     async callActionViaServer(
@@ -265,31 +282,34 @@ export function createRemoteHost(d: RemoteHostDeps) {
     ): Promise<string> {
       if (mayRingInstead && req.action.kind === 'say' && !movesCalls) return 'no_call';
       assertServerMovesCalls('the call');
-      return await callActions.call(
-        (requestId) => ({ type: 'patch.call_action', requestId, ...req, ...asking }),
-        didNotAnswer('the call'),
-      );
+      // A clip is answered once it has been heard, up to two minutes on.
+      const answer = await relay('the call', {
+        timeoutMs: 150_000,
+        describeTimeout: didNotAnswer('the call'),
+        frame: (requestId) => ({ type: 'patch.call_action', requestId, ...req, ...asking }),
+      });
+      return answer.outcome ?? 'no_call';
     },
     async stopViaServer(req: Target, asking: Asking): Promise<void> {
-      assertServerReads('patch_stop');
-      await stops.call(
-        (requestId) => ({
+      await relay('patch_stop', {
+        describeTimeout: () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
+        frame: (requestId) => ({
           type: 'patch.stop',
           sourceChatId: req.sourceChatId,
           targetChatId: req.targetChatId,
           requestId,
           ...asking,
         }),
-        () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
-      );
+      });
     },
     async snoozeViaServer(
       req: Target & { snoozedUntil: number | null },
       asking: Asking,
     ): Promise<void> {
-      assertServerReads('patch_snooze');
-      await snoozes.call(
-        (requestId) => ({
+      await relay('patch_snooze', {
+        describeTimeout: () =>
+          `patch_snooze: chat ${req.targetChatId}'s host did not answer in time`,
+        frame: (requestId) => ({
           type: 'patch.snooze',
           sourceChatId: req.sourceChatId,
           targetChatId: req.targetChatId,
@@ -297,8 +317,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
           requestId,
           ...asking,
         }),
-        () => `patch_snooze: chat ${req.targetChatId}'s host did not answer in time`,
-      );
+      });
     },
   };
 }

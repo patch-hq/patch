@@ -1,5 +1,5 @@
-// The frame a peer answers each of the server's requests with, matched by `requestId`: hosts first, then
-// devices on the device control socket. An answer may be a run of frames of one type (`diag_result`): the
+// The frame a peer answers each request with, matched by `requestId`: what the server asks hosts, what it asks
+// devices on the device control socket, then what a host asks the server. An answer may be a run of frames of one type (`diag_result`): the
 // asker streams them and the one it marks final is the answer.
 
 import type { DeviceControlInbound, DeviceControlOutbound } from './device-control.js';
@@ -56,3 +56,43 @@ export const DEVICE_ANSWER_TO = {
 
 /** Every frame the server and a device exchange on the control socket. */
 export type DeviceFrame = DeviceControlOutbound | DeviceControlInbound;
+
+// Host to server
+
+export const SERVER_ANSWER_TO = {
+  'credential.request': 'credential.response',
+  'patch.jobs.request': 'patch.jobs.response',
+  'patch.jobs.run.request': 'patch.jobs.response',
+  'patch.webhooks.request': 'patch.webhooks.response',
+  'patch.artifact.publish_request': 'patch.artifact.publish_response',
+  'patch.api.request': 'patch.api.response',
+  'patch.accounts.request': 'patch.accounts.response',
+  'patch.pad.request': 'patch.pad.response',
+  'patch.list_chats.request': 'patch.list_chats.response',
+  'patch.search_chats.request': 'patch.search_chats.response',
+  'patch.activity.request': 'patch.activity.response',
+  'patch.host_log.request': 'patch.host_log.response',
+  'timers.request': 'timers.response',
+  'screens.request': 'screens.response',
+  'patch.spawn': 'patch.spawn.response',
+  'patch.peek.request': 'patch.peek.response',
+  'patch.history.request': 'patch.history.response',
+  'patch.send_to': 'patch.send_to.response',
+  'patch.reply.request': 'patch.reply.response',
+  'patch.stop': 'patch.stop.response',
+  'patch.snooze': 'patch.snooze.response',
+  'patch.call_switch': 'patch.call_switch.response',
+  'patch.call_action': 'patch.call_action.response',
+  'web_bot_auth.sign_request': 'web_bot_auth.sign_response',
+} as const;
+
+export type ServerRequestType = keyof typeof SERVER_ANSWER_TO;
+
+/** A request a host puts to the server that has an answer in the table. */
+export type ServerRequest = Extract<WireEvent, { type: ServerRequestType }>;
+
+/** The frame that answers the host's request `Q`. */
+export type ServerAnswerTo<Q extends { type: ServerRequestType }> = Extract<
+  WireEvent,
+  { type: (typeof SERVER_ANSWER_TO)[Q['type']] }
+>;
