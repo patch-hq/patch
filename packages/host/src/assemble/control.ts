@@ -29,6 +29,7 @@ export interface ControlDeps {
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
   serverRefusal: () => string | undefined;
+  serverOrigin: ControlSocketDeps['serverOrigin'];
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
   serverLink: ReturnType<typeof createServerLink>;
@@ -90,6 +91,7 @@ export async function assembleControl(d: ControlDeps) {
     localKey,
     chatTokenFor: (chatId, restricted) => daemon.chatTokenFor(chatId, restricted),
     serverRefusal: d.serverRefusal,
+    serverOrigin: d.serverOrigin,
     jobs,
     webhooks,
     host: localHostControls({

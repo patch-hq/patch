@@ -21,7 +21,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { reachesHostKeys } from '../src/keyGuard.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import type { ScreenDriver } from '../src/screen/driver.js';
+import { ScreenPatchError, type InputGuard, type ScreenDriver } from '../src/screen/driver.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
@@ -43,7 +43,13 @@ interface Setup {
 async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
   const did: string[] = [];
   const typing = { before: (): void => undefined };
-  const input = (what: string) => async () => void did.push(what);
+  /** Whether input would reach the Patch app: as the call is judged, and as it is sent. */
+  const patch = { judged: false, sent: false };
+  const send = (what: string, guard: Pick<InputGuard, 'patch'>): void => {
+    if (patch.sent && !guard.patch) throw new ScreenPatchError();
+    did.push(what);
+  };
+  const input = (what: string, guard: InputGuard) => async () => send(what, guard);
   const driver: ScreenDriver = {
     probe: async () => ({
       reach: 'full',
@@ -55,8 +61,9 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
       elements: [{ ref: 'r1', role: 'button', name: 'Send', depth: 0 }],
       truncated: false,
     }),
-    act: async (ref) => {
-      did.push(`act ${ref}`);
+    reachesPatch: async () => patch.judged,
+    act: async (ref, _action, _value, guard) => {
+      send(`act ${ref}`, guard);
       return { ref, role: 'button', depth: 0 };
     },
     screenshot: async () => ({
@@ -66,14 +73,14 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
       screenWidth: 800,
       screenHeight: 500,
     }),
-    pointer: async (req, guard) => guard.input(input(req.action)),
+    pointer: async (req, guard) => guard.input(input(req.action, guard)),
     keys: async (keys, guard) => {
-      for (const key of keys) await guard.input(input(key));
+      for (const key of keys) await guard.input(input(key, guard));
     },
     type: async (text, guard) => {
       for (const char of text) {
         typing.before();
-        await guard.input(input(char));
+        await guard.input(input(char, guard));
       }
     },
     personLastSeenAt: async () => 0,
@@ -153,6 +160,7 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
     call,
     did,
     typing,
+    patch,
     sent,
     heldTo,
     restrict,
@@ -329,6 +337,84 @@ describe('the screen, under an ordinary turn', () => {
     }
     expect(t.d.permissions.requestsFor(t.chatId)).toHaveLength(2);
     expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
+  });
+});
+
+describe('the screen, where the Patch app would have the input', () => {
+  const AIMED = [
+    ['act', { ref: 'r1', action: 'press' }, 'Press the control "r1", which it has not read'],
+    ['mouse', { action: 'click', x: 1, y: 2 }, 'Click at 1, 2 in its last picture of the screen'],
+    ['keys', { keys: ['enter'] }, 'Press "enter"'],
+    ['type', { text: 'a' }, 'Type "a"'],
+  ] as const;
+  const asks = (change: string) => [
+    { action: 'computer.screen', subject: { computer: 'd1', change, patch: true } },
+  ];
+
+  it.each([false, true])('asks about every call (restricted: %s)', async (restricted) => {
+    const t = await setup();
+    t.restrict(restricted);
+    await t.call('/internal/screen/screenshot', {});
+    t.asked.length = 0;
+    Object.assign(t.patch, { judged: true, sent: true });
+    for (const [path, body, change] of AIMED) {
+      for (let i = 0; i < 2; i++) {
+        expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+      }
+      expect(t.asked.splice(0).map((a) => a.uses)).toEqual([asks(change), asks(change)]);
+    }
+    expect(t.did).toHaveLength(8);
+    // What was allowed was those calls: nothing is left open for the next.
+    expect(t.d.screen.session.active()).toBeUndefined();
+  });
+
+  it('sends nothing when the person says no', async () => {
+    const t = await setup({ person: 'deny' });
+    await t.call('/internal/screen/screenshot', {});
+    t.patch.judged = true;
+    for (const [path, body] of AIMED) {
+      expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(403);
+    }
+    expect(t.did).toEqual([]);
+  });
+
+  it('sends nothing when what was another app is Patch by then, and says so', async () => {
+    const t = await setup();
+    await t.call('/internal/screen/screenshot', {});
+    for (const [restricted, asked] of [
+      [false, 0],
+      [true, AIMED.length],
+    ] as const) {
+      t.restrict(restricted);
+      t.patch.sent = true;
+      for (const [path, body] of AIMED) {
+        const res = await t.call(`/internal/screen/${path}`, body);
+        expect([path, res.status, res.body.error]).toEqual([path, 403, 'approval_not_given']);
+      }
+      expect(t.asked.splice(0)).toHaveLength(asked);
+      expect(t.did).toEqual([]);
+    }
+  });
+
+  it('is refused unasked while the computer is Disabled', async () => {
+    const t = await setup({ mode: 'disabled' });
+    t.patch.judged = true;
+    const { status, body } = await t.call('/internal/screen/type', TYPE);
+    expect([status, body.error]).toEqual([403, 'screen_disabled']);
+    expect(t.asked).toEqual([]);
+  });
+
+  it('asks nothing to look, and nothing about any other app', async () => {
+    const t = await setup({ person: 'deny' });
+    for (const [path, body] of READS) {
+      Object.assign(t.patch, { judged: true, sent: true });
+      expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+    }
+    Object.assign(t.patch, { judged: false, sent: false });
+    for (const [path, body] of INPUTS) {
+      expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+    }
+    expect(t.asked).toEqual([]);
   });
 });
 

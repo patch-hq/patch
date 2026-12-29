@@ -29,6 +29,7 @@ function fakeDriver(over: Partial<ScreenDriver> & { probeValue?: ScreenProbe } =
     open: async () => void calls.push('open'),
     look: async () => ({ app: 'Finder', elements: [], truncated: false }),
     act: async (ref) => ({ ref, role: 'AXButton', depth: 0 }),
+    reachesPatch: async () => false,
     screenshot: async () => ({
       png: Buffer.from('png'),
       width: 800,

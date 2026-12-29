@@ -10,6 +10,7 @@ import type {
   InputGuard,
   PointerRequest,
   ScreenAction,
+  ScreenAim,
   ScreenDriver,
   ScreenElement,
   ScreenLook,
@@ -31,6 +32,9 @@ export { PERMISSION_WAIT_MS } from './reach.js';
 
 /** Screenshots are scaled so their longer side is at most this. */
 export const SCREENSHOT_MAX_SIDE = 1600;
+
+/** A person allowed one call and no other: `patch`, knowing it is on the Patch app. */
+export type Leave = 'once' | 'patch';
 
 export interface ScreenServiceDeps {
   driver: ScreenDriver;
@@ -168,9 +172,10 @@ export class ScreenService {
     label: string,
     level: 'controls' | 'full',
     reads: boolean,
-    once: boolean,
+    leave: Leave | undefined,
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
+    const once = leave !== undefined;
     let shot: Shot | undefined;
     const call = this.session.begin(chatId);
     try {
@@ -179,7 +184,7 @@ export class ScreenService {
       if (!this.session.holds(chatId)) await this.gate.pass(call, once);
       return await this.session.run(
         call,
-        { label, reads, once },
+        { label, reads, once, patch: leave === 'patch' },
         async (waiting) => {
           await this.gate.pass(call, once);
           await this.reach.need(level, {
@@ -234,6 +239,26 @@ export class ScreenService {
     this.session.begin(chatId).end();
   }
 
+  /**
+   * Whether the call's input would reach the Patch app, which asks a person about this call alone. False where
+   * the call fails or asks for the screen first: input is judged again as it is sent.
+   */
+  async reachesPatch(chatId: string, aim: ScreenAim): Promise<boolean> {
+    if (this.mode() === 'disabled' || !this.deps.experimental()) return false;
+    this.session.begin(chatId).end();
+    const reaches = await this.deps.driver.reachesPatch(
+      typeof aim === 'object' && 'pointer' in aim
+        ? { pointer: this.onScreen(chatId, aim.pointer) }
+        : aim,
+    );
+    if (!reaches) return false;
+    // The person may answer at this computer, which would take an open session over.
+    const shot = this.lastShot.get(chatId);
+    this.session.rest(chatId);
+    if (shot) this.lastShot.set(chatId, shot);
+    return true;
+  }
+
   /** The control `ref` names, as the chat last read it. */
   seen(chatId: string, ref: string): { app: string; element: ScreenElement } | undefined {
     const look = this.lastLook?.chatId === chatId ? this.lastLook : undefined;
@@ -241,11 +266,11 @@ export class ScreenService {
     return look && element && { app: look.app, element };
   }
 
-  async open(chatId: string, target: { app?: string; path?: string; url?: string }, once = false) {
+  async open(chatId: string, target: { app?: string; path?: string; url?: string }, leave?: Leave) {
     const given = [target.app, target.path, target.url].filter((v) => v !== undefined);
     if (given.length !== 1) throw new Error('give exactly one of app, path or url');
     const what = target.app ?? target.path ?? target.url ?? '';
-    return this.act(chatId, `Opening ${what}`, 'controls', false, once, async (guard) => {
+    return this.act(chatId, `Opening ${what}`, 'controls', false, leave, async (guard) => {
       await guard.step();
       await this.deps.driver.open(target);
       this.reach.invalidate();
@@ -258,10 +283,10 @@ export class ScreenService {
   look(
     chatId: string,
     opts: { app?: string; maxChars?: number },
-    once = false,
+    leave?: Leave,
   ): Promise<ScreenLook> {
     const label = `Reading ${opts.app ?? 'the front app'}`;
-    return this.act(chatId, label, 'controls', true, once, async () => {
+    return this.act(chatId, label, 'controls', true, leave, async () => {
       const look = await this.deps.driver.look({
         ...(opts.app !== undefined ? { app: opts.app } : {}),
         maxChars: opts.maxChars ?? 50_000,
@@ -276,7 +301,7 @@ export class ScreenService {
     ref: string,
     action: ScreenAction,
     value?: string,
-    once = false,
+    leave?: Leave,
   ): Promise<{ element: ScreenElement }> {
     const verb = {
       press: 'Pressing',
@@ -285,14 +310,14 @@ export class ScreenService {
       show_menu: 'Opening the menu of',
       raise: 'Raising',
     }[action];
-    return this.act(chatId, `${verb} a control`, 'controls', false, once, async (guard) => {
+    return this.act(chatId, `${verb} a control`, 'controls', false, leave, async (guard) => {
       await guard.step();
-      return { element: await this.deps.driver.act(ref, action, value) };
+      return { element: await this.deps.driver.act(ref, action, value, guard) };
     });
   }
 
-  async screenshot(chatId: string, once = false) {
-    return this.act(chatId, 'Looking at the screen', 'full', true, once, () =>
+  async screenshot(chatId: string, leave?: Leave) {
+    return this.act(chatId, 'Looking at the screen', 'full', true, leave, () =>
       this.capture(chatId),
     );
   }
@@ -313,7 +338,7 @@ export class ScreenService {
     };
   }
 
-  async mouse(chatId: string, req: PointerRequest, once = false) {
+  async mouse(chatId: string, req: PointerRequest, leave?: Leave) {
     const label = {
       click: 'Clicking',
       double_click: 'Double-clicking',
@@ -322,48 +347,49 @@ export class ScreenService {
       drag: 'Dragging',
       scroll: 'Scrolling',
     }[req.action];
-    return this.act(chatId, label, 'full', false, once, async (guard) => {
-      const shot = this.lastShot.get(chatId);
-      if (!shot)
-        throw new Error(
-          'take a screenshot with patch_screen_screenshot first: coordinates are in the last screenshot',
-        );
-      const inside = (x: number, y: number) =>
-        x >= 0 && y >= 0 && x < shot.width && y < shot.height;
-      if (
-        !inside(req.x, req.y) ||
-        (req.toX !== undefined && req.toY !== undefined && !inside(req.toX, req.toY))
-      ) {
-        throw new Error(
-          `coordinates must be inside the last screenshot (${shot.width}×${shot.height})`,
-        );
-      }
-      const toScreen = (x: number, y: number) => ({ x: x / shot.scaleX, y: y / shot.scaleY });
-      const at = toScreen(req.x, req.y);
-      const to =
-        req.toX !== undefined && req.toY !== undefined ? toScreen(req.toX, req.toY) : undefined;
-      await this.deps.driver.pointer(
-        {
-          action: req.action,
-          x: at.x,
-          y: at.y,
-          ...(to ? { toX: to.x, toY: to.y } : {}),
-          ...(req.scrollX !== undefined ? { scrollX: req.scrollX } : {}),
-          ...(req.scrollY !== undefined ? { scrollY: req.scrollY } : {}),
-        },
-        guard,
-      );
+    return this.act(chatId, label, 'full', false, leave, async (guard) => {
+      await this.deps.driver.pointer(this.onScreen(chatId, req), guard);
       return this.capture(chatId);
     });
   }
 
-  keys(chatId: string, keys: string[], once = false) {
+  /** `req`, made in the chat's last screenshot, in the screen's own coordinates. */
+  private onScreen(chatId: string, req: PointerRequest): PointerRequest {
+    const shot = this.lastShot.get(chatId);
+    if (!shot)
+      throw new Error(
+        'take a screenshot with patch_screen_screenshot first: coordinates are in the last screenshot',
+      );
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < shot.width && y < shot.height;
+    if (
+      !inside(req.x, req.y) ||
+      (req.toX !== undefined && req.toY !== undefined && !inside(req.toX, req.toY))
+    ) {
+      throw new Error(
+        `coordinates must be inside the last screenshot (${shot.width}×${shot.height})`,
+      );
+    }
+    const toScreen = (x: number, y: number) => ({ x: x / shot.scaleX, y: y / shot.scaleY });
+    const at = toScreen(req.x, req.y);
+    const to =
+      req.toX !== undefined && req.toY !== undefined ? toScreen(req.toX, req.toY) : undefined;
+    return {
+      action: req.action,
+      x: at.x,
+      y: at.y,
+      ...(to ? { toX: to.x, toY: to.y } : {}),
+      ...(req.scrollX !== undefined ? { scrollX: req.scrollX } : {}),
+      ...(req.scrollY !== undefined ? { scrollY: req.scrollY } : {}),
+    };
+  }
+
+  keys(chatId: string, keys: string[], leave?: Leave) {
     return this.act(
       chatId,
       `Pressing ${keys.join(', ')}`,
       'controls',
       false,
-      once,
+      leave,
       async (guard) => {
         await this.deps.driver.keys(keys, guard);
         return {};
@@ -371,8 +397,8 @@ export class ScreenService {
     );
   }
 
-  type(chatId: string, text: string, once = false) {
-    return this.act(chatId, 'Typing', 'controls', false, once, async (guard) => {
+  type(chatId: string, text: string, leave?: Leave) {
+    return this.act(chatId, 'Typing', 'controls', false, leave, async (guard) => {
       await this.deps.driver.type(text, guard);
       return {};
     });

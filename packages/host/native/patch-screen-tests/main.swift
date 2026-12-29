@@ -144,4 +144,9 @@ do {
     check(BannerLayout.width(on: CGRect(x: 0, y: 0, width: 400, height: 300)) == 376, "and fits a narrow display")
 }
 
+check(isApp("a.b.app", among: ["x", "a.b.app"]), "an app is known by its bundle id")
+check(isApp("a.b.app.helper.Renderer", among: ["a.b.app"]), "and so are its helpers")
+check(!isApp("a.b.apple", among: ["a.b.app"]), "an id that only starts the same is another app")
+check(!isApp(nil, among: ["a.b.app"]), "a program with no bundle is no app")
+
 exit(failures == 0 ? 0 : 1)

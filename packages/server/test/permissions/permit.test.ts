@@ -199,6 +199,23 @@ describe('who may ask, and what is asked about', () => {
     expect(why(await permissions.permit(send('other')))).toBe('sensitive_off');
   });
 
+  it('asks about input to the Patch app under Always allow and in a chat always allowed the area', async () => {
+    const { permissions, state, allowances } = rig();
+    const screen = (over: object) =>
+      permissions.permit({
+        ...send('other'),
+        uses: [use('computer.screen', { computer: 'h1', change: 'Click', ...over })],
+      });
+    allowances.allow('me', 'computers');
+    for (const mode of ['ask', 'always'] as const) {
+      state.mode = mode;
+      expect(cardFrom(await screen({ patch: true })).card.canAlways).toBe(false);
+      expect(why(await screen({}))).toBe('ok');
+    }
+    state.mode = 'off';
+    expect(why(await screen({ patch: true }))).toBe('sensitive_off');
+  });
+
   it('tells an older computer to update, but only where a person would be asked', async () => {
     const { permissions, state } = rig();
     state.protocol = 23;

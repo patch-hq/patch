@@ -7,16 +7,18 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { PATCH_BUNDLE_IDS } from '@patch/wire';
 import type { Logger } from 'pino';
 import {
+  pressedAt,
   ScreenDriverError,
+  ScreenPatchError,
   ScreenRefNotFoundError,
   ScreenUnavailableError,
   type InputGuard,
   type PersonAction,
   type ScreenBanner,
   type PointerRequest,
-  type ScreenAction,
   type ScreenBlocked,
   type ScreenDriver,
   type ScreenElement,
@@ -189,6 +191,7 @@ export function startHelper(path: string, logger: Logger): Helper {
       if (msg.ok) w.resolve(msg.result);
       else if (msg.code === 'ref_not_found')
         w.reject(new ScreenRefNotFoundError(String(msg.message)));
+      else if (msg.code === 'patch_app') w.reject(new ScreenPatchError());
       else if (msg.code === 'screen_unavailable')
         w.reject(new ScreenUnavailableError(String(msg.message)));
       else w.reject(new ScreenDriverError(msg.message ?? 'patch-screen failed'));
@@ -307,6 +310,9 @@ export function createDarwinScreenDriver(opts: {
   };
   const mouse = (kind: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
     h().call('mouse', { kind, x, y, ...extra });
+  /** The helper judges these itself, in the same step as it posts: nothing can change in between. */
+  const unlessAllowed = ({ patch }: Pick<InputGuard, 'patch'>) =>
+    patch ? {} : { refuse: PATCH_BUNDLE_IDS };
 
   return {
     async probe() {
@@ -327,12 +333,18 @@ export function createDarwinScreenDriver(opts: {
         maxChars,
       })) as ScreenLook;
     },
-    async act(ref: string, action: ScreenAction, value?: string) {
+    async act(ref, action, value, guard) {
       return (await h().call('act', {
         ref,
         action,
         ...(value !== undefined ? { value } : {}),
+        ...unlessAllowed(guard),
       })) as ScreenElement;
+    },
+    async reachesPatch(aim) {
+      const at = aim === 'keyboard' ? {} : 'ref' in aim ? aim : { points: pressedAt(aim.pointer) };
+      const r = (await h().call('aims', { ...at, apps: PATCH_BUNDLE_IDS })) as { any: boolean };
+      return r.any;
     },
     async screenshot(maxSide: number): Promise<ScreenShot> {
       const r = (await h().call('screenshot', { maxSide })) as {
@@ -346,6 +358,7 @@ export function createDarwinScreenDriver(opts: {
     },
     async pointer(req: PointerRequest, guard: InputGuard) {
       const { x, y } = req;
+      const unless = unlessAllowed(guard);
       await guard.input(() => mouse('move', x, y));
       switch (req.action) {
         case 'move':
@@ -353,7 +366,7 @@ export function createDarwinScreenDriver(opts: {
         case 'click':
         case 'right_click': {
           const button = req.action === 'right_click' ? 'right' : 'left';
-          await guard.input(() => mouse('down', x, y, { button }));
+          await guard.input(() => mouse('down', x, y, { button, ...unless }));
           try {
             await pause(60);
           } finally {
@@ -363,7 +376,7 @@ export function createDarwinScreenDriver(opts: {
         }
         case 'double_click':
           for (const clicks of [1, 2]) {
-            await guard.input(() => mouse('down', x, y, { clicks }));
+            await guard.input(() => mouse('down', x, y, { clicks, ...unless }));
             await guard.release(() => mouse('up', x, y, { clicks }));
             await pause(80);
           }
@@ -373,16 +386,20 @@ export function createDarwinScreenDriver(opts: {
             throw new ScreenDriverError('drag needs toX and toY');
           const toX = req.toX;
           const toY = req.toY;
-          await guard.input(() => mouse('down', x, y));
+          await guard.input(() => mouse('down', x, y, unless));
           let last = { x, y };
           try {
             const steps = 12;
             for (let i = 1; i <= steps; i++) {
               last = { x: x + ((toX - x) * i) / steps, y: y + ((toY - y) * i) / steps };
               const at = last;
-              await guard.input(() => mouse('drag', at.x, at.y));
+              await guard.input(() => mouse('drag', at.x, at.y, i === steps ? unless : {}));
               await pause(16);
             }
+          } catch (err) {
+            // Dropped back where it came from: never on the Patch app, which nobody allowed.
+            if (err instanceof ScreenPatchError) last = { x, y };
+            throw err;
           } finally {
             // The button is never left held, whatever stopped the drag.
             await guard.release(() => mouse('up', last.x, last.y));
@@ -391,7 +408,11 @@ export function createDarwinScreenDriver(opts: {
         }
         case 'scroll':
           await guard.input(() =>
-            mouse('scroll', x, y, { scrollX: req.scrollX ?? 0, scrollY: req.scrollY ?? 0 }),
+            mouse('scroll', x, y, {
+              scrollX: req.scrollX ?? 0,
+              scrollY: req.scrollY ?? 0,
+              ...unless,
+            }),
           );
           return;
       }
@@ -399,14 +420,16 @@ export function createDarwinScreenDriver(opts: {
     async keys(keys: string[], guard: InputGuard) {
       for (const chord of keys) {
         const { key, modifiers } = parseChord(chord);
-        await guard.input(() => h().call('key', { key, modifiers, down: true }));
+        await guard.input(() =>
+          h().call('key', { key, modifiers, down: true, ...unlessAllowed(guard) }),
+        );
         await guard.release(() => h().call('key', { key, modifiers, down: false }));
         await human();
       }
     },
     async type(text: string, guard: InputGuard) {
       for (const ch of text) {
-        await guard.input(() => h().call('char', { text: ch }));
+        await guard.input(() => h().call('char', { text: ch, ...unlessAllowed(guard) }));
         await human();
       }
     },

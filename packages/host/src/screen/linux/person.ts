@@ -70,6 +70,7 @@ export class PersonWatch {
       }
     };
     return {
+      patch: guard.patch,
       step: async () => {
         await this.check();
         await guard.step();

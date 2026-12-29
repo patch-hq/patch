@@ -19,6 +19,7 @@ function setup(start = 1_000_000) {
   const posted: string[] = [];
   const guard: InputGuard = {
     step: async () => undefined,
+    patch: false,
     input: async (post) => post(),
     release: async (post) => post(),
   };

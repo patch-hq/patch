@@ -21,6 +21,7 @@ import { isRelated } from '../permission/reach.js';
 import { turnFor, worksFor } from '../permission/turn.js';
 import { chatChange, onChat } from '../permission/uses.js';
 import { saidWords } from '../permission/words.js';
+import { openWords } from '../screen/words.js';
 import { callerChat, callerOf } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import { handingOut, reading } from './handOut.js';
@@ -58,6 +59,8 @@ import { asks, open, type RouteKit } from './kit.js';
 
 export interface BrowserDeps {
   daemon: Daemon;
+  /** The address of the account's own Patch, as this host has it. */
+  serverOrigin: () => string;
 }
 
 /** The one error shape every `/internal/browser/*` route maps the same way. */
@@ -100,8 +103,9 @@ interface Target {
   profile?: BrowserProfile;
 }
 
-/** How a call uses its tab: where it is, by sending it to an address, by giving it to the person, or not at all. */
-type Use = 'stays' | 'goes' | 'hands over' | 'nothing';
+/** How a call uses its tab: where it is, only looking there, by sending it to an address, by giving it to the person, or not at all. */
+type Use = 'stays' | 'looks' | 'goes' | 'hands over' | 'nothing';
+const looks = (): Use => 'looks';
 
 const siteUse = (daemon: Daemon, chatId: string, site: string): SensitiveUse => ({
   action: 'computer.browser-site',
@@ -159,6 +163,20 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     return reaches && how === 'goes' ? placeOf(body.url ?? '') : at;
   };
 
+  /** Opening the account's own Patch, or acting in it, is asked about every time, whoever started the turn. */
+  const patchUse = (entry: RouteDef, how: Use, body: Target): SensitiveUse[] => {
+    if (how !== 'goes' && how !== 'stays') return [];
+    const at =
+      how === 'goes' ? placeOf(body.url ?? '') : body.tabId && manager().usersPlace(body.tabId);
+    if (at !== placeOf(deps.serverOrigin())) return [];
+    const change =
+      how === 'goes'
+        ? `${openWords({ url: body.url ?? '' })} in the agent browser`
+        : `Use the agent browser: ${entry.path.replace('/internal/browser/', '')} ${saidWords(body)}`;
+    const subject = { computer: daemon.hostId, change, patch: true as const };
+    return [{ action: 'computer.screen', subject }];
+  };
+
   /**
    * One JSON in, one JSON out. The manager's answer is passed through, so it is asserted to be the route's
    * result. `how` a call uses its tab matters to a restricted run, which a person is asked about site by site.
@@ -187,7 +205,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         const sent = files.map(toShow);
         const call = () => run(body, req, reply, files);
         const held = async (at: string): Promise<unknown> => {
-          if (use === 'stays') return manager().heldTo(target.tabId!, at, call);
+          if (use === 'stays' || use === 'looks') return manager().heldTo(target.tabId!, at, call);
           if (use === 'hands over') {
             await manager().heldTo(target.tabId!, at, () => undefined);
             return call();
@@ -196,7 +214,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
           return { ...went, ...(await manager().arrivedAt(went.tabId ?? target.tabId!, at)) };
         };
         const asked = place ? [siteUse(daemon, callerChat(req), place)] : [];
-        const uses = [...tab.uses, ...sent.flatMap((s) => s.uses)];
+        const uses = [...tab.uses, ...sent.flatMap((s) => s.uses), ...patchUse(entry, use, target)];
         return {
           uses: [...uses, ...asked],
           // For the site alone one approval covers every call, so nothing of this one is in it.
@@ -227,7 +245,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       }),
     () => 'goes',
   );
-  browserRoute(browserRead, ({ tabId, ...readOpts }) => manager().read(tabId, readOpts));
+  browserRoute(browserRead, ({ tabId, ...readOpts }) => manager().read(tabId, readOpts), looks);
   browserRoute(browserClick, (b) => manager().click(b.tabId, b.ref));
 
   // Blocks until the user finishes with the tab.
@@ -286,8 +304,10 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       return reading('upload_file_not_found', () => filePaths.map((path) => pinFile(roots, path)));
     },
   );
-  browserRoute(browserScreenshot, ({ tabId, ...shotOpts }) =>
-    manager().screenshot(tabId, shotOpts),
+  browserRoute(
+    browserScreenshot,
+    ({ tabId, ...shotOpts }) => manager().screenshot(tabId, shotOpts),
+    looks,
   );
   browserRoute(
     browserClose,
@@ -299,22 +319,26 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     (b) => manager().navigate(b.tabId, b.action, b.url),
     (b) => (b.action === 'goto' ? 'goes' : 'stays'),
   );
-  browserRoute(browserSwitchTab, (b) => manager().switchTo(b.tabId));
-  browserRoute(browserWait, ({ tabId, ...c }) => manager().waitFor(tabId, c));
+  browserRoute(browserSwitchTab, (b) => manager().switchTo(b.tabId), looks);
+  browserRoute(browserWait, ({ tabId, ...c }) => manager().waitFor(tabId, c), looks);
   browserRoute(browserInteract, ({ tabId, ...req }) => manager().interact(tabId, req));
   browserRoute(browserDialog, ({ tabId, ...req }) => manager().dialog(tabId, req));
-  browserRoute(browserDownloads, async (b, req) => ({
-    downloads: (
-      await manager().downloadsOf(
-        b.tabId,
-        b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
-      )
-    ).filter(
-      (d) =>
-        b.tabId !== undefined ||
-        (isShown(req, d.tabId) && (!isRestricted(req) || manager().isPublicOnly(d.tabId))),
-    ),
-  }));
+  browserRoute(
+    browserDownloads,
+    async (b, req) => ({
+      downloads: (
+        await manager().downloadsOf(
+          b.tabId,
+          b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
+        )
+      ).filter(
+        (d) =>
+          b.tabId !== undefined ||
+          (isShown(req, d.tabId) && (!isRestricted(req) || manager().isPublicOnly(d.tabId))),
+      ),
+    }),
+    looks,
+  );
   kit.route(
     app,
     browserState,
@@ -332,11 +356,15 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   browserRoute(browserEval, (b) =>
     manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),
   );
-  browserRoute(browserConsole, async ({ tabId, ...o }) => ({
-    messages: await manager().consoleMessages(tabId, o),
-  }));
-  browserRoute(browserNetwork, ({ tabId, ...o }) => browser().network(tabId, o));
-  browserRoute(browserViewport, ({ tabId, ...req }) => manager().setViewport(tabId, req));
+  browserRoute(
+    browserConsole,
+    async ({ tabId, ...o }) => ({
+      messages: await manager().consoleMessages(tabId, o),
+    }),
+    looks,
+  );
+  browserRoute(browserNetwork, ({ tabId, ...o }) => browser().network(tabId, o), looks);
+  browserRoute(browserViewport, ({ tabId, ...req }) => manager().setViewport(tabId, req), looks);
   kit.route(
     app,
     browserTabs,

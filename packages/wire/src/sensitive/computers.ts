@@ -100,8 +100,13 @@ export const COMPUTER_ACTIONS = {
   'computer.screen': action({
     area: 'computers',
     title: "Control a computer's screen",
-    subject: strict({ ...on, change: str }),
-    details: (s, n) => [...onComputer(s, n), ...text('Action', s.change)],
+    // `patch`: what it operates is Patch itself, where cards are answered and settings changed.
+    subject: strict({ ...on, change: str, patch: z.literal(true).optional() }),
+    everyTime: (s) => s.patch === true,
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Action', s.patch ? `In the Patch app: ${s.change}` : s.change),
+    ],
   }),
   'computer.browser-site': action({
     area: 'computers',
