@@ -1,8 +1,8 @@
 // The Patch app's browser, when the app is installed on this host (spec/02 §
 // Browser — In the Patch app). The app writes `~/.patch/agent-browser.json`
-// (mode 600): where its DevTools endpoint is while it runs. The host's agent
-// browser then lives in the app — real tabs a large view shows as themselves —
-// instead of in a Chromium of its own. Any process of this user can write that
+// (mode 600): where its DevTools endpoint is while it runs, or why it has
+// none. The host's agent browser then lives in the app — real tabs a large view
+// shows as themselves — instead of in a Chromium of its own. Any process of this user can write that
 // file, so nothing in it is ever run: macOS finds the app by its bundle id.
 //
 // NO FALLBACK: once the app is installed, an app that will not start fails the
@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { PATCH_APP_ID } from '@patch/wire';
 import type { Logger } from 'pino';
-import { BrowserNotInstalledError, type AppBrowserLink } from './browser.js';
+import { AppBrowserUnavailableError, type AppBrowserLink } from './browser.js';
 
 /** How long the app has to start and open its browser. */
 const START_WAIT_MS = 30_000;
@@ -22,6 +22,7 @@ const START_WAIT_MS = 30_000;
 interface EndpointFile {
   endpoint?: string;
   pid?: number;
+  problem?: string;
 }
 
 function alive(pid: number): boolean {
@@ -54,14 +55,19 @@ export function appBrowserLink(opts: {
   const file = join(opts.home, '.patch', 'agent-browser.json');
   const openApp = opts.openApp ?? openPatchApp;
   const now = opts.now ?? Date.now;
-  const running = (): string | undefined => {
+  const read = (): EndpointFile => {
     try {
-      const e = JSON.parse(readFileSync(file, 'utf8')) as EndpointFile;
-      return e.endpoint && e.pid !== undefined && alive(e.pid) ? e.endpoint : undefined;
+      return JSON.parse(readFileSync(file, 'utf8')) as EndpointFile;
     } catch (err) {
       opts.logger.warn({ err, file }, 'app browser: could not read the endpoint file');
-      return undefined;
+      return {};
     }
+  };
+  const running = (): string | undefined => {
+    const { endpoint, pid, problem } = read();
+    if (pid === undefined || !alive(pid)) return undefined;
+    if (problem) throw new AppBrowserUnavailableError(`that app could not start: ${problem}`);
+    return endpoint;
   };
   return {
     present: () => existsSync(file),
@@ -73,7 +79,7 @@ export function appBrowserLink(opts: {
         await openApp();
       } catch (err) {
         opts.logger.error({ err }, 'app browser: could not start the Patch app');
-        throw new BrowserNotInstalledError(
+        throw new AppBrowserUnavailableError(
           `the Patch app is not running and could not be started (${(err as Error).message.trim()}). Open the Patch app.`,
         );
       }
@@ -83,7 +89,7 @@ export function appBrowserLink(opts: {
         const found = running();
         if (found) return found;
       }
-      throw new BrowserNotInstalledError(
+      throw new AppBrowserUnavailableError(
         `the Patch app did not start its browser within ${START_WAIT_MS / 1000} seconds.`,
       );
     },

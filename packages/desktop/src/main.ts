@@ -2281,8 +2281,11 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     // A remembered connection that cannot be brought up, or a damaged file: say
     // so and stop. Carrying on with no server would be a window with nothing in it.
     // In the log too: the dialog is all a person sees, and nothing else records it.
-    console.error('[patch] could not start:', err instanceof Error ? err.message : String(err));
-    dialog.showErrorBox('Patch could not start', err instanceof Error ? err.message : String(err));
+    const problem = err instanceof Error ? err.message : String(err);
+    console.error('[patch] could not start:', problem);
+    // Before the dialog, which holds this process until someone at the computer answers it.
+    agentBrowser?.unavailable(problem);
+    dialog.showErrorBox('Patch could not start', problem);
     app.exit(1);
     return 'stop';
   }
@@ -2450,6 +2453,19 @@ export function bootstrap(): void {
       log: (m) => console.log(m),
       error: (m) => console.error(m),
     }).catch((err) => console.error('[spotlight]', err));
+    // The quiet test instance leaves the real app's agent-browser endpoint file
+    // (~/.patch) alone, so it never starts one.
+    if (!QUIET) {
+      agentBrowser = new AgentBrowser({
+        endpointFile: agentBrowserEndpointFile(),
+        appPath: appLaunchPath(),
+        version: app.getVersion(),
+        log: (message, extra) => console.warn(`[patch] ${message}`, extra ?? ''),
+        onUserInput: (win, targetId) => {
+          if (!win.isDestroyed()) win.webContents.send('patch:agent-browser:input', { targetId });
+        },
+      });
+    }
     // Which server this app talks to — the remembered one, or the first-run
     // question — before any window shows Patch itself.
     // Moving to Applications quits this run and opens the moved copy; an error
@@ -2514,24 +2530,12 @@ export function bootstrap(): void {
         if ((app as unknown as { isQuitting?: boolean }).isQuitting) e.preventDefault();
       });
     });
-    // The quiet test instance leaves the real app's agent-browser endpoint file
-    // (~/.patch) alone, so it never starts one.
-    if (!QUIET) {
-      agentBrowser = new AgentBrowser({
-        endpointFile: agentBrowserEndpointFile(),
-        appPath: appLaunchPath(),
-        version: app.getVersion(),
-        log: (message, extra) => console.warn(`[patch] ${message}`, extra ?? ''),
-        onUserInput: (win, targetId) => {
-          if (!win.isDestroyed()) win.webContents.send('patch:agent-browser:input', { targetId });
-        },
-      });
-      // NO FALLBACK: a browser that cannot listen says so; the host then fails loudly too.
-      await agentBrowser.start().catch((err: unknown) => {
-        console.error('[patch] agent browser: could not start', err);
-        agentBrowser = null;
-      });
-    }
+    // NO FALLBACK: a browser that cannot listen says so; the host then fails loudly too.
+    await agentBrowser?.start().catch((err: unknown) => {
+      console.error('[patch] agent browser: could not start', err);
+      agentBrowser?.unavailable(`its browser could not listen (${String(err)})`);
+      agentBrowser = null;
+    });
     mainWindow = createMainWindow();
     console.log('[patch] start: main window open');
     // A password field left focused turns macOS Secure Keyboard Entry on when the

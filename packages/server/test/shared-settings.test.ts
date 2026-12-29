@@ -246,17 +246,35 @@ describe('SharedSettingsService', () => {
   it('starts on a settings file holding keys a release retired, and logs them', () => {
     writeFileSync(
       join(dir, 'settings.json'),
-      JSON.stringify({ cleanupPeriodDays: 2, goalStringency: 'review', experimentalFiles: true }),
+      JSON.stringify({
+        cleanupPeriodDays: 2,
+        goalStringency: 'review',
+        experimentalFiles: true,
+        voiceConfig: {
+          ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          meeting: 'deepgram',
+          handsFree: { followUpSeconds: 30 },
+          call: { backend: 'local' },
+        },
+      }),
     );
     const warn = vi.fn();
     const logger = { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() };
     const settings = make({ logger: logger as never }).changedEvent().settings;
     expect(settings.cleanupPeriodDays).toBe(2);
     expect(settings).not.toHaveProperty('goalStringency');
-    expect(warn).toHaveBeenCalledWith(
-      { keys: ['goalStringency', 'experimentalFiles'] },
-      expect.stringContaining('ignoring keys'),
-    );
+    expect(settings.voiceConfig).toEqual({
+      ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+      meeting: 'deepgram',
+    });
+    const [logged, message] = warn.mock.calls[0]!;
+    expect([...logged.keys].sort()).toEqual([
+      'experimentalFiles',
+      'goalStringency',
+      'voiceConfig.call',
+      'voiceConfig.handsFree',
+    ]);
+    expect(message).toContain('ignoring keys');
   });
 
   it('refuses to start on a settings file with a key that is present and wrong', () => {
@@ -454,19 +472,20 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
   });
 
-  it('a file whose present settings are wrong stops the server, naming them; a retired top-level key does not', () => {
+  it('a file whose present settings are wrong stops the server, naming them and not the retired keys beside them', () => {
     writeFileSync(
       join(dir, 'settings.json'),
       JSON.stringify({
         voiceConfig: {
           ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          meeting: 'nobody',
           call: { backend: 'local', layer: 'direct', handoff: 'auto' },
         },
         retiredSpeechSetting: 'Kore',
       }),
     );
-    expect(() => make()).toThrow(/call/);
-    expect(() => make()).not.toThrow(/retiredSpeechSetting/);
+    expect(() => make()).toThrow(/meeting/);
+    expect(() => make()).not.toThrow(/retiredSpeechSetting|"call"/);
   });
 
   it('never writes a secret in plaintext, and reads it back with the key', async () => {

@@ -28,6 +28,21 @@ export function writeAtomic(path: string, text: string, mode?: number): void {
   renameSync(tmp, path);
 }
 
+/** Delete from `raw` every key `issues` says its schema does not have; returns their dotted paths. */
+function dropUnknownKeys(raw: unknown, issues: z.ZodIssue[]): string[] {
+  return issues.flatMap((issue) => {
+    if (issue.code !== 'unrecognized_keys') return [];
+    const holder = issue.path.reduce<Record<string | number, unknown>>(
+      (at, step) => at[step] as Record<string | number, unknown>,
+      raw as Record<string | number, unknown>,
+    );
+    return issue.keys.map((key) => {
+      delete holder[key];
+      return [...issue.path, key].join('.');
+    });
+  });
+}
+
 /** `agentsControlChats` as peers that know only it should read it: nothing else sets it. */
 const withRetiredSwitch = (settings: SharedSettings): SharedSettings => ({
   ...settings,
@@ -172,20 +187,19 @@ export class SettingsStore {
   private loadSettings(): SharedSettings {
     if (!existsSync(this.settingsPath)) return structuredClone(DEFAULT_SHARED_SETTINGS);
     // A key the file lacks gains its default. A key that is present but wrong is a corrupt file, and
-    // that stops the server. A key this server does not have is one a release retired (or a newer
-    // release added): it is dropped and said in the log, never a reason to stop — a retired setting
-    // left in the file once crash-looped a server on upgrade.
-    const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
-    const known = new Set(Object.keys(SharedSettings.shape));
-    const unknown = Object.keys(raw).filter((key) => !known.has(key));
+    // that stops the server. A key this server does not have, at any depth, is one a release
+    // retired (or a newer release added): it is dropped and said in the log, never a reason to
+    // stop — a retired setting left in the file has crash-looped servers on upgrade.
+    const raw: unknown = JSON.parse(readFileSync(this.settingsPath, 'utf8'));
+    const Stored = SharedSettings.partial().strict();
+    const unknown = dropUnknownKeys(raw, Stored.safeParse(raw).error?.issues ?? []);
     if (unknown.length > 0) {
       this.opts.logger?.warn(
         { keys: unknown },
         `shared settings: ignoring keys this server does not have in ${this.settingsPath}`,
       );
-      for (const key of unknown) delete raw[key];
     }
-    const parsed = SharedSettings.partial().strict().safeParse(raw);
+    const parsed = Stored.safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
     }

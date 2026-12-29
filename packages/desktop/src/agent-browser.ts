@@ -133,12 +133,28 @@ export class AgentBrowser {
     this.wss = wss;
     wss.on('connection', (ws) => this.accept(ws));
     const { port } = wss.address() as { port: number };
-    this.writeEndpoint(`ws://127.0.0.1:${port}/devtools/browser/${token}`);
+    this.writeEndpoint({
+      endpoint: `ws://127.0.0.1:${port}/devtools/browser/${token}`,
+      pid: process.pid,
+    });
+  }
+
+  /**
+   * Tell the host why this app, though running, has no browser for it. Never
+   * throws: the caller has still to tell the person, and what stopped the app
+   * (a full disk) can stop this write too.
+   */
+  unavailable(problem: string): void {
+    try {
+      this.writeEndpoint({ problem, pid: process.pid });
+    } catch (err) {
+      this.opts.log('agent browser: could not record why it is unavailable', err);
+    }
   }
 
   /** Close every tab and the endpoint; the file still says how to start this app. */
   async stop(): Promise<void> {
-    this.writeEndpoint(undefined);
+    this.writeEndpoint({});
     for (const t of [...this.targets.values()]) this.closeTarget(t);
     this.client?.close();
     await new Promise<void>((r) => (this.wss ? this.wss.close(() => r()) : r()));
@@ -214,10 +230,10 @@ export class AgentBrowser {
 
   // ---- The endpoint -----------------------------------------------------------
 
-  private writeEndpoint(endpoint: string | undefined): void {
+  private writeEndpoint(state: Pick<AgentBrowserEndpoint, 'endpoint' | 'problem' | 'pid'>): void {
     const file = this.opts.endpointFile;
     const body: AgentBrowserEndpoint = {
-      ...(endpoint ? { endpoint, pid: process.pid } : {}),
+      ...state,
       ...(this.opts.appPath ? { appPath: this.opts.appPath } : {}),
       version: this.opts.version,
     };

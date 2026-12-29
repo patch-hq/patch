@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { PATCH_APP_ID } from '@patch/wire';
 import { appBrowserLink } from '../src/appBrowser.js';
-import { BrowserNotInstalledError } from '../src/browser.js';
+import { AppBrowserUnavailableError } from '../src/browser.js';
 
 const silent = pino({ level: 'silent' });
 const homes: string[] = [];
@@ -59,6 +59,35 @@ it('starts the app when it is not running, and waits for its browser', async () 
   );
 });
 
+it('says why an app that is open could not start, without opening it again', async () => {
+  const { h, write } = home();
+  write({ pid: process.pid, problem: 'The server did not answer.' });
+  const openApp = (): Promise<void> => Promise.reject(new Error('opened again'));
+  await expect(appBrowserLink({ home: h, logger: silent, openApp }).endpoint()).rejects.toThrow(
+    /that app could not start: The server did not answer\./,
+  );
+});
+
+it('says why the app it opened could not start', async () => {
+  const { h, write } = home();
+  write({});
+  const openApp = async (): Promise<void> =>
+    write({ pid: process.pid, problem: 'The server did not answer.' });
+  await expect(appBrowserLink({ home: h, logger: silent, openApp }).endpoint()).rejects.toThrow(
+    /The server did not answer\./,
+  );
+});
+
+it('opens the app again once the one that could not start has gone', async () => {
+  const { h, write } = home();
+  write({ pid: 999_999_999, problem: 'The server did not answer.' });
+  const openApp = async (): Promise<void> =>
+    write({ endpoint: 'ws://127.0.0.1:3/devtools/browser/v', pid: process.pid });
+  await expect(appBrowserLink({ home: h, logger: silent, openApp }).endpoint()).resolves.toBe(
+    'ws://127.0.0.1:3/devtools/browser/v',
+  );
+});
+
 it('never runs a program the endpoint file names', async () => {
   const { h, write } = home();
   const ran = join(h, 'ran');
@@ -84,7 +113,7 @@ it('fails the call when the app cannot be started', async () => {
   const openApp = (): Promise<void> => Promise.reject(new Error('no such app'));
   await expect(
     appBrowserLink({ home: h, logger: silent, openApp }).endpoint(),
-  ).rejects.toBeInstanceOf(BrowserNotInstalledError);
+  ).rejects.toBeInstanceOf(AppBrowserUnavailableError);
 });
 
 it('asks the system for the app under the id it ships with', () => {
