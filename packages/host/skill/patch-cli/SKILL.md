@@ -63,7 +63,7 @@ patch hosts folders remove <path> [--host H] --json
 patch hosts backends [--host H] --json           # each backend's version + account state
 patch accounts list [backend] --json             # shared accounts, in order
 patch accounts connect <backend> <accountId> --json     # replace an account's token
-patch accounts disconnect <backend> <accountId> --json  # take it out of every host's sequence
+patch accounts disconnect <backend> <accountId> --yes --json  # take it out of every host's sequence
 patch hosts models [--host H] --json             # this host's model catalogue
 patch hosts install <component> [--host H] --json    # e.g. kokoro (~340 MB), whisper (~1.5 GB), speaker (~27 MB, voice profiles)
 patch voice recent --json                        # voices the devices heard lately (ids for enrol)
@@ -71,7 +71,7 @@ patch voice enrol <name> <recentId>... [--access owner|household|guest] [--conte
 patch hosts uninstall <component> [--host H] --json
 patch hosts update [--host H] --json             # apply an available host update
 patch hosts add --json                           # refused: a person adds a host in the Patch app
-patch hosts remove --host H --json               # revoke a host (confirmed)
+patch hosts remove --host H --yes --json         # revoke a host (without --yes it is refused)
 ```
 
 `hosts add` answers `needs_person`: a new host's code comes from the Patch app
@@ -91,7 +91,7 @@ patch hooks tail [--id <id>] --json
 patch threads list --json                        # the three special threads
 
 patch surfaces list --json                       # linked devices/sessions
-patch surfaces revoke <id> --json
+patch surfaces revoke <id> --yes --json
 ```
 
 ## Diagnostics
