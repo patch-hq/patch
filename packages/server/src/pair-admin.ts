@@ -3,9 +3,8 @@
 // pairing code. The first call also makes the account, so a freshly installed
 // server needs no other tool.
 //
-// The administrator keeps nothing: each run is given a local credential
-// (spec/10 § Local credentials) for the data folder's local-admin secret, which
-// is what shows this is the server's own machine.
+// The administrator keeps nothing: each run shows the server its local-admin
+// secret (spec/10 § Local credentials).
 
 import { rmSync } from 'node:fs';
 import { request } from 'node:http';
@@ -37,6 +36,12 @@ export interface PairAdminResult {
   createdAccount: boolean;
 }
 
+/** How many devices and computers recovery took off the account. */
+interface Recovered {
+  signedOut: number;
+  hostsRemoved: number;
+}
+
 interface Opened {
   nonce?: string;
   expiresAt?: number;
@@ -48,7 +53,7 @@ interface Opened {
 const LABEL = 'server-admin';
 
 const NO_APP_LEFT =
-  'If you have no app left to use, run this again with --recover: it signs every app out, then pairs one.';
+  'If you have no app left to use, run this again with --recover: it takes every device and computer off the account, then pairs one app.';
 
 async function call<T>(
   baseUrl: string,
@@ -84,7 +89,7 @@ async function call<T>(
   return { status: res.status, json: (await res.json()) as T };
 }
 
-/** Makes the account, unless there is one. Its first sign-in is ended: the administrator uses a local credential. */
+/** Makes the account, unless there is one. Its first sign-in is ended: the administrator keeps none. */
 async function makeAccount(baseUrl: string, secret: Record<string, string>): Promise<boolean> {
   const { publicKey } = generateUserKeypair();
   const made = await call<{ credential?: string; surfaceId?: string }>(
@@ -120,38 +125,19 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
   // Where earlier releases kept the administrator's credential.
   rmSync(join(opts.dataDir, 'admin.credential'), { force: true });
   const secret = { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) };
-  const issue = () =>
-    call<{ credential?: string }>(
-      opts.baseUrl,
-      '/api/auth/local/credential',
-      { label: LABEL },
-      secret,
-    );
-  let issued = await issue();
-  const createdAccount = issued.status === 409 && (await makeAccount(opts.baseUrl, secret));
-  if (createdAccount) issued = await issue();
-  if (!issued.json.credential) {
-    throw new Error(
-      `the server gave its administrator no credential: ${issued.status} ${JSON.stringify(issued.json)}. ${NO_APP_LEFT}`,
-    );
-  }
-  const started = await call<Opened>(
-    opts.baseUrl,
-    '/api/auth/pair/start',
-    {},
-    { authorization: `Bearer ${issued.json.credential}` },
-  );
+  const open = () => call<Opened>(opts.baseUrl, '/api/auth/local/pair', {}, secret);
+  let started = await open();
+  const createdAccount = started.status === 409 && (await makeAccount(opts.baseUrl, secret));
+  if (createdAccount) started = await open();
   if (started.json.error === 'needs_app') {
     throw new Error(`${started.json.message} ${NO_APP_LEFT}`);
   }
   return { ...codeFrom(started, opts.publicUrl), createdAccount };
 }
 
-/** Signs every app out, then opens a pairing window for one: for a person who can use none of them. */
-export async function recoverPairing(
-  opts: PairAdminOptions,
-): Promise<PairAdminResult & { signedOut: number }> {
-  const started = await call<Opened & { signedOut: number }>(
+/** Takes every device and computer off the account, then opens a pairing window: for a person who can use none of their apps. */
+export async function recoverPairing(opts: PairAdminOptions): Promise<PairAdminResult & Recovered> {
+  const started = await call<Opened & Recovered>(
     opts.baseUrl,
     '/api/auth/local/recover',
     {},
@@ -161,6 +147,7 @@ export async function recoverPairing(
     ...codeFrom(started, opts.publicUrl),
     createdAccount: false,
     signedOut: started.json.signedOut,
+    hostsRemoved: started.json.hostsRemoved,
   };
 }
 

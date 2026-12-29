@@ -14,7 +14,8 @@ import { api } from '../../api/rest.js';
 import { getDesktopBridge, type DesktopUpdaterState } from '../../lib/desktopBridge.js';
 import { Toggle } from '../../components/Toggle.js';
 import { sortHosts } from './hostScope.js';
-import { Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { LoadNote, Row } from './ui.js';
 
 function useVersionReport() {
   return useQuery<VersionReport>({ queryKey: ['version'], queryFn: () => api.version() });
@@ -103,7 +104,9 @@ export const UPDATE_ALL_HINT = 'Chats run in their own processes and keep runnin
 
 /** The version, whether an update is running or due, "Update everything" when updates are manual, and Check now. */
 export function UpdatesStatusRows(): JSX.Element {
-  const { data: report, error, isFetching, refetch } = useVersionReport();
+  const read = useVersionReport();
+  const { data: report, error, isFetching, refetch } = read;
+  const { view, retry } = useQueryView(read, ['version']);
   const { checkShell } = useShell();
   const behind = useBehind();
   const autoUpdate = usePreference((p) => p.autoUpdateHosts);
@@ -164,12 +167,15 @@ export function UpdatesStatusRows(): JSX.Element {
 
   return (
     <>
-      {error ? (
+      {view === 'slow' || view === 'waiting' ? (
+        <LoadNote view={view} failed="" onRetry={retry} testid="version-load" />
+      ) : null}
+      {error && view !== 'waiting' ? (
         <Row
           title={<span data-testid="version-error">Could not check for updates</span>}
           sub={(error as Error).message}
         >
-          <button type="button" className="btn" onClick={() => void refetch()}>
+          <button type="button" className="btn" onClick={retry}>
             Retry
           </button>
         </Row>

@@ -89,6 +89,7 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
       tarball_sha256: ${{ steps.tarball.outputs.sha256 }}
@@ -124,6 +125,7 @@ jobs:
       - name: Publish the host bootstrap beside the server installer
         run: cp packages/host/installer/curl-install.sh dist/server/install-host.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: server
           if-no-files-found: error
@@ -154,6 +156,9 @@ jobs:
       fail-fast: false
       matrix:
         target: [linux-x64, linux-arm64]
+    outputs:
+      linux-x64: ${{ steps.artifact.outputs.linux-x64 }}
+      linux-arm64: ${{ steps.artifact.outputs.linux-arm64 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -195,17 +200,22 @@ jobs:
             node scripts/host-smoke.mjs --artifact "$ART" --scan-only
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
         with:
           name: host-${{ matrix.target }}
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/out/*.tar.gz
             ${{ runner.temp }}/out/host-latest-*.json
+      # Both targets run this job, so each names its own output.
+      - id: artifact
+        run: echo "${{ matrix.target }}=${{ steps.upload.outputs.artifact-id }}" >> "$GITHUB_OUTPUT"
 
   android:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       apk: ${{ steps.build.outputs.apk }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -226,25 +236,39 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
-      - run: pnpm install --frozen-lockfile
-      - name: Android SDK pieces the build needs
+      # Beside the steps after it, which need neither: the SDK takes half a minute, and apt up to
+      # one. "Compile native code through ccache" waits for both and shows their logs.
+      - name: Start on the SDK pieces and ccache
         run: |
           set -euo pipefail
-          # Feeding "y" from a process substitution: a pipe would make `yes`
-          # exit on SIGPIPE when sdkmanager stops reading, which pipefail
-          # reports as a failure of a step that worked.
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
-          # The NDK download occasionally arrives as a corrupt zip; retry it.
-          for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
-              exit 0
-            fi
-            echo "sdkmanager attempt $attempt failed" >&2
-            rm -rf "$ANDROID_HOME/ndk/27.1.12297006"
-            sleep 10
+          sdk() {
+            set -euo pipefail
+            # Feeding "y" from a process substitution: a pipe would make `yes`
+            # exit on SIGPIPE when sdkmanager stops reading, which pipefail
+            # reports as a failure of a step that worked.
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
+            # The NDK download occasionally arrives as a corrupt zip; retry it.
+            for attempt in 1 2 3; do
+              if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
+                return 0
+              fi
+              echo "sdkmanager attempt $attempt failed" >&2
+              rm -rf "$ANDROID_HOME/ndk/27.1.12297006"
+              sleep 10
+            done
+            return 1
+          }
+          ccache() { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
+          export -f sdk ccache
+          for piece in sdk ccache; do
+            (
+              status=0
+              bash -c "$piece" || status=$?
+              echo "$status" > "$RUNNER_TEMP/$piece.status"
+            ) > "$RUNNER_TEMP/$piece.log" 2>&1 &
           done
-          exit 1
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      - run: pnpm install --frozen-lockfile
       # Maven Central rate-limits shared runner IPs (429); a warm cache means
       # most builds never ask it for anything.
       - id: gradle
@@ -307,7 +331,14 @@ jobs:
       - name: Compile native code through ccache
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+          for piece in sdk ccache; do
+            for ((i = 0; i < 600; i++)); do
+              [ -s "$RUNNER_TEMP/$piece.status" ] && break
+              sleep 1
+            done
+            cat "$RUNNER_TEMP/$piece.log"
+            [ "$(cat "$RUNNER_TEMP/$piece.status")" = 0 ] || { echo "::error::$piece did not install"; exit 1; }
+          done
           ccache --set-config=cache_dir="$HOME/.cache/ccache"
           ccache --set-config=max_size=1500M
           ccache --set-config=base_dir="$GITHUB_WORKSPACE"
@@ -369,6 +400,7 @@ jobs:
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: android
           if-no-files-found: error
@@ -383,6 +415,8 @@ jobs:
   tv:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -458,6 +492,7 @@ jobs:
           fi
           rm -rf "$HOME/.patch-mobile-credentials"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: tv
           if-no-files-found: error
@@ -479,6 +514,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       build: ${{ steps.scope.outputs.build }}
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
@@ -508,8 +544,8 @@ jobs:
         run: |
           set -euo pipefail
           # The release this run follows (runs are serialised: see `concurrency`).
-          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          PREV=$("$GITHUB_WORKSPACE/scripts/newest-release.sh")
+          PREV=${PREV% *}
           BASE=""
           # Read first, test after: a failed read must fail this step, not read as "no app".
           ASSETS=""
@@ -542,6 +578,7 @@ jobs:
           cp dist/host/*.tar.gz "$RUNNER_TEMP/unsigned/"
           cp dist/host/host-latest.json "$RUNNER_TEMP/unsigned/host-latest-darwin-arm64.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mac-unsigned
           if-no-files-found: error
@@ -565,6 +602,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -585,7 +624,6 @@ jobs:
             /packages/desktop/build/entitlements.node.plist
             /packages/desktop/scripts/notarize.cjs
             /release/
-            /.nvmrc
             /scripts/mac-keychain.sh
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
@@ -593,7 +631,8 @@ jobs:
         with: *mac-sign-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: mac-unsigned
+          artifact-ids: ${{ needs.mac.outputs.artifact }}
+          merge-multiple: true
           path: ${{ runner.temp }}/unsigned
       - name: Signing keychain
         env:
@@ -603,6 +642,7 @@ jobs:
       - name: Sign
         run: node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --out="$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mac-host
           if-no-files-found: error
@@ -665,6 +705,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       build: ${{ steps.scope.outputs.build }}
     timeout-minutes: 45
     steps:
@@ -690,8 +731,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          PREV=$("$GITHUB_WORKSPACE/scripts/newest-release.sh")
+          PREV=${PREV% *}
           BASE=""
           ASSETS=""
           if [ -n "$PREV" ]; then
@@ -729,6 +770,7 @@ jobs:
           grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
           printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         if: steps.scope.outputs.build == 'true'
         with:
           name: linux-desktop
@@ -744,6 +786,8 @@ jobs:
   mobile-update:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -770,6 +814,7 @@ jobs:
           node scripts/build-mobile-update.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" \
             --repo "$GITHUB_REPOSITORY" --tag "dev-$VERSION" --out "$RUNNER_TEMP/mobile-update"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mobile-update
           if-no-files-found: error
@@ -782,7 +827,7 @@ jobs:
   # connection once (both ends redial). Only main deploys: a run dispatched on
   # another branch must not put that branch live.
   # This job says whether it changed and bundles it; `relay` deploys the bundle and
-  # `relay-check` tries the live address.
+  # `relay-check` has the live address tried.
   relay-build:
     if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -791,6 +836,7 @@ jobs:
       contents: read
     timeout-minutes: 20
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       deploy: ${{ steps.changed.outputs.deploy }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -848,6 +894,7 @@ jobs:
         run: pnpm --filter @patch/relay-worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/relay"
       - if: steps.changed.outputs.deploy == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: relay
           if-no-files-found: error
@@ -885,7 +932,8 @@ jobs:
         with: *relay-deploy-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: relay
+          artifact-ids: ${{ needs.relay-build.outputs.artifact }}
+          merge-multiple: true
           path: bundle
       - name: Deploy the relay
         env:
@@ -893,46 +941,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/deploy-relay.mjs bundle/index.js
 
-  # /healthz has to answer every time, not once, and the relay's behaviour tests
-  # run against the live address.
+  # Tries the live address in a run of its own (relay-check.yml): it takes three to eight
+  # minutes, and the next release waits for this run to end.
   relay-check:
     needs: [relay]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    permissions:
+      actions: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        id: code
-        timeout-minutes: 2
-        continue-on-error: true
-        with: &relay-check-code
-          ref: ${{ github.sha }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: steps.code.outcome == 'failure'
-        timeout-minutes: 2
-        with: *relay-check-code
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
-      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
-      - name: Check the live relay
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 20); do
-            curl -fsS --max-time 10 https://relay.patchhq.dev/healthz
-            echo
-            sleep 3
-          done
-          # A fresh deploy can answer 500 while Cloudflare rolls its Durable Objects
-          # over (run 51222563394: the same suite passed minutes later). Three tries,
-          # a minute apart; a relay that is really broken still fails all three.
-          for attempt in 1 2 3; do
-            if node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev; then exit 0; fi
-            echo "live relay suite failed (attempt $attempt of 3)"
-            [ "$attempt" -lt 3 ] && sleep 60
-          done
-          exit 1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run relay-check.yml --repo "$GITHUB_REPOSITORY" --ref main -f "sha=$GITHUB_SHA"
 
   # Uploads the large files while the tests run, to a draft that only people who can write to
   # the repository see: they are most of the time publishing takes. The draft is made visible
@@ -957,6 +976,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/carry-apps.sh
+            /scripts/newest-release.sh
             /scripts/check-release.sh
             /scripts/publish-release.sh
             /scripts/gh-retry.sh
@@ -1030,6 +1050,7 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/carry-apps.sh
+            /scripts/newest-release.sh
             /scripts/check-release.sh
             /scripts/publish-release.sh
             /scripts/gh-retry.sh
@@ -1053,25 +1074,36 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      # Each artifact into its own folder, then only the ones named here into
-      # assets/. The run also holds artifacts kept for reading a failed run
-      # (screenshots, the unsigned Mac build, the tests' own), never release files.
+      # By the id each job was given: the build jobs run dependency code, and one could upload
+      # another artifact under a second one's name. Each lands in a folder of its own.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          artifact-ids: >-
+            ${{ needs.server.outputs.artifact }},
+            ${{ needs.host.outputs.linux-x64 }},
+            ${{ needs.host.outputs.linux-arm64 }},
+            ${{ needs.android.outputs.artifact }},
+            ${{ needs.tv.outputs.artifact }},
+            ${{ needs.mobile-update.outputs.artifact }},
+            ${{ needs.linux-desktop.outputs.artifact }},
+            ${{ needs.mac-sign.outputs.artifact }}
           path: artifacts
       - name: Gather the release files
         env:
           PROVED: ${{ needs.proof.outputs.tarball_sha256 }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
         run: |
           set -euo pipefail
-          mkdir -p assets
-          for dir in artifacts/*/; do
-            name=$(basename "$dir")
-            case "$name" in
-              server | host-linux-x64 | host-linux-arm64 | android | tv | mobile-update | \
-                linux-desktop | mac-host) cp -a "$dir". assets/ ;;
-              *) echo "not published: $name" ;;
-            esac
+          names=(server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host)
+          [ "$LINUX_BUILT" != true ] || names+=(linux-desktop)
+          mkdir assets
+          # The download only warns of an id it did not find; a folder missing here fails.
+          for name in "${names[@]}"; do
+            for file in "artifacts/$name"/*; do
+              to="assets/$(basename "$file")"
+              [ ! -e "$to" ] || { echo "more than one job made $(basename "$file")" >&2; exit 1; }
+              cp -a "$file" "$to"
+            done
           done
           # The server files published are the bytes the update proof ran.
           for f in assets/patch-server-[0-9]*.tar.gz assets/patch-server.tar.gz; do

@@ -19,8 +19,12 @@ export interface Peer {
   address: string;
   /** `direct`: the remote itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
   kind: 'direct' | 'proxy' | 'relay';
-  /** Through the relay: the tunnel's own id for the device (`signedIn`). */
+  /** A direct remote on the server's own machine. A proxy there that adds no forwarding header reads the same. */
+  here?: true;
+  /** Through the relay: the tunnel's own id for the device (`signedIn`), new each time it connects. */
   device?: string;
+  /** Through a relay that says: what stands for the device's address, the same when it reconnects. */
+  from?: string;
 }
 
 /**
@@ -32,7 +36,10 @@ export const RELAY_MARKER = {
   value: randomBytes(32).toString('base64url'),
 } as const;
 
-/** Beside the marker, the tunnel's id for the device a request came from. Read only with the marker. */
+/**
+ * Beside the marker, the tunnel's id for the device a request came from, then `.`
+ * and what stands for its address when the relay says. Read only with the marker.
+ */
 export const RELAY_DEVICE_HEADER = 'x-patch-relay-device';
 
 /** Headers a proxy adds to say it is speaking for someone else. */
@@ -65,30 +72,33 @@ function forwardedAddress(headers: IncomingHttpHeaders, header: string): string 
 }
 
 /**
- * `remote` is the socket's remote address, undefined for a Unix socket. Only a
- * remote on this machine can be a proxy or the relay tunnel; from anyone else
- * every forwarding header and the relay marker are the caller's own words and
- * are not read.
+ * `remote` is the socket's remote address, undefined for a Unix socket, and
+ * `own` the server's end of it: they are equal when this machine calls itself.
+ * Only a remote on this machine can be a proxy or the relay tunnel; from anyone
+ * else every forwarding header and the relay marker are the caller's own words
+ * and are not read.
  */
 export function peerOf(
   remote: string | undefined,
   headers: IncomingHttpHeaders,
   trustedProxy: TrustedProxy,
+  own?: string,
 ): Peer {
-  if (remote !== undefined && !isLoopbackAddress(remote))
+  if (remote !== undefined && remote !== own && !isLoopbackAddress(remote))
     return { address: remote, kind: 'direct' };
   const marker = headers[RELAY_MARKER.name];
   if (typeof marker === 'string' && sameSecret(marker, RELAY_MARKER.value)) {
-    const device = headers[RELAY_DEVICE_HEADER];
+    const [device, from] = headers[RELAY_DEVICE_HEADER]?.toString().split('.') ?? [];
     return {
       address: 'relay',
       kind: 'relay',
-      ...(typeof device === 'string' ? { device } : {}),
+      ...(device ? { device } : {}),
+      ...(from ? { from } : {}),
     };
   }
   const local = remote ?? 'unix';
   if (!FORWARDING_HEADERS.some((h) => headers[h] !== undefined)) {
-    return { address: local, kind: 'direct' };
+    return { address: local, kind: 'direct', here: true };
   }
   const named = trustedProxy === 'none' ? undefined : forwardedAddress(headers, trustedProxy);
   return { address: named ?? local, kind: 'proxy' };
@@ -97,15 +107,12 @@ export function peerOf(
 /**
  * What a peer's limits are counted under. The kind is part of it, so a program
  * on this machine is never counted with the callers a proxy or the tunnel
- * speaks for, whose address can be the same loopback one. A relayed device gets
- * a new id by reconnecting, so the edge also limits the relay as a whole.
+ * speaks for, whose address can be the same loopback one. A relayed device is
+ * counted by what stands for its address. A relay that does not say leaves only
+ * its id, new each time it connects, so the edge also limits those as a whole.
  */
 export function callerKey(peer: Peer): string {
   const key = `${peer.kind}|${peer.address}`;
-  return peer.device === undefined ? key : `${key}|${peer.device}`;
-}
-
-/** The caller is a program on the server's own machine, so `localhost` there is this server. */
-export function peerIsHere(peer: Peer): boolean {
-  return peer.kind === 'direct' && isLoopbackAddress(peer.address);
+  const device = peer.from ?? peer.device;
+  return device === undefined ? key : `${key}|${device}`;
 }

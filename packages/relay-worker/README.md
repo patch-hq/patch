@@ -9,12 +9,14 @@ tags and serialized attachment, so a quiet channel costs nothing and the object
 can be evicted between any two events. The hello timeout is an alarm.
 
 It runs on the Workers free plan: Durable Objects there must be SQLite-backed
-(`new_sqlite_classes` in `wrangler.json`), and nothing here writes storage
+(`new_sqlite_classes` in `wrangler.json`), and a channel writes no storage
 except the alarm. How often one address may connect, look up a slot or claim one is
-in `ratelimits` there, counted by Cloudflare at each of its locations without
-reaching a Durable Object. Over it, the answer is 429. The limits hold one address,
-not many: a refused request is still a Worker request on the plan's allowance, which
-only a rate-limiting rule on the zone stops.
+`PER_MINUTE` in `src/index.ts`, counted in a Durable Object per address, so the count
+is one count wherever the requests arrive. Over it, the answer is 429 and nothing is
+written. Cloudflare's own rate-limiting binding is not used: it counts loosely and
+apart at each location, and let 600 connects through in nine seconds. The limits hold
+one address, not many: a refused request still uses the plan's allowance of Worker and
+Durable Object requests, which only a rate-limiting rule on the zone stops.
 
 | Command                                     | What                                                           |
 | ------------------------------------------- | -------------------------------------------------------------- |

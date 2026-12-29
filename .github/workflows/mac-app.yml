@@ -3,26 +3,26 @@
 # until the app lands the release carries the last one, which the server reports as
 # pending (packages/server/src/version-report.ts).
 #
-#   commit    refuses a commit that is not on main, or is not the one that run is for:
-#             everything below runs its code, some of it beside the keys
-#   build     the app, unsigned, around that run's unsigned host, and its first run
-#             through both answers to "where should your agents run?". Runs dependency
-#             code, so it holds no secret
+#   build     refuses a commit that is not on main, or is not the one that run is for:
+#             everything after that runs its code, some of it beside the keys. Then the
+#             app, unsigned, around that run's unsigned host, and its first run through
+#             both answers to "where should your agents run?". Runs dependency code, so
+#             it holds no secret
 #   host      waits for release.yml's `mac-sign` to have signed that host
 #   sign      puts the signed host in the app; the Developer ID signature and Apple's
 #             notarisation. With `mac-sign`, the only job that holds the certificate; it
 #             installs nothing
 #   verify    a stranger's first run of the result, with no secret
-#   released  waits for the commit's own release. That exists only once its tests
-#             passed, so an app whose tests failed goes no further. Then gives way to a
-#             release about to publish
-#   publish   puts the app into the newest release and signs that release's manifest
-#             again. Holds the release key and a write token, and installs nothing
+#   released  beside `verify`, waits for the commit's own release to be published. That
+#             happens only once its tests passed, so an app whose tests failed goes no
+#             further. Once `verify` is done, gives way to a release about to publish
+#   publish   puts the app into a copy of the newest release, signs that copy's manifest
+#             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
+#             release key and a write token, and installs nothing
 #
-# Only the files that changed go up, and the release is a draft, which nobody can see,
-# while they take the old ones' place (scripts/swap-mac-app.sh). A server sees the same
-# version with a new Mac app and takes it, checking the signature and every file as it
-# does for any release.
+# A published release is never changed (scripts/publish-release.sh). A server sees a newer
+# release of the same version and takes it, checking the signature and every file as it
+# does for any release, and fetching only the files it does not have.
 #
 # One is built at a time and the newest waits, so on a busy day some releases never get an
 # app of their own: the next one built covers them. The next build starts while the last
@@ -54,14 +54,22 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: 20
 
 jobs:
-  commit:
+  build:
     if: github.repository == 'patch-hq/patch'
-    runs-on: ubuntu-latest
+    # A newer app takes the place of one still waiting here, never of one under way.
+    concurrency:
+      group: mac-app-build
+      cancel-in-progress: false
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
       actions: read
+    timeout-minutes: 45
     steps:
-      - env:
+      # Before anything of the commit's is fetched or run: a commit that is not on main, or not
+      # the one that run is for, goes no further, and `sign` needs this job.
+      - name: The commit is on main, and is the one that run released
+        env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
           SHA: ${{ inputs.sha }}
@@ -78,19 +86,6 @@ jobs:
             ahead | identical) ;;
             *) echo "$SHA is not on main ($where)" >&2; exit 1 ;;
           esac
-
-  build:
-    needs: [commit]
-    # A newer app takes the place of one still waiting here, never of one under way.
-    concurrency:
-      group: mac-app-build
-      cancel-in-progress: false
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
-    permissions:
-      contents: read
-      actions: read
-    timeout-minutes: 45
-    steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
@@ -117,7 +112,7 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           mv dist/host/host-latest-darwin-arm64.json dist/host/host-latest.json
-          cp packages/host/installer/curl-install.sh dist/host/install.sh
+          cp packages/host/installer/curl-install.sh dist/host/install-host.sh
       - name: Build the desktop app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -125,7 +120,8 @@ jobs:
         run: |
           set -euo pipefail
           pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
-          pnpm --filter @patch/desktop dist --skip-sign-check
+          # `sign` makes the zip, from the app it signed.
+          pnpm --filter @patch/desktop dist --skip-sign-check --dmg-only
       - name: Collect the unsigned app
         run: |
           set -euo pipefail
@@ -180,7 +176,7 @@ jobs:
           if-no-files-found: ignore
 
   host:
-    needs: [commit]
+    if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -301,7 +297,9 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
-      - run: pnpm install --frozen-lockfile
+      # Only what drives the app and makes the block map, a quarter of the whole install. None of
+      # it needs an install script.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @patch/desktop --filter @patch/web
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-app
@@ -365,9 +363,9 @@ jobs:
           open "$MNT" && sleep 5 && screencapture -x "$RUNNER_TEMP/first-run/dmg-window.png" \
             || echo "::warning::could not capture the disk image's window"
           hdiutil detach "$MNT"
-      # A stranger's first run, on the app as it is published: the zip, downloaded
+      # A stranger's first run: the zip as it is published, downloaded
       # (quarantined) and unpacked the way Safari does, accepted by Gatekeeper.
-      # Opened from Downloads it offers to move itself to Applications, and does.
+      # Opened from outside Applications it offers to move itself to Applications, and does.
       # Then "On this computer" — the server starts, the host this app carries is
       # installed as a login service and comes online, and a chat opens — and
       # the login item macOS holds opens the app where it now is, following it
@@ -386,7 +384,11 @@ jobs:
           ditto -x -k "$DL/$(basename "$ZIP")" "$DL"
           xattr -p com.apple.quarantine "$DL/Patch.app"
           spctl -a -vvv -t exec "$DL/Patch.app"
-          node packages/desktop/scripts/smoke-app-location.mjs move "$DL/Patch.app"
+          # As published it starts, and refuses a debugging port. The steps below need one, so
+          # they drive a copy that allows it, re-signed; the host and Node inside stay as signed.
+          node packages/desktop/scripts/smoke-refuses-debugging.mjs "$DL/Patch.app/Contents/MacOS/Patch"
+          DRIVEN=$(node packages/desktop/scripts/inspectable-copy.cjs "$DL/Patch.app/Contents/MacOS/Patch")
+          node packages/desktop/scripts/smoke-app-location.mjs move "${DRIVEN%/Contents/MacOS/Patch}"
           node packages/desktop/scripts/smoke-first-run.mjs /Applications/Patch.app/Contents/MacOS/Patch --first-run
           node packages/desktop/scripts/smoke-app-location.mjs login-item /Applications/Patch.app
           mkdir -p "$HOME/Applications"
@@ -413,7 +415,7 @@ jobs:
           path: ${{ runner.temp }}/blockmap/*
 
   released:
-    needs: [verify]
+    needs: [sign]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -440,17 +442,26 @@ jobs:
           RUN: ${{ inputs.run }}
         run: |
           set -euo pipefail
-          until [ "$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 15; done
           tag="dev-$(node scripts/version.mjs)"
-          tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
-          if grep -qxF "$tag" <<<"$tags"; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::$tag was not released, so its Mac app is not published either"
-          fi
-      # Publishing the app takes three to seven minutes and holds the lock a release publishes
-      # under. A release wants that about ten minutes after it starts. So the app goes as one
-      # starts or once it has published, and waits out the time between.
+          # Published is enough: what the run still does after that (the live relay's check) is
+          # nothing to the app. The run's state is read first, so a release published as it
+          # ended is not missed.
+          while :; do
+            state=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status)
+            tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
+            if grep -qxF "$tag" <<<"$tags"; then
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+            if [ "$state" = completed ]; then
+              echo "::warning::$tag was not released, so its Mac app is not published either"
+              break
+            fi
+            sleep 15
+          done
+      # Publishing the app takes over two minutes and holds the lock a release publishes under,
+      # which a release wants from about ten minutes after it starts. So once the app is checked it
+      # goes at once if there is time, and otherwise when that release has had its turn.
       - name: Give way to a release about to publish
         if: steps.release.outputs.published == 'true'
         env:
@@ -459,17 +470,22 @@ jobs:
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions"
           while :; do
-            run=$(bash scripts/gh-retry.sh api "$api/workflows/release.yml/runs?branch=main&event=push&status=in_progress" --jq '.workflow_runs[0].id // empty')
-            [ -n "$run" ] || break
-            # Its `sign` job is listed once everything it waits for is done.
-            wait=$(bash scripts/gh-retry.sh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs | all(.name != "sign") and any(now - (.created_at | fromdate) > 120)')
-            [ "$wait" = true ] || break
-            echo "release run $run is under way"
+            checked=$(bash scripts/gh-retry.sh api "$api/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs | any(.name == "verify" and .status == "completed")')
+            if [ "$checked" = true ]; then
+              # One under way reads as queued while any of its jobs waits for a machine. The next
+              # one, which waits for it to finish, reads as pending.
+              run=$(bash scripts/gh-retry.sh api "$api/workflows/release.yml/runs?branch=main&event=push&per_page=20" --jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued")] | last.id // empty')
+              [ -n "$run" ] || break
+              # Its `sign` job is listed once everything it waits for is done.
+              wait=$(bash scripts/gh-retry.sh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs | all(.name != "sign") and any(now - (.created_at | fromdate) > 420)')
+              [ "$wait" = true ] || break
+              echo "release run $run is about to publish"
+            fi
             sleep 15
           done
 
   publish:
-    needs: [sign, released]
+    needs: [sign, verify, released]
     if: needs.released.outputs.published == 'true'
     environment:
       name: release
@@ -488,13 +504,16 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &publish-code
-          ref: ${{ inputs.sha }}
+          # This workflow's own commit, main's newest, not the app's: the steps below and the scripts
+          # they call have to match, and an app under way is often a few commits older.
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/check-release.sh
-            /scripts/swap-mac-app.sh
+            /scripts/newest-release.sh
+            /scripts/publish-release.sh
             /scripts/gh-retry.sh
             /release/
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -522,14 +541,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
+          newest=$(bash scripts/newest-release.sh)
+          tag=${newest% *} version=${newest#* }
           bash scripts/gh-retry.sh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
-          # What a run that failed before its swap left waiting; the swap replaces it.
-          rm -f assets/Patch-mac-arm64.dmg assets/Patch-mac-arm64.zip
-          bash scripts/check-release.sh assets "${tag#dev-}"
-          cp assets/release.json before.json
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+          bash scripts/check-release.sh assets "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Put the app in it and sign its manifest again
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
@@ -543,8 +559,19 @@ jobs:
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
             node scripts/sign-release.mjs assets --mac-app app
       - name: Verify the signature and every file against the committed key
-        run: bash scripts/check-release.sh assets "${TAG#dev-}"
-      - name: Put the changed files in the release
+        run: bash scripts/check-release.sh assets "$VERSION"
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/swap-mac-app.sh "$TAG" before.json assets
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          app="$(jq -re .version app/desktop-latest.json)-mac"
+          # Onto the tag tag.yml pushed as the app's commit landed (see release.yml's `sign`).
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev-$app" --jq .object.sha)
+          if [ "$tagged" != "$SHA" ]; then
+            echo "::error::dev-$app is on $tagged, not on $SHA" >&2
+            exit 1
+          fi
+          bash scripts/publish-release.sh stage "$app" assets
+          bash scripts/publish-release.sh publish "$app" assets

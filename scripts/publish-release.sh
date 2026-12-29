@@ -8,11 +8,15 @@
 #   bash scripts/publish-release.sh publish <version> <dir>
 #     Makes the draft hold exactly <dir>, the signed release, and publishes it.
 #
+# A release is complete when it is published and nothing changes its files afterwards. So a Mac
+# app that lands later goes out in a release of its own, tagged dev-<the app's version>-mac:
+# <version> is then "<the app's version>-mac", and <dir> the whole newest release with that app.
+#
 # Nothing in the draft is trusted: `publish` compares each file's size and the sha256 GitHub
 # computed with the file in <dir>, uploads what differs or is missing and removes the rest.
 #
-# Drafts are found by title. While mac-app.yml swaps an app in, a published release is
-# briefly a draft too (swap-mac-app.sh), and that one must never be taken for one of these.
+# Drafts are found by title. The two kinds are staged by workflows that can run at the same
+# time, so each sees only its own.
 set -euo pipefail
 step=$1 version=$2 dir=$3
 tag="dev-$version"
@@ -36,9 +40,10 @@ retry() {
   exit 1
 }
 
+case "$version" in *-mac) mac=true ;; *) mac=false ;; esac
 drafts() {
   gh api "$api?per_page=100" \
-    --jq '.[] | select(.draft and (.name | startswith("Staged "))) | "\(.id) \(.name)"' > "$work/drafts"
+    --jq ".[] | select(.draft and (.name | startswith(\"Staged \") and endswith(\"-mac\") == $mac)) | \"\(.id) \(.name)\"" > "$work/drafts"
 }
 # The id of this version's draft, or nothing.
 draft() { awk -v version="$version" '$3 == version { print $1 }' "$work/drafts"; }
@@ -62,6 +67,18 @@ wanted() {
   done) | LC_ALL=C sort > "$work/wanted"
 }
 differs() { LC_ALL=C comm "$1" "$work/wanted" <(cut -d' ' -f1-3 "$work/held" | LC_ALL=C sort) | cut -d' ' -f1; }
+# All of a release uploads in under a minute, but now and then GitHub leaves one file hanging for
+# five. Each upload that runs out of time gives the next one twice as long, in case GitHub is slow.
+limit=120
+upload() {
+  local status=0
+  timeout "$limit" gh release upload "$tag" "$@" --repo "$GITHUB_REPOSITORY" --clobber || status=$?
+  [ "$status" -ne 124 ] || {
+    echo "the upload was not done in $limit seconds" >&2
+    limit=$((limit * 2))
+  }
+  return "$status"
+}
 # Picks up wherever an attempt before it stopped.
 fill() {
   local name missing=()
@@ -72,7 +89,7 @@ fill() {
   while read -r name; do missing+=("$dir/$name"); done < <(differs -23)
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "uploading ${#missing[@]} of $(wc -l < "$work/wanted" | tr -d ' ') files"
-    gh release upload "$tag" "${missing[@]}" --repo "$GITHUB_REPOSITORY" --clobber || return 1
+    upload "${missing[@]}" || return 1
     held || return 1
   fi
   diff "$work/wanted" <(cut -d' ' -f1-3 "$work/held" | LC_ALL=C sort) >&2
@@ -97,8 +114,12 @@ case "$step" in
       exit 1
     fi
     retry fill
-    retry gh api -X PATCH "$api/$id" -F draft=false -F prerelease=true -f name="Patch $version" \
-      -f body="Development build $version of ${GITHUB_SHA::8}." --jq .html_url
+    signed=$(jq -re .version "$dir/release.json")
+    sha=$(jq -re .gitSha "$dir/release.json")
+    body="Development build $signed of ${sha::8}"
+    [ "$mac" = false ] || body+=", with the Mac app built in ${version%-mac}"
+    retry gh api -X PATCH "$api/$id" -F draft=false -F prerelease=true -f name="Patch $signed" \
+      -f body="$body." --jq .html_url
     cut -d' ' -f1 "$work/wanted"
     ;;
   *)

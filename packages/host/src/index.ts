@@ -139,7 +139,7 @@ async function startHost(
     env: process.env,
     relay: relayBridgeEnv(process.env),
   });
-  const { selfHostId, accountPublicKey, daemonKey, localKey, chatTokenSecret } = await pairHost(
+  const { selfHostId, accountPublicKey, credential, localKey, chatTokenSecret } = await pairHost(
     config,
     logger,
     () => endpoint.http(),
@@ -148,7 +148,7 @@ async function startHost(
     hostId: selfHostId,
     hostName: config.hostName,
     patchHome: config.patchHome,
-    daemonKey,
+    daemonKey: credential.current,
     endpoint,
     logger,
     home: join(homedir(), '.patch-server'),
@@ -288,7 +288,7 @@ async function startHost(
     logger,
     serversFor: (folder) =>
       mcpAppServers(harness.claudeMcp.activeFor(folder), settings.harnessMcpServers),
-    folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
+    chatOf: (chatId) => daemon.chatState.get(chatId),
     connect: mcpAppConnector(logger),
   });
   const selfUpdate = new UpdateService({
@@ -303,6 +303,7 @@ async function startHost(
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
+    approvalSecret: chatTokenSecret,
   });
   const hostEnv = new HostEnv({
     patchHome: config.patchHome,
@@ -424,7 +425,8 @@ async function startHost(
   const link = createServerLink({
     url: () => endpoint.ws(),
     dialHeaders: (url) => bridgeHeaders(url, config.patchHome),
-    daemonKey,
+    daemonKey: credential.current,
+    hostProof: credential.proof,
     outbox: hostOutbox,
     inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),
     clientVersion: VERSION,
@@ -456,6 +458,7 @@ async function startHost(
       );
     },
     onAuthed: (send, greeting_) => {
+      if (greeting_.hostCredential) credential.replace(greeting_.hostCredential);
       greeting.onAuthed(send, greeting_);
       broker.connected();
       openCards.flush();

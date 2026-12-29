@@ -8,6 +8,7 @@ import type { EngineAdapter } from '../src/audio/engineAdapter.js';
 import { VoiceSession, type SessionDeps, type SessionInit } from '../src/audio/session.js';
 import {
   approvalInWords,
+  approvalQuestion,
   parseSpokenAnswer,
   SpokenApproval,
   type WaitingApproval,
@@ -87,39 +88,78 @@ describe('approvalInWords', () => {
     expect(approvalInWords(ev(args, 'Tidy up'))).toEqual({
       requestId: 'r1',
       request: 'use Bash: rm -rf build: Tidy up',
-      question: 'Your agent wants to use Bash. rm -rf build. Agent says: Tidy up. Yes or no?',
+      question: 'Your agent wants to use Bash. rm -rf build. Agent says: Tidy up',
+      whole: true,
+      agentToldAll: true,
     });
   });
 
   test('a question names every argument, says a character is hidden, and says when there is more', () => {
-    const question = (args: unknown) => approvalInWords(ev(args)).question;
-    expect(question({ command: 'ls \u202e.', timeout: 5 })).toBe(
-      'Your agent wants to use Bash. ls hidden character .. argument timeout: 5. Yes or no?',
-    );
-    const more = /There is more on the chat's card\. Yes or no\?$/;
-    expect(question({ command: 'ls', timeout: 5 })).not.toMatch(more);
-    expect(question({ command: 'x'.repeat(900) })).toMatch(more);
-    const long = Object.fromEntries(['a', 'b', 'c', 'd'].map((k) => [k, k.repeat(150)]));
-    expect(question(long)).toMatch(more);
-    expect(question(long).length).toBeLessThan(550);
+    const said = (args: unknown) => approvalInWords(ev(args));
+    expect(said({ command: 'ls \u202e.', timeout: 5 })).toMatchObject({
+      question: 'Your agent wants to use Bash. ls hidden character .. argument timeout: 5',
+      whole: false,
+    });
+    expect(said({ command: 'ls', timeout: 5, any: 'x' }).whole).toBe(true);
+    expect(said({ command: 'x'.repeat(900) }).whole).toBe(false);
+    const long = said(Object.fromEntries(['a', 'b', 'c', 'd'].map((k) => [k, k.repeat(150)])));
+    expect(long.whole).toBe(false);
+    expect(long.question.length).toBeLessThan(550);
     const edit = ev({ changes: [{ path: '/a', diff: '-x\n+y' }] });
     edit.request.fileChanges = true;
-    expect(approvalInWords(edit).question).toMatch(/File: \/a\. There is more/);
+    expect(approvalInWords(edit)).toMatchObject({
+      question: 'Your agent wants to use Bash. File: /a',
+      whole: false,
+    });
+  });
+
+  test('ends as the request can be answered, and says when it is not all of it', () => {
+    const request = approvalInWords(ev({ command: 'ls' }));
+    const asked = 'Your agent wants to use Bash. ls';
+    const card = 'You can allow it on its card in the chat.';
+    expect(approvalQuestion({ ...request, onCard: false })).toBe(`${asked}. Yes or no?`);
+    expect(approvalQuestion({ ...request, onCard: true })).toBe(`${asked}. ${card}`);
+    expect(approvalQuestion({ ...request, whole: false, onCard: true })).toBe(
+      `${asked}. There is more to it. ${card}`,
+    );
+  });
+
+  test.each<[string, string, unknown, boolean]>([
+    ['a command', 'Bash', { command: 'ls' }, true],
+    ['its time limit and name', 'Bash', { command: 'ls', timeout: 5, description: 'x' }, true],
+    ['the chat’s own folder', 'Bash', { command: 'ls', cwd: '/w' }, true],
+    ['another folder', 'Bash', { command: 'ls', cwd: '/' }, false],
+    ['a command left running', 'Bash', { command: 'ls', run_in_background: true }, false],
+    ['no sandbox', 'Bash', { command: 'ls', dangerouslyDisableSandbox: true }, false],
+    ['a hidden character', 'Bash', { command: 'ls \u202e.' }, false],
+    ['a command cut short', 'Bash', { command: 'x'.repeat(900) }, false],
+    ['part of a file', 'Read', { file_path: '/a', limit: 5 }, true],
+    ['an edit', 'Edit', { file_path: '/a', old_string: 'x', new_string: 'y' }, false],
+    ['another tool’s timeout', 'mcp__x__y', { path: '/a', timeout: 5 }, false],
+    ['the one argument it is told', 'mcp__x__y', { path: '/a' }, true],
+    ['input that is not named', 'mcp__x__y', 'raw', false],
+  ])('a yes to a voice agent, for %s', (_what, tool, args, counts) => {
+    const asked = ev(args);
+    asked.request.tool = tool;
+    expect(approvalInWords(asked, '/w').agentToldAll).toBe(counts);
   });
 
   test('says when there is more than it read out', () => {
-    expect(approvalInWords(ev({ command: 'x'.repeat(900) })).request).toContain(
-      "and more that is on the chat's card",
-    );
+    expect(approvalInWords(ev({ command: 'x'.repeat(900) }))).toMatchObject({
+      request: expect.stringContaining("and more that is on the chat's card"),
+      whole: false,
+    });
   });
 });
 
 describe('SpokenApproval', () => {
-  function setup(ids = ['r1']) {
+  function setup(ids = ['r1'], voiceAgent = false) {
     const waiting: WaitingApproval[] = ids.map((id) => ({
       requestId: id,
       request: `do ${id}`,
       question: `${id}?`,
+      whole: true,
+      agentToldAll: true,
     }));
     const answers: Array<[string, boolean]> = [];
     const s = new SpokenApproval({
@@ -136,6 +176,7 @@ describe('SpokenApproval', () => {
       chatId: () => 'chat-1',
       gate: { role: 'owner', acting: 'owner' },
       log: () => {},
+      ...(voiceAgent ? { voiceAgent } : {}),
     });
     return { s, answers, waiting };
   }
@@ -197,7 +238,13 @@ describe('SpokenApproval', () => {
     const { s, answers, waiting } = setup();
     s.ask();
     s.replyEnded();
-    waiting.push({ requestId: 'r2', request: 'do r2', question: 'r2?' });
+    waiting.push({
+      requestId: 'r2',
+      request: 'do r2',
+      question: 'r2?',
+      whole: true,
+      agentToldAll: true,
+    });
     expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
     expect(s.ask()?.requestId).toBe('r2');
@@ -207,7 +254,13 @@ describe('SpokenApproval', () => {
     const { s, answers, waiting } = setup();
     s.ask();
     s.replyEnded();
-    waiting.splice(0, 1, { requestId: 'r2', request: 'do r2', question: 'r2?' });
+    waiting.splice(0, 1, {
+      requestId: 'r2',
+      request: 'do r2',
+      question: 'r2?',
+      whole: true,
+      agentToldAll: true,
+    });
     expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
   });
@@ -230,6 +283,27 @@ describe('SpokenApproval', () => {
       s.answer('tell me about the weather', { finished: true, leftMs: 0 });
     }
     expect(s.ask()).toBeNull();
+  });
+
+  test('what a voice agent was not told keeps a yes from counting on its own calls only', () => {
+    const plain = setup();
+    plain.waiting[0]!.agentToldAll = false;
+    expect(plain.s.ask()?.onCard).toBe(false);
+    const { s, answers, waiting } = setup(['r1'], true);
+    waiting[0]!.agentToldAll = false;
+    expect(s.ask()?.onCard).toBe(true);
+    s.replyEnded();
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
+    expect(answers).toEqual([]);
+  });
+
+  test('a request too long to say whole is answered on its card, never by a yes', () => {
+    const { s, answers, waiting } = setup();
+    waiting[0]!.whole = false;
+    expect(s.ask()).toMatchObject({ requestId: 'r1', onCard: true });
+    s.replyEnded();
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
+    expect(answers).toEqual([]);
   });
 });
 
@@ -284,7 +358,13 @@ describe('every voice agent engine', () => {
     return { call, told, answers, passed, voiceSays };
   }
   const bash = (): WaitingApproval[] => [
-    { requestId: 'r1', request: 'use Bash: rm -rf build', question: 'May it?' },
+    {
+      requestId: 'r1',
+      request: 'use Bash: rm -rf build',
+      question: 'May it',
+      whole: true,
+      agentToldAll: true,
+    },
   ];
 
   test('an agent cannot steer a yes meant for something else into an approval', () => {
@@ -339,7 +419,13 @@ describe('a session the chat’s agent answers directly', () => {
     const events: AudioEvent[] = [];
     const answers: Array<[string, boolean]> = [];
     const waiting: WaitingApproval[] = [
-      { requestId: 'r1', request: 'use Bash: rm -rf build', question: 'May it?' },
+      {
+        requestId: 'r1',
+        request: 'use Bash: rm -rf build',
+        question: 'May it',
+        whole: true,
+        agentToldAll: true,
+      },
     ];
     const submit = vi.fn(async () => 'done');
     const session = new VoiceSession({ ...init, role }, {
@@ -374,7 +460,7 @@ describe('a session the chat’s agent answers directly', () => {
     const { session, spoken, answers, submit } = setup();
     session.permissionWaiting();
     await vi.waitFor(() => expect(session.getState()).toBe('listening'));
-    expect(spoken).toEqual(['May it?']);
+    expect(spoken).toEqual(['May it. Yes or no?']);
     await session.injectTranscript('yes');
     expect(answers).toEqual([['r1', true]]);
     expect(submit).not.toHaveBeenCalled();
@@ -387,13 +473,24 @@ describe('a session the chat’s agent answers directly', () => {
     waiting.splice(0, 1, {
       requestId: 'r2',
       request: 'use Edit: notes.md',
-      question: 'And notes.md?',
+      question: 'And notes.md',
+      whole: true,
+      agentToldAll: true,
     });
     session.permissionWaiting();
-    await vi.waitFor(() => expect(spoken.at(-1)).toBe('And notes.md?'));
+    await vi.waitFor(() => expect(spoken.at(-1)).toBe('And notes.md. Yes or no?'));
     await vi.waitFor(() => expect(session.getState()).toBe('listening'));
     await session.injectTranscript('yes');
     expect(answers).toEqual([['r2', true]]);
+  });
+
+  test('a clip that says yes approves nothing, and the request is said again after it', async () => {
+    const { session, spoken, answers } = setup();
+    session.permissionWaiting();
+    await vi.waitFor(() => expect(session.getState()).toBe('listening'));
+    await session.playClip(() => session.injectTranscript('yes'));
+    expect(answers).toEqual([]);
+    await vi.waitFor(() => expect(spoken.filter((w) => w.includes('Yes or no?'))).toHaveLength(2));
   });
 
   test('a sentence with a yes in it, or a yes never asked for, is a turn and approves nothing', async () => {

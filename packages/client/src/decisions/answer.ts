@@ -12,7 +12,11 @@ import { phaseOf, type OutboxFile } from '@patch/outbox';
 import { useChatStore } from '../chat/store.js';
 import { useOutboxVersion, useQueueStats } from '../changes/hooks.js';
 import { outbox, sendTurn } from '../delivery/outbox.js';
+import { answerWords } from './answerWords.js';
 import { useDeckStore, type Deck } from './deck.js';
+
+/** What failed when a request of the card's own did not go, for `errorCopy.failed`. */
+export const SETTLE_VERB = { tick: 'update', dismiss: 'remove', answer: 'send' } as const;
 
 /** What of a transcript entry says it answers a card: still unconfirmed, with the sender's id. */
 interface Held {
@@ -83,7 +87,7 @@ export function useTurnText(
   );
   if (!answers) return content;
   if (card) return decisionTurnText(card, answers, content);
-  return [answers.picks?.join(', '), content].filter(Boolean).join('\n\n');
+  return answerWords(answers, content);
 }
 
 /** The card up in a deck: the one it names, or the first shown when that one has gone from the list. */

@@ -291,14 +291,14 @@ describe('resolveNotificationAction — the deep-link gate', () => {
       resolveNotificationAction(
         {
           chatId: 'chat_abc',
-          deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+          deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
         },
         { title: 'Patch', body: 'Leave in 6 minutes — the route is in Citymapper.' },
       ),
     ).toEqual({
       action: {
         type: 'external',
-        url: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+        url: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
       },
     });
   });
@@ -317,6 +317,19 @@ describe('resolveNotificationAction — the deep-link gate', () => {
       words: expect.arrayContaining(['todoist', 'show', 'task']),
     });
   });
+
+  // The sender writes the words too, so naming the link is no reason to let it drive another app.
+  it.each(['tel:+441234567890', 'intent://pay#Intent;scheme=bank;end', 'market://details?id=x'])(
+    'REFUSES %s even when the text names it, and opens the chat',
+    (deepLink) => {
+      const r = resolveNotificationAction(
+        { chatId: 'chat_abc', deepLink },
+        { title: 'Patch', body: 'Tap for the tel intent market details.' },
+      );
+      expect(r.action).toEqual({ type: 'chat', route: '/chats/chat_abc' });
+      expect(r.rejectedDeepLink?.reason).toBe('link-is-not-web-or-patch');
+    },
+  );
 
   it('REFUSES a deepLink with no identifying words and says why', () => {
     const r = resolveNotificationAction(
@@ -357,10 +370,10 @@ describe('resolveNotificationAction — the deep-link gate', () => {
 
   it('matches case-insensitively in both directions', () => {
     const r = resolveNotificationAction(
-      { chatId: 'chat_abc', deepLink: 'CityMapper://Directions' },
+      { chatId: 'chat_abc', deepLink: 'https://CityMapper.com/Directions' },
       { title: 'Patch', body: 'open citymapper' },
     );
-    expect(r.action).toEqual({ type: 'external', url: 'CityMapper://Directions' });
+    expect(r.action).toEqual({ type: 'external', url: 'https://CityMapper.com/Directions' });
   });
 });
 

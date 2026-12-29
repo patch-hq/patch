@@ -3,6 +3,7 @@ import {
   AUTH_CLOSE_REASONS,
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
+  DEVICE_PROOF_PROTOCOL,
   encode,
   MIN_SURFACE_PROTOCOL,
   WIRE_PROTOCOL_VERSION,
@@ -16,7 +17,8 @@ import {
   type ConnectedSurface,
   type SurfaceConnections,
 } from '../areas/connections.js';
-import { SURFACE_SCOPES } from '../caller/caller.js';
+import { mayPut } from '../caller/caller.js';
+import { connectionUnproved, type ProofRegistry, type Prove } from '../caller/device-proof.js';
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
 import { sendGreeting, type GreetingDeps } from './greeting.js';
@@ -29,7 +31,8 @@ export interface HelloGateDeps extends GreetingDeps {
   registry: Pick<
     Registry,
     'getAccount' | 'surfaceCredentialRefusal' | 'recordDevice' | 'touchSurface'
-  >;
+  > &
+    ProofRegistry;
   presence: Pick<PresenceTracker, 'online'>;
   connections: Pick<SurfaceConnections, 'addConn'>;
   hostHello: Pick<HostHello, 'hello'>;
@@ -56,6 +59,7 @@ export async function authenticate(
   socket: WebSocket,
   hello: Extract<WireEvent, { type: 'hello' }>,
   log: Logger,
+  prove: Prove,
 ): Promise<ConnectedSurface | typeof HOST_CONN | null> {
   const account = deps.registry.getAccount();
   if (!account) {
@@ -112,7 +116,7 @@ export async function authenticate(
   }
 
   // Hardware with endpoints of its own (`/device/control`) has no account socket.
-  if (SURFACE_SCOPES[claims.surface_kind].includes('device')) {
+  if (!mayPut({ surfaceKind: claims.surface_kind, surfaceId: claims.surface_id }, 'hello')) {
     log.warn(
       { surfaceId: claims.surface_id, surfaceKind: claims.surface_kind },
       'hello rejected: hardware credential',
@@ -122,6 +126,21 @@ export async function authenticate(
     return null;
   }
 
+  const { auth: credential, protocol } = hello;
+  const unproved = await connectionUnproved(deps.registry, claims, { credential, protocol }, prove);
+  if (unproved) log.warn({ surfaceId: claims.surface_id }, 'hello without proof of its device key');
+  const tooOld = (why: string): null => {
+    deps.tooOld.note(claims.surface_id, log, {
+      surfaceId: claims.surface_id,
+      clientType: hello.clientType,
+      clientVersion: hello.clientVersion,
+      why,
+    });
+    serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    return null;
+  };
+
+  // After the wait for the proof, so a sign-in ended meanwhile is refused.
   const refusal = deps.registry.surfaceCredentialRefusal(claims);
   if (refusal) {
     log.warn({ surfaceId: claims.surface_id, refusal }, 'hello rejected: revoked');
@@ -135,18 +154,20 @@ export async function authenticate(
     return null;
   }
 
+  // A screen with no proof has no rights, and is not told its token is dead, which would make it drop
+  // the token: its page may be an older server's, and reloads as too old, or its clock not yet set.
+  const surface = { surfaceKind: claims.surface_kind, surfaceId: claims.surface_id, unproved };
+  if (!mayPut(surface, 'hello')) {
+    if (protocol < DEVICE_PROOF_PROTOCOL) return tooOld('it cannot prove its device key');
+    serverClose(socket, CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.error);
+    return null;
+  }
+
   // Every surface states who it is each connect, so a device paired before devices
   // had an identity gets one here, by the same path as a new one.
   if (!isDeviceSurfaceKind(claims.surface_kind)) {
     if (hello.deviceId === undefined || hello.deviceName === undefined) {
-      deps.tooOld.note(claims.surface_id, log, {
-        surfaceId: claims.surface_id,
-        clientType: hello.clientType,
-        clientVersion: hello.clientVersion,
-        why: 'no device identity',
-      });
-      serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
-      return null;
+      return tooOld('no device identity');
     }
     const holder = deps.registry.recordDevice(claims.surface_id, hello.deviceId, hello.deviceName);
     if (holder !== undefined) {
@@ -158,14 +179,7 @@ export async function authenticate(
   }
 
   if (hello.protocol < MIN_SURFACE_PROTOCOL) {
-    deps.tooOld.note(claims.surface_id, log, {
-      surfaceId: claims.surface_id,
-      clientType: hello.clientType,
-      clientVersion: hello.clientVersion,
-      why: `protocol ${hello.protocol} is below ${MIN_SURFACE_PROTOCOL}`,
-    });
-    serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
-    return null;
+    return tooOld(`protocol ${hello.protocol} is below ${MIN_SURFACE_PROTOCOL}`);
   }
 
   // The desktop app signs in as a web surface; what it declares on every connect is the
@@ -179,7 +193,8 @@ export async function authenticate(
     accountId: account.accountId,
     surfaceId: claims.surface_id,
     surfaceKind,
-    protocol: hello.protocol,
+    protocol,
+    unproved,
     expiresAt: claims.exp ?? null,
     watchedChats: new Set(),
   };

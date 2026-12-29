@@ -17,7 +17,7 @@
 // installs its screens from: `{ version, files: [{ path, bytes, sha256 }] }`.
 //
 // Pure JavaScript — no native addons — so one release runs on any OS/arch with
-// Node 22.13+. Install it with `<release>/install`; that is how the live box is
+// Node 22.14+. Install it with `<release>/install`; that is how the live box is
 // installed by every server from its release (src/self-update.ts), so self-hosting and production are one path.
 //
 // `--reuse-server=<release dir>` assembles a release around an EXISTING server

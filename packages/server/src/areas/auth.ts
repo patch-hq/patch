@@ -7,15 +7,14 @@ import type { ChatMove } from '../chat-rehome.js';
 import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes, type AuthRoutesHandle } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
-import { InboundHostLink } from '../host-link.js';
-import { localAdminToken } from '../local-admin.js';
 import { configuredPublicUrl } from '../public-url.js';
-import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
+import { signedTag } from '../release-channel.js';
+import { readServedRelease, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
-import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
+import type { HostsArea } from './hosts.js';
 import type { NotificationsArea } from './notifications.js';
 import type { VoiceArea } from './voice.js';
 
@@ -25,7 +24,7 @@ export function buildAuthArea(
   opts: BuildOptions,
   core: CoreArea,
   deps: {
-    hub: WsHub;
+    removeHost: HostsArea['removeHost'];
     settings: SharedSettingsService;
     devices: DevicesArea;
     voice: VoiceArea;
@@ -35,7 +34,7 @@ export function buildAuthArea(
   },
 ): AuthRoutesHandle {
   const { log, registry, now, presence, connections, networks, hostLink } = core;
-  const { hub, settings, devices, voice, notifications, downloadsDir } = deps;
+  const { settings, devices, voice, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
   const routes = registerAuthRoutes(app, {
@@ -51,7 +50,6 @@ export function buildAuthArea(
       if (await core.chatState.open(SPECIAL_THREAD_IDS.manager)) return;
       await deps.rehome({ chatId: SPECIAL_THREAD_IDS.manager, toHostId: hostId });
     },
-    ...(opts.dataDir ? { localAdminToken: localAdminToken(core.secrets) } : {}),
     presence,
     speechEngines: devices.speechEngines,
     ...(opts.relay ? { relay: opts.relay } : {}),
@@ -75,8 +73,12 @@ export function buildAuthArea(
         const v = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version;
         return typeof v === 'string' && v.length > 0 ? v : null;
       },
-      // The release those files were mirrored from: its tag names where a relay-only command's installer is published.
-      releaseTag: () => readMirrorState(downloadsDir)?.tag ?? null,
+      // Both facts are read from the signed manifest, not from what GitHub calls the release.
+      installer: async () => {
+        const release = await readServedRelease(downloadsDir);
+        const sha256 = release?.files['install-host.sh']?.sha256;
+        return release && sha256 ? { tag: signedTag(release), sha256 } : null;
+      },
       releaseProblem: () => releaseCheckProblem(),
     },
     hostLink,
@@ -97,12 +99,7 @@ export function buildAuthArea(
         message: `${title} Open Patch to answer.`,
         priority: 'urgent',
       }),
-    ...(hostLink instanceof InboundHostLink
-      ? {
-          terminateHost: (hostId: string): boolean =>
-            hub.disconnectHostNow(hostId, () => hostLink.terminateHostSocket(hostId)),
-        }
-      : {}),
+    removeHost: deps.removeHost,
     nowMs: now,
     ...(opts.pairingNonceStore ? { nonceStore: opts.pairingNonceStore } : {}),
   });

@@ -22,6 +22,7 @@ import {
   type MeetingControlRequestEvent,
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
+import { createSignal } from '../connection/signal.js';
 import { platform } from '../platform.js';
 import { ApiError } from '../rest/request.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
@@ -43,6 +44,9 @@ interface Kind<B> {
   /** Kept in step for the person, not something they did: not counted among what waits or is not sent. */
   background?: true;
 }
+
+/** A call this surface asked to start or answer will not begin: the command was refused. */
+export const callStartRefused = createSignal<void>();
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
 
@@ -159,6 +163,7 @@ export const changeKinds = {
         if (e instanceof TryLater || signal.aborted) throw e;
         // A call cannot wait for the host, so it is not kept to send again: the person is told now.
         platform().toast.error(errorCopy.failed('send'), { detail: e as Error });
+        if (b.op === 'start' || b.op === 'accept') callStartRefused.emit();
       }
     },
   }),

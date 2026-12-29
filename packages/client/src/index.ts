@@ -52,6 +52,7 @@ export * from './stores/modelSwitchStore.js';
 export * from './stores/signInStore.js';
 export * from './stores/toolsStore.js';
 export * from './connection/index.js';
+export { answerChallenge, proofNow } from './lib/deviceProof.js';
 export * from './chat/index.js';
 export * from './permissions/index.js';
 export * from './screen/drive.js';

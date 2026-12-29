@@ -6,6 +6,7 @@ import {
   areaOf,
   cardOf,
   chatsOf,
+  everyTimeOf,
   HOST_CALLER_ID,
   inLineage,
   lastsOf,
@@ -46,6 +47,8 @@ export interface Asker {
 export interface Request {
   asker: Asker;
   uses: Uses;
+  /** Which part of what the uses name is read, as sent: shown on the card, and nothing to the verdict. */
+  part?: string;
   /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. One that lasts is for its subject alone. */
   runs: unknown;
   /**
@@ -135,7 +138,7 @@ export class Permissions {
         const targets = chatsOf(u).flatMap((id) => reached.get(id) ?? []);
         return {
           mode,
-          mints: mintsOf(u.action),
+          everyTime: everyTimeOf(u),
           restricted,
           allowed: this.deps.allowances.allows(cardChatId, areaOf(u.action)),
           // A chat the server has no row for is nothing to reach: the request itself reports it missing.
@@ -169,6 +172,7 @@ export class Permissions {
       {
         askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
         everyTime: restricted,
+        part: request.part,
       },
       {
         chat: (id) => {
@@ -193,7 +197,7 @@ export class Permissions {
     const everyChat = decideAll([
       {
         mode: this.deps.mode(),
-        mints: false,
+        everyTime: false,
         restricted: this.isRestricted(asker),
         allowed: this.deps.allowances.allows(await this.personsChat(source), 'other-chats'),
         inLineage: false,

@@ -65,8 +65,11 @@ test.describe('MCP Apps', () => {
     const origin = await app.locator('body').evaluate(() => window.origin);
     expect(origin).toBe('null');
 
-    // A button calls a tool on the same server, through the host.
+    // A button asks for a tool on the same server; it runs once allowed outside the frame.
     await app.locator('#call').click();
+    await expect(page.getByTestId('page-ask-text')).toContainText('Run refresh {"by":5}');
+    expect(calls).toHaveLength(1);
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(app.locator('#out')).toHaveText('called: refreshed 5');
     expect(calls[1]).toMatchObject({
       op: 'call',

@@ -35,8 +35,7 @@
 //
 // NO FALLBACK / privacy: a permission not on the list is denied, and so is
 // every permission from a foreign origin. Nothing is ever blanket-approved.
-// Deliberately electron-runtime-free so it unit-tests without booting Electron;
-// main.ts wires it onto session.defaultSession.
+// Deliberately electron-runtime-free so it unit-tests without booting Electron.
 
 /** The shell's whole allowlist. getUserMedia({audio}) surfaces as `media`; some
  *  Electron/Chromium paths use the finer-grained `audioCapture`. A clipboard
@@ -75,7 +74,8 @@ function sameOrigin(url: string, allowedOrigin: string): boolean {
   return want.length > 0 && got.length > 0 && got === want;
 }
 
-function originOf(url: string): string {
+/** The origin of a URL, or '' for what has none. */
+export function originOf(url: string): string {
   try {
     return appOriginOf(url);
   } catch {
@@ -116,20 +116,40 @@ export interface PermissionSession {
   ): void;
 }
 
+/** Whether the page in `webContents` (null when Electron does not say which) may use `permission`. */
+export type PermissionRule = (webContents: unknown, permission: string, url: string) => boolean;
+
 /**
- * Register the permission handlers on `sess`, granting the allowlist to
- * `allowedOrigin` only. Both handlers are needed: the REQUEST handler answers a
- * prompt-driven ask (getUserMedia), and the CHECK handler answers Chromium's
- * synchronous permission checks — a clipboard write is decided entirely there,
- * and without it a granted mic can still read as "denied" on a later query and
- * the stream is dropped.
+ * Both handlers are needed: the REQUEST handler answers a prompt-driven ask
+ * (getUserMedia), and the CHECK handler answers Chromium's synchronous
+ * permission checks — a clipboard write is decided entirely there, and without
+ * it a granted mic can still read as "denied" on a later query and the stream is
+ * dropped.
  */
+export function setPermissionRule(sess: PermissionSession, rule: PermissionRule): void {
+  sess.setPermissionRequestHandler((wc, permission, callback, details) =>
+    callback(rule(wc, permission, details?.requestingUrl ?? '')),
+  );
+  sess.setPermissionCheckHandler(rule);
+}
+
+/** What a browser lets any page do without asking, and nothing else. */
+export const anyPage: PermissionRule = (_wc, permission) =>
+  permission === 'clipboard-sanitized-write' || permission === 'fullscreen';
+
+/**
+ * Give every session a rule as it is made; its owner may then set its own.
+ * Electron grants everything on a session that has none.
+ */
+export function guardEverySession(app: {
+  on(event: 'session-created', listener: (sess: PermissionSession) => void): unknown;
+}): void {
+  app.on('session-created', (sess) => setPermissionRule(sess, anyPage));
+}
+
+/** Grant the allowlist to `allowedOrigin` only. */
 export function configurePermissions(sess: PermissionSession, allowedOrigin: string): void {
-  sess.setPermissionRequestHandler((_wc, permission, callback, details) => {
-    const origin = details?.requestingUrl ?? '';
-    callback(decidePermission(permission, origin, allowedOrigin));
-  });
-  sess.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
-    return decidePermission(permission, requestingOrigin, allowedOrigin);
-  });
+  setPermissionRule(sess, (_wc, permission, url) =>
+    decidePermission(permission, url, allowedOrigin),
+  );
 }

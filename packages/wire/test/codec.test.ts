@@ -2140,6 +2140,8 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'auth.revoked': { type: 'auth.revoked', reason: 'user-action' },
   'auth.expired': { type: 'auth.expired', reason: 'credential expired', protocol: 15 },
+  'auth.challenge': { type: 'auth.challenge', challenge: 'a-random-challenge' },
+  'auth.proof': { type: 'auth.proof', signature: 'a-signature' },
   'auth.ok': {
     type: 'auth.ok',
     protocol: 15,

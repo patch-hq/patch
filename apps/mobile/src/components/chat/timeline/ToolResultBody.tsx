@@ -72,6 +72,11 @@ export function ToolResultBody({
           {waitWords(read.view, `Loading ${formatBytes(blob.bytes)}…`)}
         </Text>
       )}
+      {error === null && read.view === 'slow' ? (
+        <Pressable testID="tool-blob-retry" accessibilityRole="button" onPress={load}>
+          <Text style={{ ...typography.meta, color: colors.leaf }}>Retry</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

@@ -55,24 +55,37 @@ export function ManagerHome(): React.ReactElement {
 }
 
 /** What is waiting for the Manager and when the last delivery went (spec/06 § Finished chats). */
-function useFinishedStatusLine(): string {
+function useFinishedStatusLine(): { line: string; retry?: () => void } {
   const read = useScreenLoad('manager-finished', () => api.getManagerFinished());
   // Read again every 30 seconds while the row is up.
   React.useEffect(() => {
-    const timer = setInterval(() => void read.retry(), 30_000);
+    const timer = setInterval(() => void read.refresh(), 30_000);
     return () => clearInterval(timer);
-  }, [read.retry]);
-  if (read.value !== undefined) return finishedStatusLine(read.value);
-  if (read.view === 'failed') return `Could not read finished chats: ${read.error}`;
-  return waitWords(read.view);
+  }, [read.refresh]);
+  if (read.value !== undefined) return { line: finishedStatusLine(read.value) };
+  const retry = (): void => void read.retry();
+  if (read.view === 'failed')
+    return { line: `Could not read finished chats: ${read.error}`, retry };
+  return { line: waitWords(read.view), ...(read.view === 'slow' ? { retry } : {}) };
 }
 
 export function ManagerFinishedStatus(): React.ReactElement {
+  const { line, retry } = useFinishedStatusLine();
   return (
     <Row
       title="Finished chats"
-      subtitle={useFinishedStatusLine()}
+      subtitle={line}
       subtitleTestID="manager-finished-status"
+      right={
+        retry ? (
+          <SettingsButton
+            label="Retry"
+            testID="manager-finished-retry"
+            variant="quiet"
+            onPress={retry}
+          />
+        ) : undefined
+      }
     />
   );
 }
@@ -106,17 +119,26 @@ export function ManagerSession(): React.ReactElement {
       title="This session"
       subtitle={text}
       right={
-        <SettingsButton
-          label="Clear"
-          testID="manager-clear"
-          disabled={session === null || session === undefined}
-          onPress={() => {
-            api
-              .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
-              .then(load)
-              .catch((e: Error) => reportFailure('clear session', e));
-          }}
-        />
+        read.view === 'slow' || read.view === 'failed' ? (
+          <SettingsButton
+            label="Retry"
+            testID="manager-session-retry"
+            variant="quiet"
+            onPress={load}
+          />
+        ) : (
+          <SettingsButton
+            label="Clear"
+            testID="manager-clear"
+            disabled={session === null || session === undefined}
+            onPress={() => {
+              api
+                .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
+                .then(load)
+                .catch((e: Error) => reportFailure('clear session', e));
+            }}
+          />
+        )
       }
     />
   );

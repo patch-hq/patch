@@ -146,6 +146,41 @@ test(
   },
 );
 
+test(
+  'an older signed release under the tag a code names is refused; the one it names is installed',
+  { skip: SKIP },
+  async () => {
+    const release = await fakeRelease();
+    const bin = join(release.dir, 'bin');
+    mkdirSync(bin);
+    // GitHub's answer for a file of the release: `curl -fsSL <url> -o <file>`.
+    writeFileSync(
+      join(bin, 'curl'),
+      `#!/bin/sh\nexec cp "${release.assets}/$(basename "$2")" "$4"\n`,
+    );
+    chmodSync(join(bin, 'curl'), 0o755);
+    const joining = (tag) =>
+      spawnSync('sh', [release.script], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          PATCH_JOIN_CODE: `patch-pair://?nonce=N&relay=wss%3A%2F%2Fr.example&rel=${tag}`,
+        },
+      });
+
+    const rolledBack = joining('dev-0.2.0');
+    assert.equal(rolledBack.status, 65, rolledBack.stderr);
+    assert.match(rolledBack.stderr, /dev-0\.2\.0 is signed as 0\.1\.1; nothing was installed/);
+    assert.doesNotMatch(rolledBack.stdout, /the host installer ran/);
+
+    for (const tag of ['dev-0.1.1', 'v0.1.1']) {
+      const named = joining(tag);
+      assert.equal(named.status, 0, named.stderr);
+      assert.match(named.stdout, /the host installer ran/);
+    }
+  },
+);
+
 test('a release.json changed after signing is refused', { skip: SKIP }, async () => {
   const release = await fakeRelease();
   const manifest = join(release.assets, 'release.json');

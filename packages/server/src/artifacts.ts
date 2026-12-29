@@ -33,6 +33,7 @@ import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
+import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import {
   artifactPath,
   artifactTabPath,
@@ -41,13 +42,13 @@ import {
 } from './artifact-links.js';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
+import { speaksForOwner } from './caller/caller.js';
 import { safeChatId } from './chat-id.js';
 import type { HostLink } from './host-link.js';
 import type { Roster } from './roster.js';
 import {
   PageAction,
-  PageRequest,
-  MAX_REQUEST_BYTES,
+  MAX_ACTION_BYTES,
   type ArtifactLive,
   type LiveEvent,
 } from './artifact-live.js';
@@ -84,6 +85,8 @@ export interface ArtifactRoutesDeps {
   live: ArtifactLive;
   library: ArtifactLibrary;
   roster: Pick<Roster, 'get'>;
+  /** The screens the owner has said trust everyone. */
+  voiceTrustedDevices: () => readonly string[];
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -433,45 +436,11 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       .send(stream);
   });
 
-  const uiPath = '/api/chats/:chatId/artifact/:artifactId/ui';
-  app.options(uiPath, { logLevel: 'warn' }, async (_req, reply) => {
-    storageCors(reply);
-    return reply.code(204).send();
-  });
-  app.post(
-    uiPath,
-    { logLevel: 'warn', bodyLimit: MAX_REQUEST_BYTES },
-    async (req: StorageReq, reply) => {
-      storageCors(reply);
-      const { chatId, artifactId } = req.params;
-      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
-        return reply.code(404).send({ error: 'artifact not found' });
-      }
-      const access = links.access(req, chatId, artifactId);
-      if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
-      if (access.scope === 'read') return reply.code(403).send({ error: 'link_read_only' });
-      let body: unknown = req.body;
-      if (typeof body === 'string') {
-        try {
-          body = JSON.parse(body);
-        } catch {
-          return reply.code(400).send({ error: 'body must be JSON' });
-        }
-      }
-      const parsed = PageRequest.safeParse(body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
-      }
-      deps.live.keepContext(chatId, artifactId, parsed.data.params.structuredContent);
-      return reply.code(204).send();
-    },
-  );
-
   // An action wakes the agent, so it takes the surface's credential: the surface has shown the
   // user the text and they have pressed Send, on a control the page cannot reach.
   app.post<{ Params: { chatId: string; artifactId: string } }>(
     '/api/chats/:chatId/artifact/:artifactId/action',
-    { bodyLimit: MAX_REQUEST_BYTES },
+    { bodyLimit: MAX_ACTION_BYTES },
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
       if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
@@ -480,6 +449,10 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       const parsed = PageAction.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
+      }
+      const { caller } = req;
+      if ('surfaceId' in caller && !speaksForOwner(caller, deps.voiceTrustedDevices())) {
+        return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
       }
       await deps.live.send(chatId, artifactId, parsed.data);
       return reply.code(204).send();

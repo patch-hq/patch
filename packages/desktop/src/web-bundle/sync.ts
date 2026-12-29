@@ -6,18 +6,9 @@
 // person asked for, or by itself while the app is idle and the account updates
 // automatically.
 
-import { createHash } from 'node:crypto';
 import { loadFirstRun, type ReleaseVerifier } from '../first-run-api';
-import { fetchRelease, fetchReleaseFile, type Fetch } from '../updater';
-import { BundleStore, type BundleRef } from './store';
-
-const WEB_BUNDLE = 'web-bundle.json';
-
-/** `web-bundle.json` as the release build writes it (scripts/build-server.mjs). */
-interface ReleaseWebBundle {
-  version: string;
-  files: { path: string; bytes: number; sha256: string }[];
-}
+import { fetchReleaseFile, type Fetch } from '../updater';
+import { BundleStore, WEB_BUNDLE, type BundleRef } from './store';
 
 export class WebBundleSync {
   private inFlight: Promise<void> | null = null;
@@ -67,7 +58,11 @@ export class WebBundleSync {
 
   private async run(): Promise<void> {
     this.autoUpdate = await this.readAutoUpdate();
-    const release = await fetchRelease(this.origin, this.verifier, this.fetchImpl);
+    const fetched = (name: string): Promise<Uint8Array> =>
+      fetchReleaseFile(this.origin, name, this.fetchImpl);
+    const manifest = await fetched('release.json');
+    const signature = await fetched('release.json.sig');
+    const release = this.verifier.verifyRelease(manifest, Buffer.from(signature).toString('utf8'));
     const staged = this.store.staged();
     for (const held of [this.store.active(), ...(staged ? [staged] : [])]) {
       const cmp = this.verifier.compareVersions(release.version, held.version);
@@ -78,22 +73,11 @@ export class WebBundleSync {
       // an older release, which stays signed for ever and must never replace a newer one.
       if (cmp <= 0) return;
     }
-    const listing = await fetchReleaseFile(this.origin, WEB_BUNDLE, this.fetchImpl);
-    this.verifier.checkReleaseFile(
-      release,
-      WEB_BUNDLE,
-      createHash('sha256').update(listing).digest('hex'),
-    );
-    const bundle = JSON.parse(Buffer.from(listing).toString('utf8')) as ReleaseWebBundle;
-    if (bundle.version !== release.version) {
-      throw new Error(
-        `${WEB_BUNDLE} describes ${bundle.version}, not release ${release.version}: refusing it`,
-      );
-    }
     await this.store.install(
       {
-        version: bundle.version,
-        files: bundle.files.map(({ path, bytes, sha256 }) => ({ path, size: bytes, sha256 })),
+        'release.json': manifest,
+        'release.json.sig': signature,
+        [WEB_BUNDLE]: await fetched(WEB_BUNDLE),
       },
       (p) => this.file(p),
     );

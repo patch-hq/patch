@@ -105,6 +105,17 @@ test('css, the native app and the release scripts run only the tests that lead t
   assert.deepEqual(run('packages/web/src/app.css')['@patch/web'], ['src/App.test.tsx']);
   assert.deepEqual(run('apps/mobile/android/app/build.gradle'), DISK);
   assert.deepEqual(run('scripts/tool.mjs'), DISK);
+  assert.deepEqual(run('site/index.html'), DISK);
+});
+
+test("a small package's own test runs no other package's; what its tests share still does", () => {
+  const files = new Map(Object.entries(REPO));
+  files.set('packages/wire/test/a.test.ts', "import { a } from '../src/a.js';\n");
+  files.set('packages/wire/test/loose.ts', 'export {};\n');
+  const got = (...changed) => affectedTests(buildGraph(files), changed);
+  assert.deepEqual(got('packages/wire/test/a.test.ts'), DISK);
+  assert.deepEqual(got('packages/wire/test/gone.test.ts'), DISK);
+  assert.deepEqual(got('packages/wire/test/loose.ts'), { ...ALL, '@patch/mobile': [] });
 });
 
 test('a deleted source file runs its package; a deleted test runs nothing of its own', () => {

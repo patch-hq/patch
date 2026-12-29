@@ -1,5 +1,6 @@
 import { encode, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
+import type { ConnectedSurface } from '../../areas/connections.js';
 import type { HostLink } from '../../host-link.js';
 import type { Registry } from '../../registry.js';
 import type { HostReports } from '../host-reports.js';
@@ -23,6 +24,22 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
   /** Terminals and searches are per surface: the host streams back to this surface alone. */
   const addressed = (event: WireEvent, surfaceId: string): WireEvent =>
     ({ ...event, forSurfaceId: surfaceId }) as WireEvent;
+
+  const refuseSession = (
+    conn: ConnectedSurface,
+    { type, sessionId }: { type: string; sessionId: string },
+    log: Logger,
+  ): void => {
+    log.warn({ type, sessionId }, 'terminal frame for a session that is not this surface’s');
+    conn.socket.send(
+      encode({
+        type: 'patch.terminal.error',
+        sessionId,
+        code: 'unknown_session',
+        message: `no terminal session ${sessionId}`,
+      }),
+    );
+  };
 
   return {
     // The registry, not the host, holds the user-editable name; the host is told too so its CLI agrees.
@@ -61,8 +78,10 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
     ),
     'patch.host_files.open': (event, conn) => deps.openFiles.set(conn, event.hostId, event.paths),
     // `open` is the only terminal frame that names a host, so it records the session's host for every later one.
-    'patch.terminal.open': (event, conn) => {
-      deps.terminals.openSession(event.sessionId, event.hostId, conn.surfaceId);
+    'patch.terminal.open': (event, conn, log) => {
+      if (!deps.terminals.openSession(event.sessionId, event.hostId, conn.surfaceId)) {
+        return refuseSession(conn, event, log);
+      }
       deps.hostLink.sendTo(event.hostId, conn.surfaceId, addressed(event, conn.surfaceId));
     },
     'patch.host_search.request': (event, conn) => {
@@ -87,23 +106,9 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
       ],
       (event, conn, log: Logger) => {
         // Routed by session, never to the account-default host: that would deliver a
-        // host-A session's keystrokes to host B. An unknown session is refused.
-        const hostId = deps.terminals.hostOfSession(event.sessionId);
-        if (hostId === undefined) {
-          log.warn(
-            { type: event.type, sessionId: event.sessionId },
-            'terminal frame for a session this server never opened; refusing',
-          );
-          conn.socket.send(
-            encode({
-              type: 'patch.terminal.error',
-              sessionId: event.sessionId,
-              code: 'unknown_session',
-              message: `no terminal session ${event.sessionId}`,
-            }),
-          );
-          return;
-        }
+        // host-A session's keystrokes to host B. A session this surface did not open is refused.
+        const hostId = deps.terminals.hostOfSession(event.sessionId, conn.surfaceId);
+        if (hostId === undefined) return refuseSession(conn, event, log);
         if (event.type === 'patch.terminal.close') deps.terminals.closeSession(event.sessionId);
         deps.hostLink.sendTo(hostId, conn.surfaceId, addressed(event, conn.surfaceId));
       },

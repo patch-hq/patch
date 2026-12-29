@@ -154,6 +154,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
       get permissions() {
         return daemon().permissions;
       },
+      get chatState() {
+        return daemon().chatState;
+      },
     },
     startMessages: () => settings.voiceStartMessages,
     sessionsOnChat: (chatId) => deps.audioServer()?.sessionsOnChat(chatId) ?? [],

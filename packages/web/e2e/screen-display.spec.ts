@@ -196,6 +196,36 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
   await expect(page.locator('.tabs')).toBeHidden();
 });
 
+test('opens its control socket with a proof of its key, and a token that ran out is renewed, not dropped', async ({
+  page,
+}) => {
+  await playAccount(page);
+  const fresh = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen', exp: 9_999_999_999 })}.s`;
+  const signedWith: string[] = [];
+  await page.route('**/api/auth/renew', (route) => {
+    signedWith.push((route.request().postDataJSON() as { credential: string }).credential);
+    return route.fulfill({ json: { credential: fresh } });
+  });
+  await page.addInitScript((t) => {
+    if (!localStorage.getItem('patch.screen.token.v1')) {
+      localStorage.setItem('patch.screen.token.v1', t);
+    }
+  }, TOKEN);
+  const dials: string[][] = [];
+  await page.routeWebSocket('**/device/control', (ws) => {
+    dials.push(ws.protocols());
+    if (dials.length === 1) void ws.close({ code: 4401, reason: 'credential expired' });
+  });
+  await page.goto(PAGE);
+  await expect.poll(() => dials.length).toBe(2);
+  expect(signedWith).toEqual([TOKEN]);
+  expect(dials.map(([name, token]) => [name, token])).toEqual([
+    ['patch.device', TOKEN],
+    ['patch.device', fresh],
+  ]);
+  for (const [, , proof] of dials) expect(proof).toMatch(/^\d{10}\.[\w-]{86}$/);
+});
+
 test('a lone timer fills the screen; its buttons act on it', async ({ page }) => {
   const s = await open(page);
   s.screen([], null);
@@ -512,7 +542,18 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
       },
     };
     w.PatchTvChannel = channel;
+    const signer = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage: () =>
+        signer.onmessage?.({ data: JSON.stringify({ token: 'the-tvs', proof: '1.signed' }) }),
+    };
+    Object.assign(w, { PatchTvCredential: signer });
   }, TOKEN);
+  const asked: Array<Record<string, string>> = [];
+  await page.route('**/api/timers', (route) => {
+    asked.push(route.request().headers());
+    return route.fulfill({ json: { ok: true, message: 'ok' } });
+  });
   await page.goto(PAGE);
   await page.evaluate(
     (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
@@ -528,6 +569,18 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { sentToApp: string[] }).sentToApp))
     .toEqual([JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' })]);
+  // A call of the page's own shows the token and the proof only the app can make.
+  await page.evaluate(
+    (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
+    JSON.stringify({ type: 'timers', serverNow: Date.now(), timers: [timerOf('t1', 'Pasta')] }),
+  );
+  await page.locator('.tchip', { hasText: 'Pasta' }).click();
+  await page.getByRole('button', { name: '+1 min' }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toMatchObject({
+    authorization: 'Bearer the-tvs',
+    'x-patch-device-proof': '1.signed',
+  });
   expect(sockets).toEqual([]);
 });
 
@@ -691,7 +744,10 @@ test.describe('dictation', () => {
   test('Dictate listens, shows the live words, and Send puts them into that chat as a message', async ({
     page,
   }) => {
-    const s = await open(page, { chats: chatsOnAccount() });
+    const s = await open(page, {
+      chats: chatsOnAccount(),
+      preferences: { voiceTrustedDevices: ['scr1'] },
+    });
     await page.route('**/api/auth/me', (r) =>
       r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
     );
@@ -745,8 +801,27 @@ test.describe('dictation', () => {
     await expect(page.locator('.m.me').last()).toHaveText('Merge it once the tests pass');
   });
 
-  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+  test('a screen that does not trust everyone says why and opens no session', async ({ page }) => {
     const s = await open(page, { chats: chatsOnAccount() });
+    let minted = 0;
+    await page.route('**/api/voice/token', (r) => {
+      minted += 1;
+      return r.fulfill({ status: 500, json: {} });
+    });
+    s.screen([], null);
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await expect(page.getByText('This screen cannot tell who is using it')).toBeVisible();
+    await expect(page.locator('.dict')).toHaveCount(0);
+    expect(minted).toBe(0);
+  });
+
+  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+    const s = await open(page, {
+      chats: chatsOnAccount(),
+      preferences: { voiceTrustedDevices: ['scr1'] },
+    });
     await page.route('**/api/auth/me', (r) =>
       r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
     );

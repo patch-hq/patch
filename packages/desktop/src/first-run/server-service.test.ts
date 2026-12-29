@@ -64,6 +64,7 @@ test('the agent runs the launcher from the install home and comes back whenever 
   assert.match(plist, /<string>\/h\/server\/current\/patch-server<\/string>/);
   assert.doesNotMatch(plist, /<string>\/bin\/sh<\/string>/, 'the entry must not be named sh');
   assert.ok(plist.includes(`<string>${process.execPath}</string>`));
+  assert.match(plist, /<string>--disable-sigusr1<\/string>\s*<string>-e<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
   assert.match(plist, /<key>KeepAlive<\/key><dict><key>SuccessfulExit<\/key><false\/><\/dict>/);
   assert.match(plist, /<key>PORT<\/key><string>21000<\/string>/);

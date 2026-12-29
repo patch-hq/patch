@@ -4,7 +4,15 @@
 // to be working, so the server is there and not answering.
 
 import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
-import { NOT_FOUND_CODE, SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
+import {
+  DEVICE_PROOF_HEADER,
+  NEEDS_PROOF_ERROR,
+  NOT_FOUND_CODE,
+  SESSION_EXPIRED,
+  isExpiredAnswer,
+  sendRenewing,
+} from '@patch/wire';
+import { requestProof } from '../lib/deviceProof.js';
 import {
   credentialPlatform,
   platform,
@@ -271,7 +279,12 @@ function attemptWatched<T>(
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers(init.headers);
   const credential = credentialPlatform().load();
-  if (credential) headers.set('authorization', `Bearer ${credential}`);
+  if (credential) {
+    headers.set('authorization', `Bearer ${credential}`);
+    const proving = requestProof(credential);
+    const proof = proving && (await proving);
+    if (proof) headers.set(DEVICE_PROOF_HEADER, proof);
+  }
   let body: RequestBody | null = null;
   if (init.form) {
     const made = await restPlatform().multipart(init.form.fields ?? {}, init.form.parts);
@@ -314,14 +327,25 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
  * and ask again. A renewal the server refuses signs out like any refusal. A 401 otherwise signs
  * nothing out: only the socket's verdict does, since a REST 401 cannot tell a revoked credential
  * from an expired one on a server too old to name it.
+ *
+ * A call made before the server had asked this app for proof of its key is asked again once it has.
  */
 function renewing<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const credential = credentialPlatform();
+  let unproved = false;
   return sendRenewing<T>({
     loadCredential: credential.load,
     send: run,
-    isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
+    isExpired: (e) => {
+      if (!(e instanceof ApiError)) return false;
+      unproved = (e.body as { error?: unknown } | null)?.error === NEEDS_PROOF_ERROR;
+      return unproved || isExpiredAnswer(e.status, e.message);
+    },
     renew: async () => {
+      if (unproved) {
+        await untilConnected(signal);
+        return { kind: 'renewed' };
+      }
       const outcome = await credential.renew();
       if (outcome.kind !== 'failed') return outcome;
       await untilConnected(signal);

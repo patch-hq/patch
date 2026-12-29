@@ -224,6 +224,17 @@ export function webhookPreset(id: string | undefined): WebhookPreset | undefined
   return WEBHOOK_PRESETS.find((p) => p.id === id);
 }
 
+/** Whether an address made like this opens to whoever posts first, who sets its secret (spec/08 § Handshake window). */
+export const armsHandshake = ({
+  preset,
+  handshake = webhookPreset(preset)?.handshake,
+  secret,
+}: {
+  preset?: string | undefined;
+  handshake?: WebhookHandshake | undefined;
+  secret?: string | undefined;
+}): boolean => handshake?.type === 'saveSecret' && secret === undefined;
+
 /** Why a request was turned away; the editor words each in plain language. */
 export const WebhookRejection = z
   .object({

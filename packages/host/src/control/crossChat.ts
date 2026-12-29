@@ -87,7 +87,6 @@ function relayRefusal(err: unknown, chatId: string): Refusal {
 
 export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: CrossChatDeps): void {
   const { daemon } = deps;
-  const { limit } = kit;
   const sendToChat = createSendTo({
     daemon,
     deliver: createChatDelivery({ sendToViaServer: deps.sendToViaServer }),
@@ -105,12 +104,7 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
       const callerChatId = callerChat(req);
       let outcome: Awaited<ReturnType<typeof sendToChat>>;
       try {
-        let admitted = false;
-        const admit = (): void => {
-          if (!admitted) limit(`send_to:${callerChatId}`);
-          admitted = true;
-        };
-        outcome = await attempt((asking) => sendToChat({ ...body, callerChatId }, asking, admit));
+        outcome = await attempt((asking) => sendToChat({ ...body, callerChatId }, asking));
       } catch (err) {
         throw relayRefusal(err, chatId);
       }
@@ -162,7 +156,6 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
     serverDecides(async ({ params, req, attempt }) => {
       const { id } = parse(stop.params, params);
       const sourceChatId = callerId(req);
-      limit(`stop:${sourceChatId}`);
       try {
         await attempt((asking) => deps.stopViaServer({ sourceChatId, targetChatId: id }, asking));
         return { ok: true };
@@ -179,7 +172,6 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
     serverDecides(async ({ params, body, req, attempt }) => {
       const { id } = parse(snooze.params, params);
       const sourceChatId = callerChat(req);
-      limit(`snooze:${sourceChatId}`);
       try {
         const snoozedUntil = body.until === null ? null : Date.parse(body.until);
         await attempt((asking) =>

@@ -46,13 +46,14 @@ const artifactRow = (e: ChatArtifactEvent) => ({
 /** The most of a page's saved state an agent is given in the list. */
 const SAVED_MAX_CHARS = 16_000;
 
-/** The row with what the user has ticked, picked or typed on the page, for an agent to read. */
+/** The row with what the page saved, for an agent to read: its script wrote it, whatever the user did there. */
 function withSaved(deps: ChatRoutesDeps, e: ChatArtifactEvent) {
   const saved = readArtifactStorage(deps.artifactsDir, e.chatId, e.artifactId);
   const chars = JSON.stringify(saved).length;
   if (Object.keys(saved).length === 0) return artifactRow(e);
   return {
     ...artifactRow(e),
+    savedBy: "the page's own script, not the user",
     saved: chars > SAVED_MAX_CHARS ? `${chars} characters, too many to list` : saved,
   };
 }

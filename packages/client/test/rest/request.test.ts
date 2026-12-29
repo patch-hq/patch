@@ -34,6 +34,7 @@ beforeEach(() => {
       return renewal;
     }),
     ensureDeviceKey: async () => true,
+    sign: () => null,
     refused: vi.fn(),
   };
   configureClient({ ...platformBase, credential });

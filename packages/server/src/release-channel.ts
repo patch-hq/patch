@@ -14,9 +14,14 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ReleaseManifest } from '@patch/auth';
 import { RELEASE_REPO } from '@patch/wire';
 
 export { RELEASE_REPO };
+
+/** The tag a signed release is published under (deploy.md § Channels). */
+export const signedTag = ({ channel, version }: ReleaseManifest): string =>
+  `${channel === 'stable' ? 'v' : 'dev-'}${version}`;
 
 export const CHANNELS = ['stable', 'dev', 'off'] as const;
 export type FollowedChannel = (typeof CHANNELS)[number];

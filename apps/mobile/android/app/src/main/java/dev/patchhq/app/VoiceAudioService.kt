@@ -40,10 +40,10 @@ import android.telecom.DisconnectCause
  * An agent's call rings here too (spec/15 § Incoming call): [ring] starts the
  * service with the ring's notification ([RingNotification]) and an incoming
  * [TelecomCall]. Answer answers that same Telecom call, which then carries the
- * call when JS starts it; Decline and a ring that ends otherwise end it. A ring
- * reaches this from the app's push receiver with no JS running, and from JS when
- * the host's record of it arrives over the live connection: both go through
- * [ring], which rings once per call.
+ * call when JS starts it; Decline and a ring that ends otherwise end it. JS asks
+ * for a ring when the host's record of it arrives over the phone's own connection,
+ * woken by the call's push if need be ([CallWakeTaskService]); [ring] rings once
+ * per call.
  *
  * Started/stopped from JS via PatchVoiceAudioServiceModule. NO FALLBACK: if the
  * platform refuses to promote us to foreground we throw, surfacing the failure
@@ -96,7 +96,7 @@ class VoiceAudioService : Service() {
 
     /**
      * Ring for an agent's call, unless this call has rung already or another ring
-     * is up. Called from the push receiver and from JS.
+     * is up.
      */
     fun ring(ctx: Context, ring: Ring): Boolean {
       synchronized(rings) {
@@ -444,9 +444,8 @@ class VoiceAudioService : Service() {
   }
 
   /**
-   * Tell JS what the user did with the ring. With no JS running, an answer waits
-   * for the app the answer opens to ask for it, and a decline is sent by a short
-   * background task ([CallDeclineTaskService]), so the host still hears it.
+   * Tell JS what the user did with the ring. JS asked for the ring, so it is gone only
+   * while it reloads: an answer then waits for it to ask, and a decline is lost.
    */
   private fun tellJs(what: String, ring: Ring) {
     val listener = ringListener
@@ -455,11 +454,7 @@ class VoiceAudioService : Service() {
       return
     }
     if (what == "decline") {
-      try {
-        startService(CallDeclineTaskService.intent(this, ring.callId))
-      } catch (e: Throwable) {
-        PatchLog.e(TAG, "could not send the decline for ${ring.callId}: ${e.message}", e)
-      }
+      PatchLog.e(TAG, "decline for ${ring.callId} not sent: JS is reloading; the call rings out elsewhere")
     }
   }
 

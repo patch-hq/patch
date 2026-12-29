@@ -6,21 +6,26 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AUTH_CLOSE_REASONS,
   NEEDS_PERSON_ERROR,
+  NEEDS_PROOF_ERROR,
   VOICE_APP_FORBIDDEN,
   needsPerson,
 } from '@patch/wire';
 import { signedIn } from '../edge/index.js';
-import { handlerTakesHost } from '../http/authed.js';
+import { handlerIsOwnSurfaces, handlerTakesHost } from '../http/authed.js';
+import { LOCAL_ADMIN_HEADER } from '../local-admin.js';
 import { routeOf } from '../logging.js';
 import type { Registry } from '../registry.js';
+import { sameSecret } from '../same-secret.js';
 import {
   deriveCaller,
   InternalCallers,
   isHostSide,
+  isPersonsApp,
   isVoiceOnly,
   type Caller,
   type Scope,
 } from './caller.js';
+import { proofOf } from './device-proof.js';
 import { askInterface } from '../permissions/subjects/chats.js';
 import { ROUTES, type AgentRoute, type RouteAccess } from './routes.js';
 
@@ -72,16 +77,22 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   req.log.warn({ route, caller: caller.kind }, 'caller refused');
   if (isHostSide(caller)) return reply.code(403).send(needsPerson(route));
   if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);
-  if (caller.kind === 'surface' && caller.surfaceKind === 'terminal') {
+  const needsProof = {
+    error: NEEDS_PROOF_ERROR,
+    message: `${route} needs proof that this is the device that signed in: check its clock is right, or sign in again`,
+  };
+  if (caller.kind === 'device' && caller.unproved) return reply.code(403).send(needsProof);
+  if (caller.kind === 'surface' && !isPersonsApp(caller)) {
     const access = accessOf(req.method, routeOf(req));
     if (
       access !== undefined &&
       access !== 'public' &&
       withStance(access).scopes.some((scope) => scope === 'mint' || scope === 'person')
     ) {
+      if (caller.unproved) return reply.code(403).send(needsProof);
       return reply.code(403).send({
         error: NEEDS_PERSON_ERROR,
-        message: `${route} needs a person in the Patch app: a CLI sign-in cannot do this`,
+        message: `${route} needs a person in the Patch app: a CLI or local sign-in cannot do this`,
       });
     }
   }
@@ -89,18 +100,32 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
 }
 
 /** An entry as its two halves. A plain list is a part of Patch made for a person, and an agent asks for it as that. */
-const withStance = (access: Exclude<RouteAccess, 'public'>): AgentRoute =>
-  'agent' in access ? access : { scopes: access, agent: askInterface };
+const withStance = (access: Exclude<RouteAccess, 'public'>): AgentRoute => {
+  if (access === 'local') return { scopes: [], agent: 'never' };
+  return 'agent' in access ? access : { scopes: access, agent: askInterface };
+};
+
+const LOCAL_ONLY = {
+  error: 'local_secret_required',
+  message:
+    "This is done on the machine the server runs on, at the server's own address there, with its local-admin secret. Run `patch-server pair` there (in a container: `node dist/scripts/pair.js`).",
+};
 
 /**
  * Puts the caller on every request and refuses the ones the route table does
  * not admit. Registered before any route, so it sees each one registered: the
  * server does not become ready while a route has no entry in the table.
+ * Without `localAdmin`, the local-admin secret, every `'local'` route is shut.
  */
-export function registerCallerAuthority(app: FastifyInstance, registry: Registry): InternalCallers {
+export function registerCallerAuthority(
+  app: FastifyInstance,
+  registry: Registry,
+  localAdmin?: string,
+): InternalCallers {
   const internal = new InternalCallers();
   const seen = new Set<string>();
   const takesNoHost = new Set<string>();
+  const ownSurface = new Set<string>();
   registered.set(app, seen);
 
   app.decorateRequest('caller');
@@ -109,6 +134,7 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
       const key = routeKey(method, route.url);
       seen.add(key);
       if (handlerTakesHost(route.handler) === false) takesNoHost.add(key);
+      if (handlerIsOwnSurfaces(route.handler)) ownSurface.add(key);
     }
   });
   app.addHook('onReady', async () => {
@@ -122,9 +148,20 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
           'write it with `called` or `hostAuthed`, or take `host` out of its line.',
       );
     }
+    const open = [...ownSurface].filter((key) => {
+      const [method, route] = key.split(' ') as [string, string];
+      const access = accessOf(method, route);
+      return access !== undefined && access !== 'public' && withStance(access).agent !== 'never';
+    });
+    if (open.length > 0) {
+      throw new Error(
+        `packages/server/src/caller/routes.ts opens ${open.join(', ')} to agents, whose handler acts for the ` +
+          'surface that calls: write it as `asItsOwnSurface([...])`, or its handler with `authed`.',
+      );
+    }
     const unstated = Object.entries<RouteAccess>(ROUTES).filter(
       ([, access]) =>
-        access !== 'public' &&
+        typeof access !== 'string' &&
         !('agent' in access) &&
         (access as readonly Scope[]).includes('host'),
     );
@@ -147,7 +184,7 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
     );
   });
   app.addHook('onRequest', async (req, reply) => {
-    const caller = await deriveCaller(req.headers.authorization, registry, internal);
+    const caller = await deriveCaller(req.headers.authorization, registry, internal, proofOf(req));
     req.caller = caller;
     // A relayed device that shows a credential keeps its place in the tunnel.
     if (caller.kind !== 'public') signedIn(req.peer);
@@ -156,13 +193,20 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
     if (route === undefined) return;
     const allowed = accessOf(req.method, route);
     if (allowed === 'public') return;
+    // An agent holds no scope of its own: what it may do is decided once its body is read.
+    if (caller.kind === 'agent') return;
+    if (allowed === 'local') {
+      // Both, always: a proxy here that adds no forwarding header passes for a program on this machine.
+      const secret = localAdmin && sameSecret(localAdmin, req.headers[LOCAL_ADMIN_HEADER]);
+      if (secret && req.peer.here) return;
+      req.log.warn({ route, peer: req.peer }, 'local-admin request refused');
+      return reply.code(401).send(LOCAL_ONLY);
+    }
     if (caller.kind === 'public') {
       return reply
         .code(401)
         .send({ error: caller.expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
     }
-    // An agent holds no scope of its own: what it may do is decided once its body is read.
-    if (caller.kind === 'agent') return;
     if (!allowed || !withStance(allowed).scopes.some((scope) => caller.scopes.includes(scope))) {
       return replyForbidden(req, reply);
     }

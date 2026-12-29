@@ -474,7 +474,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // (omitted) — this test flips every one of those `!== undefined` spreads to
   // its TRUE side in one pass, so each tool's mcp.ts wrapper gets both branch
   // arms covered.
-  it('every optional tool argument, set: limit/fromSeq/archived/voicePrefix/localId/name/prompt/at/notAfter/filter/at/notAfter', async () => {
+  it('every optional tool argument, set: limit/fromSeq/archived/localId/name/prompt/at/notAfter/filter/at/notAfter', async () => {
     const peeked = (await client.callTool({
       name: 'patch_peek',
       arguments: { chatId: 'caller-1', limit: 5 },
@@ -495,7 +495,6 @@ describe('patch-tools MCP server — full client round-trip', () => {
       arguments: {
         chatId: namedChatId,
         message: 'hi',
-        voicePrefix: '[voice] ',
         localId: 'send-to-loc-1',
       },
     })) as { content: { text: string }[] };

@@ -233,7 +233,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const artifacts = buildArtifactsArea(app, core, settings);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,
-    artifacts,
     drafts,
     devices,
     activity,
@@ -270,7 +269,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
   });
   const { signInLabel } = buildAuthArea(app, opts, core, {
-    hub,
+    removeHost: hosts.removeHost,
     settings,
     devices,
     voice,
@@ -288,6 +287,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     jobs,
     hooks: scheduling.hooks,
     memories,
+    templates: artifacts.library,
     requestLog: scheduling.requestLog,
     newChatDrafts: drafts.newChatDrafts,
     hostFiles: hosts.hostFiles,

@@ -505,6 +505,23 @@ describe('jobs, called by a chat', () => {
     expect(t.asked()).toEqual([]);
   });
 
+  const HANDSHAKE = {
+    type: 'webhook',
+    addressName: 'Notion',
+    check: { type: 'token', from: { in: 'header', name: 'x-k' } },
+    handshake: { type: 'saveSecret', field: 'token' },
+  };
+  it('needs leave to open one from its own job too, unless it says the secret', async () => {
+    const t = await setup('deny');
+    const made = await create(t, chatAuth(t.me), spawns(t));
+    const edit = (trigger: object) =>
+      t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${made.json().jobId}`, { trigger });
+    expect((await edit({ ...HANDSHAKE, secret: 's' })).statusCode).toBe(200);
+    expect(t.asked()).toEqual([]);
+    expect((await edit(HANDSHAKE)).statusCode).toBe(403);
+    expect(t.asked()).toEqual([['webhook.handshake']]);
+  });
+
   type Asking = [what: string, body: (t: World) => object, needs: ActionId[]];
   const spawns = (t: World, extra: object = {}) => ({
     action: { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go', ...extra },
@@ -540,6 +557,11 @@ describe('jobs, called by a chat', () => {
       'one joining chats other jobs share',
       (t) => spawns(t, { type: 'continue', key: 'k', shareKey: true }),
       ['job.join-chats'],
+    ],
+    [
+      'one that opens a webhook to whoever posts first',
+      (t) => ({ ...spawns(t), trigger: HANDSHAKE }),
+      ['webhook.handshake'],
     ],
     [
       'all of it at once, on one card',
@@ -854,6 +876,28 @@ describe('a chat and those related to it', () => {
     expect(t.asked()).toEqual([['chat.change']]);
     expect(t.closed).toEqual(['tab-child', 'tab-mine']);
   });
+
+  it.each([
+    ['/internal/spawn', false],
+    ['/internal/spawn', true],
+    ['/internal/delegate', false],
+    ['/internal/delegate', true],
+  ] as const)(
+    'what a turn starts by %s is restricted as the turn is: %s',
+    async (url, restricted) => {
+      const t = await setup();
+      // The turn, not the chat: a person made the chat itself.
+      const prompt = { chatId: t.me, message: 'go on', localId: 'turn' };
+      await t.daemon.intake.sendInput({ ...prompt, origin: 'machine', restricted });
+      expect(t.daemon.permissionMode.restrictedNow(t.me)).toBe(restricted);
+      const res = await t.call(chatAuth(t.me), 'POST', url, { folder: t.folder, prompt: 'go' });
+      expect(res.statusCode, res.body).toBe(200);
+      const { id, chatId } = res.json<{ id?: string; chatId?: string }>();
+      const child = (id ?? chatId)!;
+      expect(t.daemon.permissionMode.restrictedNow(child)).toBe(restricted);
+      expect(t.daemon.metaStore.read(child)?.restricted ?? false).toBe(restricted);
+    },
+  );
 
   it('a restricted turn stops an agent unasked only while such a turn’s is all its work', async () => {
     const t = await setup('deny');

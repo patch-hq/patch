@@ -176,6 +176,27 @@ export function renewalProofMessage(credential: string, at: number): string {
 export function deviceKeyProofMessage(credential: string, publicKey: string, at: number): string {
   return `patch-device-key\n${credential}\n${publicKey}\n${at}`;
 }
+
+/**
+ * What an app signs with its device key to answer the server's challenge as it connects
+ * (`auth.challenge`, spec/10 § Proof of the device key).
+ */
+export function connectionProofMessage(credential: string, challenge: string): string {
+  return `patch-connection\n${credential}\n${challenge}`;
+}
+
+/**
+ * What an app signs with its device key to vouch for its REST calls, sent on them as
+ * `<at>.<signature>` in `DEVICE_PROOF_HEADER`: the credential it calls with, and the time in unix
+ * seconds, which the server allows a few minutes either way of its own.
+ */
+export function requestProofMessage(credential: string, at: number): string {
+  return `patch-request\n${credential}\n${at}`;
+}
+export const DEVICE_PROOF_HEADER = 'x-patch-device-proof';
+/** The 403 of a call that needs a person's app, from a sign-in that proves its key, with no good proof on it. */
+export const NEEDS_PROOF_ERROR = 'needs_device_proof';
+
 /**
  * The hello this surface sent does not meet the current protocol: it is too old
  * (a bundle or app that predates a required field). Every hello schema refusal
@@ -522,8 +543,8 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host inbox — the server could not write a message to its disk, so
   // it did not accept it. Nothing was sent; the sender may try again.
   'input_not_saved',
-  // spec/16 § Who is speaking — words heard by a screen that does not trust everyone, sent with
-  // no press. It cannot tell who spoke, so nothing was sent.
+  // spec/16 § Who is speaking — a message from a screen that does not trust everyone. It
+  // cannot tell who is using it, so nothing was sent.
   'speaker_not_trusted',
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
@@ -5163,7 +5184,7 @@ export const ChatInputEvent = z
           .strict(),
       ])
       .optional(),
-    /** Text the host puts in front of the message (an agent's `patch_send_to` carrying a voice hand-off). */
+    /** Text the host puts in front of the message (a voice hand-off it queued with the server itself). */
     voicePrefix: z.string().optional(),
     /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
     reveal: z.boolean().optional(),
@@ -7686,6 +7707,7 @@ export const PatchSendToEvent = z
     localId: z.string().min(1),
     /** What `patch.send_to.response` is matched by. */
     requestId: z.string().min(1),
+    /** Sent by older hosts, and dropped by the server. */
     voicePrefix: z.string().optional(),
     /**
      * Whether the host should bring the target chat back into the main list.
@@ -11583,6 +11605,14 @@ export const HelloEvent = z
      */
     outboxEpoch: z.string().min(1).max(64).optional(),
     /**
+     * A host's proof that `auth` is its own: its signature, with the key it registered, over
+     * `renewalProofMessage(auth, at)` (spec/10 § Renewal). Only a host sends it.
+     */
+    hostProof: z
+      .object({ at: z.number().int(), signature: z.string().min(1) })
+      .strict()
+      .optional(),
+    /**
      * Who this surface is, stated on every connect (spec/10 § Surface linking):
      * the device's fixed id and its own name ("Fairphone 4", the computer's
      * name, "Chrome on Mac"). The server updates the surface's record in place
@@ -11783,6 +11813,29 @@ export const AuthExpiredEvent = z
 export type AuthExpiredEvent = z.infer<typeof AuthExpiredEvent>;
 
 /**
+ * Server -> surface, before `auth.ok`: prove you hold the device key your credential is bound to
+ * (spec/10 § Proof of the device key). Sent to a person's app from `DEVICE_PROOF_PROTOCOL` on.
+ */
+export const AuthChallengeEvent = z
+  .object({
+    type: z.literal('auth.challenge'),
+    /** Random, and good for this socket alone. */
+    challenge: z.string().min(1),
+  })
+  .strict();
+export type AuthChallengeEvent = z.infer<typeof AuthChallengeEvent>;
+
+/** Surface -> server: the answer to `auth.challenge`. */
+export const AuthProofEvent = z
+  .object({
+    type: z.literal('auth.proof'),
+    /** Ed25519 signature of `connectionProofMessage`, base64url; absent when the app has no key to sign with. */
+    signature: z.string().min(1).optional(),
+  })
+  .strict();
+export type AuthProofEvent = z.infer<typeof AuthProofEvent>;
+
+/**
  * One registered host as the server knows it at greeting time: its presence,
  * plus the server's CACHED last `host.host` / `host.account` reports.
  *
@@ -11834,6 +11887,8 @@ export const AuthOkEvent = z
     serverVersion: z.string().min(1).optional(),
     /** Sent to a host by a server that moves and acts on calls (`patch.call_switch`, `patch.call_action`). */
     callMoves: z.boolean().optional(),
+    /** A fresh credential for a host that proved the one it showed is its own; it uses this one from now on. */
+    hostCredential: z.string().min(1).optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current
@@ -12279,6 +12334,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PairingSignedCredentialEvent,
   AuthRevokedEvent,
   AuthExpiredEvent,
+  AuthChallengeEvent,
+  AuthProofEvent,
   AuthOkEvent,
 ]);
 export type WireEvent = z.infer<typeof WireEvent>;
@@ -12642,6 +12699,8 @@ export const EVENT_SCHEMAS = {
   'pairing.signed_credential': PairingSignedCredentialEvent,
   'auth.revoked': AuthRevokedEvent,
   'auth.expired': AuthExpiredEvent,
+  'auth.challenge': AuthChallengeEvent,
+  'auth.proof': AuthProofEvent,
   'auth.ok': AuthOkEvent,
 } as const satisfies Record<WireEventType, z.ZodTypeAny>;
 
@@ -13040,6 +13099,8 @@ export const EVENT_DIRECTIONS = {
   'pairing.signed_credential': UNSENT,
   'auth.revoked': SERVER_TO_SURFACES,
   'auth.expired': SERVER_TO_SURFACES,
+  'auth.challenge': SERVER_TO_SURFACES,
+  'auth.proof': SURFACE_TO_SERVER,
   'auth.ok': SERVER_TO_SURFACES,
 } as const satisfies Record<WireEventType, WireDirection>;
 

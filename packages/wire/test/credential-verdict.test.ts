@@ -9,7 +9,6 @@ import {
   signedOutTitle,
   SESSION_EXPIRED,
   CLOSE_AUTH_FAILED,
-  credentialDeviceKey,
   needsDeviceKey,
   renewalRefused,
   sendRenewing,
@@ -91,16 +90,15 @@ describe('renewalRefused', () => {
 });
 
 describe('device key', () => {
-  it('reads the key a credential is bound to', () => {
-    expect(credentialDeviceKey(jwt({ surface_pubkey: 'k1' }))).toBe('k1');
-    expect(credentialDeviceKey(jwt({}))).toBeNull();
-    expect(credentialDeviceKey('not a jwt')).toBeNull();
-  });
-
   it('is needed when the credential has no key, or one this device does not hold', () => {
+    expect(needsDeviceKey('not a jwt', 'mine')).toBe(true);
     expect(needsDeviceKey(jwt({}), 'mine')).toBe(true);
     expect(needsDeviceKey(jwt({ surface_pubkey: 'theirs' }), 'mine')).toBe(true);
-    expect(needsDeviceKey(jwt({ surface_pubkey: 'mine' }), 'mine')).toBe(false);
+    expect(needsDeviceKey(jwt({ surface_pubkey: 'mine', exp: 1 }), 'mine')).toBe(false);
+  });
+
+  it('is bound again to a credential that never runs out, so that it does and renews', () => {
+    expect(needsDeviceKey(jwt({ surface_pubkey: 'mine' }), 'mine')).toBe(true);
   });
 });
 

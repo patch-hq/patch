@@ -15,7 +15,14 @@ import {
   toDocument,
   type PublishArtifact,
 } from '../artifacts.js';
-import { ownFile, pinFile, placeForNewFile, readPinned, type PinnedFile } from '../chatFiles.js';
+import {
+  ArtifactInputError,
+  ownFile,
+  pinFile,
+  placeForNewFile,
+  readPinned,
+  type PinnedFile,
+} from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import { PadInputError, runPadOp, type PadRequest } from '../pads.js';
 import { buildPreviewHtml, previewBytes, previewable } from '../viewFilePreview.js';
@@ -276,12 +283,13 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     pad,
     open(async ({ body: { ...input }, req }) => {
       const callerChatId = callerChat(req);
-      const state = knownChat(callerChatId);
+      const roots = fileRoots(callerChatId);
       let result: unknown;
       try {
-        result = await runPadOp(deps.padRequest, state.folder, { ...input, chatId: callerChatId });
+        result = await runPadOp(deps.padRequest, roots, { ...input, chatId: callerChatId });
       } catch (err) {
-        throw err instanceof PadInputError
+        if (err instanceof Refusal) throw err;
+        throw err instanceof PadInputError || err instanceof ArtifactInputError
           ? refuse(400, 'invalid_input', err)
           : refuse(502, 'pad_failed', err);
       }

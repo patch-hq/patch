@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as ed from '@noble/ed25519';
+import { connectionProofMessage, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { saveCredential, clearCredential } from '../src/lib/credential';
+import { getOrCreateDeviceKeypair } from '../src/lib/deviceKey';
 import {
   sendBackgroundChatInput,
   sendBackgroundPermissionDecision,
@@ -45,6 +47,23 @@ describe('sendBackgroundChatInput', () => {
     );
     await expect(promise).resolves.toBe('sent');
     expect(ws.close).toHaveBeenCalled();
+  });
+
+  it('answers the challenge a server sends first, with this phone’s key', async () => {
+    saveCredential('jwt');
+    const { publicKey } = getOrCreateDeviceKeypair();
+    const promise = sendBackgroundChatInput('c1', 'hello', { localId: 'n1' });
+    const ws = FakeWebSocket.last();
+    ws.emitOpen();
+    ws.emitMessage(JSON.stringify({ type: 'auth.challenge', challenge: 'once' }));
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(3));
+    const answer = JSON.parse(ws.sent[2] as string) as { type: string; signature: string };
+    expect(answer.type).toBe('auth.proof');
+    const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'base64url'));
+    const message = new TextEncoder().encode(connectionProofMessage('jwt', 'once'));
+    expect(ed.verify(bytes(answer.signature), message, bytes(publicKey))).toBe(true);
+    ws.emitMessage(JSON.stringify({ type: 'chat.input_ack', chatId: 'c1', localId: 'n1' }));
+    await expect(promise).resolves.toBe('sent');
   });
 
   it('sends under the message id it is given, so a retry is the same message', async () => {

@@ -1,4 +1,4 @@
-// Who may call what (packages/server/src/caller): every route is in the one
+// Who may call which route (packages/server/src/caller): every route is in one
 // table, each kind of caller is admitted and refused by it, and a host's
 // requests through its link run as that host.
 
@@ -17,8 +17,8 @@ import {
   routeKey,
 } from '../src/caller/authority.js';
 import { SURFACE_SCOPES, type Scope } from '../src/caller/caller.js';
-import { ROUTES } from '../src/caller/routes.js';
-import { authed, called, hostAuthed } from '../src/http/authed.js';
+import { ROUTES, type RouteAccess } from '../src/caller/routes.js';
+import { authed, called, hostAuthed, surfaceAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
 
@@ -63,6 +63,20 @@ describe('the route table', () => {
       'admits a host to GET /api/hosts, whose handler takes none',
     );
     await expect(start(called(() => ({})))).resolves.toBeUndefined();
+  });
+
+  it('refuses to start a server whose table opens to agents what a surface does as itself', async () => {
+    const start = async (method: 'post' | 'get', path: string) => {
+      const app = Fastify();
+      registerCallerAuthority(app, rig.registry);
+      app[method](
+        path,
+        surfaceAuthed(rig.registry, () => ({})),
+      );
+      await app.ready();
+    };
+    await expect(start('get', '/api/reports')).rejects.toThrow('opens GET /api/reports to agents');
+    await expect(start('post', '/api/voice/token')).resolves.toBeUndefined();
   });
 
   it('refuses to start a server whose table admits a host without saying what an agent may do', async () => {
@@ -163,7 +177,7 @@ describe('each kind of caller', () => {
     expect(refused.json()).toEqual({ error: 'forbidden' });
   });
 
-  it('a screen: the account, but it cannot mint a device token, pair, or end another surface', async () => {
+  it("a screen: what its page does, and nothing else of the account's API", async () => {
     const screen = await rig.surface('screen');
     await rig.surface('web', 'srf-other');
     expect((await call(screen, 'GET', '/api/chats')).statusCode).toBe(200);
@@ -172,6 +186,16 @@ describe('each kind of caller', () => {
       ['POST', '/api/auth/pair/start', {}],
       ['POST', '/api/auth/daemon/join/start', {}],
       ['POST', '/api/auth/revoke', { id: 'srf-other' }],
+      ['GET', '/api/auth/signin/pending', undefined],
+      ['POST', '/api/auth/signin/s1/deny', {}],
+      ['POST', '/api/chats', {}],
+      ['POST', '/api/chats/c1/send-to', { message: 'hi' }],
+      ['GET', '/api/chats/search', undefined],
+      ['GET', '/api/settings/shared', undefined],
+      ['PATCH', '/api/settings', {}],
+      ['GET', '/api/jobs', undefined],
+      ['POST', '/api/jobs', {}],
+      ['GET', '/api/hosts', undefined],
     ] as const) {
       const refused = await call(screen, method, url, payload);
       expect(refused.statusCode, `${method} ${url}`).toBe(403);
@@ -195,17 +219,33 @@ describe('each kind of caller', () => {
       ['POST', '/api/addresses/a1/arm-handshake', 'POST /api/addresses/:id/arm-handshake'],
       ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start'],
       ['POST', '/api/auth/signin/s1/approve', 'POST /api/auth/signin/:id/approve'],
+      ['GET', '/api/auth/signin/pending', 'GET /api/auth/signin/pending'],
+      ['POST', '/api/auth/signin/s1/deny', 'POST /api/auth/signin/:id/deny'],
       ['POST', '/api/auth/daemon/pair/start', 'POST /api/auth/daemon/pair/start'],
       ['POST', '/api/auth/daemon/join/start', 'POST /api/auth/daemon/join/start'],
       ['POST', '/api/devices', 'POST /api/devices'],
       ['POST', '/api/server-move', 'POST /api/server-move'],
       ['POST', '/api/server-move/confirm', 'POST /api/server-move/confirm'],
+      // What the person pressed, answered or said is theirs to say, as is what reaches an issue.
+      ['POST', '/api/pads/p1/send', 'POST /api/pads/:id/send'],
+      ['POST', '/api/views/v1/marks', 'POST /api/views/:id/marks'],
+      ['POST', '/api/views/v1/send', 'POST /api/views/:id/send'],
+      ['POST', '/api/chats/c1/decisions/d1', 'POST /api/chats/:id/decisions/:decisionId'],
+      [
+        'POST',
+        '/api/chats/c1/artifact/a1/action',
+        'POST /api/chats/:chatId/artifact/:artifactId/action',
+      ],
+      ['POST', '/api/voice/note', 'POST /api/voice/note'],
+      ['POST', '/api/voice/direct/turn', 'POST /api/voice/direct/turn'],
+      ['PUT', '/api/issue-reporting', 'PUT /api/issue-reporting'],
+      ['POST', '/api/issue-reports', 'POST /api/issue-reports'],
     ] as const) {
       const refused = await call(cli, method, url, {});
       expect(refused.statusCode, route).toBe(403);
       expect(refused.json()).toEqual({
         error: NEEDS_PERSON_ERROR,
-        message: `${route} needs a person in the Patch app: a CLI sign-in cannot do this`,
+        message: `${route} needs a person in the Patch app: a CLI or local sign-in cannot do this`,
       });
     }
     // `patch surfaces revoke` and `patch hosts remove` still work.
@@ -213,15 +253,20 @@ describe('each kind of caller', () => {
     expect(revoked.statusCode).toBe(200);
   });
 
-  it("a local credential is a file too: an app's kind, but not taken as a person", async () => {
+  it("a local credential is a file too: an app's kind, but refused every route a person's word opens", async () => {
     const local = await rig.surface('web', 'local-checks');
     expect((await call(local, 'GET', '/api/chats')).statusCode).toBe(200);
-    for (const [method, url] of [
-      ['POST', '/api/hooks'],
-      ['PUT', '/api/jobs/j1/outside-access'],
-      ['POST', '/api/addresses/a1/arm-handshake'],
-    ] as const) {
-      expect((await call(local, method, url, {})).statusCode, url).toBe(403);
+    const persons = Object.entries<RouteAccess>(ROUTES).flatMap(([key, access]) => {
+      if (typeof access === 'string') return [];
+      const scopes: readonly Scope[] = 'agent' in access ? access.scopes : access;
+      return scopes.every((scope) => scope === 'mint' || scope === 'person') ? [key] : [];
+    });
+    expect(persons).toContain('POST /api/devices');
+    for (const key of persons) {
+      const [method, url] = key.split(' ') as [string, string];
+      const refused = await call(local, method, url, {});
+      expect(refused.statusCode, key).toBe(403);
+      expect(refused.json(), key).toMatchObject({ error: NEEDS_PERSON_ERROR });
     }
   });
 
@@ -248,12 +293,17 @@ describe('each kind of caller', () => {
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {
-    for (const kind of ['voice-device', 'tv'] as const) {
-      const device = await rig.surface(kind);
-      const timers = await call(device, 'POST', '/api/timers', { action: 'list' });
-      expect([200, 400, 409], `${kind} timers`).toContain(timers.statusCode);
-      const refused = await call(device, 'GET', '/api/chats');
-      expect(refused.statusCode).toBe(403);
+    const tv = await rig.surface('tv');
+    const speaker = await rig.surface('voice-device');
+    const timers = await call(tv, 'POST', '/api/timers', { action: 'list' });
+    expect([200, 400, 409]).toContain(timers.statusCode);
+    for (const [device, method, url] of [
+      [tv, 'GET', '/api/chats'],
+      [speaker, 'GET', '/api/chats'],
+      [speaker, 'POST', '/api/timers'],
+    ] as const) {
+      const refused = await call(device, method, url);
+      expect(refused.statusCode, `${method} ${url}`).toBe(403);
       expect(refused.json()).toEqual({ error: 'forbidden' });
     }
   });
@@ -303,7 +353,7 @@ describe('each kind of caller', () => {
 
   it('a host that was removed is nobody', async () => {
     const host = await rig.host('host-gone');
-    rig.registry.revokeHost('host-gone');
+    rig.registry.removeHost('host-gone');
     expect((await call(host, 'GET', '/api/hosts')).statusCode).toBe(401);
   });
 
@@ -384,6 +434,14 @@ describe('a host through its link', () => {
     expect(agent.status).toBe(403);
     expect(agent.body).toMatchObject({ error: 'never_for_agents' });
     expect((await rig.bridge('host-a', 'GET', path)).status).not.toBe(403);
+  });
+
+  it("does not reach the local administrator's routes, nor does an agent on it", async () => {
+    const path = '/api/auth/local/pair';
+    expect((await rig.bridge('host-a', 'POST', path, {})).status).toBe(401);
+    const agent = await rig.bridge('host-a', 'POST', path, {}, 'some-chat');
+    expect(agent.status).toBe(403);
+    expect(agent.body).toMatchObject({ error: 'never_for_agents' });
   });
 
   it('opens to a host every path its chat commands ask for, and not snooze', async () => {

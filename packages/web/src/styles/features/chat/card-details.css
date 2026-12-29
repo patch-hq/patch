@@ -1,6 +1,6 @@
 /* What an approval is for (components/CardDetails.tsx). The values are an agent's: they stay in their own scrolling
    box, clipped to it, so none can cover or push away the title or the answers. The box gives up height first: the
-   lengths taken off the window are everything else on screen with the card. */
+   lengths taken off the window are everything else on screen with the card. `--dock-h` is set on .chat-stream, and the card also renders outside it. */
 .card-details {
   --card-rest: 400px;
   box-sizing: border-box;

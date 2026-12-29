@@ -13,6 +13,8 @@ class ConnectionTest {
 
     @Test fun aServerFaultCheckingTheTokenDialsAgain() = assertNull(finalClose(4401, "auth error"))
 
+    @Test fun aTokenThatRanOutIsRenewedNotRefused() = assertNull(finalClose(4401, "credential expired"))
+
     @Test fun anotherConnectionIsFinal() = assertEquals("This TV is connected somewhere else.", finalClose(4409, "replaced"))
 
     @Test fun aDroppedLinkDialsAgain() = assertNull(finalClose(1006, ""))

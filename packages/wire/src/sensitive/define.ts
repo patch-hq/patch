@@ -10,8 +10,13 @@ export interface Names {
 
 export interface ActionDef {
   area: Area;
-  /** Creating a credential: asks every time, offers no "always", and ignores the setting's Always allow. */
+  /** Creating a credential: asks every time, and only an app that can make one approves it. */
   mints: boolean;
+  /**
+   * Whether this use asks every time: it offers no "always", and ignores the setting's Always allow and a chat's.
+   * For what goes on running, or stays open, after the agent that asked has gone.
+   */
+  everyTime(subject: never): boolean;
   /**
    * One approval is good for every such request until the turn ends, for an hour at most, from the chat its card
    * is on and that chat's subagents. What it is good for is its subject and nothing else of the request.
@@ -45,6 +50,7 @@ export const accountName = (names: Names, accountId: string): string =>
 interface Spec<S extends z.ZodTypeAny> {
   area: Area;
   mints?: true;
+  everyTime?: (subject: z.infer<S>) => boolean;
   lasts?: true;
   title: string;
   subject: S;
@@ -56,6 +62,7 @@ export function action<S extends z.ZodTypeAny>(spec: Spec<S>): ActionDef {
   return {
     area: spec.area,
     mints: spec.mints === true,
+    everyTime: (spec.everyTime ?? (() => spec.mints === true)) as ActionDef['everyTime'],
     lasts: spec.lasts === true,
     title: spec.title,
     subject: spec.subject,

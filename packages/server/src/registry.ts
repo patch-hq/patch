@@ -64,6 +64,8 @@ export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
  */
 export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
 export const SURFACE_CREDENTIALS_FILE = 'surface-credentials.json';
+/** The surfaces that must prove their device key, by id. */
+export const PROVING_SURFACES_FILE = 'proving-surfaces.json';
 
 const SurfaceCredentials = z
   .object({
@@ -225,6 +227,8 @@ export class Registry {
   private accountPrivateKey: string | null;
   private keyBindingGraceUntil = 0;
   private credentials = new Map<string, SurfaceCredentials>();
+  /** The surfaces whose app has proved its device key on a socket, and so always must. */
+  private proving: ReadonlySet<string> = new Set();
 
   private constructor(
     path: string,
@@ -281,6 +285,11 @@ export class Registry {
     }
     const { surfaces } = SurfaceCredentialsFile.parse(JSON.parse(readFileSync(file, 'utf8')));
     this.credentials = new Map(Object.entries(surfaces));
+    const proving = join(this.dataDir, PROVING_SURFACES_FILE);
+    // Absent until the first app proves its key.
+    if (existsSync(proving)) {
+      this.proving = new Set(z.array(z.string()).parse(JSON.parse(readFileSync(proving, 'utf8'))));
+    }
   }
 
   /** Written before it takes effect, so a write that fails changes nothing. */
@@ -518,6 +527,10 @@ export class Registry {
       credentialsFrom: surface.issuedAt,
       ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
     });
+    // The app that paired may be older than the one that proved the last key.
+    if (this.proving.has(surface.surfaceId)) {
+      this.setProving([...this.proving].filter((id) => id !== surface.surfaceId));
+    }
     return this.upsertSurface({ ...surface, ...(takesId ? { deviceId } : {}) });
   }
 
@@ -548,18 +561,22 @@ export class Registry {
    * Whether a live credential may bind `publicKey`. The key on record always
    * may. A surface with none takes one only from a fresh credential (or during
    * the upgrade's grace), so an old copy of a credential cannot make itself
-   * renewable with a key of its own.
+   * renewable with a key of its own. Hardware's never ran out to begin with, so
+   * it takes the first key shown, however long ago the device was set up.
    */
   surfaceBindAllows(
     claims: { surfaceId: string; issuedAt: number },
     publicKey: string,
     nowSec: number,
   ): boolean {
-    if (!this.getSurface(claims.surfaceId)) return false;
+    const row = this.getSurface(claims.surfaceId);
+    if (!row) return false;
     const proved = this.getSurfaceCredentials(claims.surfaceId)?.devicePublicKey;
     if (proved !== undefined) return proved === publicKey;
     return (
-      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || nowSec < this.keyBindingGraceUntil
+      isDeviceSurfaceKind(row.surfaceKind) ||
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS ||
+      nowSec < this.keyBindingGraceUntil
     );
   }
 
@@ -570,6 +587,22 @@ export class Registry {
     this.setSurfaceCredentials(surfaceId, { ...held, devicePublicKey: publicKey });
   }
 
+  /** This surface signed with `publicKey` as it connected or called: it is held to that until it pairs again. */
+  recordProvenKey(surfaceId: string, publicKey: string): void {
+    this.recordSurfaceKey(surfaceId, publicKey);
+    if (!this.proving.has(surfaceId)) this.setProving([...this.proving, surfaceId]);
+  }
+
+  /** Whether this surface's rights need proof of its key: it has given it before. */
+  mustProveKey(surfaceId: string): boolean {
+    return this.proving.has(surfaceId);
+  }
+
+  private setProving(surfaceIds: string[]): void {
+    writeJsonDurable(join(this.dataDir, PROVING_SURFACES_FILE), surfaceIds);
+    this.proving = new Set(surfaceIds);
+  }
+
   // --- host keys (one record per registered host) ---
 
   /** The record for one host, or null if that host is not registered. */
@@ -577,12 +610,17 @@ export class Registry {
     return this.state.daemonKeys.find((d) => d.hostId === hostId) ?? null;
   }
 
+  /** A host has proved a key issued at `iat` (unix seconds) is its own and in use: every earlier one is dead. */
+  hostKeyInUse(hostId: string, iat: number): void {
+    const rec = this.getDaemonKey(hostId);
+    if (rec !== null && rec.issuedAt !== iat) this.setDaemonKey({ ...rec, issuedAt: iat });
+  }
+
   /**
-   * Was a host key minted (`iat`, unix seconds) before this host's current
-   * registration? Pairing a host again replaces its record but a daemonKey
-   * carries only the host's id and never expires, so without this an old key
-   * — one that was revoked, or stolen — would work again the moment the host
-   * re-registered under the same id.
+   * Was a host key minted (`iat`, unix seconds) before the one this host last
+   * registered with or proved it uses? A daemonKey carries only the host's id,
+   * so without this an old key — one that was revoked, or stolen — would work
+   * again the moment the host re-registered under the same id.
    */
   isDaemonKeySuperseded(hostId: string, iat: number): boolean {
     const rec = this.getDaemonKey(hostId);
@@ -753,16 +791,6 @@ export class Registry {
     if (!surface) return false;
     this.state.surfaces[idx] = { ...surface, revoked: true };
     this.removePushTokenForSurface(surfaceId);
-    this.flush();
-    return true;
-  }
-
-  /** Returns false when there is no such host. */
-  revokeHost(hostId: string): boolean {
-    const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
-    const rec = this.state.daemonKeys[idx];
-    if (!rec) return false;
-    this.state.daemonKeys[idx] = { ...rec, revoked: true };
     this.flush();
     return true;
   }

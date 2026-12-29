@@ -17,15 +17,14 @@ test('every browser spec is in exactly one share, however many there are', () =>
   }
 });
 
-test('neighbours go to different runners, and the first takes fewer for the load targets', () => {
+test('slow files go to different runners, and the first takes fewer for the load targets', () => {
+  const slow = ['bad-link.spec.ts', 'dictation-bad-link.spec.ts', 'sensitive-actions.spec.ts'];
   const files = Array.from({ length: 100 }, (_, i) => `${i}`);
-  const split = shares(files, 4);
-  assert.deepEqual(
-    split.map((s) => s.length),
-    [16, 28, 28, 28],
-  );
-  const runner = (file) => split.findIndex((s) => s.includes(file));
-  for (let i = 1; i < files.length; i++) assert.notEqual(runner(files[i]), runner(files[i - 1]));
+  const [first, ...rest] = shares(files, 4).map((s) => s.length);
+  assert.ok(Math.max(...rest) - Math.min(...rest) <= 1);
+  assert.ok(first <= Math.min(...rest) - 10);
+  const split = shares([...files, ...slow], 4);
+  assert.equal(new Set(slow.map((file) => split.findIndex((s) => s.includes(file)))).size, 3);
   assert.throws(() => browserShare(files, 5, 4), /no browser share 5 of 4/);
 });
 

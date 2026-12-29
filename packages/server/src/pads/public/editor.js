@@ -1236,6 +1236,8 @@
   $('send').addEventListener('click', function () {
     // An app too old to send for this page never says it can, so the press says why.
     if (!hostSends) return toast('Update Patch to send', 5000);
+    // ⌘Enter with the list closed: the design can record a change too, so what goes is seen first.
+    if (panel.hidden) return togglePanel(true);
     // Text still being typed into the design goes with this Send: the frame half is told to
     // finish it, and the press waits for it to say the text is in.
     if (!editingText) return send();

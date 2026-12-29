@@ -73,6 +73,7 @@ import {
   setCallMuted,
   startVoiceCall,
 } from '../src/lib/voiceCall';
+import { callSurface } from '../src/lib/callSurface';
 import { onVoiceServiceAction, startVoiceAudioService } from '../src/lib/voiceAudioService';
 import { android } from './testUtils/callOutputs';
 import { toastText } from './helpers/errorTitle';
@@ -203,6 +204,27 @@ describe('connecting → failed after the timeout', () => {
     expect(looping('connecting')).toBe(false);
     expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
     expect(useVoiceStore.getState().callOutputs).toBeNull();
+  });
+
+  it('stops placing, and lets go of Android, when another device answered the ring first', async () => {
+    vi.mocked(callCommands.request).mockImplementation(() => undefined);
+    const ring = { state: 'ringing', surfaceId: null, surfaceKind: null } as const;
+    const theirs = { state: 'connecting', surfaceId: 'desk', surfaceKind: 'desktop' } as const;
+    callSurface.apply({ record: callRecord('c1', { ...ring, callId: 'r1' }) });
+    startVoiceCall('c1', 'call', { answers: 'r1' });
+    await flush();
+    expect(useVoiceStore.getState().callPlacing).toBe(true);
+    callSurface.apply({ record: callRecord('c1', { ...theirs, callId: 'r1', rev: 2 }) });
+    expect(useVoiceStore.getState().callPlacing).toBe(false);
+    expect(looping('connecting')).toBe(false);
+    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+
+    // Answered a moment later still: refused on the press, so the service never comes up.
+    vi.mocked(startVoiceAudioService).mockClear();
+    startVoiceCall('c1', 'call', { answers: 'r1' });
+    await flush();
+    expect(useVoiceStore.getState().callPlacing).toBe(false);
+    expect(startVoiceAudioService).not.toHaveBeenCalled();
   });
 
   it('rings while connecting and stops when the line goes live', async () => {

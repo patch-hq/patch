@@ -9,7 +9,7 @@
 // may follow them. A no needs none of that: refusing runs nothing.
 
 import { DEFAULT_ADDRESS_WORD } from '@patch/wire/audio';
-import { requestView, type ChatPermissionRequestEvent } from '@patch/wire';
+import { markCode, requestView, type ChatPermissionRequestEvent } from '@patch/wire';
 import type { SpeakerGate } from './deviceVoice.js';
 
 /** An approval the chat is waiting on, as the call says it. */
@@ -17,8 +17,12 @@ export interface WaitingApproval {
   requestId: string;
   /** What the agent wants to do, as a voice agent is told it. */
   request: string;
-  /** What a call with no voice agent asks the person. */
+  /** The request as a call with no voice agent says it, before how to answer it. */
   question: string;
+  /** `question` says all the tool was given. */
+  whole: boolean;
+  /** `request` leaves out nothing that bears on what would be done. */
+  agentToldAll: boolean;
 }
 
 /** The chat's approvals, as a call reads and answers them. */
@@ -98,55 +102,110 @@ function withoutAddress(words: string[], addressWord: string): string[] {
   return words;
 }
 
-/**
- * A request in words to read out: the tool, what it would act on as the tool was
- * given it, then the description, which is only the agent's word for it.
- */
-export function approvalInWords(ev: ChatPermissionRequestEvent): WaitingApproval {
-  const { tool, args, description } = ev.request;
-  const given = args !== null && typeof args === 'object' ? (args as Record<string, unknown>) : {};
-  const target = ['command', 'file_path', 'notebook_path', 'path', 'url']
-    .map((k) => given[k])
-    .find((v): v is string => typeof v === 'string' && v.trim() !== '');
-  const parts = [target, description].filter((p): p is string => p !== undefined && p !== '');
-  return {
-    requestId: ev.requestId,
-    request: [`use ${tool}`, ...parts.map(readable)].join(': '),
-    question: spokenQuestion(ev.request),
-  };
-}
+const onOneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 function readable(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
+  const line = onOneLine(text);
   return line.length <= MAX_DETAIL_CHARS
     ? line
     : `${line.slice(0, MAX_DETAIL_CHARS)}, and more that is on the chat's card`;
 }
 
+const isNumber = (v: unknown): boolean => typeof v === 'number';
+
+/**
+ * What a voice agent is not told, and need not be: it changes neither what is done nor to what. With anything else
+ * left out, a yes to the agent cannot count.
+ */
+const NEED_NOT_BE_TOLD: Record<
+  string,
+  Record<string, (value: unknown, folder: string | undefined) => boolean>
+> = {
+  Bash: {
+    timeout: isNumber,
+    run_in_background: (v) => v === false,
+    description: (v) => typeof v === 'string',
+    cwd: (v, folder) => folder !== undefined && v === folder,
+  },
+  Read: { offset: isNumber, limit: isNumber },
+};
+
+/**
+ * A request in words to read out: the tool, what it would act on as the tool was
+ * given it, then the description, which is only the agent's word for it.
+ * `folder`: the chat's own.
+ */
+export function approvalInWords(ev: ChatPermissionRequestEvent, folder?: string): WaitingApproval {
+  const { tool, args, description } = ev.request;
+  const given = args !== null && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+  const named = ['command', 'file_path', 'notebook_path', 'path', 'url'].find((k) => {
+    const value = given[k];
+    return typeof value === 'string' && value.trim() !== '';
+  });
+  const target = named === undefined ? undefined : (given[named] as string);
+  const parts = [target, description].filter((p): p is string => p !== undefined && p !== '');
+  const needTelling = Object.entries(given).filter(
+    ([name, value]) =>
+      value !== undefined &&
+      name !== named &&
+      !(name === 'title' && value === description) &&
+      !NEED_NOT_BE_TOLD[tool]?.[name]?.(value, folder),
+  );
+  return {
+    requestId: ev.requestId,
+    request: [`use ${tool}`, ...parts.map(readable)].join(': '),
+    ...spokenQuestion(ev.request),
+    agentToldAll:
+      needTelling.length === 0 &&
+      (args === null || args === undefined || typeof args === 'object') &&
+      [tool, ...parts].every((p) => markCode(p) === p && onOneLine(p).length <= MAX_DETAIL_CHARS),
+  };
+}
+
+/** A waiting request as it is to be said now. `onCard`: a spoken yes cannot count, so it is answered on its card. */
+export type SpokenRequest = WaitingApproval & { onCard: boolean };
+
 /** How `requestView` marks a character that does not show. */
 const MARKED = /‹U\+[0-9A-F]+›/g;
 
-/** What the tool was given, as its card says it, then a yes or no question. */
-function spokenQuestion(request: ChatPermissionRequestEvent['request']): string {
+/** What the tool was given, as its card says it. A character that does not show can only be said to be there. */
+function spokenQuestion(
+  request: ChatPermissionRequestEvent['request'],
+): Pick<WaitingApproval, 'question' | 'whole'> {
   const { tool, about, details } = requestView(request);
   const texts = details.filter((d) => d.kind !== 'diff');
-  const parts = [
+  const written = [
     ...(about === undefined ? [] : [about]),
     ...texts.map((d) =>
       d.kind === 'command' ? d.value : `${d.given ? 'argument ' : ''}${d.label}: ${d.value}`,
     ),
-  ].map((p) => p.replace(MARKED, ' hidden character ').replace(/\s+/g, ' ').trim());
+  ];
+  const aloud = (text: string): string => onOneLine(text.replace(MARKED, ' hidden character '));
+  const parts = written.map(aloud);
   let room = MAX_QUESTION_CHARS;
   const said = parts.map((part) => {
     const words = part.slice(0, Math.min(room, MAX_DETAIL_CHARS));
     room -= words.length;
     return words;
   });
-  const all = texts.length === details.length && said.every((words, i) => words === parts[i]);
+  return {
+    question: [
+      `Your agent wants to use ${aloud(tool)}`,
+      ...said.filter((words) => words !== ''),
+    ].join('. '),
+    whole:
+      texts.length === details.length &&
+      [tool, ...written].every((text) => text.search(MARKED) === -1) &&
+      said.every((words, i) => words === parts[i]),
+  };
+}
+
+/** The question as a session with no voice agent says it. */
+export function approvalQuestion({ question, whole, onCard }: SpokenRequest): string {
   return [
-    [`Your agent wants to use ${tool}`, ...said.filter((words) => words !== '')].join('. '),
-    ...(all ? [] : ["There is more on the chat's card"]),
-    'Yes or no?',
+    question,
+    ...(whole ? [] : ['There is more to it']),
+    onCard ? 'You can allow it on its card in the chat.' : 'Yes or no?',
   ].join('. ');
 }
 
@@ -157,6 +216,8 @@ export class SpokenApproval {
   private readonly asks = new Map<string, number>();
   /** The user's last words came finished, so a yes from them could count. */
   private wordsFinish = true;
+  /** Clips playing into the call, or waiting to. */
+  private clips = 0;
 
   constructor(
     private readonly d: {
@@ -167,22 +228,25 @@ export class SpokenApproval {
       gate: Pick<SpeakerGate, 'role' | 'acting'>;
       log: (event: string, fields: Record<string, unknown>) => void;
       addressWord?: string | undefined;
+      /** The requests are put by a voice agent, from `request`, and not by `question`. */
+      voiceAgent?: true;
     },
   ) {}
 
   /**
    * The request to say now, taken as being said; null when one is already asked or none
-   * is left to ask. `onCard`: a spoken yes could not count, so it is said once, to be
-   * answered on its card.
+   * is left to ask, or a clip is playing. One to be answered on its card is said once.
    */
-  ask(): (WaitingApproval & { onCard: boolean }) | null {
-    if (this.d.gate.role !== 'owner') return null;
+  ask(): SpokenRequest | null {
+    if (this.d.gate.role !== 'owner' || this.clips > 0) return null;
     const waiting = this.waiting();
     if (waiting.some((w) => w.requestId === this.asked?.requestId)) return null;
+    this.asked = undefined;
     const next = waiting.find((w) => (this.asks.get(w.requestId) ?? 0) < MAX_ASKS);
-    const onCard = !this.wordsFinish;
-    this.asked = next && !onCard ? { requestId: next.requestId, heard: false } : undefined;
     if (!next) return null;
+    const toldAll = this.d.voiceAgent ? next.agentToldAll : next.whole;
+    const onCard = !this.wordsFinish || !toldAll;
+    if (!onCard) this.asked = { requestId: next.requestId, heard: false };
     this.asks.set(next.requestId, onCard ? MAX_ASKS : (this.asks.get(next.requestId) ?? 0) + 1);
     return { ...next, onCard };
   }
@@ -208,6 +272,17 @@ export class SpokenApproval {
   /** The question is behind them, whatever they say next. */
   drop(): void {
     this.asked = undefined;
+  }
+
+  /** Plays a clip an agent chose. The microphone may hear a yes in it, so no question is open until it is over. */
+  async whileClipPlays<T>(play: () => Promise<T>): Promise<T> {
+    this.drop();
+    this.clips++;
+    try {
+      return await play();
+    } finally {
+      this.clips--;
+    }
   }
 
   /**

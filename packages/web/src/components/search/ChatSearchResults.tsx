@@ -1,8 +1,9 @@
 import type { JSX } from 'react';
-import { searchNote, useLinkDown } from '@patch/client';
+import { searchNote, useLinkDown, useRetryView } from '@patch/client';
 import { focusedChatId } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { LoadState } from '../LoadState.js';
 import { SearchFilterChips } from './SearchFilterChips.js';
 import { SearchHitRow } from './SearchHitRow.js';
 import { useChatSearch } from './useChatSearch.js';
@@ -15,7 +16,11 @@ import { useChatSearch } from './useChatSearch.js';
 export function ChatSearchResults({ query }: { query: string }): JSX.Element {
   const exclude = useUiStore((s) => s.searchExclude);
   const toggle = useUiStore((s) => s.toggleSearchExclude);
-  const { response, loading, error } = useChatSearch(query, exclude);
+  const { response, loading, error, retry: ask } = useChatSearch(query, exclude);
+  const { view, retry } = useRetryView(
+    { hasValue: response !== null, pending: loading, error },
+    ask,
+  );
   const focused = useLayoutStore(focusedChatId);
   const held = searchNote(error, useLinkDown(), loading);
   return (
@@ -36,8 +41,17 @@ export function ChatSearchResults({ query }: { query: string }): JSX.Element {
             data-testid={held.failed ? 'chat-search-error' : 'chat-search-waiting'}
           >
             {held.text}
+            {held.failed ? (
+              <button type="button" className="btn" onClick={retry}>
+                Retry
+              </button>
+            ) : null}
           </div>
-        ) : response === null ? null : response.hits.length === 0 && !loading ? (
+        ) : response === null ? (
+          view === 'slow' ? (
+            <LoadState view={view} failed={{ text: '' }} onRetry={retry} />
+          ) : null
+        ) : response.hits.length === 0 && !loading ? (
           <div className="empty-hint" data-testid="chat-search-empty">
             No chats match “{query}”.
           </div>

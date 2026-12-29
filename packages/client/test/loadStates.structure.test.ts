@@ -13,14 +13,10 @@ const SURFACES = [
   join(ROOT, 'apps/mobile/app'),
 ];
 
-/** Files that may write the word: the owners' own renderers, and screens left for a reason. */
+/** Files that may write the word: the owners' own renderers. */
 const ALLOWED = new Set([
   'packages/web/src/components/LoadState.tsx',
   'apps/mobile/src/components/NotLoaded.tsx',
-  // A type-ahead folder list: each keystroke is a new ask, and it shows only the ask in flight.
-  'packages/web/src/components/FolderPicker.tsx',
-  // Recordings and dictation are another branch's.
-  'packages/web/src/routes/settings/DictationRows.tsx',
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -47,21 +43,12 @@ describe('loading states', () => {
 // read's failure themselves, each with its reason. The list only gets shorter: a new screen that fetches goes
 // through `useQueryView` / `LoadState` / `useScreenLoad` / `useLoad`, not onto this list.
 const OWNED =
-  /useQueryView|LoadState|useLoadView|useLoad\(|useScreenLoad|usePushWait|NotLoaded|LoadNote/;
+  /useQueryView|LoadState|useLoadView|useRetryView|useLoad\(|useScreenLoad|usePushWait|NotLoaded|LoadNote/;
 
 const OWN_FAILURE = new Set([
-  // Settings rows that name their own refusal beside a Retry, inside the gate that has waited for the account.
-  'packages/web/src/routes/settings/ServerRows.tsx',
-  'packages/web/src/routes/settings/UpdatesRows.tsx',
-  'packages/web/src/routes/settings/BugReportsRows.tsx',
-  'packages/web/src/routes/settings/ReportProblemGroups.tsx',
-  'packages/web/src/routes/settings/ComputerUseGroups.tsx',
+  // The desktop app's own answer, never the network's.
   'packages/web/src/routes/settings/ThisMacInstall.tsx',
-  // An action's own result (a code minted, a move started, a host added): not a read of something shown.
-  'packages/web/src/components/AddMachine.tsx',
-  'packages/web/src/components/LinkDeviceQr.tsx',
-  'packages/web/src/components/PairingCode.tsx',
-  'packages/web/src/routes/settings/move/MoveChoose.tsx',
+  // An action's own result: not a read of something shown.
   'packages/web/src/components/ArtifactShare.tsx',
   // A card in the transcript: it says what it could not read and its click still opens the thing.
   'packages/web/src/components/ViewCard.tsx',
@@ -70,8 +57,6 @@ const OWN_FAILURE = new Set([
   'packages/web/src/AppShell.tsx',
   'packages/web/src/lib/sectionCounts.ts',
   'packages/web/src/components/composer/useSkillMenu.ts',
-  // A type-ahead folder list: each keystroke is a new ask.
-  'packages/web/src/components/FolderPicker.tsx',
 ]);
 
 describe('reads through react-query', () => {
@@ -95,5 +80,31 @@ describe('reads through react-query', () => {
       OWNED.test(readFileSync(join(ROOT, file), 'utf8')),
     );
     expect(stale).toEqual([]);
+  });
+});
+
+// react-query's `refetch` joins an ask already out while there is nothing to show, so a Retry wired to it does
+// nothing on a stuck load. Retry goes through `useQueryView`, which replaces the ask.
+describe('Retry', () => {
+  it("is never react-query's own refetch", () => {
+    const joined = walk(join(ROOT, 'packages/web/src'))
+      .filter((file) =>
+        /(onClick|onRetry|retry)[=:]\s*\{?\(\) => (void )?(\w+\.)?refetch\(\)/.test(
+          readFileSync(file, 'utf8'),
+        ),
+      )
+      .map((file) => relative(ROOT, file));
+    expect(joined).toEqual([]);
+  });
+
+  it('belongs to the view it is shown with, so pressing it starts loading again', () => {
+    const own = SURFACES.flatMap((dir) => walk(dir))
+      .filter((file) => {
+        const text = readFileSync(file, 'utf8');
+        return /\buseLoadView\(/.test(text) && /onRetry=/.test(text);
+      })
+      .map((file) => relative(ROOT, file))
+      .filter((file) => file !== 'apps/mobile/src/components/settings/AgentIdentitySection.tsx');
+    expect(own).toEqual([]);
   });
 });

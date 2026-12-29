@@ -7,7 +7,6 @@ import {
   relativeTime,
   saveAsTemplate,
   useArtifactList,
-  useLinkDown,
   useTemplates,
   type LibraryArtifact,
 } from '@patch/client';
@@ -18,19 +17,10 @@ import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { LibraryTile } from './LibraryTile.js';
-
-function Problem({ error }: { error: string | null }): JSX.Element | null {
-  const linkDown = useLinkDown();
-  if (!linkDown && error === null) return null;
-  return (
-    <div className="route-error" data-testid="artifacts-error">
-      {linkDown ? "Opens when you're back online" : error}
-    </div>
-  );
-}
+import { LoadState } from './LoadState.js';
 
 function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): JSX.Element {
-  const { artifacts, total, error, more, refresh } = useArtifactList({ q: query });
+  const { artifacts, total, error, more, refresh, view, retry } = useArtifactList({ q: query });
   const end = useRef<HTMLDivElement>(null);
   const next = useRef(more);
   next.current = more;
@@ -44,7 +34,8 @@ function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): JSX.
     return () => seen.disconnect();
   }, [shown]);
 
-  if (artifacts === undefined) return <Problem error={error} />;
+  if (artifacts === undefined)
+    return <LoadState view={view} failed={{ text: error ?? '' }} onRetry={retry} />;
   if (shown === 0) {
     return (
       <p className="jobs-no-matches" data-testid="artifacts-empty">
@@ -97,8 +88,9 @@ function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): JSX.
 }
 
 function Templates({ query }: { query: string }): JSX.Element {
-  const { templates, error } = useTemplates();
-  if (templates === undefined) return <Problem error={error} />;
+  const { templates, error, view, retry } = useTemplates();
+  if (templates === undefined)
+    return <LoadState view={view} failed={{ text: error ?? '' }} onRetry={() => void retry()} />;
   const needle = query.trim().toLowerCase();
   const shown = templates.filter((t) => t.name.toLowerCase().includes(needle));
   if (shown.length === 0) {

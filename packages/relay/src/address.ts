@@ -1,3 +1,16 @@
+import { hmac } from '@noble/hashes/hmac';
+import { sha256 } from '@noble/hashes/sha256';
+import { toBase64Url } from './crypto.js';
+import { utf8Encode } from './utf8.js';
+
+/**
+ * What a server is told in place of a device's address: the same for devices
+ * counted as one address, and no way back to it without the relay's `key`.
+ */
+export function hiddenAddress(key: Uint8Array, ip: string): string {
+  return toBase64Url(hmac(sha256, key, utf8Encode(countedAddress(ip)))).slice(0, 22);
+}
+
 /**
  * What an address is counted as for rate limits. An IPv6 caller is handed a
  * whole /64 and can use a new address in it for every request, so the /64 is

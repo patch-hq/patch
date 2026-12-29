@@ -1,32 +1,46 @@
-// Staging a build ahead of the server's restart into it, so the host can swap to it the
-// moment the server is back (spec/11 § Updates in lockstep).
+// Staging a release ahead of the server's restart into it, so the host can install it the
+// moment the server goes down (spec/11 § Updates in lockstep).
+//
+// What is kept is the release as the server served it: the signed manifest and this host's
+// tarball. Installing reads them through the same checks as a download, so nothing that
+// happened to the folder in between is trusted.
 
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compareVersions } from '@patch/auth';
-import { fetchBuild } from './fetch.js';
+import { Readable } from 'node:stream';
+import { RELEASE_MANIFEST, RELEASE_SIGNATURE, compareVersions } from '@patch/auth';
+import { UPDATE_STEP_TIMEOUT_MS, bounded, downloadReleaseFile } from './fetch.js';
 import { checkForUpdate, type ReleaseSource } from './manifest.js';
 
-const STAGED_READY = '.staged-ready';
 const stagedRoot = (patchHome: string): string => join(patchHome, 'staged');
+/** The signature is written last, so a folder with one is whole. */
+const isWhole = (dir: string): boolean => existsSync(join(dir, RELEASE_SIGNATURE));
 
-/** The unpacked, verified build staged for `version`, or null when there is none. The server names `version`, so it only selects from what is here. */
-export function stagedBuild(patchHome: string, version: string): string | null {
+/** The release staged for `version`, read as a server would serve it, or null when there is none. The server names `version`, so it only selects from what is here. */
+export function stagedRelease(patchHome: string, version: string): ReleaseSource | null {
   const root = stagedRoot(patchHome);
   if (!existsSync(root) || !readdirSync(root).includes(version)) return null;
   const dir = join(root, version);
-  if (!existsSync(join(dir, STAGED_READY))) return null;
-  const sub = readdirSync(dir).find((n) => n !== STAGED_READY);
-  return sub && existsSync(join(dir, sub, 'install')) ? join(dir, sub) : null;
+  if (!isWhole(dir)) return null;
+  const fromDisk = async (url: string): Promise<Response> => {
+    const path = join(dir, url.slice(url.lastIndexOf('/') + 1));
+    if (!existsSync(path)) return new Response(null, { status: 404 });
+    return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream);
+  };
+  return { serverUrl: 'staged:', fetchImpl: fromDisk as typeof fetch };
 }
 
-/** Remove staged builds at or below the running version (and any half-written one). */
+export function dropStaged(patchHome: string): void {
+  rmSync(stagedRoot(patchHome), { recursive: true, force: true });
+}
+
+/** Remove staged releases at or below the running version (and any half-written one). */
 export function pruneStaged(patchHome: string, running: string): void {
   const root = stagedRoot(patchHome);
   if (!existsSync(root)) return;
   for (const name of readdirSync(root)) {
     const cmp = compareVersions(name, running);
-    if (cmp === null || cmp <= 0 || !existsSync(join(root, name, STAGED_READY))) {
+    if (cmp === null || cmp <= 0 || !isWhole(join(root, name))) {
       rmSync(join(root, name), { recursive: true, force: true });
     }
   }
@@ -45,29 +59,33 @@ export async function stageUpdate(
     version: string;
   },
 ): Promise<{ staged: boolean; message: string }> {
-  if (stagedBuild(opts.patchHome, opts.version)) {
+  if (stagedRelease(opts.patchHome, opts.version)) {
     return { staged: true, message: `${opts.version} is already staged` };
   }
-  const root = stagedRoot(opts.patchHome);
-  rmSync(root, { recursive: true, force: true });
+  dropStaged(opts.patchHome);
   try {
     const check = await checkForUpdate(opts);
     if (!check.release) throw new Error(check.reason);
     if (check.version !== opts.version) {
       throw new Error(`the server publishes ${check.version}, not ${opts.version}`);
     }
-    const dir = join(root, check.release.manifest.version);
-    await fetchBuild({
-      serverUrl: opts.serverUrl,
-      release: check.release,
-      work: dir,
-      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-      ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
-    });
-    writeFileSync(join(dir, STAGED_READY), `${opts.version}\n`);
+    const { manifest, host, signed } = check.release;
+    const dir = join(stagedRoot(opts.patchHome), manifest.version);
+    await bounded(opts.timeoutMs ?? UPDATE_STEP_TIMEOUT_MS, host.file, (signal) =>
+      downloadReleaseFile({
+        serverUrl: opts.serverUrl,
+        manifest,
+        name: host.file,
+        dir,
+        signal,
+        ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      }),
+    );
+    writeFileSync(join(dir, RELEASE_MANIFEST), signed.manifest);
+    writeFileSync(join(dir, RELEASE_SIGNATURE), signed.signature);
     return { staged: true, message: `staged ${opts.version}` };
   } catch (err) {
-    rmSync(root, { recursive: true, force: true });
+    dropStaged(opts.patchHome);
     return {
       staged: false,
       message: `staging ${opts.version} failed: ${(err as Error).message}`,

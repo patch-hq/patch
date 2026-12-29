@@ -45,6 +45,10 @@ class Log {
   }
 }
 
+/** A device's first audio frame, carrying the token its `session_start` gave it. */
+const audioStart = ({ voiceToken }: { voiceToken: string }): string =>
+  JSON.stringify({ type: 'audio.session_start', role: 'voice-device-conv', token: voiceToken });
+
 describe('voice device control on the server', () => {
   let dir: string;
   let url: string;
@@ -179,9 +183,9 @@ describe('voice device control on the server', () => {
 
     const audio = new WebSocket(`${url}/audio/${start1.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
-    audio.send('{"type":"audio.session_start"}');
+    audio.send(audioStart(start1));
     await log.waitFor(() => upstreamGot().length > 0);
-    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(upstreamGot()[0]).toBe(audioStart(start1));
     audio.close();
     ws.close();
   });
@@ -301,8 +305,7 @@ describe('voice device control on the server', () => {
     expect(bad.status).toBe(422);
     expect(((await bad.json()) as { output: string }).output).toContain('unknown command');
 
-    // A screen (whose token otherwise reaches the account's API) cannot drive a
-    // device's microphone; an answer nobody asked for is refused.
+    // A screen cannot drive a device's microphone; an answer nobody asked for is refused.
     registry.upsertSurface({
       surfaceId: 'srf-screen',
       surfaceKind: 'screen',
@@ -595,6 +598,21 @@ describe('voice device control on the server', () => {
           (f.timers as Array<{ state: string }>).some((t) => t.state === 'ringing'),
       ),
     );
+    // Another speaker was not told of it, so it cannot stop it: the screen, which shows it, can.
+    const other = connect(await deviceJwt('dev-other'));
+    await new Promise<void>((r) => other.ws.once('open', () => r()));
+    hello(other.ws, 'dev-other');
+    await other.log.waitFor(() => other.log.frames.some((f) => f.type === 'timers'));
+    const lastTimers = (l: Log) =>
+      l.frames.filter((f) => f.type === 'timers').at(-1)!.timers as Array<{ id: string }>;
+    expect(lastTimers(other.log)).toEqual([]);
+    const stop = JSON.stringify({ type: 'timer_stopped', timerId: lastTimers(screen.log)[0]!.id });
+    other.ws.send(stop);
+    await other.log.waitFor(() => other.log.frames.some((f) => f.type === 'error'));
+    expect(lastTimers(screen.log)).toHaveLength(1);
+    screen.ws.send(stop);
+    await screen.log.waitFor(() => lastTimers(screen.log).length === 0);
+    other.ws.close();
     screen.ws.send(JSON.stringify({ type: 'wake_detected' }));
     await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'error'));
     expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);
@@ -793,6 +811,7 @@ describe('voice device control on the server', () => {
     await log.waitFor(() => log.frames.some((f) => f.type === 'session_start'));
     const st = log.frames.find((f) => f.type === 'session_start') as {
       sessionId: string;
+      voiceToken: string;
       chatId: string;
       conversational: boolean;
     };
@@ -800,9 +819,9 @@ describe('voice device control on the server', () => {
     expect(st.conversational).toBe(false);
     const audio = new WebSocket(`${url}/audio/${st.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
-    audio.send('{"type":"audio.session_start"}');
+    audio.send(audioStart(st));
     await log.waitFor(() => upstreamGot().length >= 2);
-    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(upstreamGot()[0]).toBe(audioStart(st));
     expect(JSON.parse(upstreamGot()[1] as string)).toEqual({
       type: 'audio.speak',
       sessionId: st.sessionId,
@@ -897,7 +916,7 @@ describe('voice device control keepalive', () => {
       chatState: { open: async () => undefined } as never,
       mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),
       isHostOnline: () => true,
-      recordSessionHost: () => undefined,
+      recordSession: () => undefined,
       keepalive: { pingIntervalMs: 20, silenceTimeoutMs: 100 },
     });
     await app.listen({ port: 0, host: '127.0.0.1' });

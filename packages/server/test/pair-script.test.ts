@@ -76,12 +76,12 @@ describe('pairNewSurface', () => {
       (await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${credential}` } }))
         .status;
     await expect(pairNewSurface(opts)).rejects.toThrow(
-      /approve it from an app that is already signed in\. .*--recover: it signs every app out/,
+      /approve it from an app that is already signed in\. .*--recover: it takes every device and computer off/,
     );
     expect(await me()).toBe(200);
 
     const out = await recoverPairing(opts);
-    expect(out.signedOut).toBe(1);
+    expect(out).toMatchObject({ signedOut: 1, hostsRemoved: 0 });
     expect(await me()).toBe(401);
     expect((await redeem(parsePairingUri(out.uri).nonce, 'device-2')).status).toBe(200);
   });

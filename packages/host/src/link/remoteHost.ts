@@ -197,7 +197,6 @@ export function createRemoteHost(d: RemoteHostDeps) {
       req: Target & {
         message: string;
         localId: string;
-        voicePrefix?: string;
         revealTarget: boolean;
         goal?: string;
         confirmArchived?: boolean;
@@ -214,7 +213,6 @@ export function createRemoteHost(d: RemoteHostDeps) {
           localId: req.localId,
           requestId,
           revealTarget: req.revealTarget,
-          ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
           ...(req.goal !== undefined ? { goal: req.goal } : {}),
           ...(req.confirmArchived ? { confirmArchived: true } : {}),
           ...asking,

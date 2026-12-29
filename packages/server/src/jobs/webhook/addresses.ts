@@ -26,6 +26,7 @@ import { heldBy, type AddressSecrets } from './address-secrets.js';
 import { DeliveryMemory, type Delivery } from './deliveries.js';
 import { HandshakeWindows } from './handshake-windows.js';
 import {
+  armsHandshake,
   HANDSHAKE_WINDOW_MS,
   WebhookAddress,
   type WebhookAddressView,
@@ -137,7 +138,7 @@ export class AddressStore {
       ...(input.standalone === true ? { standalone: true } : {}),
       ...(input.groups !== undefined && input.groups.length > 0 ? { groups: input.groups } : {}),
       // A new address waiting for its sender to hand over the secret takes it for a while from now.
-      ...(input.handshake?.type === 'saveSecret' && input.secret === undefined
+      ...(armsHandshake({ handshake: input.handshake, secret: input.secret })
         ? { handshakeUntil: now + HANDSHAKE_WINDOW_MS }
         : {}),
       createdAt: now,

@@ -45,12 +45,13 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    While the tests run, another job, which holds no key, uploads the large files to a
    draft release; the signing job compares each with what it signed before making the
    draft visible. The draft of a release that fails stays hidden until the next release
-   removes it.
+   removes it. The public relay is deployed when its code changed, and then tried at its live
+   address in a run of its own (`relay-check.yml`), which no release waits for.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, gives way
-   to any release about to publish, and puts the
-   app into the newest release (spec/11 § Release verification). One is built at a time
+   to any release about to publish, and publishes the newest release again with that app
+   in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
    being signed and checked. Its publishing job can also
    write to the repository. If it fails, the release stands and the app stays on the
@@ -112,7 +113,14 @@ Then approve the run: it waits for the `stable` environment's reviewer. The tag 
 made here because GitHub does not let a workflow tag a commit whose workflow files
 differ from main's. If the run fails, start it again; the tag stays.
 
-A build whose own Mac app has not landed yet is not promoted.
+The files are those of `dev-<version>-mac` when the build's own Mac app landed after it.
+A build whose own Mac app has not landed, or landed only after a newer build was released,
+is not promoted.
+
+When a stable release closes a security hole, set `OLDEST_RELEASE` in
+`packages/server/release/install-server.sh` to its version in the next PR. A first
+install has no installed version to compare with, so that is what stops an older
+stable release being given to a new server as the latest.
 
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:

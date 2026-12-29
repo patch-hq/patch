@@ -1,5 +1,5 @@
-// Real-surface test of the EAR (hands-free / working mode) in the INSTALLED
-// Electron app. One session, both contractual behaviours:
+// Real-surface test of the EAR (hands-free / working mode) in the Electron app run
+// from source: the packaged one refuses a debugging port (spec/11 § Desktop app hardening). One session, both contractual behaviours:
 //
 //   1. an utterance that does NOT open with the address word is heard and
 //      DROPPED — the bar goes to data-state="heard", no turn, NO reply audio;
@@ -9,10 +9,10 @@
 // A pass means the ear can be relied on: quiet for unaddressed speech, spoken
 // reply for addressed speech. A fail names which half broke.
 //
-// Prereq — relaunch Patch with the fake mic playing the combined fixture
+// Prereq — start it, paired once, with the fake mic playing the combined fixture
 // (unaddressed line at ~1.5s, addressed line at ~12.4s):
-//   osascript -e 'quit app "Patch"'
-//   open -a Patch --args --remote-debugging-port=9222 \
+//   PATCH_DESKTOP_SERVER_URL=<server>/app/ PATCH_USER_DATA_DIR=<a folder kept for this> \
+//     pnpm --filter @patch/desktop dev --remote-debugging-port=9222 \
 //     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream \
 //     --use-file-for-fake-audio-capture=<repo>/scripts/fixtures/probe-ear-48k.wav \
 //     --disable-features=AudioServiceOutOfProcess,AudioServiceSandbox
@@ -48,7 +48,8 @@ const page = browser
   .pages()
   .find((p) => p.url().includes('/app'));
 if (!page) {
-  result.detail = 'no /app page found over CDP — relaunch Patch with the flags in the header comment';
+  result.detail =
+    'no /app page found over CDP — relaunch Patch with the flags in the header comment';
   finish();
 }
 

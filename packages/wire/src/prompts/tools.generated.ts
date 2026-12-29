@@ -78,7 +78,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_artifact",
-      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir); HTML only; 2 MB max. For a page whose contents change, pass data: the path of a .json file beside it (an object or list, 1 MB max). The page reads patch.data and redraws in patch.on('data', fn); from then on just edit that file and every open copy updates, with no republish. To hear back, the page calls patch.state({...}) with what the user has set (kept quietly: you get the latest with the next message) and patch.act('Step done', detail) for an action. Declare its actions in the page as <script type=\"application/json\" id=\"patch-actions\">{\"Step done\":{\"wake\":true},\"Ingredient ticked\":{\"wake\":false}}</script>: only one with wake true starts you, as a [Page] message, once the user presses Send on it.",
+      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir); HTML only; 2 MB max. For a page whose contents change, pass data: the path of a .json file beside it (an object or list, 1 MB max). The page reads patch.data and redraws in patch.on('data', fn); from then on just edit that file and every open copy updates, with no republish. To hear back, the page calls patch.state({...}) with what the user has set (kept with the page; the user sees it and sends it with their next Send) and patch.act('Step done', detail) for an action. Declare its actions in the page as <script type=\"application/json\" id=\"patch-actions\">{\"Step done\":{\"wake\":true},\"Ingredient ticked\":{\"wake\":false}}</script>: only one with wake true starts you, as a [Page] message, once the user presses Send on it.",
       "blurb": "Publishes an HTML file from the chat folder as a page you can open — the artifact appears as a card in the chat.",
       "signature": "path: string, title?: string, data?: string",
       "params": []
@@ -358,7 +358,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_browser_state",
-      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set. You have the sites your own tabs are on. For any other site, name it in `sites`, or in what you set or load, and a person is asked first.",
+      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set. It works on the sites your own tabs are on; name any other in `sites`, or in what you set or load. A person is asked before get or save on the \"logged-in\" profile, and before anything on another site. To use a site you need neither: open it.",
       "blurb": "Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.",
       "signature": "tabId: string, action: string, sites?: literal | string[], path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
       "params": [
@@ -483,7 +483,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_capture_screen",
-      "description": "Read the screen of the REAL Patch app that the user captured with \"Capture this screen\" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured: ask the user to run the capture action and call again.",
+      "description": "Read the screen of the REAL Patch app that the user captured for this chat with \"Capture this screen\" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured for this chat: ask the user to open this chat, run the capture action and call again.",
       "blurb": "Reads the real Patch screen the user captured, so the agent sees what they see.",
       "signature": "surface?: string",
       "params": []
@@ -669,7 +669,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_notify",
-      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed, nothing reaches the user until the snooze ends.",
+      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an https link, which an installed app may open, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed, nothing reaches the user until the snooze ends.",
       "blurb": "Sends the user a notification they did not ask for, at a chosen importance.",
       "signature": "message: string, importance: string, deepLink?: string, quickReplies?: string[], spoken?: string",
       "params": []
@@ -683,7 +683,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_pad_collect",
-      "description": "Collect the user's pending changes on a Pad this chat owns — the same as them pressing Send in the Pad. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
+      "description": "Collect the pending changes on a Pad this chat owns without waiting for the user to press Send; the message says they have not. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
       "blurb": "Collects the changes you made on a Pad but have not sent, as if you had pressed Send.",
       "signature": "padId: string",
       "params": [
@@ -702,7 +702,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_pad_list",
-      "description": "List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones the user made and has not sent: collect them with patch_pad_collect instead of asking the user to press Send.",
+      "description": "List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones made on the Pad that the user has not sent: collect them with patch_pad_collect instead of asking the user to press Send.",
       "blurb": "Lists the Pads this chat owns and whether a batch is waiting on the agent.",
       "signature": "(no params)",
       "params": []
@@ -752,13 +752,13 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_play_audio",
-      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or an http(s) URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
+      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or a public https URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
       "blurb": "Plays an audio file (a path on this computer or a URL) into the user's open voice call, after what the voice is saying.",
       "signature": "source: string, chatId?: string",
       "params": [
         {
           "path": "source",
-          "description": "Absolute path of an audio file on this computer, or an http(s) URL."
+          "description": "Absolute path of an audio file on this computer, or a public https URL."
         },
         {
           "path": "chatId",
@@ -882,15 +882,11 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_send_to",
       "description": "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
       "blurb": "Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).",
-      "signature": "chatId: string, message: string, voicePrefix?: string, localId?: string, confirmArchived?: boolean, goal?: string",
+      "signature": "chatId: string, message: string, localId?: string, confirmArchived?: boolean, goal?: string",
       "params": [
         {
           "path": "chatId",
           "description": "The target chat's id (from patch_list_chats)."
-        },
-        {
-          "path": "voicePrefix",
-          "description": "Tag prepended to the delivered turn to mark it as spoken input. Leave unset for ordinary text."
         },
         {
           "path": "confirmArchived",

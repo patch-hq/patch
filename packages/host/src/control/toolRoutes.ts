@@ -247,11 +247,39 @@ function reached(req: FastifyRequest): { key: string; said: unknown } {
   return { key: route ?? sent, said: body };
 }
 
-/** Throws for a request that only tools in `off` make. */
-export function refuseSwitchedOff(req: FastifyRequest, off: readonly string[]): void {
+/** The tools that make this request. */
+function toolsMaking(req: FastifyRequest): string[] {
   const { key, said } = reached(req);
   const fields = (typeof said === 'object' && said !== null ? said : {}) as Said;
-  const tools = (BY_ROUTE.get(key) ?? []).flatMap((t) => (t.when(fields) ? [t.tool] : []));
+  return (BY_ROUTE.get(key) ?? []).flatMap((t) => (t.when(fields) ? [t.tool] : []));
+}
+
+/** What starts work, reaches another chat or reaches the person: so many a minute, whichever door it comes by. */
+const LIMITED = new Set([
+  'patch_send_to',
+  'patch_stop',
+  'patch_snooze',
+  'patch_spawn',
+  'patch_agent',
+  'patch_watch',
+  'patch_wake_me',
+  'patch_loop',
+  'patch_notify',
+  'patch_speak',
+  'patch_report',
+  'patch_call',
+  'patch_play_audio',
+  'patch_decide',
+  'patch_offer_feature',
+]);
+
+/** The tool whose rate limit a request counts against, if any. */
+export const limitedTool = (req: FastifyRequest): string | undefined =>
+  toolsMaking(req).find((tool) => LIMITED.has(tool));
+
+/** Throws for a request that only tools in `off` make. */
+export function refuseSwitchedOff(req: FastifyRequest, off: readonly string[]): void {
+  const tools = toolsMaking(req);
   if (tools.length === 0 || tools.some((tool) => !off.includes(patchToolId(tool)))) return;
   throw refuse(
     403,

@@ -1,12 +1,15 @@
 // A request for approval (spec/13 § Permission prompts): all the tool was given, a page at a time, and no Approve
 // until the last page has been shown.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text, useInput, useStdout } from 'ink';
 import { labelText, requestView, type AskedRequest } from '@patch/wire';
 
 /** The status strip, the question under the request and the space around them. */
 const OTHER_ROWS = 6;
+
+/** Keys count once none has been pressed for this long, so that the end of what was being typed answers nothing. */
+export const QUIET_MS = 1_000;
 
 /** Cut to lines that fit. Anything past Latin counts as two columns wide, so a line is never too long. */
 function wrapped(text: string, columns: number): string[] {
@@ -69,7 +72,13 @@ export function RequestPrompt({
   const pages = Math.ceil(lines.length / perPage);
   const last = page === pages - 1;
 
+  const quietSince = useRef(Date.now());
+  const listening = useRef(false);
   useInput((char, key) => {
+    const now = Date.now();
+    listening.current ||= now - quietSince.current >= QUIET_MS;
+    quietSince.current = now;
+    if (!listening.current) return;
     if (char === 'd' || char === 'n' || key.escape) onAnswer(false);
     else if (last && (char === 'a' || char === 'y')) onAnswer(true);
     else if (!last && (char === ' ' || key.downArrow)) setPage(page + 1);

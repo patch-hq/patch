@@ -244,7 +244,7 @@ describe('app.ts — /api/daemon/:name (the host install + artifact channel)', (
 
   it('serves install.sh with this server’s own address substituted in', async () => {
     writeFileSync(
-      join(downloadsDir, 'install.sh'),
+      join(downloadsDir, 'install-host.sh'),
       '#!/bin/sh\nSERVER_URL="${PATCH_SERVER_URL:-@@PATCH_SERVER_URL@@}"\n',
     );
     const registry = Registry.load(dir);

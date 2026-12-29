@@ -3,16 +3,15 @@
 // IncomingCallActivity) so it rings with Patch closed; this is the app's side of it:
 //
 // - A ring the host's records show for this phone (voiceStore `incomingCall`) is
-//   handed to the native ringer, which rings once however many ways it arrives;
-//   when the records stop showing it (answered elsewhere, declined, rung out) the
-//   native ring is stopped. A call answered on its own (Answer automatically in
+//   handed to the native ringer, which rings once per call. Nothing else rings: a
+//   call push only wakes the link the records come over (callWake.ts). When the
+//   records stop showing it (answered elsewhere, declined, rung out) the native
+//   ring is stopped. A call answered on its own (Answer automatically in
 //   hands-free) never rings: it is answered here.
 // - Answer and Decline come back from the native ring. Answer starts the call on
 //   the chat, answering the ring, and the ring's own Telecom call carries it; an
 //   answer made before this JS was running is asked for when it starts. Decline
 //   ends the ring for every device.
-// - A decline made with no JS running is sent by the `PatchCallDecline` background
-//   task over REST (callDecline.ts).
 // The native module, and asking to ring full screen, are in ringModule.ts.
 
 import { NativeEventEmitter } from 'react-native';
@@ -49,16 +48,11 @@ function onRingAction(a: RingAction): void {
   else callSurface.decline(a.callId);
 }
 
-/** The last call answered on its own: it can arrive over the connection and as a push, and is answered once. */
-let autoAnswered: string | null = null;
-
 /**
  * Answer an agent's call on its own, in hands-free (Answer automatically in
  * hands-free, spec/07 § Agent-initiated voice): it never rings.
  */
-export function answerOnItsOwn(call: Pick<IncomingCall, 'callId' | 'chatId' | 'message'>): void {
-  if (autoAnswered === call.callId) return;
-  autoAnswered = call.callId;
+function answerOnItsOwn(call: IncomingCall): void {
   startVoiceCall(call.chatId, 'hands-free', {
     answers: call.callId,
     ...(call.message !== undefined ? { callReason: call.message } : {}),
@@ -82,13 +76,18 @@ function ringFor(mod: RingModule, call: IncomingCall): void {
     .catch((e: unknown) => reportError('could not ring', e));
 }
 
+/** Takes the running bridge down; null while there is none. */
+let stop: (() => void) | null = null;
+
 /**
- * Bring the ring and the store together for the app's life. Returns the
- * unsubscribe. A ring answered before this ran is answered now.
+ * Bring the ring and the store together until `stopIncomingRing`; already running,
+ * this does nothing. A call already ringing in the records rings, and a ring answered
+ * before this ran is answered now.
  */
-export function startIncomingRing(): () => void {
+export function startIncomingRing(): void {
+  if (stop !== null) return;
   const mod = ringModule();
-  if (mod === null) return () => undefined;
+  if (mod === null) return;
   const offStore = useVoiceStore.subscribe((st, prev) => {
     const now = st.incomingCall;
     const was = prev.incomingCall;
@@ -106,8 +105,15 @@ export function startIncomingRing(): () => void {
       if (a !== null) answerRing(a);
     })
     .catch((e: unknown) => reportError('could not read an answered ring', e));
-  return () => {
+  const already = useVoiceStore.getState().incomingCall;
+  if (already !== null) ringFor(mod, already);
+  stop = () => {
     offStore();
     offEvents.remove();
   };
+}
+
+export function stopIncomingRing(): void {
+  stop?.();
+  stop = null;
 }

@@ -8,7 +8,7 @@ import { StatusStrip } from '../src/tui/StatusStrip.js';
 import { ChatBrowser } from '../src/tui/ChatBrowser.js';
 import { Picker } from '../src/tui/Picker.js';
 import { ChatView, _resetChatHistory } from '../src/tui/ChatView.js';
-import { requestLines } from '../src/tui/RequestPrompt.js';
+import { QUIET_MS, requestLines } from '../src/tui/RequestPrompt.js';
 
 test('StatusStrip: connected state', () => {
   const { lastFrame } = render(
@@ -298,6 +298,7 @@ test('ChatView: permission request renders affordance and approve sends response
   assert.match(frame, /-const a = 1;/);
   assert.match(frame, /\+const a = 2;/);
   // Approve with 'a' → a chat.permission_response is sent.
+  await quiet();
   await type(stdin, ['a']);
   await until('the permission response', () => sent.length > 0);
   assert.equal(sent.length, 1);
@@ -332,6 +333,7 @@ test('ChatView: deny sends approve:false', async () => {
     seq: 4,
   });
   await until('the permission affordance', () => /\[d\]eny/.test(lastFrame() ?? ''));
+  await quiet();
   await type(stdin, ['d']);
   await until('the permission response', () => sent.length > 0);
   assert.equal(sent.length, 1);
@@ -343,6 +345,9 @@ test('ChatView: deny sends approve:false', async () => {
   });
 });
 
+/** Past when a request that has just come takes no keys. */
+const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, QUIET_MS + 50));
+
 /** A chat with these requests waiting, and what a terminal shows of it. */
 async function asking(...requests: unknown[]) {
   _resetChatHistory();
@@ -352,7 +357,7 @@ async function asking(...requests: unknown[]) {
   requests.forEach((request, seq) =>
     emit('chat.permission_request', { chatId: 'c_ask', requestId: `r${seq}`, request, seq }),
   );
-  await settle();
+  await quiet();
   return { ...view, emit, sent, frame: (): string => view.lastFrame() ?? '' };
 }
 
@@ -407,11 +412,26 @@ test('ChatView: requests are asked one at a time, and one answered elsewhere goe
   );
   assert.match(frame(), /requested: First/);
   emit('chat.permission_response', { requestId: 'r0', approve: true });
-  await settle();
+  await quiet();
   assert.match(frame(), /requested: Second/);
   await type(stdin, ['a']);
   assert.equal((sent[0] as { requestId: string }).requestId, 'r1');
   assert.match(frame(), /requested: Third/);
+});
+
+test('ChatView: what was being typed when a request came answers nothing', async () => {
+  const { frame, stdin, emit, sent } = await asking();
+  await type(stdin, ['m', 'a']);
+  const request = { tool: 'First', args: {} };
+  emit('chat.permission_request', { chatId: 'c_ask', requestId: 'r0', request, seq: 0 });
+  // Typing on for longer than the pause: it is the pause that counts, not the time since it came.
+  const end = Date.now() + QUIET_MS + 300;
+  while (Date.now() < end) await type(stdin, ['d', 'a', 'y']);
+  assert.equal(sent.length, 0);
+  assert.match(frame(), /requested: First/);
+  await quiet();
+  await type(stdin, ['a']);
+  assert.equal(sent.length, 1);
 });
 
 test('ChatView: a question and a sensitive action are not a yes or no here', async () => {

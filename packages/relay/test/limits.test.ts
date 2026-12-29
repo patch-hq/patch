@@ -163,9 +163,9 @@ class RawDevice {
     });
   }
 
-  static async connect(): Promise<RawDevice> {
+  static async connect(headers: Record<string, string> = {}): Promise<RawDevice> {
     const handshake = clientHandshake(identity.publicKey);
-    const ws = new WebSocket(deviceUrl());
+    const ws = new WebSocket(deviceUrl(), { headers });
     const frames: { data: Buffer; isBinary: boolean }[] = [];
     const collect = (data: Buffer, isBinary: boolean): void => void frames.push({ data, isBinary });
     ws.on('message', collect);
@@ -386,6 +386,25 @@ describe('a device that has not signed in', () => {
     const res = await client.fetch('/headers', { headers: [[DEVICE, 'someone-else']] });
     expect(JSON.parse(new TextDecoder().decode(res.body))[DEVICE]).not.toBe('someone-else');
     client.close();
+  });
+
+  it('has a new id each time it connects, beside the same stand-in for its address', async () => {
+    await relay.close();
+    relay = await startRelay({ trustedProxy: 'x-forwarded-for' });
+    await startHost({ deviceHeader: DEVICE });
+    const seen: string[][] = [];
+    for (let i = 0; i < 2; i++) {
+      const device = await RawDevice.connect({ 'x-forwarded-for': '203.0.113.5' });
+      device.request(1, 'GET', '/headers');
+      device.send(Msg.ReqEnd, 1);
+      const headers = JSON.parse((await device.answer(1)).text) as Record<string, string>;
+      seen.push((headers[DEVICE] as string).split('.'));
+      device.close();
+    }
+    const [[id, from], [nextId, nextFrom]] = seen as [string[], string[]];
+    expect(nextId).not.toBe(id);
+    expect(from).toMatch(/^[\w-]{22}$/);
+    expect(nextFrom).toBe(from);
   });
 });
 

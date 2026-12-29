@@ -14,8 +14,8 @@ root=$PWD
 carried=$(mktemp -d)
 trap 'rm -rf "$carried"' EXIT
 
-prev=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-  --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
+newest=$(bash scripts/newest-release.sh)
+prev=${newest% *}
 names=""
 [ -z "$prev" ] || names=$(bash scripts/gh-retry.sh release view "$prev" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
 cd "$carried"
@@ -43,7 +43,7 @@ if [ "$LINUX_BUILT" != true ]; then
 fi
 [ -f release.json ] || { echo "no app to carry"; exit 0; }
 
-(cd "$root" && bash scripts/check-release.sh "$carried" "${prev#dev-}")
+(cd "$root" && bash scripts/check-release.sh "$carried" "${newest#* }")
 rm release.json release.json.sig
 if [ "$MAC_CHANGED" = false ]; then
   jq -c --arg release "$version" '.release = $release' desktop-latest.json > stamped

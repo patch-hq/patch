@@ -1,39 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isVoiceAppAddress, voiceAppMaySend, voiceAppView } from '../src/voice-app-allowed.js';
-
-describe('VOICE_APP_ALLOWED frames', () => {
-  it('allows calls, presence and following a chat', () => {
-    for (const t of [
-      'hello',
-      'surface.heartbeat',
-      'surface.input',
-      'chat.focus_change',
-      'surface.speech_engines',
-      'call.command',
-      'feed.resume',
-      'feed.follow',
-    ]) {
-      expect(voiceAppMaySend(t)).toBe(true);
-    }
-  });
-
-  it('refuses typed messages, spawns, history and the rest', () => {
-    for (const t of [
-      'chat.input',
-      'chat.spawn_request',
-      'chat.stop_request',
-      'chat.continue_request',
-      'chat.unqueue_request',
-      'chat.permission_response',
-      'chat.history_request',
-      'composer_draft.set',
-      'host.rename',
-      'chat.call_response',
-    ]) {
-      expect(voiceAppMaySend(t)).toBe(false);
-    }
-  });
-});
+import { isVoiceAppAddress, voiceAppView } from '../src/voice-app-allowed.js';
 
 describe('isVoiceAppAddress', () => {
   it('takes empty, https and loopback http', () => {

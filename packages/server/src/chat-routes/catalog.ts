@@ -33,7 +33,7 @@ export function registerCatalogRoutes(
       const unknownHost = checkRegisteredHost(deps.registry, hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       const result = await calls.call(
-        auth.surfaceId,
+        senderOf(auth),
         'patch.skills.response',
         SKILLS_TIMEOUT_MS,
         (requestId) => ({

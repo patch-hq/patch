@@ -86,27 +86,32 @@ describe('ChatRoute — patch_notify deepLink', () => {
       args: {
         channel: 'push',
         message: 'Route ready',
-        deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+        deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
       },
       callId: 'call-1',
     });
     renderChat();
     const row = screen.getByTestId('tool-call-deeplink');
     expect(row.getAttribute('href')).toBe(
-      'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+      'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
     );
     expect(row.getAttribute('target')).toBe('_blank');
-    expect(row.textContent).toContain('citymapper://directions');
+    expect(row.textContent).toContain('https://citymapper.com/directions');
   });
 
-  it('renders no link row for a patch_notify call without deepLink', () => {
+  it.each([
+    {},
+    { deepLink: 'tel:+441234567890' },
+    { deepLink: 'zoommtg://join?confno=1' },
+    { deepLink: 'file:///etc/hosts' },
+  ])('renders no link row for a patch_notify call with %j', (link) => {
     seed();
     useChatStore.getState().applyEvent({
       type: 'chat.tool_call',
       chatId: 'c1',
       seq: 1,
       tool: 'patch_notify',
-      args: { channel: 'desktop', message: 'Build finished' },
+      args: { channel: 'desktop', message: 'Build finished', ...link },
       callId: 'call-1',
     });
     renderChat();

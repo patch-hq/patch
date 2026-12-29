@@ -10,6 +10,7 @@ import {
   cardOf,
   chatsOf,
   cleanDetail,
+  everyTimeOf,
   type ActionId,
   type Names,
   type SensitiveUse,
@@ -44,6 +45,15 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'chat.change': { chat: 'c1', change: 'Rename', value: 'v' },
   'chat.voice': { chat: 'c1', what: 'Speak' },
   'chat.call': { fromChat: 'c1', toChat: 'c2', text: 't' },
+  'chat.template': {
+    template: 't',
+    chat: 'c1',
+    saved: '2026-01-01',
+    change: 'Replace it',
+    name: 'n',
+    page: '<p>p</p>',
+    data: '{}',
+  },
   'job.list': {},
   'job.read': { job: 'j', what: 'Its runs' },
   'job.change': { job: 'j', change: 'Disable', value: 'v' },
@@ -55,6 +65,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'job.outside-access': { job: 'j', full: true },
   'webhook.read': { webhook: 'w', what: 'w' },
   'webhook.change': { webhook: 'w', change: 'c', value: 'v' },
+  'webhook.handshake': { webhook: 'w' },
   'webhook.subscribe': { target: 'w', filter: 'f', description: 'd' },
   'webhook.secret': { webhook: 'w' },
   'computer.folders': { computer: 'h1', folder: '/f', op: 'add' },
@@ -87,7 +98,8 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.accounts': { backend: 'claude', change: 'c' },
   'account.keys': { key: 'k', change: 'c' },
   'account.settings': { changes: [{ path: 'timezone', value: 'UTC' }] },
-  'account.hooks': { hook: 'h', change: 'c', command: 'x' },
+  'account.hooks': { hook: 'h', change: 'c', command: 'x', runs: true },
+  'account.commands': { runs: ['c'] },
   'account.memory': { memory: 'm', change: 'c' },
   'account.server': { change: 'c' },
   'account.activity': {},
@@ -128,7 +140,7 @@ describe('the list of sensitive actions', () => {
     }
   });
 
-  it('builds a card from every sample, with the title fixed and no area allowance for a mint', () => {
+  it('builds a card from every sample, with the title fixed and no area allowance for what asks every time', () => {
     for (const id of ACTION_IDS) {
       const card = cardOf([{ action: id, subject: SAMPLES[id] }], names);
       expect(card).toMatchObject({
@@ -136,7 +148,7 @@ describe('the list of sensitive actions', () => {
         area: ACTIONS[id].area,
         title: ACTIONS[id].title,
       });
-      expect(card.canAlways).toBe(!ACTIONS[id].mints);
+      expect(card.canAlways).toBe(!everyTimeOf({ action: id, subject: SAMPLES[id] }));
       expect(
         cardOf([{ action: id, subject: SAMPLES[id] }], names, { everyTime: true }).canAlways,
       ).toBe(false);
@@ -165,6 +177,30 @@ describe('the list of sensitive actions', () => {
       'account.join-code',
       'account.pair-device',
     ]);
+  });
+
+  it('asks every time for a credential, and for what is left running or open', () => {
+    const asks = (action: ActionId, over: object = {}) =>
+      everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
+    expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
+      'account.commands',
+      'account.device-token',
+      'account.hooks',
+      'account.join-code',
+      'account.pair-device',
+      'job.outside-access',
+      'webhook.handshake',
+    ]);
+    // Taking either away leaves nothing new running.
+    expect(asks('account.hooks', { runs: false })).toBe(false);
+    expect(asks('job.outside-access', { full: false })).toBe(false);
+  });
+
+  it('offers no always for a request with any part that asks every time', () => {
+    const change = { action: 'webhook.change', subject: SAMPLES['webhook.change'] } as const;
+    const arm = { action: 'webhook.handshake', subject: { webhook: 'w' } } as const;
+    expect(cardOf([change], names).canAlways).toBe(true);
+    expect(cardOf([change, arm], names).canAlways).toBe(false);
   });
 
   it('says a chat by its title and a computer by its name, and falls back to the id', () => {
@@ -309,8 +345,47 @@ describe('cleanDetail', () => {
     expect(clean('/a\n/b', 'path')).toBe('/a‹U+000A›/b');
   });
 
-  it('leaves joined emoji as they are', () => {
-    expect(clean('👨‍👩‍👧', 'quote')).toBe('👨‍👩‍👧');
+  it('marks every character that shows nothing or draws over the next one, whatever the kind', () => {
+    const hidden = [
+      ...[0x3164, 0xffa0, 0x115f, 0x1160, 0x2800, 0xfffc, 0x1d159], // blank symbols
+      ...[0x34f, 0xad, 0x17b4, 0x180e, 0x2060, 0xfeff, 0xe0041], // ignorable
+      ...[0xfe00, 0xfe0e, 0xfe0f, 0xe0100, 0x200c, 0x200d], // changes only what it follows
+      ...[0x334, 0x336, 0x338, 0x20d2, 0x20dd, 0x20e0, 0x20e3], // overlaid
+      ...[0xe000, 0xf0000, 0x378, 0xfdd0], // private, unassigned
+    ];
+    for (const code of hidden) {
+      const marked = `a‹U+${code.toString(16).toUpperCase().padStart(4, '0')}›b`;
+      for (const kind of ['text', 'path', 'quote'] as const) {
+        expect(clean(`a${String.fromCodePoint(code)}b`, kind), kind).toBe(marked);
+      }
+    }
+  });
+
+  it('marks a space in a path that is not the plain one, and leaves it in prose', () => {
+    for (const code of [0xa0, 0x1680, 0x2003, 0x202f, 0x3000]) {
+      const spaced = `/a b${String.fromCodePoint(code)}c`;
+      const marked = `/a b‹U+${code.toString(16).toUpperCase().padStart(4, '0')}›c`;
+      expect(clean(spaced, 'path')).toBe(marked);
+      expect(clean(spaced, 'quote')).toBe(spaced);
+    }
+  });
+
+  it('leaves emoji and real scripts as they are', () => {
+    const plain = [
+      '❤️ ☎︎ 👍🏽 1️⃣ #️⃣ 🇬🇧', // presentation, skin tone, keycap, flag
+      '👨‍👩‍👧 🏳️‍🌈 👩🏽‍💻 ❤️‍🔥', // joined
+      'مرحبا بالعالم، مَرْحَبًا', // Arabic, with vowel marks
+      'می‌خواهم', // Persian, spelled with a non-joiner
+      'नमस्ते दुनिया, र्‍य क्‌ष', // Hindi, with both joiners
+      'สวัสดี שָׁלוֹם 한국어 日本語 café cafe\u0301',
+    ];
+    for (const text of plain) {
+      for (const kind of ['text', 'path', 'quote'] as const) expect(clean(text, kind)).toBe(text);
+    }
+    // The same characters anywhere else are hidden ones.
+    expect(clean('rm\u200d 1\ufe0f 👍\ufe0f\ufe0f', 'text')).toBe(
+      'rm‹U+200D› 1‹U+FE0F› 👍\ufe0f‹U+FE0F›',
+    );
   });
 
   it('shows a text value on one line, saying where it had more, and keeps a quote’s lines', () => {

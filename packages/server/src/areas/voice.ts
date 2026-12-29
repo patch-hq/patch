@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { verifyVoiceToken } from '@patch/auth';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { type AudioCalls, registerAudioRelayRoute } from '../audio-relay.js';
@@ -32,6 +33,11 @@ export function buildVoiceArea(
     logger: log.child({ component: 'audio-relay' }),
     router: devices.audioSessions,
     hostLink,
+    verifyToken: async (token) => {
+      const account = registry.getAccount();
+      if (!account) throw new Error('no account to check a voice token against');
+      return verifyVoiceToken({ publicKey: account.userPublicKey, token, nowMs: now() });
+    },
     takeSpeech: devices.takeSpeech,
   });
 
@@ -43,8 +49,7 @@ export function buildVoiceArea(
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
     hostProtocol: (hostId) => hostLink.protocolOf(hostId),
-    recordSessionHost: (sessionId, hostId, surfaceId) =>
-      devices.audioSessions.record(sessionId, hostId, surfaceId),
+    recordSession: devices.audioSessions.record,
     noteSession: (surfaceId, chatId) =>
       core.connections.surfaceCalls.noteSession(surfaceId, chatId),
     nowMs: now,

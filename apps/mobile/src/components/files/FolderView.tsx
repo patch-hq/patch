@@ -1,7 +1,7 @@
 // One folder's body (spec/15 § Files): the path with every segment tappable, then its entries, folders first.
 // The screen around it supplies the header and decides what opening an entry does.
 
-import { useDirStore, useHostAway, useLoadView, usePlacesStore } from '@patch/client';
+import { useDirStore, useHostAway, useRetryView, usePlacesStore } from '@patch/client';
 import React from 'react';
 import { Text } from 'react-native';
 import { FolderList } from './FolderList';
@@ -30,11 +30,14 @@ export function FolderView({
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? null);
   const { listing, changed, live } = useFolderView(hostId, path);
   React.useEffect(() => void usePlacesStore.getState().load(hostId), [hostId]);
-  const view = useLoadView({
-    hasValue: listing?.loaded === true,
-    pending: !listing || listing.loading,
-    error: listing?.error ?? null,
-  });
+  const { view, retry } = useRetryView(
+    {
+      hasValue: listing?.loaded === true,
+      pending: !listing || listing.loading,
+      error: listing?.error ?? null,
+    },
+    () => useDirStore.getState().list(hostId, path),
+  );
   const away = useHostAway(hostId);
   return (
     <>
@@ -44,7 +47,7 @@ export function FolderView({
           view={view}
           error={view === 'failed' ? (listing?.error ?? null) : null}
           away={away}
-          onRetry={() => void useDirStore.getState().list(hostId, path)}
+          onRetry={retry}
         />
       ) : (
         <>

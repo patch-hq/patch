@@ -113,7 +113,13 @@ function call(gate: SpeakerGate) {
     startContext: () => 'User: my bank balance is private',
   });
   link.waitingApprovals = () => [
-    { requestId: 'perm-1', request: 'use Bash: ls', question: 'May it?' },
+    {
+      requestId: 'perm-1',
+      request: 'use Bash: ls',
+      question: 'May it',
+      whole: true,
+      agentToldAll: true,
+    },
   ];
   const deps: CallDeps = {
     gate,
@@ -201,7 +207,13 @@ describe('a device answered by the chat’s agent directly', () => {
       submitUserTurn: submit,
       approvals: {
         waitingApprovals: () => [
-          { requestId: 'perm-1', request: 'use Bash: ls', question: 'May it?' },
+          {
+            requestId: 'perm-1',
+            request: 'use Bash: ls',
+            question: 'May it',
+            whole: true,
+            agentToldAll: true,
+          },
         ],
         answerApproval: resolve,
       },

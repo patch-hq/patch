@@ -5,6 +5,7 @@ import { CLOSE_SERVER_RESTARTING, restartingReason } from '@patch/wire';
 import { createLogging, type Logging } from '../logging.js';
 import { registerDesktopAppCors } from './app-cors.js';
 import { registerErrorEnvelope } from './error-handler.js';
+import { registerPagePolicy } from './page-policy.js';
 import {
   FRAME_BYTES,
   JSON_BODY_BYTES,
@@ -38,6 +39,7 @@ export async function createServer(
     forceCloseConnections: true,
   });
   registerDesktopAppCors(app);
+  registerPagePolicy(app);
   registerErrorEnvelope(app);
   // JSON bodies for every route but the webhooks (which keep the raw bytes, see
   // jobs/webhook/ingress.ts): an empty body is `{}`, and a body that does not

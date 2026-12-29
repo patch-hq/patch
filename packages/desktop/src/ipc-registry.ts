@@ -104,9 +104,13 @@ export function createIpcRegistry(
      * A `sendSync` channel, answered with what `answer` returns. A refused call
      * is answered null: a `sendSync` left unanswered blocks the calling page.
      */
-    sync(channel: string, rule: SenderRule, answer: (e: SyncEvent) => unknown): void {
-      ipcMain.on(channel, (e) => {
-        e.returnValue = refuse(channel, rule, e) === null ? answer(e) : null;
+    sync(
+      channel: string,
+      rule: SenderRule,
+      answer: (e: SyncEvent, ...args: unknown[]) => unknown,
+    ): void {
+      ipcMain.on(channel, (e, ...args: unknown[]) => {
+        e.returnValue = refuse(channel, rule, e) === null ? answer(e, ...args) : null;
       });
     },
   };

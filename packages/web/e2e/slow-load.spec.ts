@@ -55,6 +55,23 @@ test('a list nothing answers says Still loading within seconds, and Retry shows 
   }
 });
 
+test('Retry sends a new request while the first one stays stuck for good', async ({ browser }) => {
+  const { ctx, page } = await newDevice(browser);
+  try {
+    let asked = 0;
+    // The first request is never answered, before or after Retry: only a second one can fill the page.
+    await page.route(/\/api\/server$/, (route) => (++asked === 1 ? undefined : route.continue()));
+    await page.goto(`${stack.appUrl}/app/settings/server`);
+    await expect(page.getByText('Still loading')).toBeVisible({ timeout: 40_000 });
+    expect(asked).toBe(1);
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByTestId('server-version')).toBeVisible({ timeout: 10_000 });
+    expect(asked).toBe(2);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('a list the device already holds is shown, and says nothing while the server does not answer', async ({
   browser,
 }) => {

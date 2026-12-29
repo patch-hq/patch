@@ -1,5 +1,5 @@
 // Server side of a chat's webhook tools (spec/08 § Webhook tools): answers
-// `patch.webhooks.request` from the host. `usesOf` says what each tool needs a
+// `patch.webhooks.request` from the host. `needOf` says what each tool needs a
 // person's word for, in one place, so no tool can forget to. Webhooks and
 // groups arrive as the chat named them.
 
@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { Logger } from 'pino';
 import type { ApprovalRequired, SensitiveRefusal, WireEvent } from '@patch/wire';
 import {
+  armsHandshake,
   KeepOldFor,
   WebhookCheck as WebhookCheckSchema,
   WebhookHandshake as WebhookHandshakeSchema,
@@ -17,10 +18,19 @@ import {
   type WebhookCheck,
 } from '@patch/wire/jobs';
 import type { HostLink } from '../../host-link.js';
-import type { Permissions, Uses } from '../../permissions/permit.js';
+import type { Permissions } from '../../permissions/permit.js';
 import { wordsFor } from '../../permissions/answer.js';
-import { named, use, without, wordsOf } from '../../permissions/stance.js';
+import {
+  askingAll,
+  named,
+  need,
+  use,
+  without,
+  wordsOf,
+  type Need,
+} from '../../permissions/stance.js';
 import type { AddressBook } from './addresses.js';
+import { hideSecrets } from './redact.js';
 import {
   asServiceError,
   BEARER_CHECK,
@@ -32,7 +42,7 @@ const BRIDGE_SURFACE_ID = 'webhooks-rpc-bridge';
 
 const name = z.string().min(1);
 const names = z.array(name);
-const Bodies = {
+export const Bodies = {
   list: z.object({ group: name.optional() }).strict(),
   get: z.object({ webhook: name, showSecret: z.boolean().optional() }).strict(),
   create: z
@@ -79,6 +89,9 @@ const Bodies = {
   unsubscribe: z.object({ subscription: name }).strict(),
 } as const;
 
+/** The operations that only read what their card names. */
+const READS: ReadonlySet<Op> = new Set(['get', 'requests', 'request']);
+
 export interface WebhooksBridgeOptions {
   link: HostLink;
   service: WebhookService;
@@ -114,11 +127,21 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     return named(name, id);
   };
 
+  const hide = (text: string): string => hideSecrets(text, jobs.listAddresses());
+
   /** What a person must allow for this; nothing for what any chat may do with its own subscriptions and the list. */
-  function usesOf(chatId: string, op: Op, body: Body): Uses | undefined {
-    const change = (webhook: string | undefined, does: string, value?: unknown): Uses => [
-      use('webhook.change', { webhook, change: does, value: wordsOf(without(value, ['secret'])) }),
-    ];
+  function needOf(chatId: string, op: Op, body: Body): Need | undefined {
+    const change = (
+      webhook: string | undefined,
+      does: string,
+      shows: NonNullable<Need['shows']>,
+      value?: unknown,
+    ): Need =>
+      need(
+        'webhook.change',
+        { webhook, change: does, value: wordsOf(without(value, ['secret'])) },
+        { shows },
+      );
     switch (op) {
       case 'list':
       case 'groups':
@@ -127,63 +150,99 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         return undefined;
       case 'get':
         return body['showSecret'] === true
-          ? [use('webhook.secret', { webhook: webhookNamed(body['webhook']) })]
+          ? need(
+              'webhook.secret',
+              { webhook: webhookNamed(body['webhook']) },
+              { showsQuery: ['webhook', 'showSecret'] },
+            )
           : undefined;
-      case 'create':
-        return change(body['name'], 'Create a webhook', body);
+      case 'create': {
+        const made = change(body['name'], 'Create a webhook', 'all', body);
+        const arms = armsHandshake({
+          ...service.senderToCheck(body['sender'], body['check']),
+          handshake: body['handshake'],
+          secret: body['secret'],
+        });
+        return arms
+          ? { ...made, uses: [...made.uses, use('webhook.handshake', { webhook: body['name'] })] }
+          : made;
+      }
       case 'update': {
         const { webhook, ...rest } = body;
-        return change(webhookNamed(webhook), 'Change its settings', rest);
+        return change(webhookNamed(webhook), 'Change its settings', 'all', rest);
       }
       case 'rotate':
-        return change(webhookNamed(body['webhook']), 'Make a new secret', body['keepOldFor']);
+        return change(
+          webhookNamed(body['webhook']),
+          'Make a new secret',
+          ['webhook', 'keepOldFor'],
+          body['keepOldFor'],
+        );
       case 'end_previous_secret':
-        return change(webhookNamed(body['webhook']), 'Stop accepting its previous secret');
+        return change(webhookNamed(body['webhook']), 'Stop accepting its previous secret', [
+          'webhook',
+        ]);
       case 'delete':
-        return change(webhookNamed(body['webhook']), 'Delete it');
+        return change(webhookNamed(body['webhook']), 'Delete it', ['webhook']);
       case 'group_create':
-        return change(body['name'], 'Create a group', (body['webhooks'] ?? []).map(webhookNamed));
+        return change(
+          body['name'],
+          'Create a group',
+          ['name', 'webhooks'],
+          (body['webhooks'] ?? []).map(webhookNamed),
+        );
       case 'group_rename':
-        return change(groupNamed(body['group']), 'Rename a group', body['name']);
+        return change(groupNamed(body['group']), 'Rename a group', ['group', 'name'], body['name']);
       case 'group_delete':
-        return change(groupNamed(body['group']), 'Delete a group');
+        return change(groupNamed(body['group']), 'Delete a group', ['group']);
       case 'group_add':
       case 'group_remove':
         return change(
           groupNamed(body['group']),
           op === 'group_add' ? 'Add webhooks to a group' : 'Take webhooks out of a group',
+          ['group', 'webhooks'],
           body['webhooks'].map(webhookNamed),
         );
       case 'requests': {
         oneOf(body['webhook'], body['group'], '`webhook` and `group`');
         const webhook =
           body['webhook'] !== undefined ? webhookNamed(body['webhook']) : groupNamed(body['group']);
-        return [use('webhook.read', { webhook, what: 'The requests it received' })];
+        return need(
+          'webhook.read',
+          { webhook, what: 'The requests it received' },
+          { showsQuery: ['webhook', 'group'] },
+        );
       }
       case 'request':
-        return [
-          use('webhook.read', {
-            webhook: service.getRequest(body['id']).addressName,
-            what: `Request ${body['id']}`,
-          }),
-        ];
+        return need(
+          'webhook.read',
+          { webhook: service.getRequest(body['id']).addressName, what: `Request ${body['id']}` },
+          { showsQuery: ['id'] },
+        );
       case 'subscribe': {
         oneOf(body['webhook'], body['group'], '`webhook` and `group`');
         const target =
           body['webhook'] !== undefined ? webhookNamed(body['webhook']) : groupNamed(body['group']);
         const { filter, description } = body;
-        return [use('webhook.subscribe', { target, filter, description })];
+        return need(
+          'webhook.subscribe',
+          { target, filter: hide(filter), description },
+          { shows: ['webhook', 'group', 'filter', 'description'] },
+        );
       }
       // What was approved is one filter: a changed one lets other requests start this chat.
       case 'subscription_update': {
         const now = service.subscription(chatId, body['subscription']);
-        return [
-          use('webhook.subscribe', {
+        const filter: string | null = body['filter'] ?? now.filter;
+        return need(
+          'webhook.subscribe',
+          {
             target: named(now.target?.name, now.target?.id ?? now.id),
-            filter: body['filter'] ?? now.filter ?? undefined,
+            filter: filter === null ? undefined : hide(filter),
             description: body['description'] ?? now.description,
-          }),
-        ];
+          },
+          { shows: ['subscription', 'filter', 'description'] },
+        );
       }
     }
   }
@@ -354,8 +413,12 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         return refuseSensitive(permissions.refusal('never_for_agents'));
       }
       const body = parse(op, event.body);
-      const uses = usesOf(chatId, op, body);
-      const permission = uses && (await permissions.permit({ asker, uses, runs: { op, body } }));
+      const wants = needOf(chatId, op, body);
+      const reads = READS.has(op);
+      const sent = { reads, method: 'webhooks', path: op, [reads ? 'query' : 'body']: body };
+      const asking = wants && askingAll(wants, sent, hide);
+      const permission =
+        asking && (await permissions.permit({ asker, ...asking, runs: { op, body } }));
       if (permission?.ok === false) return refuseSensitive(permission.refusal);
       send({ ok: true, result: await run(chatId, op, body, restricted) });
     };

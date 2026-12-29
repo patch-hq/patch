@@ -89,7 +89,7 @@ patch-server-<release>/
 ```
 
 The server and the SPA it serves are one release, so they cannot drift apart.
-It is pure JavaScript and runs on any OS/arch with Node 22.13 or newer.
+It is pure JavaScript and runs on any OS/arch with Node 22.14 or newer.
 
 `<release>/install [--home DIR]` lays out the install home (default
 `~/.patch-server`):
@@ -151,11 +151,12 @@ curl -fsSL https://<server>/api/server-release/install.sh | sudo sh [-s -- --dom
 ```
 
 It makes a `patch` user, installs the release into `/var/lib/patch-server` as a
-system service, provisions Node 22 into that home when the box has no Node 22.13+,
+system service, provisions Node 22 into that home when the box has no Node 22.14+,
 and runs Caddy (`patch-caddy.service`, its own binary, nothing shared with a
 Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 `--domain`, or with none for `<ip>.sslip.io`, a name that resolves to the box's
-own address so there is nothing to register. Ports 80 and 443 must be free and
+own address so there is nothing to register. The installer says that name depends on
+sslip.io, whose operator decides where it leads. Ports 80 and 443 must be free and
 reachable. It then waits for the certificate, makes the account and prints the
 first pairing code, and leaves `patch-server` on the path for the next
 (`patch-server pair`). Running it again upgrades. On such a system install root owns the home, `versions/`, `current`, `node/` and `server.env` (readable by the `patch` group), and the `patch` user owns only `data/`, `downloads/`, `logs/`, `keys/` and its cache and configuration folders, so nothing root runs on an upgrade is a file the service could have written. Root takes the home before it looks at anything in it, takes the older releases too, replaces `server.env` with its own copy, and stops unless its `PORT`, `HOST` and `PATCH_SOCKET` are exactly a port, an address and a socket in a `/run/patch…` folder. The unit opens `logs/server.log` after it has become the `patch` user. A Node the service user could have written is replaced without being run. An existing install is converted by its next upgrade as root, and a server already running carries on if that upgrade fails.
@@ -226,7 +227,7 @@ Older hosts report no `serverMove` and are refused as targets; they are not told
 ## Relay
 
 `patch-relay` is the relay of `10-auth.md` § Relay: one small Node process with
-no state and nothing to configure but `PORT` (default 8787). It is run behind a
+no state, set up by `PORT` (default 8787) and `PATCH_TRUSTED_PROXY`, the header its proxy writes the caller's address in. It is run behind a
 TLS reverse proxy that passes WebSocket upgrades (`reverse_proxy 127.0.0.1:8787`
 in Caddy), and the address people use is its `wss://` address. A server uses a
 relay when `PATCH_RELAY_URL` names one; a server the desktop app installs on a
@@ -272,13 +273,14 @@ the host's own environment by running the installer with it set
 (`PATCH_ALLOW_PLAIN_HTTP_SERVER=1 ./install`), which writes it into the service
 unit. Nothing the server sends can set it.
 
-The command that adds a machine is `curl -fsSL <install.sh> | PATCH_JOIN_CODE='<code>' sh`
-(`10-auth.md` § Host registration). The server is its only source. With a
-public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and
+The command that adds a machine fetches an install script and runs it with the code in
+`PATCH_JOIN_CODE` (`10-auth.md` § Host registration). The server is its only source. With a
+public address it is `curl -fsSL <install.sh> | PATCH_JOIN_CODE='<code>' sh`, where `<install.sh>` is the server's own `/api/daemon/install.sh` and
 the build comes from the server. Without one (a server run by the desktop app is
 on loopback with a relay channel), the machine cannot reach the server to ask,
 so the command fetches the release's own `install-host.sh` from the project's
-releases (published in every release beside the server installer), the code
+releases (published in every release beside the server installer) and runs it only
+if it has the sha256 the server's signed `release.json` gives it, the code
 carries the relay and the release, and the script downloads that release's host
 build and verifies it against its manifest before the installer registers the
 machine through the relay and leaves the host dialling its server through it
@@ -344,8 +346,12 @@ TZ=Europe/London
 CLAUDE_CODE_OAUTH_TOKEN=...
 ```
 
-`CLAUDE_CODE_OAUTH_TOKEN` is read by the host, so it is set in the
-environment of each host's service rather than in the server's env. Provider
+`CLAUDE_CODE_OAUTH_TOKEN` is the host's, not the server's: it is set when running
+the host installer, which puts it in the host's own store if that has never been
+written. It is never in the service definition, the host's environment or its
+stored settings, and an update clears it from all three on a host installed
+before. A container has no installer, so there the host takes it from its
+environment at first start. Provider
 keys are never set in an environment: Settings → Connected services stores them
 on the server and sends them to every host. The rest are the server's.
 
@@ -432,8 +438,13 @@ between versions. A release therefore costs each host one drop, not two:
   target version (`server restarting into <version>`). A host with exactly that
   version staged installs it at once, from the staged copy, without contacting
   the server (which is down). The server and the host come back together. The
-  notice can only select a build this host has already staged and verified.
+  notice can only select a build this host has already staged. What is staged is
+  the tarball and the signed `release.json`, checked again as it is installed; one
+  that no longer verifies is dropped, and the host downloads the build on its next try.
 - A host without it staged (offline, failed download) updates on reconnect: when the server's verdict is `too_old` (`03-wire-protocol.md` § Version verdict) and the host build the channel publishes is the server's own version, the server sends `host.update`. A host inside the supported range updates itself when idle, but never past the server: an unattended update installs only a build no newer than the version in the server's greeting (and waits while that is unknown), so a newer published build is taken through the staged path when the server restarts into it, or by the next check once the server runs it. A manual Update goes straight through. A host ahead of the server, or too old with no matching build published, is not sent anything and the server logs it at info. With auto-update on no surface shows a version gap; see `03-wire-protocol.md` § Version verdict.
+- An update a chat was allowed is still allowed after the host restarts, with
+  automatic updates off too. The request is on the update record, a plain file, with a
+  proof made with a secret of the host's; without the proof it installs nothing.
 - The swap does not wait for running turns: every turn and other piece of
   host work survives a host restart (`02-host.md` § Host restarts).
 - A release never cuts a voice call. The server does not install its own update
@@ -504,11 +515,13 @@ The public key is `release/patch-release.pub`. It is built into every updater
 (`RELEASE_PUBLIC_KEY`, `packages/auth/src/release.ts`) and written into the
 install scripts. Nothing an installed copy downloads can supply or replace it.
 
-A first install has no key yet: it takes the key with the script, `install.sh`,
-from the GitHub release or the server it then downloads from. Its check catches a
-swapped or damaged file, but not someone who can change the script too. So a
-first install trusts GitHub and whoever can edit the project's releases, or the
-server it was fetched from; every update after it trusts only the key. The
+A first install has no key yet: it takes the key with the script. A new host
+trusts the server that gave out its command: the script comes from that server, or
+from GitHub and runs only if its sha256 is the one that server's signed release
+names. A new server takes `install.sh` from the GitHub release it then downloads
+from. That check catches a swapped or damaged file, but not someone who can change
+the script too, so it trusts GitHub and whoever can edit the project's releases.
+Every update after a first install trusts only the key. The
 fixed-name downloads on the website are not in the manifest: the Mac app is
 covered by its Developer ID signature, and a first APK or Linux AppImage by
 GitHub alone.
@@ -525,12 +538,19 @@ makes the same check (`verifyRelease`; the install scripts with
 - the signed version is newer than the one running, which is what stops an
   older, validly signed release being served again (the server's install script
   also takes the same version, as a repair, and takes GitHub's latest release only
-  if it is signed as stable);
+  if it is signed as stable). A first install has no running version: a host joining
+  through a relay takes only the version its join code names, and the server's script
+  takes GitHub's latest release only from `OLDEST_RELEASE` on;
 - each file it installs hashes to what the signed manifest says.
 
 The Android TV app does not make it: its install session is pinned to its own
 package, and Android refuses an APK with another signature or a lower version
 code.
+
+Only a server knows a channel. A host, the desktop app and the phone take any newer
+signed build their server offers, because they must run the build their server does
+and an operator may move it between channels. A host's unattended update never goes
+past its server's own version.
 
 A failure at any of these refuses the update and says why where that updater
 reports its status. There is no other check to fall back to.
@@ -543,17 +563,15 @@ Downloads of other people's software that happen after installing are fixed the
 same way, in `packages/auth/src/pins.json`: one versioned URL, size and sha256
 each, shipped inside the signed build that downloads them and checked by the
 same verify step. That covers uv, the speech models on a host and in the desktop
-app, spaCy's English model and Codex. The list is never read from the place a
+app, spaCy's English model, Codex and Claude Code. The list is never read from the place a
 download comes from, and a new version of any of them is a change to the list.
 Python packages come from each sidecar's `uv.lock`, with the tools that compile
 a source-only one from its `build-requirements.txt`, both by hash. The vendored
 Node, Silero and Smart Turn files are pinned in `scripts/fetch-vendor.mjs`.
 
-Claude Code is the exception. Where a computer has none, the host runs
-Anthropic's installer (`https://claude.ai/install.sh`), and Claude Code then
-updates itself. The script is unversioned and changes whenever Anthropic changes
-it, and the binary it fetches is checked against a manifest from the same
-origin, so neither is pinned by this project.
+Claude Code is pinned for its first install only. Where a computer has none, the
+host installs the build in the list, and from then on Claude Code's own updater
+(`claude update`) keeps it current, as it does in the user's terminal.
 
 A build is signed in one place, the `sign` job of `release.yml`, the only job
 given the artifact, phone-update and Android keys. It
@@ -618,17 +636,19 @@ The Mac app follows its release. `release.yml` publishes without waiting for the
 app: the release carries the last one published, and starts `mac-app.yml` to build
 the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
-`publish` job takes the newest dev release, checks its signature and every file,
+`publish` job takes a copy of the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and
-puts the changed files in that release (`scripts/swap-mac-app.sh`). The version, the
-commit and every other file stay as they were. The two large files go up first, under
-names servers do not take, and the release is a draft for the few seconds in which they
-are renamed and the small ones replaced, so it is never seen half-changed; in those
-seconds the newest release is the one before, which a server that is ahead of it
-refuses. The two publishing jobs share a lock, and an
-app older than the one the release has is refused. An app that
-fails leaves the release as it was, with the last app in it. A server that already
-serves the release fetches only the files that changed.
+publishes the whole as a release of its own, tagged `dev-<the app's version>-mac`. The
+version, the commit and every other file stay as they were. The two publishing jobs share
+a lock, and an app older than the one the release has is refused. An app that fails
+publishes nothing, and the newest release keeps the last app. A server that already
+serves that version fetches only the files that changed.
+
+A published release is never changed. Each is filled as a draft and published once,
+complete, by `scripts/publish-release.sh` (`promote.yml` publishes a stable one the same
+way, through `gh release create`). So of the dev releases of one version, the last
+published holds the newest of everything (`scripts/newest-release.sh`): it is what the
+next release carries its apps from and what the next Mac app is put into.
 
 ## Desktop web bundle
 
@@ -646,7 +666,7 @@ unreachable the app still opens.
 - Loaded from the app. The window loads `patch://app/app/`, a scheme the app
   itself serves from disk. Nothing listens on a port, so the page's origin is one
   fixed string that no build, port or network can change, and the browser storage
-  held for an origin (the sign-in, the device key) stays with the app for good.
+  held for an origin (layout, drafts) stays with the app for good.
   `/app/*` is read from the running bundle (content-hashed `assets/*` from any
   version held, so a window on an older version never meets a chunk that has
   gone; an asset none holds is a plain 404). The page talks to the connected
@@ -659,17 +679,24 @@ unreachable the app still opens.
   fails the request as a network error, which the page reports as the server
   being unreachable, over the data it already holds. A web build missing from disk
   is a fault, said as one (the load diagnostic: "Patch's own screens are missing
-  from this app").
-- One-time move to the fixed origin. Before `patch://app` the window's origin was
-  a loopback port, or the server's own address, and storage belongs to an origin.
-  On the first launch on `patch://app` (the app origin holding no device key yet)
-  the shell reads the sign-in (credential, device key, device id) from whichever
-  of those origins holds the newest credential, writes it into the app origin, and
-  deletes the old port record. It reads them through a hidden window that loads a
-  blank page as that origin, so no port need be free and the server need not be
-  reachable. The chat-list device copy and the feed position are not carried: the
-  list starts empty and fills from the server. With nothing to carry the sign-in
-  screen shows as usual.
+  from this app or were changed").
+- Checked every time it is read. Both copies are folders any program of the same
+  person can write to, so each file is held to its listed sha256 as it is served,
+  and a file that is not listed is not served. A downloaded version keeps the signed
+  `release.json`, its signature and `web-bundle.json` beside its files, and its listing
+  counts only when they verify against the project's key and name that version. The
+  carried build's listing is written when the app is packaged, inside the app's
+  archive (§ Desktop app hardening). A changed file is never shown: a downloaded
+  version holding one is deleted, the window loads the carried build, and the next
+  check downloads the version again. A version downloaded before the signed listing was
+  kept is treated as not there, the same way.
+- Older origins. Before `patch://app` the window's origin was a loopback port, or
+  the server's own address, and storage belongs to an origin. An app opened for
+  the first time since then takes its device key from whichever of those origins
+  holds the newest credential (`10-auth.md` § On the desktop). It reads them
+  through a hidden window that loads a blank page as that origin, so no port need
+  be free and the server need not be reachable. The chat-list device copy and the
+  feed position are not carried: the list starts empty and fills from the server.
 - Published by the release. `web-bundle.json` is a release file naming every
   web file by size and sha256 with the version they belong to; the server serves
   it at `/api/desktop/web-bundle.json` beside the signed `release.json`, and the
@@ -681,8 +708,8 @@ unreachable the app still opens.
   app carries.
 - Downloaded whole. The shell checks at launch, hourly and when a page sees the
   server on another bundle. A newer version is fetched into a scratch folder, each
-  file checked against the size and checksum the signed release gives it, the bundle's own manifest written
-  last, and the folder renamed into place. A download that fails any check, or
+  file checked against the size and checksum the signed release gives it, and the folder
+  renamed into place. A download that fails any check, or
   stops half way, leaves nothing behind and is reported as a failed check, never
   as up to date. A version is applied only when every file it names is present.
 - Applied on restart, or when idle. Nothing runs from a download until it is
@@ -909,6 +936,7 @@ A person gives the app their microphone, camera and Accessibility permissions, s
 
 - The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
 - Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
+- Chromium's debugging port has no fuse. The packaged app looks for it as it starts, before Chromium opens it, says it does not run with it and exits. The same goes for the switches that start the app's processes under another program (`packages/desktop/src/refused-switches.ts`). An app run from source takes all of them. So does a copy with the inspector fuse on, which is what the packaged-app tests drive; the build refuses to ship one.
 - Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
 - The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 

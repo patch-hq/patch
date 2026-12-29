@@ -7,11 +7,13 @@ import { Dimensions } from 'react-native';
 import { captureScreen } from 'react-native-view-shot';
 import { api } from '../api/rest';
 
-export async function captureScreenForAgents(route: string): Promise<void> {
+export async function captureScreenForAgents(route: string, chatId: string | null): Promise<void> {
+  if (chatId === null) throw new Error('Open the chat it is for first.');
   const png = await captureScreen({ format: 'png', result: 'base64' });
   const { width, height } = Dimensions.get('window');
   await api.captureScreen({
     surface: 'phone',
+    chatId,
     route,
     viewport: { width: Math.round(width), height: Math.round(height) },
     png,

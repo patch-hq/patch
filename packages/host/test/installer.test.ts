@@ -8,7 +8,12 @@
 
 import { readdirSync } from 'node:fs';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { generateUserKeypair, verifyHostRegistration } from '@patch/auth';
+import {
+  generateUserKeypair,
+  loadClaudeOAuth,
+  verifyHostRegistration,
+  writePatchStore,
+} from '@patch/auth';
 import {
   lstatSync,
   readlinkSync,
@@ -39,7 +44,7 @@ import {
   launchdPlistPath,
   SERVICE_LABEL,
   servicePath,
-  systemdSecretsFile,
+  systemdOps,
   systemdUnit,
   ServiceRegistrationError,
   type ServiceDefinition,
@@ -252,21 +257,14 @@ describe('the service unit', () => {
     expect(unit).toContain('Environment="C=say \\"hi\\""');
   });
 
-  it('systemd: credentials go in a 0600 EnvironmentFile, never inline in the unit', () => {
-    const unit = systemdUnit({
-      ...def,
-      secretEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-abc' },
-    });
-    expect(unit).toContain('EnvironmentFile=/home/u/.patch/daemon-secrets.env');
-    expect(unit).not.toContain('sk-abc');
-    expect(systemdSecretsFile({ A: 'a"b\\c' })).toBe('A="a\\"b\\\\c"\n');
-    expect(systemdUnit(def)).not.toContain('EnvironmentFile');
-  });
-
-  it('launchd: credentials still reach the plist (no EnvironmentFile there)', () => {
-    expect(launchdPlist({ ...def, secretEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-abc' } })).toContain(
-      'sk-abc',
-    );
+  it('systemd: registering removes the login file an older unit loaded', async () => {
+    const home = mkTmp('patch-home-');
+    const old = join(home, '.patch', 'daemon-secrets.env');
+    mkdirSync(join(home, '.patch'));
+    writeFileSync(old, 'CLAUDE_CODE_OAUTH_TOKEN="dummy"\n');
+    // No service manager answers in a test run, so the registration itself fails.
+    await expect(systemdOps.register({ ...def, home })).rejects.toThrow(ServiceRegistrationError);
+    expect(existsSync(old)).toBe(false);
   });
 
   it('launchd: start-at-boot, always-restart, and NO working directory', () => {
@@ -840,7 +838,7 @@ describe('what the install puts on the host', () => {
     let captured: Record<string, string> = {};
     const ops: ServiceOps = {
       async register(def) {
-        captured = { ...def.env, ...def.secretEnv };
+        captured = def.env;
         return { unitPath: '/u', notes: [] };
       },
       async start() {},
@@ -854,11 +852,11 @@ describe('what the install puts on the host', () => {
     const first = makeCtx({
       home,
       serviceOps: ops,
-      env: { CLAUDE_CODE_OAUTH_TOKEN: 'gk', WHISPER_BACKEND: 'groq' },
+      env: { TZ: 'Europe/London', WHISPER_BACKEND: 'groq' },
       argv: ['--non-interactive', '--server', 'https://s'],
     });
     await runInstaller(first);
-    expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
+    expect(captured['TZ']).toBe('Europe/London');
     expect(captured['VAD_BACKEND']).toBe('silero');
     // The model comes from the voice component, never from the install dir.
     expect(captured).not.toHaveProperty('VAD_MODEL_PATH');
@@ -870,8 +868,55 @@ describe('what the install puts on the host', () => {
     captured = {};
     const second = makeCtx({ home, serviceOps: ops, argv: ['--non-interactive'] });
     await runInstaller(second);
-    expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
+    expect(captured['TZ']).toBe('Europe/London');
     expect(captured['PATCH_SERVER_URL']).toBe('https://s');
+  });
+
+  describe('a Claude login', () => {
+    let home: string;
+    let store: { storePath: string; env: NodeJS.ProcessEnv };
+    let registeredWith: string;
+    beforeEach(() => {
+      home = mkTmp('patch-home-');
+      registered(home);
+      store = { storePath: join(home, '.patch', 'claude-oauth.json'), env: {} };
+    });
+    const install = async (env: NodeJS.ProcessEnv): Promise<void> => {
+      const serviceOps: ServiceOps = {
+        ...recordingOps(),
+        async register(def) {
+          registeredWith = JSON.stringify(def) + launchdPlist(def) + systemdUnit(def);
+          return { unitPath: '/u', notes: [] };
+        },
+      };
+      const argv = ['--non-interactive', '--server', 'https://s'];
+      expect((await runInstaller(makeCtx({ home, serviceOps, env, argv }))).code).toBe(0);
+    };
+    const storedSettings = (): string => readFileSync(join(home, '.patch', 'machine.json'), 'utf8');
+
+    it('given at install goes to the host’s own store and nowhere else', async () => {
+      await install({ CLAUDE_CODE_OAUTH_TOKEN: 'dummy-login' });
+      expect(loadClaudeOAuth(store).accessToken).toBe('dummy-login');
+      expect(registeredWith + storedSettings()).not.toContain('dummy-login');
+    });
+
+    it('kept in the service by an earlier release is moved out on update, still signed in', async () => {
+      const env = { CLAUDE_CODE_OAUTH_TOKEN: 'dummy-login' };
+      writeFileSync(
+        join(home, '.patch', 'machine.json'),
+        JSON.stringify({ serverUrl: 'https://s', hostName: 'h', env }),
+      );
+      // The host that runs its own update still has the login in its environment.
+      await install(env);
+      expect(loadClaudeOAuth(store).accessToken).toBe('dummy-login');
+      expect(registeredWith + storedSettings()).not.toContain('dummy-login');
+    });
+
+    it('someone has since signed out of stays signed out', async () => {
+      writePatchStore({ accounts: [], activeAccountId: null }, store);
+      await install({ CLAUDE_CODE_OAUTH_TOKEN: 'dummy-login' });
+      expect(() => loadClaudeOAuth(store)).toThrow();
+    });
   });
 });
 

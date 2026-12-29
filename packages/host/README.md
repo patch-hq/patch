@@ -34,7 +34,7 @@ Targets are **macOS arm64, Linux x64, Linux arm64**. macOS x64 is not a target:
 needs, which are deliberately not in the repo:
 
 ```
-node/node-v<version>-<os>-<arch>/bin/node    pinned Node (major line from .nvmrc)
+node/node-v<version>-<os>-<arch>/bin/node    pinned Node (scripts/lib/shipped-node.mjs)
 onnxruntime-node/package.json, dist/         the package's own JS
 onnxruntime-node/<os>-<arch>/                the prebuilt addon + its shared library
 models/silero_vad.onnx                       the VAD weights (~2 MB)
@@ -273,7 +273,7 @@ the action layer).
 | `PATCH_DAEMON_WS_HOST`      | no (`0.0.0.0`)            | TCP server-daemon WS host.                                                                                                   |
 | `SDK_BACKEND`               | **yes** (no default)      | `mock` (unit tests / normal build rounds) or `real` (dev + integration round). No silent default — boot fails loud if unset. |
 | `CLAUDE_CREDENTIALS_PATH`   | no                        | Override path to the Claude OAuth credentials file (`~/.claude/.credentials.json`; test/headless hook).                      |
-| `CLAUDE_CODE_OAUTH_TOKEN`   | no                        | Explicit OAuth token (headless/CI); takes precedence over the file/Keychain.                                                 |
+| `CLAUDE_CODE_OAUTH_TOKEN`   | no                        | Container/CI login, read once to fill the store. The installer never sets it.                                                |
 | `LOG_LEVEL`                 | no (`info`)               | pino log level.                                                                                                              |
 
 ## Claude OAuth
@@ -325,9 +325,9 @@ without contacting the host — used by the docker compose smoke check.
 | `patch_job_enable`  | `POST /internal/jobs/:id/enable`           | Re-enable a paused job.                                     |
 | `patch_job_disable` | `POST /internal/jobs/:id/disable`          | Pause a job without deleting it.                            |
 
-**Rate limits.** `patch_send_to` / `patch_spawn` / `patch_stop` /
-`patch_notify` / `patch_call` are sliding-window rate-limited at 60 calls
-/ 60s per calling chat (read from its token). Read-only tools (`patch_peek`, `patch_history`,
+**Rate limits.** The tools in `LIMITED` (`control/toolRoutes.ts`) are
+sliding-window rate-limited at 60 calls / 60s per calling chat (read from
+its token), whichever of a tool's requests the chat makes. Read-only tools (`patch_peek`, `patch_history`,
 `patch_list_chats`, `patch_job_list`) are not rate-limited.
 
 `patch_call` additionally has a per-chat concurrency note (group 12 m4): a

@@ -136,7 +136,7 @@ function controllingTerminal(): ReadStream | undefined {
 }
 
 /**
- * A host that starts an update unpacks the build under its own `update-work/` (or `staged/`)
+ * A host that starts an update unpacks the build under its own `update-work/` (an older one, `staged/`)
  * and restarts onto it, which ends the host before it could clean up. So the installer
  * removes the folder it was started from, once it is done with it.
  */

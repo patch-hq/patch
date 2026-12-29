@@ -649,7 +649,7 @@ The tab:
 The shell runs the SPA inside a browser it owns, and hands that browser one
 allowlist: the app's own origin may use the microphone and may WRITE to the
 clipboard. No other permission is granted, and no other origin is granted
-anything. The microphone carries voice notes and voice calls
+anything in the app's own session. The microphone carries voice notes and voice calls
 (`07-voice-app.md`); the clipboard write carries the code block copy control
 (§ Main chat panel) and Copy report on the Connection page
 (`12-error-and-offline.md` § Connection page). Reading the
@@ -662,6 +662,12 @@ other permission refused. That refusal reads as a broken feature rather than a
 denied permission — the copy button just says the copy failed — and a plain
 browser grants both of these itself, so the gap appears in the packaged shell
 alone.
+
+Every session the shell makes has a rule from the moment it exists: a page may
+write the clipboard and go full screen, which a browser allows without asking,
+and nothing else. A web tab is held to that. A permission an agent is granted
+(`02-host.md` § In the Patch app) is for the agent's own tabs, not for a web tab
+on the same site.
 
 ## Message links
 
@@ -783,8 +789,8 @@ An open, visible page that may save is told over its event stream (Live data) wh
 another device has changed the state, and reloads, unless the user is typing in it; a value the page
 changes by itself before it is touched does not count, or two open copies would
 reload each other for ever. `patch_artifact_list` gives the agent each page's
-state as `saved` (16,000 characters at most), which is how it reads what the
-user has ticked.
+state as `saved` (16,000 characters at most), marked as written by the page's own
+script, which is how it reads what has been ticked.
 
 Sharing. An artifact needs sign-in by default. A surface shows a picture, video,
 file or frame by a read link it asks for (`POST /api/media/links`,
@@ -794,8 +800,11 @@ the app gets the bare address: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: a `?link=` (`01-server.md` § Links) with save scope that lasts seven
-days: it reads the page and keeps the page's state, and cannot act for the user.
+returns: a `?link=` (`01-server.md` § Links) with save scope that lasts a day: it reads
+the page and keeps the page's state, and cannot act for the user. The page can read its
+own link, which is why it is short; a page open as it runs out asks for the next, from the
+surface that shows it (`patch:artifact-relink`) or, in a tab of its own, by loading the bare
+address again.
 The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
 and moves only to that artifact's own address, so a link cannot choose where the
 credential is sent. Without a credential, its Open Patch link goes to the artifact's tab in the
@@ -836,10 +845,9 @@ have yet to be taken. A page that does not listen for `data` reloads
 when it changes. While it is in view a page holds one event stream (`GET
 …/artifact/:artifactId/live`), and on coming back is given what it missed.
 
-Page actions. What the user does in a page reaches its chat in two ways.
-`patch.state(value)` (`ui/update-model-context` of the MCP Apps standard, posted to
-`…/artifact/:artifactId/ui` by the page's link) replaces what the agent will next be told
-of the page and wakes nobody. `patch.act(name, detail)` wakes the agent when the page
+Page actions. What the user does in a page reaches its chat when they send it.
+`patch.state(value)` keeps the page's state (an object, 10,000 characters at most) with its
+`localStorage` and sends nothing. `patch.act(name, detail)` wakes the agent when the page
 declares that name with `wake: true`, in a JSON script with the id `patch-actions`; one
 declared without it sends nothing, and an undeclared one throws. The page decides what
 wakes its agent, so ticking ten ingredients can wake nobody.
@@ -849,7 +857,8 @@ never sent by the page: no link can, whatever its scope. The page asks the surfa
 it (`patch:artifact-action`, by `postMessage`), which shows the text on a bar of its own
 outside the page, with Discard and Send. What is shown is what is sent, so a hidden character
 is shown, and sent, as a mark (`‹U+202E›`). Several asked for together are one list and one
-Send, 20,000 characters at most. Send does nothing for half a second after the list changes,
+Send, 20,000 characters at most. Send does nothing until the end of the list has been on screen, so a
+long one is scrolled through first, nor for half a second after it changes,
 so a page cannot put words, or Send itself, under a press already on its way. An MCP app's
 message (§ MCP Apps) goes through the same gate.
 
@@ -857,8 +866,9 @@ On Send the surface posts the list to `POST …/artifact/:artifactId/action` wit
 credential and tells the page the outcome. No agent may, whatever the account's setting for
 sensitive actions: only the app the user pressed Send in can say that they did. The same goes
 for a Pad's Send and a View's marks and Send. Each Send is one message at once, marked as coming
-from the page; the page's latest state goes with it, told apart as set by the page's script
-and not shown to the user. A page open in a browser tab of its own has no surface, so
+from the page. When the page's state has changed since its last action, the action's text ends
+with it (`Page state: {…}`), so the user reads it on the bar before it goes. Nothing a page's
+script made reaches the agent any other way: a message typed in the chat carries none of it. A page open in a browser tab of its own has no surface, so
 `patch.acts` is false there.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
@@ -871,10 +881,15 @@ bin and one button, Open in chat, which starts a chat in the folder the template
 from with the template passed in, whose agent asks what to do with it. Nothing about a
 template is edited by hand. Deleting one asks first and leaves the artifacts made from
 it. The agent has `patch_template_list`, `patch_template_use` (copies the page and data
-into the chat's folder, refusing to overwrite) and `patch_template_save`. Only the chat
-whose agent saved a template, or an app a person drives, can replace it. No chat can replace
-one a person saved, or one saved before the server recorded who did: an agent keeps its
-change as a new template. A turn outside content started saves none. The server
+into the chat's folder, refusing to overwrite) and `patch_template_save`. The chat
+whose agent saved a template replaces it unasked, and so does an app a person drives. Any
+other chat, one in its lineage included, asks (`10-auth.md` § Sensitive actions), and so
+does every chat for one a person saved, or one saved before the server recorded who did.
+The card names the template, the chat that saved it and when, and shows the whole new page
+and data. The approval is for that version of the template: it is no good once the template
+has been saved again or deleted. A template another chat changed stays with the chat that
+saved it. An agent deleting one always asks. A turn outside content started asks to replace
+any, its own chat's included, and saves no new one. A terminal replaces none. The server
 keeps a template as an artifact of no chat, under `_templates` in the artifacts folder,
 and draws each picture the first time it is asked for, again after a change, and at
 most every five minutes.
@@ -910,7 +925,7 @@ both in `03-wire-protocol.md`.
 
 ## MCP Apps
 
-A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (the same bar as a page's action, above the frame: only the person's Send puts it into the chat; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
+A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools the chat has not switched off), `ui/message` (the same bar as a page's action, above the frame: only the person's Send puts it into the chat; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link` (http(s) only), size changes and theme changes. A tool call and a link wait on the same bar with Allow, each shown in full (`Run refresh {"by":5}`, `Open https://…`), whatever the chat's permission mode: script in the frame may have come from the data it shows, so nothing it asks for happens until the person clicks outside it. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
 
 ## Inbox
 
@@ -958,17 +973,17 @@ Starting a Pad. Two ways, both ending with the Pad added as a tab of its chat's 
 - An agent creates one with `patch_pad_create` (`06-threads-manager-speakers.md`); a card appears in its chat.
 - New Pad. A name; Based on Blank or an app, then which of that app's real screens to start from; Desktop or Phone; the owning chat; Create. For Patch the screens are Patch's own pages (New chat, Jobs, Settings, Pads), each photographed live at the chosen device's size when Create is pressed. For any app, earlier captures are offered as pictures to pick. Blank starts with one empty screen.
 
-The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with the folder's current contents: Tom's pending changes stay, an open editor reloads, and screens the agent adds are announced. `patch_pad_reply` answers the oldest open batch and marks its changes done. `patch_pad_collect` is Send done by the agent: Tom's changes stay pending until a Send, and he should not have to open the Pad to press it when the agent can see changes are waiting, so the agent takes them itself and the same [Pad] message arrives in the chat. Either way the batch reaches the agent labelled as from the Pad, changes and notes made there, not as something typed in the chat (`04-chats-and-folders.md` § Messages not from the person). With nothing pending it sends nothing and says so. It does not wait for an earlier batch to be answered, any more than Send does: the new batch queues behind it and each gets its own reply. The pictures' addresses come from the server's public URL, since there is no browser request to take one from; a server with none configured refuses the collect rather than send pictures without an address. Only the owning chat may update, reply or collect.
+The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with the folder's current contents: Tom's pending changes stay, an open editor reloads, and screens the agent adds are announced. `patch_pad_reply` answers the oldest open batch and marks its changes done. `patch_pad_collect` takes the pending changes without a Send: he should not have to open the Pad to press it when the agent can see changes are waiting. The [Pad] message that arrives then says the agent collected them and he has not confirmed them, because the design's own script can record a change too; only his Send, made from the list of changes, says he sent them. A message he types in the chat brings no pending changes with it. Either way the batch reaches the agent labelled as from the Pad, changes and notes made there, not as something typed in the chat (`04-chats-and-folders.md` § Messages not from the person). With nothing pending it sends nothing and says so. It does not wait for an earlier batch to be answered, any more than Send does: the new batch queues behind it and each gets its own reply. The pictures' addresses come from the server's public URL, since there is no browser request to take one from; a server with none configured refuses the collect rather than send pictures without an address. Only the owning chat may update, reply or collect.
 
 Pad cards. Creating, updating or replying stamps a card into the owning chat (a `chat.artifact` whose id is `pad-<padId>`): a picture of the first screen, its name and screen count, its badge, and Open. Updating the same Pad refreshes the one card.
 
-Access. The editor and the Pad's files load in a frame that cannot attach a bearer header, so they are reached by a link (`01-server.md` § Links); the Pads page, creation, rename, deletion and Send need a surface bearer. A signed-in surface is handed the editor's address each time it asks for the Pad: a link that may write, lasting between twelve and twenty-four hours. A surface keeps the address it opened the Pad with, so an open editor is not reloaded when the server starts handing out the next one; when the editor's link has run out or been turned off its calls are refused, it tells the surface (`pad:relink`), and the surface loads the address the Pad has now, with whatever was queued kept for that page. With it the editor reads the Pad's state and records, edits and removes changes. The Pad that the agent's tools return (`patch_pad_create`, `update`, `reply`, `list`, `collect`) carries an address whose link may only read: it opens the shared view and the design's files, so neither the agent nor its host holds a way to post a change that would reach the chat as Tom's turn. The editor frames the design from a second address whose link may only read, so the design never holds, and cannot learn from its own address or its referrer, a link that writes. Send is not a link's to do: it becomes a turn in the chat, so the editor asks the surface that frames it (`pad:send`, answered `pad:sent`), and the surface calls `POST /api/pads/:id/send` with its own credential. The surface acts only on a message from its editor frame's own window; the phone, whose WebView gives every frame the same channel to the app, takes only messages carrying a key that the script it put in the editor's page holds. A surface says it can send (`pad:host`) when the editor first reports its state; until one has, Send is off and says that sending needs the Patch app, up to date. A Send made offline, or before a surface has said it can send, is kept and asked of the surface when it can. The pictures a sent batch names in its chat message have their own read link, lasting seven days. The thumbnails Patch's own lists show have a link that reads thumbnails and nothing else. A link that is not one, has expired or was turned off is a 401 that says which, as a short page to a browser; a link that reads, used to write, is a 403. A design is agent-written and never runs in Patch's origin: every file of a Pad is served sandboxed, so the design runs in an opaque origin with no reach into the app's storage, its credential or its API. The server puts a frame half at the top of every design page; it is the only code that touches the design's document. The editor is Patch's own page: it owns the pointer, the keyboard, the note boxes and Send, forwards input to the frame half, and the frame half picks, edits, draws the marks (selection, handles, pins, strokes) and reports each change. They talk by messages alone. The editor takes a message only from its own frame, only of a listed type and shape, with every text and list capped; a frame message can record, move or remove a pending change and steer what is selected or shown, and nothing it says can Send, share or delete. A link or form in a design opens outside the Pad; a design that sends its own frame elsewhere is refused by the browser (the editor's page allows the frame only this server's pages), the editor says so and puts the screen back. Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself and can reach that Pad's files and nothing else.
+Access. The editor and the Pad's files load in a frame that cannot attach a bearer header, so they are reached by a link (`01-server.md` § Links); the Pads page, creation, rename, deletion and Send need a surface bearer. A signed-in surface is handed the editor's address each time it asks for the Pad: a link that may write, lasting between twelve and twenty-four hours. A surface keeps the address it opened the Pad with, so an open editor is not reloaded when the server starts handing out the next one; when the editor's link has run out or been turned off its calls are refused, it tells the surface (`pad:relink`), and the surface loads the address the Pad has now, with whatever was queued kept for that page. With it the editor reads the Pad's state and records, edits and removes changes. The Pad that the agent's tools return (`patch_pad_create`, `update`, `reply`, `list`, `collect`) carries an address whose link may only read: it opens the shared view and the design's files, so neither the agent nor its host holds a way to post a change that would reach the chat as Tom's turn. The editor frames the design from a second address whose link may only read, so the design never holds, and cannot learn from its own address or its referrer, a link that writes. Send is not a link's to do: it becomes a turn in the chat, so the editor asks the surface that frames it (`pad:send`, answered `pad:sent`), and the surface calls `POST /api/pads/:id/send` with its own credential. The surface acts only on a message from its editor frame's own window; the phone, whose WebView gives every frame the same channel to the app, takes only messages carrying a key that the script it put in the editor's page holds, and loads no page but the server's Pad pages there. A surface says it can send (`pad:host`) when the editor first reports its state; until one has, Send is off and says that sending needs the Patch app, up to date. A Send made offline, or before a surface has said it can send, is kept and asked of the surface when it can. The pictures a sent batch names in its chat message have their own read link, lasting seven days. The thumbnails Patch's own lists show have a link that reads thumbnails and nothing else. A link that is not one, has expired or was turned off is a 401 that says which, as a short page to a browser; a link that reads, used to write, is a 403. A design is agent-written and never runs in Patch's origin: every file of a Pad is served sandboxed, so the design runs in an opaque origin with no reach into the app's storage, its credential or its API. The server puts a frame half at the top of every design page; it is the only code that touches the design's document. The editor is Patch's own page: it owns the pointer, the keyboard, the note boxes and Send, forwards input to the frame half, and the frame half picks, edits, draws the marks (selection, handles, pins, strokes) and reports each change. They talk by messages alone. The editor takes a message only from its own frame, only of a listed type and shape, with every text and list capped; a frame message can record, move or remove a pending change and steer what is selected or shown, and nothing it says can Send, share or delete. A link or form in a design opens outside the Pad; a design that sends its own frame elsewhere is refused by the browser (the editor's page allows the frame only this server's pages), the editor says so and puts the screen back. Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself and can reach that Pad's files and nothing else.
 
 Offline. The editor opens and keeps the edits it holds; a Pad's design does not render offline, deliberately, because a sandboxed frame is outside the service worker, so the stage says "Opens when you're back online" and the design loads when the connection returns.
 
 Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A share is the Pad's address with a link that may only read, lasting thirty days, shown with Copy and New link. It opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design is served as it is to its owner: sandboxed into an opaque origin, with the same frame half, which here only reports links, pinches and whether the page scrolls. Sharing again while a share is live keeps its link; once it has expired the Pad reads as not shared, and sharing makes a new one. New link and Only me move the Pad's revocation counter, shared or not, which ends every link to the Pad made before, the editor's included (the surface loads the new one). Setting it needs a surface bearer. A share that had an `/api/shared/<token>/` or `/api/shared/<id>/` address keeps it as a redirect to its link, for thirty days from the server update that gave shares an expiry.
 
-Screen capture. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
+Screen capture. "Capture this screen" (⌘⇧K; a shake on the phone) files the screen for the chat that is open, or was last. `patch_capture_screen` gives a chat the newest one filed for it or for a chat in its lineage (`10-auth.md` § Callers), and no other. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
 
 ## Views
 

@@ -1,8 +1,10 @@
+import { armsHandshake } from '@patch/wire/jobs';
 import {
   field,
   named,
   need,
   textField,
+  use,
   without,
   wordsOf,
   type AgentRequest,
@@ -42,16 +44,20 @@ export const readRequest: Subject = ({ params }, look) => {
 
 const SECRETS = ['secret'];
 
-export const createWebhook: Subject = ({ body }) =>
-  need(
-    'webhook.change',
-    {
-      webhook: textField(body, 'name'),
-      change: 'Create a webhook',
-      value: wordsOf(without(body, SECRETS)),
-    },
-    { shows: 'all' },
-  );
+export const createWebhook: Subject = ({ body }) => {
+  const webhook = textField(body, 'name');
+  const value = wordsOf(without(body, SECRETS));
+  return {
+    uses: [
+      use('webhook.change', { webhook, change: 'Create a webhook', value }),
+      ...(armsHandshake((body ?? {}) as object) ? [use('webhook.handshake', { webhook })] : []),
+    ],
+    shows: 'all',
+  };
+};
+
+export const armWebhook: Subject = (req, look) =>
+  need('webhook.handshake', { webhook: ofRoute('webhook', req, look) });
 
 export const createGroup: Subject = ({ body }) =>
   need(

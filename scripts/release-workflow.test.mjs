@@ -8,6 +8,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -142,14 +143,16 @@ test('the Mac app is published by one job that installs nothing, with the releas
 });
 
 test('the Mac app is published only once checked, and only after its own commit was released', () => {
-  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'released']);
-  assert.deepEqual(needsOf(macJobs.released), ['verify']);
+  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'verify', 'released']);
+  assert.deepEqual(needsOf(macJobs.released), ['sign']);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
-  // The release is checked as it is to be before any of it goes up (swap-mac-app.test.mjs).
+  // The release is checked as it is to be before any of it goes up, onto the app's own tag.
   const steps = [
     '--mac-app app',
-    'check-release.sh assets "${TAG#dev-}"',
-    'swap-mac-app.sh "$TAG"',
+    'check-release.sh assets "$VERSION"',
+    '[ "$tagged" != "$SHA" ]',
+    'publish-release.sh stage "$app" assets',
+    'publish-release.sh publish "$app" assets',
   ];
   const at = steps.map((x) => macJobs.publish.indexOf(x));
   assert.ok(at[0] > 0);
@@ -157,6 +160,15 @@ test('the Mac app is published only once checked, and only after its own commit 
     at,
     at.toSorted((a, b) => a - b),
   );
+});
+
+test('no workflow changes a release itself: publish-release.sh fills drafts, and nothing else does', () => {
+  for (const name of ['release.yml', 'mac-app.yml', 'promote.yml'])
+    assert.doesNotMatch(
+      read(`.github/workflows/${name}`),
+      /release (?:upload|edit|delete)|gh api .*-X|--method/,
+      name,
+    );
 });
 
 test('the job that checks the Mac app adds its block map to what is published, and nothing else', () => {
@@ -214,12 +226,20 @@ test('the app is built around the unsigned host, and signed only once that host 
   assert.ok(jobs['mac-sign']);
 });
 
+test("the Mac app is published with the scripts of the workflow's own commit, never the app's", () => {
+  assert.match(
+    macJobs.publish,
+    /with: &publish-code\n(?: +#.*\n)*          ref: \$\{\{ github\.sha \}\}\n/,
+  );
+});
+
 test('mac-app.yml runs only a commit on main', () => {
-  assert.deepEqual(needsOf(macJobs.build), ['commit']);
-  assert.deepEqual(needsOf(macJobs.host), ['commit']);
   assert.deepEqual(needsOf(macJobs.sign), ['build', 'host']);
   assert.deepEqual(needsOf(macJobs.verify), ['sign']);
-  const script = /\n        run: \|\n([\s\S]*)$/.exec(macJobs.commit)[1];
+  // The first step of the job the rest wait for: before any of the commit's code is fetched.
+  const [first] = macJobs.build.split('\n    steps:\n')[1].split('\n      - uses:', 1);
+  const script = /\n        run: \|\n([\s\S]*)$/.exec(first)[1];
+  assert.match(script, /is not on main/);
   const sha = 'a'.repeat(40);
   const check = ({ run, where = 'ahead', SHA = sha }) => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-commit-'));
@@ -249,6 +269,49 @@ test('mac-app.yml runs only a commit on main', () => {
   assert.notEqual(check({ run: release, SHA: 'main' }), 0);
 });
 
+test('the Mac app goes once its release is out, and not at all when that run ends without one', () => {
+  const script = /id: release\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n      [#-] /.exec(
+    macJobs.released,
+  )[1];
+  /** What it says and how often it waited, when each look finds the next of `looks`. */
+  const says = (...looks) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-released-'));
+    mkdirSync(join(dir, 'scripts'));
+    looks.forEach(([state, ...tags], i) => {
+      writeFileSync(join(dir, `state-${i}`), `${state}\n`);
+      writeFileSync(join(dir, `tags-${i}`), tags.map((tag) => `${tag}\n`).join(''));
+    });
+    writeFileSync(join(dir, 'waited'), '');
+    writeFileSync(join(dir, 'said'), '');
+    writeFileSync(join(dir, 'scripts/version.mjs'), "console.log('1.1.7');\n");
+    writeFileSync(
+      join(dir, 'scripts/gh-retry.sh'),
+      'n=$(($(wc -l < waited)))\ncase "$1" in api) cat "state-$n" ;; *) cat "tags-$n" ;; esac\n',
+    );
+    writeFileSync(join(dir, 'sleep'), '#!/bin/sh\necho >> waited\n');
+    chmodSync(join(dir, 'sleep'), 0o755);
+    const { status, stderr } = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'o/r',
+        GITHUB_OUTPUT: 'said',
+        RUN: '7',
+      },
+    });
+    assert.equal(status, 0, stderr);
+    const waited = readFileSync(join(dir, 'waited'), 'utf8').length;
+    const said = readFileSync(join(dir, 'said'), 'utf8').trim();
+    rmSync(dir, { recursive: true });
+    return [said, waited];
+  };
+  const old = 'dev-1.1.6';
+  assert.deepEqual(says(['completed', old, 'dev-1.1.7']), ['published=true', 0]);
+  assert.deepEqual(says(['in_progress', old], ['in_progress', 'dev-1.1.7']), ['published=true', 1]);
+  assert.deepEqual(says(['in_progress', 'dev-1.1.77'], ['completed', old]), ['', 1]);
+});
+
 test('the two workflows that publish never do so at once, and neither gives up its place', () => {
   const lock =
     /\n    concurrency:\n      group: publish\n      cancel-in-progress: false\n      queue: max\n/;
@@ -264,38 +327,60 @@ test('the Mac app does not take the lock while a release is on its way to publis
     name,
     created_at: `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`,
   });
-  /** How often it waited, when each look at the release finds the next of `looks`. */
+  const CHECKING = 'the app is still being checked';
+  /**
+   * How often it waited, when each look finds the next of `looks`: CHECKING, or a release's jobs
+   * and the state GitHub gives its run (null: no release under way).
+   */
   const waits = (...looks) => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-give-way-'));
     mkdirSync(join(dir, 'scripts'));
-    looks.forEach((found, i) => {
-      const runs = { workflow_runs: found ? [{ id: 7 }] : [] };
-      writeFileSync(join(dir, `runs-${i}`), JSON.stringify(runs));
-      writeFileSync(join(dir, `jobs-${i}`), JSON.stringify({ jobs: found ?? [] }));
+    looks.forEach((look, i) => {
+      const checking = look === CHECKING;
+      const { jobs: found = [], status } = checking ? {} : (look ?? {});
+      const runs = [
+        { id: 8, status: 'pending' },
+        ...(status ? [{ id: 7, status }] : []),
+        { id: 6, status: 'completed' },
+      ];
+      const own = [{ name: 'verify', status: checking ? 'in_progress' : 'completed' }];
+      writeFileSync(join(dir, `runs-${i}`), JSON.stringify({ workflow_runs: runs }));
+      writeFileSync(join(dir, `jobs-${i}`), JSON.stringify({ jobs: found }));
+      writeFileSync(join(dir, `own-${i}`), JSON.stringify({ jobs: own }));
     });
     writeFileSync(join(dir, 'waited'), '');
     writeFileSync(
       join(dir, 'scripts/gh-retry.sh'),
-      'n=$(($(wc -l < waited)))\ncase "$2" in */jobs*) f=jobs ;; *) f=runs ;; esac\njq -r "$4" "$f-$n"\n',
+      'n=$(($(wc -l < waited)))\ncase "$2" in */9/jobs*) f=own ;; */7/jobs*) f=jobs ;; */jobs*) exit 1 ;; *) f=runs ;; esac\njq -r "$4" "$f-$n"\n',
     );
     writeFileSync(join(dir, 'sleep'), '#!/bin/sh\necho >> waited\n');
     chmodSync(join(dir, 'sleep'), 0o755);
     const { status, stderr } = spawnSync('bash', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' },
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'o/r',
+        GITHUB_RUN_ID: '9',
+      },
     });
     assert.equal(status, 0, stderr);
     const waited = readFileSync(join(dir, 'waited'), 'utf8').length;
     rmSync(dir, { recursive: true });
     return waited;
   };
+  const release = (status, ...list) => ({ status, jobs: list });
   assert.equal(waits(null), 0);
-  assert.equal(waits([job('mac', 1)]), 0);
-  assert.equal(waits([job('mac', 9), job('sign', 0)]), 0);
-  const underWay = [job('mac', 6), job('tests / checks', 1)];
+  assert.equal(waits(release('in_progress', job('mac', 5))), 0);
+  assert.equal(waits(release('in_progress', job('mac', 9), job('sign', 0))), 0);
+  const soon = [job('mac', 9), job('tests / checks', 1)];
+  const underWay = release('in_progress', ...soon);
   assert.equal(waits(underWay, underWay, null), 2);
-  assert.equal(waits(underWay, [...underWay, job('sign', 0)]), 1);
+  assert.equal(waits(underWay, release('in_progress', ...soon, job('sign', 0))), 1);
+  // While one of its jobs waits for a machine, GitHub gives the whole run as queued.
+  assert.equal(waits(release('queued', ...soon), null), 1);
+  // An answer from before the app is checked would be out of date by the time it is.
+  assert.equal(waits(CHECKING, underWay, null), 2);
 });
 
 test('one Mac app is built at a time, and the next does not wait for the last to be published', () => {
@@ -314,7 +399,7 @@ test("release.yml starts the Mac app's run from main only, and waits for none of
 });
 
 test('no workflow a release waits for can hang on a stalled checkout', () => {
-  for (const name of ['release', 'tag', 'test', 'update-proof', 'mac-app']) {
+  for (const name of ['release', 'tag', 'test', 'update-proof', 'mac-app', 'relay-check']) {
     const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
     assert.match(
       text,
@@ -342,6 +427,18 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
       assert.equal(/\n {8}with:/.test(second), /\n {8}with:/.test(first));
     }
   }
+});
+
+test('the live relay is tried after every deploy, and no release waits for it', () => {
+  assert.deepEqual(needsOf(jobs['relay-check']), ['relay']);
+  assert.match(
+    jobs['relay-check'],
+    /gh workflow run relay-check\.yml .*--ref main -f "sha=\$GITHUB_SHA"/,
+  );
+  assert.doesNotMatch(jobs['relay-check'], /run\.mjs|sleep/);
+  const text = read('.github/workflows/relay-check.yml');
+  assert.match(text, /test\/run\.mjs wss:\/\/relay\.patchhq\.dev/);
+  assert.match(text, /cancel-in-progress: false/);
 });
 
 test('the relay is deployed when it changed since the last release, and only then', () => {
@@ -398,8 +495,10 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
     new Set(tag.match(/uses: .*/g)),
     new Set(['uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4']),
   );
-  assert.deepEqual(tag.match(/\brun: .*/g), [
-    'run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
+  assert.equal(tag.match(/\brun: /g).length, 1);
+  assert.deepEqual(tag.split('- run: |\n')[1].trim().split(/\n +/), [
+    'tag="refs/tags/dev-$(node scripts/version.mjs)"',
+    'git push --atomic origin "$GITHUB_SHA:$tag" "$GITHUB_SHA:$tag-mac"',
   ]);
 });
 
@@ -448,6 +547,7 @@ test('a build is signed as stable only once checked, by a job that installs noth
   assert.doesNotMatch(promote, /pnpm|npm |corepack|setup-node/);
   assert.deepEqual(promote.match(/(?:bash|node) scripts\/[\w-]+\.\w+|gh release create/g), [
     'bash scripts/gh-retry.sh',
+    'bash scripts/gh-retry.sh',
     'bash scripts/check-release.sh',
     'node scripts/sign-release.mjs',
     'bash scripts/check-release.sh',
@@ -469,7 +569,7 @@ const carryApps = ({ tamper, built = 'false' } = {}) => {
   const [prev, assets, bin] = ['prev', 'assets', 'bin'].map((name) => join(root, name));
   for (const dir of [prev, assets, bin, join(root, 'scripts'), join(root, 'release')])
     mkdirSync(dir);
-  for (const name of ['carry-apps.sh', 'check-release.sh', 'gh-retry.sh'])
+  for (const name of ['carry-apps.sh', 'check-release.sh', 'gh-retry.sh', 'newest-release.sh'])
     copyFileSync(new URL(name, import.meta.url), join(root, 'scripts', name));
 
   const zip = 'Patch-1.1.1-arm64-mac.zip';
@@ -506,7 +606,7 @@ const carryApps = ({ tamper, built = 'false' } = {}) => {
     join(bin, 'gh'),
     `#!/bin/bash
 case "$2" in
-  list) echo dev-1.1.1 ;;
+  list) echo dev-1.1.0-mac 1.1.1 ;;
   view) ls "$PREV" ;;
   download) while [ $# -gt 0 ]; do [ "$1" = --pattern ] && cp "$PREV/$2" .; shift; done; true ;;
 esac
@@ -626,6 +726,76 @@ test('files go up before the tests pass only to a draft, by a job with no key th
     assert.equal(/publish-release\.sh publish/.test(text), name === 'sign', name);
 });
 
+test('a job of the release that holds a key takes each artifact by the id its own job was given', () => {
+  // Another job can replace an artifact's name, never its id.
+  const taken = {};
+  for (const [name, text] of Object.entries(jobs)) {
+    if (!/\$\{\{ secrets\./.test(text)) continue;
+    taken[name] = [];
+    for (const [step] of text.matchAll(
+      /uses: actions\/download-artifact@[\s\S]*?(?=\n      - )/g,
+    )) {
+      const ids = /\n          artifact-ids: (>-\n(?: {12}.*\n)+|.*)/.exec(step);
+      assert.ok(ids, `${name}: ${step}`);
+      for (const [, job, output] of ids[1].matchAll(/needs\.([\w-]+)\.outputs\.([\w-]+)/g)) {
+        assert.match(
+          jobs[job],
+          new RegExp(
+            `\\n      ${output}: \\$\\{\\{ steps\\.artifact\\.outputs\\.(artifact-id|${output}) \\}\\}\\n`,
+          ),
+        );
+        taken[name].push(output === 'artifact' ? job : `${job} ${output}`);
+      }
+    }
+  }
+  assert.deepEqual(taken, {
+    'mac-sign': ['mac'],
+    relay: ['relay-build'],
+    sign: [
+      'server',
+      'host linux-x64',
+      'host linux-arm64',
+      'android',
+      'tv',
+      'mobile-update',
+      'linux-desktop',
+      'mac-sign',
+    ],
+  });
+});
+
+test('the release files are every artifact expected, and none brings a file another made', () => {
+  const script =
+    /name: Gather the release files\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n          # The server/.exec(
+      jobs.sign,
+    )[1];
+  const all =
+    'server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host linux-desktop';
+  const gather = ({ without, extra = [], built = 'true' } = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-gather-'));
+    for (const name of all.split(' ').filter((n) => n !== without)) {
+      mkdirSync(join(dir, 'artifacts', name), { recursive: true });
+      for (const file of [`${name}.bin`, ...(name === 'android' ? extra : [])])
+        writeFileSync(join(dir, 'artifacts', name, file), name);
+    }
+    const { status, stderr } = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, LINUX_BUILT: built },
+    });
+    const files = status === 0 ? readdirSync(join(dir, 'assets')).length : undefined;
+    rmSync(dir, { recursive: true });
+    return { status, stderr, files };
+  };
+  assert.equal(gather().files, 8);
+  assert.equal(gather({ without: 'linux-desktop', built: 'false' }).files, 7);
+  for (const without of ['linux-desktop', 'host-linux-arm64'])
+    assert.notEqual(gather({ without }).status, 0, without);
+  const replaced = gather({ extra: ['mac-host.bin'] });
+  assert.notEqual(replaced.status, 0);
+  assert.match(replaced.stderr, /more than one job made mac-host\.bin/);
+});
+
 test('the update proof gates signing, and what is signed is what it ran', () => {
   assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
   assert.doesNotMatch(jobs.proof, /secrets/);
@@ -666,6 +836,21 @@ const loadAddons = (addons) => {
   rmSync(dir, { recursive: true });
   return run;
 };
+
+test('the Mac signing script loads with only the files its jobs check out', () => {
+  for (const job of [jobs['mac-sign'], macJobs.sign]) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'patch-mac-sign-')));
+    for (const [, path] of /sparse-checkout: \|\n((?: {12}.*\n)+)/
+      .exec(job)[1]
+      .matchAll(/ \/(.*)/g))
+      cpSync(new URL(`../${path}`, import.meta.url), join(dir, path), { recursive: true });
+    const { stderr } = spawnSync(process.execPath, [join(dir, 'scripts/mac-sign.mjs')], {
+      encoding: 'utf8',
+    });
+    rmSync(dir, { recursive: true });
+    assert.match(stderr, /--in= and --out= are required/);
+  }
+});
 
 test('the Mac job loads the Mac addons and leaves other platforms alone', () => {
   const mac = 'Mach-O 64-bit bundle arm64';

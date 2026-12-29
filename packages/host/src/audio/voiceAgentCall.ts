@@ -166,6 +166,7 @@ export class VoiceAgentCall {
       gate: opts.gate,
       log: (event, fields) => this.log(event, fields),
       addressWord: opts.addressWord,
+      voiceAgent: true,
     });
   }
 

@@ -12,28 +12,32 @@ const DEFAULT_LOSS_WINDOW_MS = 120_000;
  * Which host each live terminal session and host search runs on. Only the
  * opening frame names a host; every later frame names just the session or
  * search id, so routing is by this table and an id it never saw is refused
- * rather than guessed at.
+ * rather than guessed at. A surface chooses its session's id, so a session
+ * answers only to the surface that opened it.
  */
 export class TerminalRoutes {
-  private readonly sessionHost = new Map<string, string>();
-  private readonly sessionSurface = new Map<string, string>();
+  private readonly sessions = new Map<string, { hostId: string; surfaceId: string }>();
   private readonly searchHost = new Map<string, string>();
   private readonly lossTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: TerminalRoutesDeps) {}
 
-  openSession(sessionId: string, hostId: string, surfaceId: string): void {
-    this.sessionHost.set(sessionId, hostId);
-    this.sessionSurface.set(sessionId, surfaceId);
+  /** False when the id is another surface's live session, which keeps it. */
+  openSession(sessionId: string, hostId: string, surfaceId: string): boolean {
+    const held = this.sessions.get(sessionId);
+    if (held && held.surfaceId !== surfaceId) return false;
+    this.sessions.set(sessionId, { hostId, surfaceId });
+    return true;
   }
 
-  hostOfSession(sessionId: string): string | undefined {
-    return this.sessionHost.get(sessionId);
+  /** The host this surface's session runs on; undefined when it has no session of that id. */
+  hostOfSession(sessionId: string, surfaceId: string): string | undefined {
+    const held = this.sessions.get(sessionId);
+    return held?.surfaceId === surfaceId ? held.hostId : undefined;
   }
 
   closeSession(sessionId: string): void {
-    this.sessionHost.delete(sessionId);
-    this.sessionSurface.delete(sessionId);
+    this.sessions.delete(sessionId);
   }
 
   openSearch(searchId: string, hostId: string): void {
@@ -49,18 +53,15 @@ export class TerminalRoutes {
 
   /** The host's own shell-session and search records for `hostId` are gone: tell the surfaces that held them. */
   endOnHost(hostId: string): void {
-    for (const [sessionId, host] of [...this.sessionHost.entries()]) {
-      if (host !== hostId) continue;
-      const surfaceId = this.sessionSurface.get(sessionId);
+    for (const [sessionId, held] of [...this.sessions]) {
+      if (held.hostId !== hostId) continue;
       this.closeSession(sessionId);
-      if (surfaceId !== undefined) {
-        this.deps.connections.sendToSurface(surfaceId, {
-          type: 'patch.terminal.exit',
-          sessionId,
-          code: null,
-          reason: 'daemon_shutdown',
-        });
-      }
+      this.deps.connections.sendToSurface(held.surfaceId, {
+        type: 'patch.terminal.exit',
+        sessionId,
+        code: null,
+        reason: 'daemon_shutdown',
+      });
     }
   }
 
@@ -76,7 +77,7 @@ export class TerminalRoutes {
    * has its sessions reported lost.
    */
   armLossTimer(hostId: string): void {
-    if (![...this.sessionHost.values()].some((host) => host === hostId)) return;
+    if (![...this.sessions.values()].some((held) => held.hostId === hostId)) return;
     clearTimeout(this.lossTimers.get(hostId));
     const timer = setTimeout(() => {
       this.lossTimers.delete(hostId);

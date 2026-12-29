@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   EVENT_DIRECTIONS,
   HOST_INBOX_EVENT_TYPES,
-  VOICE_APP_ALLOWED,
   hostIdNamesSender,
   relayedToSurfaces,
   sentBy,
@@ -44,11 +43,6 @@ describe('wire directions', () => {
       (type) => !hostIdNamesSender(type),
     );
     expect(targets).toEqual(['patch.spawn']);
-  });
-
-  it('lets a surface send everything the voice-only app may send', () => {
-    for (const type of VOICE_APP_ALLOWED.frames)
-      expect(sentBy('surface', type as WireEventType), type).toBe(true);
   });
 
   it('sends a host everything its inbox carries', () => {

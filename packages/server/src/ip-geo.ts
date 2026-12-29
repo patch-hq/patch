@@ -5,31 +5,12 @@
 // with `{ip}` in it; default ipwho.is; `off` turns lookups off). A lookup that
 // fails says so — the prompt shows the reason rather than guessing a country.
 
-import { isIP } from 'node:net';
+import { isPrivateAddress } from '@patch/wire/public-fetch';
 
 export type GeoResult = { country: string } | { country: null; note: string };
 
 export const DEFAULT_IP_GEO_URL = 'https://ipwho.is/{ip}';
 const LOOKUP_TIMEOUT_MS = 3000;
-
-/** Loopback, private, link-local and shared (CGNAT / tailnet) ranges. */
-export function isPrivateAddress(ip: string): boolean {
-  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1] ?? ip;
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split('.').map(Number) as [number, number];
-    return (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    );
-  }
-  const l = ip.toLowerCase();
-  return l === '::1' || l === '::' || l.startsWith('fe80:') || /^f[cd]/.test(l);
-}
 
 interface IpWhoIs {
   success?: boolean;

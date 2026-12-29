@@ -288,8 +288,13 @@ describe('sidebar chat search', () => {
     renderSidebar();
     type('bus');
     await settle();
-    expect(screen.getByTestId('chat-search-error')).toHaveTextContent(/^Search failed$/);
+    expect(screen.getByTestId('chat-search-error')).toHaveTextContent(/^Search failed\s*Retry$/);
     expect(hitIds()).toEqual([]);
+
+    search.mockResolvedValue(response());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settle();
+    expect(screen.queryByTestId('chat-search-error')).toBeNull();
   });
 
   it('zero hits says so, naming the query', async () => {

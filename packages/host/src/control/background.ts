@@ -46,7 +46,6 @@ export function registerBackground(
   deps: BackgroundDeps,
 ): void {
   const { daemon } = deps;
-  const { limit } = kit;
 
   kit.route(
     app,
@@ -54,7 +53,6 @@ export function registerBackground(
     open(async ({ body, req }) => {
       const chatId = callerChat(req);
       const { message, in: inDelay, at, every, notAfter } = body;
-      limit(`wake:${chatId}`);
       const res = await viaChat(() =>
         daemon.wakes.schedule(chatId, {
           message,
@@ -111,7 +109,6 @@ export function registerBackground(
     watch,
     asks(async ({ body, req }) => {
       const chatId = callerChat(req);
-      limit(`watch:${chatId}`);
       const { uses, value, run } = await viaChat(() => daemon.watches.prepare(chatId, body));
       return {
         uses,

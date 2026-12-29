@@ -17,7 +17,7 @@ import {
   BrowserStoppedError,
   RefNotFoundError,
   TabNotFoundError,
-  readStateFile,
+  parseState,
   type SnapshotNode,
 } from '../src/browser.js';
 import { Sites } from '../src/browserSites.js';
@@ -626,14 +626,24 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
 
       const other = (await m.open({ url: `${fx.base}/account`, profile: 'logged-out' })).tabId;
       expect(await textOf(m, other, '[role=status]')).toBe('signed out');
-      expect(await m.stateSet(other, readStateFile(file))).toMatchObject({ cookies: 1 });
+      expect(await m.stateSet(other, parseState(readFileSync(file), file))).toMatchObject({
+        cookies: 1,
+      });
       await m.navigate(other, 'reload');
       expect(await textOf(m, other, '[role=status]')).toBe('Signed in as cadence');
-      expect(() => readStateFile(join(root, 'missing.json'))).toThrow(
-        /could not read a storage state/,
-      );
     }, 30_000);
   });
+
+  it('a public-only tab reaches nothing on this computer, by address or from its page', async () => {
+    const url = `${fx.base}/nav1`;
+    const { tabId } = await m.open({ url, profile: 'logged-out', publicOnly: true });
+    expect((await m.read(tabId, { mode: 'text' })).text).toContain('private network');
+    for (const base of [fx.base, fx.otherBase]) {
+      const status = `fetch('${base}/nav1').then((r) => r.status, () => 'unreachable')`;
+      expect((await m.evaluate(tabId, status)).value).not.toBe(200);
+    }
+    await m.close(tabId);
+  }, 30_000);
 
   describe('debugging', () => {
     it('runs JS in the page (and in an iframe) and returns the value', async () => {

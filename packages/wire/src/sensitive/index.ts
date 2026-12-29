@@ -9,9 +9,10 @@ import {
   SensitiveTooLong,
   cleanDetail,
 } from './card.js';
-import type { Names } from './define.js';
+import { quote, text, type Names } from './define.js';
 import { ACTIONS, type ActionId, type SensitiveUse } from './use.js';
 
+export * from './address.js';
 export * from './card.js';
 export * from './check.js';
 export * from './setting.js';
@@ -20,6 +21,9 @@ export type { Names } from './define.js';
 
 export const areaOf = (id: ActionId): Area => ACTIONS[id].area;
 export const mintsOf = (id: ActionId): boolean => ACTIONS[id].mints;
+/** Whether this asks whatever is always allowed. */
+export const everyTimeOf = (use: SensitiveUse): boolean =>
+  ACTIONS[use.action].everyTime(checkedSubject(use) as never);
 /** Whether one approval of these is good for more than one request: only when it is for every one of them. */
 export const lastsOf = (uses: readonly SensitiveUse[]): boolean =>
   uses.every((u) => ACTIONS[u.action].lasts);
@@ -40,12 +44,17 @@ export const chatsOf = (use: SensitiveUse): string[] =>
 /**
  * The one card for a request, which may need several actions at once: the first gives the title and the rest
  * are named under it. Across areas there is no "Always allow", since its label names only one. `askedBy`
- * is the subagent that asked, if one did. `everyTime`: the turn asks whatever is always allowed.
+ * is the subagent that asked, if one did. `everyTime`: the turn asks whatever is always allowed. `part`: which
+ * part of it a read asks for, left out where the approval covers every part.
  */
 export function cardOf(
   uses: readonly [SensitiveUse, ...SensitiveUse[]],
   names: Names,
-  { askedBy, everyTime = false }: { askedBy?: string | undefined; everyTime?: boolean } = {},
+  {
+    askedBy,
+    everyTime = false,
+    part,
+  }: { askedBy?: string | undefined; everyTime?: boolean; part?: string | undefined } = {},
 ): SensitiveCard {
   const [first, ...rest] = uses;
   const area = areaOf(first.action);
@@ -54,7 +63,7 @@ export function cardOf(
   const listed = [
     ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
     ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),
-    ...(lastsOf(uses) ? [{ label: 'Covers', value: LASTS_WORDS, kind: 'text' } as const] : []),
+    ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
   ].map(cleanDetail);
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {
@@ -65,7 +74,7 @@ export function cardOf(
     area,
     title,
     details: [...once.values()],
-    canAlways: !everyTime && uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
+    canAlways: !everyTime && uses.every((u) => areaOf(u.action) === area && !everyTimeOf(u)),
     ...(askedBy !== undefined
       ? {
           askedBy: cleanDetail({ label: 'Asked by', value: askedBy, kind: 'text' }).value.slice(

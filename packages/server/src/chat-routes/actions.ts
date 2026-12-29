@@ -9,9 +9,10 @@ import {
   isReservedSpecialThread,
   NOT_FOUND_CODE,
   SPECIAL_THREAD_IDS,
+  type ChatInputEvent,
 } from '@patch/wire';
 import { replyForbidden } from '../caller/authority.js';
-import { isHostSide, senderOf } from '../caller/caller.js';
+import { isHostSide, senderOf, type AuthedCaller } from '../caller/caller.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
 import { authed, called } from '../http/authed.js';
 import { archiveCancelled } from '../pending-work.js';
@@ -25,7 +26,6 @@ const SendToBody = z
   .object({
     message: z.string(),
     localId: z.string().min(1).optional(),
-    voicePrefix: z.string().optional(),
   })
   .strict();
 
@@ -37,12 +37,24 @@ function sendRefusal(reply: FastifyReply, chatId: string, refusal: Refusal | nul
 }
 
 export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
-  const inputFrame = (chatId: string, body: z.infer<typeof SendToBody>) => ({
-    type: 'chat.input' as const,
-    chatId,
-    message: body.voicePrefix ? body.voicePrefix + body.message : body.message,
-    localId: body.localId ?? deps.idGenerator(),
-  });
+  /** What an agent sends is its chat's own words, whoever allowed it. */
+  const inputFrame = async (
+    chatId: string,
+    body: z.infer<typeof SendToBody>,
+    caller: AuthedCaller,
+  ): Promise<ChatInputEvent> => {
+    const asking = caller.kind === 'allowed-agent' ? caller.chatId : undefined;
+    const title = asking === undefined ? null : ((await deps.roster.get(asking))?.name ?? null);
+    return {
+      type: 'chat.input',
+      chatId,
+      message: body.message,
+      localId: body.localId ?? deps.idGenerator(),
+      ...(asking === undefined
+        ? {}
+        : { origin: 'machine', source: { kind: 'chat', chatId: asking, title } }),
+    };
+  };
 
   // A message into a chat over the host link. An unknown chat is refused, not queued: a misrouted message would
   // be accepted and dropped on the host.
@@ -54,9 +66,9 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
-      const frame = inputFrame(req.params.id, parsed.data);
+      const frame = await inputFrame(req.params.id, parsed.data, auth);
       // Only the CLI calls this, and a CLI send-to is an agent's, not a person's.
-      deps.hostLink.send(auth.surfaceId, { ...frame, origin: 'machine' });
+      deps.hostLink.send(senderOf(auth), { ...frame, origin: 'machine' });
       return reply.code(200).send({ ok: true, queued: true, localId: frame.localId });
     }),
   );
@@ -74,8 +86,8 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
           .send({ error: `unknown thread: ${req.params.thread} (try manager)` });
       }
       const chatId = `thread_${req.params.thread}`;
-      const frame = inputFrame(chatId, parsed.data);
-      deps.hostLink.send(auth.surfaceId, frame);
+      const frame = await inputFrame(chatId, parsed.data, auth);
+      deps.hostLink.send(senderOf(auth), frame);
       return reply.code(200).send({ ok: true, queued: true, chatId, localId: frame.localId });
     }),
   );
@@ -120,7 +132,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
             error: `Cannot ${action} the Manager while it is working. Try again when the turn has finished.`,
           });
         }
-        deps.hostLink.send(auth.surfaceId, {
+        deps.hostLink.send(senderOf(auth), {
           type: 'chat.rotate_request',
           chatId: req.params.id,
           ...(carry === false ? { carry: false } : {}),
@@ -133,14 +145,14 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   app.delete(
     '/api/chats/:id',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) =>
-      sendRefusal(reply, req.params.id, await deleteChat(deps, auth.surfaceId, req.params.id)),
+      sendRefusal(reply, req.params.id, await deleteChat(deps, senderOf(auth), req.params.id)),
     ),
   );
 
   app.post(
     '/api/chats/:id/restore',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) =>
-      sendRefusal(reply, req.params.id, await restoreChat(deps, auth.surfaceId, req.params.id)),
+      sendRefusal(reply, req.params.id, await restoreChat(deps, senderOf(auth), req.params.id)),
     ),
   );
 
@@ -238,7 +250,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
         if (problem !== null) {
           return reply.code(400).send({ error: 'decision_answer_invalid', message: problem });
         }
-        deps.hostLink.send(auth.surfaceId, {
+        deps.hostLink.send(senderOf(auth), {
           type: 'chat.decision_request',
           chatId: req.params.id,
           decisionId: req.params.decisionId,

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { CallCommandEvent, heldMessageExpiredText } from '@patch/wire';
 import { authed } from '../http/authed.js';
+import { senderOf } from '../caller/caller.js';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
 import { registerCrossHostBridge } from '../cross-host.js';
@@ -18,7 +19,6 @@ import { ringEndedPush } from '../notifications/ring-ended-push.js';
 import type { WsHub } from '../ws-hub.js';
 import { createWsHub } from '../ws/index.js';
 import type { ActivityArea } from './activity.js';
-import type { ArtifactsArea } from './artifacts.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 import type { DownloadsArea } from './downloads.js';
@@ -51,21 +51,10 @@ export function buildHubArea(
     notifications: NotificationsArea;
     downloads: DownloadsArea;
     web: WebArea;
-    artifacts: ArtifactsArea;
     permissions: PermissionsArea;
   },
 ): HubArea {
-  const {
-    settings,
-    drafts,
-    devices,
-    activity,
-    notifications,
-    downloads,
-    web,
-    artifacts,
-    permissions,
-  } = deps;
+  const { settings, drafts, devices, activity, notifications, downloads, web, permissions } = deps;
   // spec/09 § `patch_call`: a ring that ended stops ringing on phones that rang from a push.
   const ringEnded = ringEndedPush({
     phones: () => {
@@ -209,7 +198,6 @@ export function buildHubArea(
       roster: core.store.roster,
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
-      onUserInput: artifacts.sendPending,
       onChatOpened: (chatId) => notifications.needsYou.opened(chatId),
       viewPosition: drafts.viewPosition,
       listView: drafts.listView,
@@ -283,10 +271,11 @@ export function buildHubArea(
       if (!parsed.success) {
         return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'bad command' });
       }
-      const { surfaceId, surfaceKind } = auth;
-      const ack = await hub.commandCall({ surfaceId, surfaceKind }, parsed.data);
+      const surfaceKind = auth.kind === 'allowed-agent' ? 'agent' : auth.surfaceKind;
+      const ack = await hub.commandCall({ surfaceId: senderOf(auth), surfaceKind }, parsed.data);
       // Nothing was handed on: say so, so the caller keeps the command rather than reading it as taken.
-      return ack === 'later' ? reply.code(503).send({ error: 'host_offline' }) : ack;
+      if (ack === 'later') return reply.code(503).send({ error: 'host_offline' });
+      return 'refused' in ack ? reply.code(409).send({ error: ack.refused }) : ack;
     }),
   );
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.

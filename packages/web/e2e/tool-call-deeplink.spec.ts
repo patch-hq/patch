@@ -17,10 +17,10 @@ test.describe('tool-call deep link', () => {
 
     const link = row.getByTestId('tool-call-deeplink');
     await expect(link).toBeVisible();
-    await expect(link).toContainText('citymapper://directions');
+    await expect(link).toContainText('https://citymapper.com/directions');
     await expect(link).toHaveAttribute(
       'href',
-      'citymapper://directions?startcoord=51.4536,-2.5892&endcoord=51.4816,-2.5952',
+      'https://citymapper.com/directions?startcoord=51.4536,-2.5892&endcoord=51.4816,-2.5952',
     );
     await expect(link).toHaveAttribute('target', '_blank');
   });

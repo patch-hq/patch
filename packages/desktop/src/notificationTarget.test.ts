@@ -28,6 +28,11 @@ test('an ordinary toast opens its chat, and one with no chat opens nothing', () 
   assert.equal(notificationClickPath(undefined, undefined), null);
 });
 
+test('a chat id cannot name another page of the app', () => {
+  const path = notificationClickPath('message', '../web?url=https://x.example')!;
+  assert.match(new URL(path, 'https://app.example').pathname, /^\/chats\/[^/]+$/);
+});
+
 test('an ask toast opens its chat on the card', () => {
   assert.equal(notificationClickPath('ask', 'c1', undefined, 'd 1'), '/chats/c1?card=d%201');
 });

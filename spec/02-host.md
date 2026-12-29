@@ -195,6 +195,8 @@ process was started with (§ Chat sessions), so a reattached process whose contr
 the host's finishes the turn it is in and is replaced before its next message. Until then
 a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
 agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
+In one before contract 5 an ACP agent may have been told to stop asking, by its own auto-edit mode or an
+allow-always answer (§ Provider adapters).
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
@@ -339,6 +341,10 @@ but that path.
 
 A path too long for a socket address, or a file there that is not a socket, stops
 the listener with an error; it never moves to a port.
+
+The proxy of a restricted run's throwaway tabs (§ Browser) has to be a port, since
+Chromium takes no socket for one. It carries no credential and connects to public
+addresses only, which any program on the computer can already do.
 
 The relay bridge (§ Installation; `10-auth.md` § Relay) has to be a port, since a
 browser cannot dial a socket. It answers only a request carrying a key made when
@@ -500,9 +506,16 @@ was last sent in memory and asks the agent again when it changes.
   (`nativeRef`): the tool call id, or the message id where the agent gives one,
   else one made from where the message began in the turn's output.
 - A permission request goes through Patch's permission flow. Under bypass every
-  call is allowed and under accept edits every edit, delete and move; otherwise
-  the user is asked, and "allow for the session" picks the agent's allow-always
-  option. A stop is `session/cancel`; an agent that has not finished 15 seconds
+  call is allowed. Under accept edits an edit, delete or move is allowed when every
+  file it says it changes is, through links, inside the chat's folder; one that
+  does not say, or a move that does not give both ends, is asked about. The agent
+  is kept in its own asking mode for this, since its auto-edit mode would ask Patch
+  nothing. Otherwise the user is asked. The agent is only ever given its allow-once
+  option, so it asks about every call, and each is checked for the host's keys
+  (`10-auth.md` § The authority of a turn). Patch keeps "Allow all <tool> this
+  session" itself, for that tool by its name and kind, beside the agent process: a
+  host restart keeps it and it ends with the process. An agent that offers no
+  allow-once option has the call refused, under bypass too, and the chat says so. A stop is `session/cancel`; an agent that has not finished 15 seconds
   later is ended.
 - Declared capabilities: interrupt always, resume where the agent advertises
   load or resume. ACP has no edit, rewind, branch, steer, system prompt or native-tool switch,
@@ -565,11 +578,11 @@ version and configuration the user gets in their terminal:
 
 1. Present: use it. The resolved path and version go to surfaces and appear in
    Settings → Hosts.
-2. Absent: install it via the provider's own installer once the user has picked
+2. Absent: install the build this release pins (`11-deployment.md` § Release verification) once the user has picked
    that provider (`host.backend_install`, `03-wire-protocol.md` § Host events),
    never before, reporting progress to surfaces over the same channel as
-   § Optional components. Claude Code's
-   native installer needs only a shell and curl and installs to the user's own
+   § Optional components. Claude Code
+   goes where its own installer puts it, the user's
    `~/.local/bin`, where the host then finds it and keeps it updated.
 3. Present and signed out: the adapter reports the account as signed out, and
    every surface offers sign-in (`10-auth.md`).
@@ -1004,11 +1017,14 @@ the conversation; getting returns the values. The `'logged-in'` profile is share
 so state set in it is visible to every chat on the host. A chat has the part that
 belongs to the sites its own tabs are on: exactly what a tab there would be sent. `get`,
 `save` and `clear` keep to that and say so (`covers`), unless `sites` names others, as
-addresses or `"all"`; what `set` and `load` hold names its own sites. Any site beyond
-the chat's own is a sensitive action (`10-auth.md` § Callers), and so are its own for a
-restricted chat or turn (`08-triggers-and-jobs.md` § Outside content). The card names
-the sites, the file, and the cookies and stored items set, never their values. A file
-is read once, before the question. A person's own terminal has the whole profile.
+addresses or `"all"`; what `set` and `load` hold names its own sites. Using a site is
+free, but taking its sign-in out is not: `get` and `save` of the `'logged-in'` profile
+are a sensitive action (`10-auth.md` § Callers) whatever the site. So is `set`, `load` or
+`clear` for any site beyond the chat's own, and for its own in a restricted chat or turn
+(`08-triggers-and-jobs.md` § Outside content). The card names the sites, the file, and the
+cookies and stored items set, never their values. The file `load` names follows
+`view_file`'s rule (`14-design-web.md` § Viewing files), is read once, before the question,
+and is never quoted in an error. A person's own terminal has the whole profile.
 
 Restricted runs. A restricted chat or turn asks a person before it uses a signed-in
 tab (`10-auth.md` § Callers): to open one, to send one to an address, or to do anything
@@ -1020,8 +1036,12 @@ not run, and if it goes elsewhere meanwhile, even to come back, nothing it retur
 given (`tab_moved`); the next call asks about the new site. A call gives back only what
 its site holds: frames of other sites are left out of a read and blanked in a
 screenshot, and console, network, dialog and download entries of other sites are left
-out. The list of tabs shows a signed-in tab's site without its title. A throwaway tab,
-and closing any tab, is free. `patch_browser_state` asks apart, once a call.
+out. The list of tabs shows a signed-in tab's site without its title. A throwaway tab
+it opens is free, and so is closing any tab, but that tab reaches the public internet
+only: its browser context goes out through a proxy in the host (`publicProxy.ts`), which
+looks each name up, refuses a private, loopback or link-local address, and connects to
+the address it checked. A throwaway tab opened without that limit is the user's place like
+a signed-in one, and asks. `patch_browser_state` asks apart, once a call.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
@@ -1064,8 +1084,11 @@ copy and paste are the browser's own — rather than a picture of it.
 
 - The bridge. Electron has no browser-wide DevTools endpoint that is not an
   open, unauthenticated port, so the app serves one: a loopback WebSocket whose
-  path holds a 32-byte random token, written with the app's path and pid to
-  `~/.patch/agent-browser.json` (mode 600). The host connects Playwright to it
+  path holds a 32-byte random token, written with the app's pid to
+  `~/.patch/agent-browser.json` (mode 600). No platform keeps a file from one
+  program of a user and not another, so any process running as this user can read
+  the token and drive the signed-in profile, or write an address of its own there
+  for the host to connect to. The host connects Playwright to it
   (`connectOverCDP`) and drives tabs with the same code as anywhere else, so
   every `patch_browser_*` tool, the live view and hand-off work unchanged.
   Page sessions are relayed to each tab's own debugger; the browser-level
@@ -1086,8 +1109,11 @@ copy and paste are the browser's own — rather than a picture of it.
   its to show. The user working a shown tab while the agent is not acting
   takes it over, as in the live view.
 - Starting. The host decides at its first browser launch: the endpoint file exists (the app
-  has run here) means the app's browser. Not running, the host starts it in
-  the background (`open -g -j` on a Mac) and waits up to 30 s. NO FALLBACK:
+  has run here) means the app's browser. Not running, on a Mac the
+  system finds and starts it in the background by its bundle id
+  (`open -g -j -b`), and the host waits up to 30 s; nothing in the endpoint file
+  is ever run. Linux keeps no record of an AppImage, so there the call fails
+  asking for the app to be opened. NO FALLBACK:
   an app that does not come up fails the browser call
   (`app_browser_unavailable`, 503) rather than reverting to a separate Chromium.
   The host's disconnecting closes what it opened; the app keeps running.
@@ -1648,7 +1674,7 @@ That one field does three things:
 - Durability. Because a subagent is an ordinary chat, a host restart reattaches its in-flight turn exactly as it would any other chat's, and the delivery above fires whenever that turn settles — there is no separate subagent-restart path to get wrong.
 - Invisibility. Every surface that lists, searches, or notifies about chats excludes a chat carrying `meta.subagent` — not in the sidebar, Hidden, Archived, or search, no badges, no notifications, no needs-attention, never marked unread. The host sends it to the server as an ordinary chat that names its parent (`subagentOf` on `chat.spawned` and `chat.state`): its entries go through the outbox like any chat's, and the server keeps a roster row for it that no section holds. It is opened by its id from the parent's `patch_agent` tool row or the running list, as an ordinary chat with a composer; only the surfaces that have it open are sent its frames, and nothing notifies about it. Spinning it off clears `subagentOf`, and the chat joins the lists. A subagent that existed before this is announced and imported once at the next connect (`01-server.md` § Record import).
 
-Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval for its own tools to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A sensitive action is the exception: its card is shown on the chat a person has open (`10-auth.md` § Callers). A subagent itself has no way to reach the user directly: `patch_notify`, `patch_report`, `patch_call`, `patch_speak`, `patch_ask_human` and `patch_artifact` are disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
+Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval for its own tools to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A sensitive action is the exception: its card is shown on the chat a person has open (`10-auth.md` § Callers). A subagent itself has no way to reach the user directly: every tool that notifies, calls, speaks, asks, or puts something on a screen, a TV, the phone or in the chat for them to look at (`DISALLOWED_PATCH_TOOLS` in `chat/delegates.ts`) is disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
 
 Work that genuinely outlives a turn belongs to the host. `patch_watch` starts a command the host owns: it runs in its own process group, its output is retained, and it survives the turn that started it and the chat going idle. `patch_watch_list` reports what is in flight, `patch_watch_output` reads what a run has produced so far, and `patch_watch_stop` ends one and everything it started. When a run finishes the host delivers the outcome into its chat as a turn, the same way a self-wake is delivered.
 
@@ -1675,7 +1701,7 @@ A task with no such process is reported as unmeasured, not as zero: a background
 | Plan mode                                                               | Refused.                                                                                                                                                                          |
 | The shell tool switched off (§ Tools switched off)                      | Refused.                                                                                                                                                                          |
 | Claude, default or accept edits                                         | The user is asked first, on a Bash permission card showing the command, even if a standing rule allows the tool.                                                                  |
-| Claude, auto                                                            | The classifier rules on the call.                                                                                                                                                 |
+| Claude, auto                                                            | The classifier rules on the call. If a standing rule in a settings file allows the tool, which would skip the classifier, the user is asked instead.                              |
 | Claude, with `sandbox.enabled` in its managed, project or user settings | Refused in every mode: the host cannot run a command inside Claude's sandbox.                                                                                                     |
 | Claude, bypass                                                          | Runs unasked.                                                                                                                                                                     |
 | Codex, default or accept edits                                          | Runs inside `codex sandbox` with the `:workspace` profile on the chat's folder: no network, and no writes outside the folder and temporary folders. No user Codex config is read. |
@@ -2053,7 +2079,7 @@ One file service by absolute path, on the host that owns the disk (`03-wire-prot
 
 - Not confined to the project roots. A surface that can reach this can already open a terminal on the host, which reaches every file the host's user can, so a narrower API would guard nothing.
 - A path must be absolute and already normal (no `.` or `..` segments, no doubled or trailing slash); anything else is `path_invalid`, never resolved against something the surface did not name. A `list` with no path lists the host user's home directory and reports its absolute path.
-- An agent's request is held to the real path (`10-auth.md` § Asking a person). The server first has the host resolve it (`forAgent: 'resolve'`): every link followed, and for `create`, `mkdir`, `rename` and `delete`, which act on a name, every link above that name. That path is what the card shows and all the host is then sent (`forAgent: 'run'`). The host resolves it again as it acts and answers `conflict` if it leads anywhere else. A key file of the host (`10-auth.md` § The authority of a turn), or a folder moved with one in it, is `permission_denied` both times. A host below protocol 30 is sent no agent's request (`file_host_too_old`, `03-wire-protocol.md` § Sensitive actions). A person's requests are not resolved.
+- An agent's request is held to the real path (`10-auth.md` § Asking a person). The server first has the host resolve it (`forAgent: 'resolve'`): every link followed, and for `create`, `mkdir`, `rename` and `delete`, which act on a name, every link above that name. That path is what the card shows and all the host is then sent (`forAgent: 'run'`). The host resolves it again as it acts, and acts only on what it judged: it opens the file, or the folder that holds the name, refusing any link on the way, and from then on works on what it opened, whatever the path leads to. macOS refuses the link in the open itself. Linux says where the opened file is only after the open, so there one moved in between is refused too: it looks the same as one reached by a link. If the path leads anywhere else it answers `conflict`. Two things stay open. For a name (`create`, `mkdir`, `rename`, `delete`) the folder is fixed and not what has that name in it, so a file swapped there meanwhile is the one moved or deleted. And on a macOS disk that is not APFS or HFS+ (a USB stick, a network drive) a folder can only be used by its name, straight after that check. A key file of the host (`10-auth.md` § The authority of a turn), or a folder moved with one in it, is `permission_denied` both times. A host below protocol 30 is sent no agent's request (`file_host_too_old`, `03-wire-protocol.md` § Sensitive actions). A person's requests are not resolved.
 - `list` is one level, the whole folder in one answer (a folder of 10,000 entries is a few hundred KB). Every entry is shown, hidden ones included, directories first then A→Z. A symlink is listed as what it points at; a dangling one as `other`. The directory is probed out of process first, because a macOS privacy prompt would otherwise block an in-process read indefinitely.
 - `read` returns UTF-8 text up to 8 MiB with its `version`, the SHA-256 of the bytes on disk. A directory, a binary file or a larger file is refused with its own code rather than opened mangled or truncated.
 - `write` replaces an existing file's whole content and names the `version` it was edited from. If the file on disk no longer matches, nothing is written and the answer is `conflict`. It never creates a file, writes through a symlink to its target, keeps the file's mode, and commits atomically (temp file, fsync, rename), so a reader sees the old file or the new one.

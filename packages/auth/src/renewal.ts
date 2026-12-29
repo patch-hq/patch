@@ -6,14 +6,20 @@
 // `exp`, and a revoked surface is refused here as everywhere else.
 
 import * as ed from '@noble/ed25519';
-import { deviceKeyProofMessage, renewalProofMessage } from '@patch/wire';
-import { base64UrlToBytes } from './base64url.js';
+import {
+  connectionProofMessage,
+  deviceKeyProofMessage,
+  renewalProofMessage,
+  requestProofMessage,
+} from '@patch/wire';
+import { base64UrlToBytes, bytesToBase64Url } from './base64url.js';
 import {
   mintSurfaceCredential,
+  SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   verifySurfaceCredential,
   type SurfaceCredentialClaims,
 } from './jwt.js';
-import { publicKeyBytes } from './identity.js';
+import { privateKeyBytes, publicKeyBytes } from './identity.js';
 
 /** How far the proof's time may sit from the server's, either way. */
 export const RENEWAL_PROOF_WINDOW_SECONDS = 300;
@@ -77,6 +83,7 @@ export async function renewSurfaceCredential(
     label: claims.label,
     surfacePubkey: claims.surface_pubkey,
     now: opts.now,
+    expiresAt: opts.now + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   });
   return { ok: true, credential, surfaceId: claims.surface_id, surfacePubkey };
 }
@@ -92,6 +99,57 @@ function signedBy(publicKey: string, message: string, signature: string): boolea
   } catch {
     return false;
   }
+}
+
+/** What a host sends to show that the credential it presents is its own (`hello.hostProof`). */
+export interface HostProof {
+  /** Unix seconds the host signed. */
+  at: number;
+  /** Ed25519 signature of renewalProofMessage(credential, at), base64url. */
+  signature: string;
+}
+
+export function signHostProof(
+  credential: string,
+  privateKey: string,
+  at: number = Math.floor(Date.now() / 1000),
+): HostProof {
+  const message = new TextEncoder().encode(renewalProofMessage(credential, at));
+  return { at, signature: bytesToBase64Url(ed.sign(message, privateKeyBytes(privateKey))) };
+}
+
+/** Whether `proof` was made over `credential` just now, with the key the host registered. */
+export function hostProofHolds(
+  proof: HostProof,
+  opts: { credential: string; publicKey: string; now: number },
+): boolean {
+  return (
+    Math.abs(opts.now - proof.at) <= RENEWAL_PROOF_WINDOW_SECONDS &&
+    signedBy(opts.publicKey, renewalProofMessage(opts.credential, proof.at), proof.signature)
+  );
+}
+
+/** Whether `signature` is `publicKey`'s device answering the challenge its connection was given. */
+export const provesConnection = (
+  publicKey: string,
+  credential: string,
+  challenge: string,
+  signature: string,
+): boolean => signedBy(publicKey, connectionProofMessage(credential, challenge), signature);
+
+/** Whether `proof` (`<at>.<signature>`) shows that a call with `credential` is from `publicKey`'s device. */
+export function provesRequest(
+  publicKey: string,
+  credential: string,
+  proof: string,
+  now: number,
+): boolean {
+  const [at = '', signature = ''] = proof.split('.');
+  return (
+    /^\d+$/.test(at) &&
+    Math.abs(now - Number(at)) <= RENEWAL_PROOF_WINDOW_SECONDS &&
+    signedBy(publicKey, requestProofMessage(credential, Number(at)), signature)
+  );
 }
 
 /** Why binding a device key was refused. */
@@ -123,6 +181,8 @@ export type BindDeviceKeyResult =
  * with one the device does not hold. It adds nothing the holder could not
  * already do: a live credential can pair a new device of its own choosing.
  * The answer is the same credential, with the same expiry, bound to the key.
+ * Hardware is set up with one that has no expiry: bound, it has one, since it
+ * can now be renewed.
  */
 export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDeviceKeyResult> {
   let claims;
@@ -130,6 +190,7 @@ export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDev
     claims = await verifySurfaceCredential(opts.credential, {
       userPublicKey: opts.userPublicKey,
       now: opts.now,
+      expectAnyExp: true,
     });
   } catch {
     return { ok: false, reason: 'invalid credential' };
@@ -147,7 +208,7 @@ export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDev
     surfacePubkey: opts.publicKey,
     now: opts.now,
     // Binding is not renewal: the credential runs out when it would have.
-    ...(claims.exp !== undefined ? { expiresAt: claims.exp } : {}),
+    expiresAt: claims.exp ?? opts.now + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   });
   return { ok: true, credential, surfaceId: claims.surface_id };
 }

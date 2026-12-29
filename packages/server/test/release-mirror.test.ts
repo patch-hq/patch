@@ -2,7 +2,7 @@
 // (src/release-mirror.ts). GitHub is a fake `fetch` here; what is under test is
 // what lands in the folder, and that a bad release leaves it untouched.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
   mkdtempSync,
@@ -31,8 +31,12 @@ import {
 import { readChannel, writeChannel } from '../src/release-channel.js';
 import { createSelfUpdater } from '../src/self-update.js';
 import { UpdateControl } from '../src/update-control.js';
+import { build } from '../src/app.js';
+import { Registry } from '../src/registry.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import {
   builtRelease,
+  INSTALL_SCRIPT,
   releaseSigner,
   type ReleaseFiles,
   type ReleaseSigner,
@@ -267,16 +271,22 @@ describe('mirrorOnce', () => {
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
   });
 
-  it('takes the Mac app that lands in a release already served, and fetches nothing else again', async () => {
+  it('takes the release of the version it serves that brings its Mac app, and fetches nothing else again', async () => {
     const app = (version: string) => ({
       [`Patch-${version}-arm64-mac.zip`]: `ZIP ${version}`,
       'desktop-latest.json': `{"file":"Patch-${version}-arm64-mac.zip"}`,
       'patch-1.2.3.apk': 'APK',
     });
-    await mirrorOnce(opts(github(published(await signed('1.2.3', app('1.2.2')))).fetchImpl));
+    const dev = (f: typeof fetch) => ({ ...opts(f, '1.2.3'), channel: 'dev' as const });
+    const first = published(await signed('1.2.3', app('1.2.2')), 'dev-1.2.3', { prerelease: true });
+    await mirrorOnce(dev(github(first).fetchImpl));
     resetReleaseListCache();
-    const { fetchImpl, downloaded } = github(published(await signed('1.2.3', app('1.2.3'))));
-    expect(await mirrorOnce(opts(fetchImpl, '1.2.3'))).toBe('v1.2.3');
+    const second = published(await signed('1.2.3', app('1.2.3')), 'dev-1.2.3-mac', {
+      prerelease: true,
+      at: '2026-10-01T00:30:00Z',
+    });
+    const { fetchImpl, downloaded } = github(first, second);
+    expect(await mirrorOnce(dev(fetchImpl))).toBe('dev-1.2.3-mac');
     expect(readFileSync(join(dir, 'Patch-1.2.3-arm64-mac.zip'), 'utf8')).toBe('ZIP 1.2.3');
     expect(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')).toContain('Patch-1.2.3');
     expect(readFileSync(join(dir, 'patch-1.2.3.apk'), 'utf8')).toBe('APK');
@@ -286,6 +296,26 @@ describe('mirrorOnce', () => {
       'release.json',
       'release.json.sig',
     ]);
+  });
+
+  it("a new host is given the mirrored release's install script, not one left in the folder before it", async () => {
+    writeFileSync(join(dir, 'install.sh'), 'an old script');
+    await mirrorOnce(opts(github(published(await signed('1.2.3'))).fetchImpl));
+    const data = mkdtempSync(join(tmpdir(), 'patch-mirror-data-'));
+    vi.stubEnv('PATCH_DOWNLOADS_DIR', dir);
+    const app = await build({
+      logger: false,
+      registry: Registry.load(data),
+      hostLink: new InProcessHostLink(),
+    });
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/daemon/install.sh' });
+      expect([res.statusCode, res.body]).toEqual([200, INSTALL_SCRIPT]);
+    } finally {
+      await app.close();
+      vi.unstubAllEnvs();
+      rmSync(data, { recursive: true, force: true });
+    }
   });
 
   it('a served file that is not what the release was signed over is fetched again', async () => {

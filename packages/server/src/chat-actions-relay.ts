@@ -267,16 +267,18 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       return;
     }
     // Asked last, so an approval is not used up by a message that could not be sent.
-    const { message, voicePrefix, goal, revealTarget } = event;
+    // An older host still sends a voice prefix, and one still believes it: an agent's words were not spoken.
+    const { voicePrefix: _claim, ...said } = event;
+    const { message, goal, revealTarget } = said;
     const chat = event.targetChatId;
-    const uses: Uses = [use('chat.send', { chat, text: `${voicePrefix ?? ''}${message}` })];
+    const uses: Uses = [use('chat.send', { chat, text: message })];
     if (goal !== undefined) {
       uses.push(use('chat.change', { chat, change: 'Set its goal', value: goal }));
     }
     if (targetWasArchived) {
       uses.push(use('chat.change', { chat, change: 'Bring it back from the archive' }));
     }
-    const runs = { message, voicePrefix, goal, revealTarget };
+    const runs = { message, goal, revealTarget };
     const refusal = await denied(event, fromHostId, uses, runs, 'marked');
     if (refusal) {
       refuse(refusal);
@@ -293,7 +295,6 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         localId: event.localId,
         origin: 'machine',
         source,
-        ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
         ...(event.revealTarget ? { reveal: true } : {}),
         ...(event.goal !== undefined ? { goal: event.goal } : {}),
         ...(restricted ? { restricted: true as const } : {}),
@@ -303,7 +304,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       return;
     }
     forward(
-      { ...event, source, ...(restricted ? { restricted: true as const } : {}) },
+      { ...said, source, ...(restricted ? { restricted: true as const } : {}) },
       fromHostId,
       ownerId,
       { targetWasArchived, message: sent },

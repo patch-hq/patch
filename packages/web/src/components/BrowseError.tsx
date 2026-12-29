@@ -8,7 +8,7 @@ export const isStillOpening = (err: unknown): boolean =>
   err instanceof ApiError && err.code === 'still_opening';
 
 /** A failed folder listing, said in a sentence with the code behind Details. */
-export function BrowseError({ err }: { err: unknown }): JSX.Element {
+export function BrowseError({ err, onRetry }: { err: unknown; onRetry(): void }): JSX.Element {
   const code = err instanceof ApiError ? err.code : '';
   const message =
     err instanceof ApiError
@@ -23,10 +23,16 @@ export function BrowseError({ err }: { err: unknown }): JSX.Element {
       </p>
     );
   }
+  const retry = (
+    <button type="button" className="btn" data-testid="folder-browser-retry" onClick={onRetry}>
+      Retry
+    </button>
+  );
   if (code === 'permission_denied') {
     return (
       <div className="error" data-testid="folder-browser-error">
         <p>{message}</p>
+        {retry}
       </div>
     );
   }
@@ -35,6 +41,7 @@ export function BrowseError({ err }: { err: unknown }): JSX.Element {
     <div className="error" data-testid="folder-browser-error">
       <p>{human.title.text}</p>
       <ErrorDetail detail={human.detail} testId="folder-browser-error-detail" />
+      {retry}
     </div>
   );
 }

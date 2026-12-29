@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential, type SurfaceKind } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { hostSnapshot, turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
@@ -48,20 +48,20 @@ describe('chat REST routes', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function bootstrap() {
+  async function bootstrap(surfaceKind: SurfaceKind = 'terminal') {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(20));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-rest',
-      surfaceKind: 'terminal',
+      surfaceKind,
       label: 'cli',
       issuedAt: 1,
     });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-rest',
-      surfaceKind: 'terminal',
+      surfaceKind,
       label: 'cli',
     });
     // `d1` must be a REGISTERED host: every host-addressed route refuses an
@@ -1804,7 +1804,7 @@ describe('chat REST routes', () => {
   });
 
   it('POST /api/chats/:id/decisions/:id forwards an answer to an open card and refuses one not open (spec/09 § patch_decide)', async () => {
-    const { registry, jwt } = await bootstrap();
+    const { registry, jwt } = await bootstrap('mobile');
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
@@ -2527,7 +2527,7 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/send-to prepends voicePrefix and defaults localId when omitted', async () => {
+  it('POST /api/chats/:id/send-to defaults localId when omitted', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -2537,7 +2537,7 @@ describe('chat REST routes', () => {
         method: 'POST',
         url: '/api/chats/c1/send-to',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { message: 'water the plants', voicePrefix: '[voice] ' },
+        payload: { message: 'water the plants' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { localId: string };
@@ -2545,7 +2545,7 @@ describe('chat REST routes', () => {
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.input');
       expect(sent).toBeDefined();
       if (sent && sent.event.type === 'chat.input') {
-        expect(sent.event.message).toBe('[voice] water the plants');
+        expect(sent.event.message).toBe('water the plants');
         expect(sent.event.localId).toBe(body.localId);
       }
     } finally {
@@ -3612,7 +3612,7 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/threads/:thread/send-to rejects an invalid body with 400 and prepends voicePrefix', async () => {
+  it('POST /api/threads/:thread/send-to rejects an invalid body with 400, one that claims to be spoken included', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -3625,17 +3625,20 @@ describe('chat REST routes', () => {
       });
       expect(badBody.statusCode).toBe(400);
 
-      const withPrefix = await built.app.inject({
-        method: 'POST',
-        url: '/api/threads/manager/send-to',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { message: 'status?', voicePrefix: '[voice] ' },
-      });
-      expect(withPrefix.statusCode).toBe(200);
+      const send = (payload: object) =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/threads/manager/send-to',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload,
+        });
+      const spoken = await send({ message: 'status?', voicePrefix: '[voice] ' });
+      expect(spoken.statusCode).toBe(400);
+      expect((await send({ message: 'status?' })).statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.input');
       expect(sent).toBeDefined();
       if (sent && sent.event.type === 'chat.input') {
-        expect(sent.event.message).toBe('[voice] status?');
+        expect(sent.event.message).toBe('status?');
       }
     } finally {
       await built.app.close();

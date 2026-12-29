@@ -54,12 +54,6 @@ describe('POST /api/voice/token', () => {
       label: 'browser',
       issuedAt: 1,
     });
-    registry.upsertSurface({
-      surfaceId: 'srf-device-1',
-      surfaceKind: 'voice-device',
-      label: 'kitchen',
-      issuedAt: 1,
-    });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({
       logger: false,
@@ -108,8 +102,6 @@ describe('POST /api/voice/token', () => {
 
   it.each([
     ['screen', 20, true],
-    ['tv', 20, true],
-    ['voice-device', 21, true],
     ['web', 21, undefined],
   ] as const)(
     'tells a host who is speaking must be judged: %s surface, host protocol %i',
@@ -213,8 +205,8 @@ describe('POST /api/voice/token', () => {
       expect(claims.agent?.provider).toBe('local');
     });
 
-    it('is refused for a device, whose credential its host holds, and nothing is minted', async () => {
-      const res = await mintAs('voice-device');
+    it('is refused for a screen, and nothing is minted', async () => {
+      const res = await mintAs('screen');
       expect(res.statusCode).toBe(403);
       expect(res.json()).toEqual(needsPerson('choose the voice agent for a session'));
     });
@@ -327,31 +319,31 @@ describe('POST /api/voice/token', () => {
     }
   });
 
-  it("accepts a voice device's own exp-less credential, which its host presents on its behalf", async () => {
-    const { built } = await makeApp();
-    try {
-      const user = ACCOUNT;
-      const deviceCredential = await mintSurfaceCredential({
-        userPrivateKey: user.privateKey,
-        surfaceId: 'srf-device-1',
-        surfaceKind: 'voice-device',
-        label: 'kitchen',
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/token',
-        headers: { authorization: `Bearer ${deviceCredential}` },
-        payload: { chatId: 'c1', role: 'voice-device-conv', surfaceKind: 'device' },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { token: string };
-      expect(
-        (await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token: body.token })).surfaceId,
-      ).toBe('srf-device-1');
-    } finally {
-      await built.app.close();
-    }
-  });
+  it.each(['voice-device', 'tv'] as const)(
+    'mints nothing for a %s, whose sessions the server opens',
+    async (surfaceKind) => {
+      const { built, registry } = await makeApp();
+      try {
+        registry.upsertSurface({ surfaceId: 'srf-d', surfaceKind, label: 'Kitchen', issuedAt: 1 });
+        const credential = await mintSurfaceCredential({
+          userPrivateKey: ACCOUNT.privateKey,
+          surfaceId: 'srf-d',
+          surfaceKind,
+          label: 'Kitchen',
+        });
+        const res = await built.app.inject({
+          method: 'POST',
+          url: '/api/voice/token',
+          headers: { authorization: `Bearer ${credential}` },
+          payload: { chatId: 'c1', role: 'voice-device-conv', surfaceKind: 'device' },
+        });
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toEqual({ error: 'forbidden' });
+      } finally {
+        await built.app.close();
+      }
+    },
+  );
 
   it('rejects an invalid bearer with 401', async () => {
     const { built } = await makeApp();
@@ -448,7 +440,7 @@ describe('POST /api/voice/token', () => {
       refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
       isHostOnline: () => true,
       hostProtocol: () => 21,
-      recordSessionHost: () => undefined,
+      recordSession: () => undefined,
       sessionIdFactory: () => 'fixed-session-id',
       jtiFactory: () => 'fixed-jti',
     });

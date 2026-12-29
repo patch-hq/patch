@@ -2,7 +2,7 @@
 // (spec/14 § Artifacts — The library).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { artifactsCopy, templatesCopy } from '../copy/copies.js';
-import { useLoad, useLoadView, type LoadView } from '../copy/loadView.js';
+import { useLoad, useRetryView, type LoadView } from '../copy/loadView.js';
 import { submitChange } from '../changes/submit.js';
 import { api, type ArtifactTemplate, type LibraryArtifact } from '../rest/index.js';
 import { useLink } from './link.js';
@@ -22,6 +22,8 @@ export interface ArtifactList {
   /** Asks for the next page, when there is one. */
   more(): void;
   refresh(): Promise<void>;
+  /** Ask again in place of an ask still out. */
+  retry(): void;
 }
 
 /** Every chat's artifacts, newest first: those matching `q`, or those made from `templateId`. */
@@ -42,9 +44,12 @@ export function useArtifactList({
   const [page, setPage] = useState({ ask, limit: PAGE });
   const limit = page.ask === ask ? page.limit : PAGE;
   const latest = useRef(0);
+  /** The ask that is out, so a tick of the poll joins it: a slow answer is never dropped for a newer ask. */
+  const out = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const mine = ++latest.current;
+    out.current = `${ask}\n${limit}`;
     try {
       const got = await api.listArtifacts({ q: q.trim(), templateId, limit });
       if (mine !== latest.current) return;
@@ -53,18 +58,22 @@ export function useArtifactList({
       if (whole && limit === PAGE) artifactsCopy().set(got);
     } catch (e) {
       if (mine === latest.current) setError((e as Error).message);
+    } finally {
+      if (mine === latest.current) out.current = null;
     }
   }, [ask, limit, q, templateId, whole]);
 
   useEffect(() => {
     if (link !== 'up') return;
     const first = setTimeout(() => void refresh(), whole || templateId ? 0 : TYPING_MS);
-    const poll = setInterval(() => void refresh(), POLL_MS);
+    const poll = setInterval(() => {
+      if (out.current !== `${ask}\n${limit}`) void refresh();
+    }, POLL_MS);
     return () => {
       clearTimeout(first);
       clearInterval(poll);
     };
-  }, [link, refresh, whole, templateId]);
+  }, [ask, limit, link, refresh, whole, templateId]);
 
   const shown = answer?.ask === ask ? answer : whole ? kept : undefined;
   // While the server is asked about a new search, what is held is searched here.
@@ -72,7 +81,13 @@ export function useArtifactList({
   const needle = q.trim().toLowerCase();
   const artifacts = shown?.artifacts ?? held?.filter((a) => a.title.toLowerCase().includes(needle));
   const total = shown?.total ?? 0;
-  const view = useLoadView({ hasValue: artifacts !== undefined, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: artifacts !== undefined, pending: error === null, error },
+    () => {
+      setError(null);
+      void refresh();
+    },
+  );
   return {
     artifacts,
     total,
@@ -84,6 +99,7 @@ export function useArtifactList({
         setPage({ ask, limit: limit + PAGE });
     },
     refresh,
+    retry,
   };
 }
 

@@ -8,7 +8,7 @@ import {
   WIRE_PROTOCOL_VERSION,
   type WireEvent,
 } from '@patch/wire';
-import { verifyDaemonKey } from '@patch/auth';
+import { hostProofHolds, mintDaemonKey, verifyDaemonKey, type DaemonKeyClaims } from '@patch/auth';
 import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import { serverClose } from '../areas/connections.js';
@@ -21,8 +21,19 @@ import type { HostReports } from './host-reports.js';
 /** Returned by the hello gate when the authenticated client is the host. */
 export const HOST_CONN = Symbol('daemon-connection');
 
+/** How long a renewed host key lasts without the host renewing it again. */
+const HOST_KEY_TTL_SECONDS = 90 * 24 * 60 * 60;
+const HOST_KEY_RENEW_AFTER_SECONDS = 24 * 60 * 60;
+
 export interface HostHelloDeps {
-  registry: Pick<Registry, 'getDaemonKey' | 'isDaemonKeySuperseded' | 'isHostRevoked'>;
+  registry: Pick<
+    Registry,
+    | 'getAccountPrivateKey'
+    | 'getDaemonKey'
+    | 'hostKeyInUse'
+    | 'isDaemonKeySuperseded'
+    | 'isHostRevoked'
+  >;
   reports: Pick<HostReports, 'roster'>;
   hostPresence: Pick<HostPresence, 'whileReplacing'>;
   /**
@@ -87,9 +98,19 @@ export class HostHello {
     }
     const auth = hello.auth as string;
 
-    let claims;
+    let claims: DaemonKeyClaims;
+    let proved: boolean;
+    let renewed: string | undefined;
     try {
-      claims = await verifyDaemonKey(auth, { userPublicKey: account.userPublicKey, now: nowSec });
+      claims = await verifyDaemonKey(auth, {
+        userPublicKey: account.userPublicKey,
+        now: nowSec,
+        allowExpired: true,
+      });
+      proved = this.proves(hello, claims, nowSec, log);
+      if (!proved && claims.exp !== undefined && claims.exp <= nowSec) throw new Error('expired');
+      // Made before the checks below, so nothing changes between them and the greeting.
+      if (proved) renewed = await this.renewedKey(claims, nowSec);
     } catch (err) {
       log.warn({ err: (err as Error).message }, 'host hello rejected: bad daemonKey');
       serverClose(socket, CLOSE_AUTH_FAILED, 'invalid daemonKey');
@@ -102,7 +123,8 @@ export class HostHello {
       return null;
     }
 
-    if (deps.registry.isDaemonKeySuperseded(claims.daemon_id, claims.iat)) {
+    const superseded = deps.registry.isDaemonKeySuperseded(claims.daemon_id, claims.iat);
+    if (superseded && !proved) {
       log.warn({ hostId: claims.daemon_id }, 'host hello rejected: key from an earlier pairing');
       socket.send(encode({ type: 'auth.revoked', reason: 'host key superseded' }));
       serverClose(socket, CLOSE_AUTH_FAILED, 'host key superseded');
@@ -125,7 +147,11 @@ export class HostHello {
       serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
       return null;
     }
-    log.info({ hostId: claims.daemon_id, label: claims.label }, 'host authed');
+    log.info(
+      { hostId: claims.daemon_id, label: claims.label, proved, renewed: renewed !== undefined },
+      'host authed',
+    );
+    if (proved && !superseded) deps.registry.hostKeyInUse(claims.daemon_id, claims.iat);
 
     this.build = {
       version: hello.clientVersion,
@@ -141,6 +167,7 @@ export class HostHello {
         hosts: deps.reports.roster(),
         protocol: WIRE_PROTOCOL_VERSION,
         callMoves: true,
+        ...(renewed !== undefined ? { hostCredential: renewed } : {}),
         ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
       }),
     );
@@ -162,6 +189,39 @@ export class HostHello {
     this.bringInStep(socket, claims.daemon_id, hello.clientVersion, log);
 
     return HOST_CONN;
+  }
+
+  /** Whether the host signed this hello with the key it registered. One that did not is held to its credential alone. */
+  private proves(
+    { auth, hostProof }: Extract<WireEvent, { type: 'hello' }>,
+    { daemon_id: hostId }: DaemonKeyClaims,
+    now: number,
+    log: Logger,
+  ): boolean {
+    const publicKey = this.deps.registry.getDaemonKey(hostId)?.publicKey;
+    if (!hostProof || publicKey === undefined) return false;
+    const holds = hostProofHolds(hostProof, { credential: auth as string, publicKey, now });
+    if (!holds) log.warn({ hostId }, 'host proof does not hold: its credential is not renewed');
+    return holds;
+  }
+
+  /** A fresh key for a host that proved the one it showed, once that one is a day old. */
+  private async renewedKey(claims: DaemonKeyClaims, now: number): Promise<string | undefined> {
+    const { registry } = this.deps;
+    const due =
+      claims.exp === undefined ||
+      now - claims.iat >= HOST_KEY_RENEW_AFTER_SECONDS ||
+      registry.isDaemonKeySuperseded(claims.daemon_id, claims.iat);
+    if (!due) return undefined;
+    const userPrivateKey = registry.getAccountPrivateKey();
+    if (!userPrivateKey) throw new Error('no account private key is available');
+    return mintDaemonKey({
+      userPrivateKey,
+      hostId: claims.daemon_id,
+      label: claims.label,
+      now,
+      expiresAt: now + HOST_KEY_TTL_SECONDS,
+    });
   }
 
   /**

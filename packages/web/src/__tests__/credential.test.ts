@@ -10,8 +10,10 @@ import {
   loadCredential,
   isWellFormedCredential,
   maybeAcceptDevCredential,
+  onCredentialChange,
   takeHandedCredential,
 } from '../lib/credential.js';
+import { devicePublicKey, signWithDeviceKey } from '../lib/deviceKey.js';
 
 function b64url(o: unknown): string {
   return btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -186,7 +188,41 @@ describe('takeHandedCredential (the desktop shell hands over its credential, spe
     await expect(takeHandedCredential()).rejects.toThrow(/not a credential/);
   });
 
-  it('tells the desktop shell when it stores a credential, so a relaunch hands over this one', () => {
+  it('keeps neither the credential nor the device key in page storage when the shell keeps them', async () => {
+    let kept: string | null = token;
+    const changed = new Set<() => void>();
+    const signIn = {
+      credential: () => kept,
+      save: (next: string | null) => void (kept = next),
+      onChange: (cb: () => void) => {
+        changed.add(cb);
+        return () => void changed.delete(cb);
+      },
+      devicePublicKey: 'shell-key',
+      sign: (m: string) => `signed(${m})`,
+    };
+    window.localStorage.clear();
+    (window as unknown as { patch?: unknown }).patch = { signIn };
+    expect(await takeHandedCredential()).toBe(token);
+    expect(loadCredential()).toBe(token);
+    const renewed = jwt({ surface_id: 'desk-1', iat: 2 });
+    saveCredential(renewed);
+    expect(kept).toBe(renewed);
+    expect(await devicePublicKey()).toBe('shell-key');
+    expect(await signWithDeviceKey('proof')).toBe('signed(proof)');
+    const heard = vi.fn();
+    const stop = onCredentialChange(heard);
+    changed.forEach((cb) => cb());
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    expect(changed.size).toBe(0);
+    expect(window.localStorage).toHaveLength(0);
+    clearCredential();
+    expect(kept).toBeNull();
+    expect(loadCredential()).toBeNull();
+  });
+
+  it('tells an older shell when it stores a credential, so a relaunch hands over this one', () => {
     const sync = vi.fn();
     (window as unknown as { patch: unknown }).patch = { syncCredential: sync };
     const token = jwt({ surface_id: 'desk-1' });

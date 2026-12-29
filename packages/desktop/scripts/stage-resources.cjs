@@ -107,8 +107,10 @@ function stage({ repoRoot, desktopDir, nodeDir, buildServer, target = targetFor(
   }
   // The local server hands this to `curl …/api/daemon/install.sh | sh`; without
   // it the host install answers 404 and the first run cannot finish.
-  if (!existsSync(path.join(staged, 'host', 'install.sh'))) {
-    throw new Error(`${hostOut} has no install.sh (the host installer build-host.mjs puts there).`);
+  if (!existsSync(path.join(staged, 'host', 'install-host.sh'))) {
+    throw new Error(
+      `${hostOut} has no install-host.sh (the host installer build-host.mjs puts there).`,
+    );
   }
   if (carried === 0) {
     throw new Error(
@@ -151,13 +153,18 @@ async function main() {
   const repoRoot = path.resolve(desktopDir, '..', '..');
   const flag = process.argv.find((a) => a.startsWith('--target='));
   const target = flag ? flag.slice('--target='.length) : targetFor();
-  const { fetchNode, NODE_PIN } = await import(
-    pathToFileURL(path.join(repoRoot, 'scripts', 'fetch-vendor.mjs')).href
-  );
+  const script = (name) => import(pathToFileURL(path.join(repoRoot, 'scripts', name)).href);
+  const { fetchNode } = await script('fetch-vendor.mjs');
+  const { NODE_PIN } = await script('lib/shipped-node.mjs');
   const vendor = path.join(desktopDir, 'build', 'vendor');
   await fetchNode(vendor, target);
   const nodeDir = path.join(vendor, 'node', `node-v${NODE_PIN}-${target}`);
   const staged = stage({ repoRoot, desktopDir, nodeDir, buildServer: buildServerRelease, target });
+  // What the carried screens are, for the app to check each against as it loads it
+  // (web-bundle/store.ts). In dist/, so inside the archive whose hash the app is signed
+  // with; the screens themselves are outside it.
+  const { writeWebBundle } = await script('build-server.mjs');
+  await writeWebBundle({ dir: path.join(staged, 'server'), out: path.join(desktopDir, 'dist') });
   console.log(`[stage] ${target}: staged into ${staged}`);
 }
 

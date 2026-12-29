@@ -3,7 +3,7 @@
 
 import type { WebBotAuthStatus } from '@patch/client';
 import React from 'react';
-import { createAccountStore } from '@patch/client';
+import { createAccountStore, useLoadView, waitWords } from '@patch/client';
 import { Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../../api/rest';
@@ -24,24 +24,29 @@ async function copy(value: string): Promise<void> {
 interface IdentityState {
   status: WebBotAuthStatus | null;
   error: string | null;
+  /** When the ask now out began. */
+  since: number | null;
   load: () => void;
 }
 
-/** One read of the signing status, shared by the status row and the Cloudflare values. */
-const useIdentityStatus = createAccountStore<IdentityState>((set) => ({
+/** One read of the signing status, shared by the status row and the Cloudflare values. Asking again replaces the ask that is out. */
+const useIdentityStatus = createAccountStore<IdentityState>((set, get) => ({
   status: null,
   error: null,
+  since: null,
   load: () => {
-    set({ error: null });
+    const since = Date.now();
+    set({ error: null, since });
     api.webBotAuthStatus().then(
-      (status) => set({ status }),
-      (e: Error) => set({ error: e.message }),
+      (status) => get().since === since && set({ status, since: null }),
+      (e: Error) => get().since === since && set({ error: e.message, since: null }),
     );
   },
 }));
 
 export function IdentityStatus(): React.ReactElement {
-  const { status, error, load } = useIdentityStatus();
+  const { status, error, since, load } = useIdentityStatus();
+  const view = useLoadView({ hasValue: status !== null, pending: since !== null, error, since });
   // Opened again, the row says Checking until this read answers, not the last open's answer.
   React.useEffect(() => {
     useIdentityStatus.setState({ status: null });
@@ -51,12 +56,16 @@ export function IdentityStatus(): React.ReactElement {
     <>
       <Row
         title="Identity"
-        subtitle={error ?? status?.issue ?? undefined}
+        subtitle={
+          view === 'waiting' || view === 'slow'
+            ? waitWords(view)
+            : (error ?? status?.issue ?? undefined)
+        }
         testID={
           status && !status.ready ? 'settings-identity-unavailable' : 'settings-identity-ready'
         }
         right={
-          error ? (
+          view === 'waiting' ? undefined : view === 'failed' || view === 'slow' ? (
             <SettingsButton label="Retry" variant="quiet" onPress={load} />
           ) : (
             <RowValue>{status ? (status.ready ? 'Ready' : 'Unavailable') : 'Checking…'}</RowValue>

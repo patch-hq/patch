@@ -14,7 +14,7 @@ are made of.
 ## Running a relay
 
 ```sh
-PORT=8787 node dist/cli.js        # or the `patch-relay` bin
+PORT=8787 node --disable-sigusr1 dist/cli.js   # or the `patch-relay` bin
 ```
 
 It keeps no state. Put TLS in front and give people the `wss://` address; with
@@ -30,10 +30,15 @@ and a unit to keep it up:
 
 ```
 [Service]
-ExecStart=/usr/bin/node /opt/patch/relay/dist/cli.js
-Environment=PORT=8787 HOST=127.0.0.1
+ExecStart=/usr/bin/node --disable-sigusr1 /opt/patch/relay/dist/cli.js
+Environment=PORT=8787 HOST=127.0.0.1 PATCH_TRUSTED_PROXY=x-forwarded-for
 Restart=on-failure
 ```
+
+`PATCH_TRUSTED_PROXY` names the header your proxy writes the caller's address in,
+`x-forwarded-for` or `cf-connecting-ip`, so each caller is limited on its own. Set
+it only when nothing but the proxy can reach the port. A server is never told the
+address, only a keyed hash of it.
 
 A server uses it with `PATCH_RELAY_URL=wss://relay.example.com`.
 

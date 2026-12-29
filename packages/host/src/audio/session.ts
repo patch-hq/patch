@@ -23,7 +23,7 @@ import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { FollowUpWindow } from './follow-up.js';
 import { NotePreview } from './note-preview.js';
-import { SpokenApproval, type ChatApprovals } from './spokenApproval.js';
+import { approvalQuestion, SpokenApproval, type ChatApprovals } from './spokenApproval.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 
@@ -1005,6 +1005,11 @@ export class VoiceSession implements VoiceSessionLike {
       });
   }
 
+  playClip<T>(play: () => Promise<T>): Promise<T> {
+    if (!this.approval) return play();
+    return this.approval.whileClipPlays(play).finally(() => this.permissionWaiting());
+  }
+
   /** Say a waiting approval as a question of its own, then listen, though the chat's turn is still open. */
   private async askApproval(approval: SpokenApproval): Promise<void> {
     // What the agent wrote before it asked is said first.
@@ -1019,7 +1024,7 @@ export class VoiceSession implements VoiceSessionLike {
     const turn = { bargedIn: this.bargedIn, spoke: this.spokeAudioThisTurn };
     this.bargedIn = false;
     this.spokeAudioThisTurn = false;
-    this.question = this.speak(waiting.question).finally(() => {
+    this.question = this.speak(approvalQuestion(waiting)).finally(() => {
       this.question = undefined;
     });
     await this.question;

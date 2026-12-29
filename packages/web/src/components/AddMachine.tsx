@@ -16,7 +16,9 @@ import {
   syncJoinTask,
 } from '../lib/joinTask.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
+import { useQueryView } from '../lib/useQueryView.js';
 import { ErrorDetail } from './ErrorDetail.js';
+import { LoadState } from './LoadState.js';
 
 const MB = 1024 * 1024;
 
@@ -80,7 +82,7 @@ export function useJoin(enabled = true): {
   code: string | null;
   status: HostJoinStatus | null;
   /** Why no command could be made. */
-  startError: unknown;
+  startError: Error | null;
   /** The command can no longer be used: it expired, or the server no longer knows it. */
   ended: 'expired' | 'unknown' | null;
   /** The server has not answered for a while (still retrying). */
@@ -236,6 +238,7 @@ export function JoinFailed({
 /** The command, and either a wait for the machine or what it has reported. */
 export function JoinPanel({ join }: { join: ReturnType<typeof useJoin> }): JSX.Element {
   const { command, status, startError, ended } = join;
+  const load = useQueryView({ data: command ?? undefined, error: startError }, join.renew);
   if (startError) {
     return (
       <div className="machine-ended" data-testid="add-machine-error">
@@ -251,7 +254,9 @@ export function JoinPanel({ join }: { join: ReturnType<typeof useJoin> }): JSX.E
       </div>
     );
   }
-  if (command === null) return <div className="machine-waiting">…</div>;
+  if (command === null) {
+    return <LoadState view={load.view} failed={{ text: '' }} onRetry={load.retry} />;
+  }
   if (ended) return <JoinEnded ended={ended} onRenew={join.renew} />;
   if (status?.stage === 'failed') {
     return <JoinFailed message={status.message} onRetry={join.renew} />;

@@ -2,8 +2,8 @@
 
 import { allowedAgent, type AgentJudge } from '../caller/caller.js';
 import { routeOf } from '../logging.js';
-import { invalidUse, type Permissions, type Uses } from './permit.js';
-import { agentRequest, meaningOf, unshown, use, type Lookups } from './stance.js';
+import { invalidUse, type Permissions } from './permit.js';
+import { agentRequest, askingAll, meaningOf, type Lookups } from './stance.js';
 
 export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
   return async (req, agent, { scopes, agent: stance }) => {
@@ -21,20 +21,18 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     if (wants.narrows && permissions.isTooOld(agent)) return { caller: agent };
 
     const { lineage } = wants;
-    const rest = unshown(request.body, wants.shows);
-    const [first, ...more] = [
-      ...wants.uses,
-      ...(rest === undefined
-        ? []
-        : [use('account.interface', { method: req.method, path: req.url, body: rest })]),
-    ];
+    const { method, url: path, body: sent, query } = request;
+    const asking = askingAll(
+      wants,
+      { reads: method === 'GET', method, path, body: sent, query },
+      look.hideSecrets,
+    );
     const given = {
       ...(wants.query === undefined ? {} : { query: wants.query }),
       ...(wants.body === undefined ? {} : { body: wants.body }),
     };
-    if (first === undefined) return { caller: unasked, ...given };
-    const uses: Uses = [first, ...more];
-    const invalid = invalidUse(uses);
+    if (asking === undefined) return { caller: unasked, ...given };
+    const invalid = invalidUse(asking.uses);
     if (invalid !== undefined) {
       return { status: 400, refusal: { error: 'invalid_input', message: invalid } };
     }
@@ -42,8 +40,8 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     // A route only a host calls is handed the agent's host, and no app holds a scope for it.
     const forApps = scopes.filter((scope) => scope !== 'host');
     const permission = await permissions.permit({
+      ...asking,
       asker: agent,
-      uses,
       runs: {
         route: `${req.method} ${routeOf(req)}`,
         params: request.params,

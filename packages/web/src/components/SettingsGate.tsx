@@ -4,7 +4,7 @@
 // the gate asks first; each greeting refreshes them, and overlapping reads share one request. Only a device that has never had settings stops here, and it says
 // what is happening: loading, waiting for the link, or the reason a load failed with a Retry.
 
-import { useLoadView, usePreferencesStore } from '@patch/client';
+import { useRetryView, usePreferencesStore } from '@patch/client';
 import { useEffect, type JSX, type ReactNode } from 'react';
 import { LoadState } from './LoadState.js';
 
@@ -12,7 +12,10 @@ export function SettingsGate({ children }: { children: ReactNode }): JSX.Element
   useEffect(() => void usePreferencesStore.getState().load(), []);
   const loaded = usePreferencesStore((s) => s.preferences !== null);
   const error = usePreferencesStore((s) => s.error);
-  const view = useLoadView({ hasValue: loaded, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: loaded, pending: error === null, error },
+    usePreferencesStore.getState().retry,
+  );
   if (loaded) return <>{children}</>;
   return (
     <div
@@ -22,7 +25,7 @@ export function SettingsGate({ children }: { children: ReactNode }): JSX.Element
       <LoadState
         view={view}
         failed={{ text: `Failed to load settings: ${error}` }}
-        onRetry={() => void usePreferencesStore.getState().load()}
+        onRetry={retry}
       />
     </div>
   );

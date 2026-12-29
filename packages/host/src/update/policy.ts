@@ -150,7 +150,7 @@ export function askedWaits(rec: UpdateRecord): boolean {
 export function withoutAskers(rec: UpdateRecord, chatIds: readonly string[]): UpdateRecord {
   const { asked, ...rest } = rec;
   const left = asked?.chatIds.filter((id) => !chatIds.includes(id)) ?? [];
-  return left.length > 0 ? { ...rest, asked: { chatIds: left, at: asked!.at } } : rest;
+  return left.length > 0 ? { ...rest, asked: { ...asked!, chatIds: left } } : rest;
 }
 
 export function isStuck(rec: UpdateRecord, now: number): boolean {

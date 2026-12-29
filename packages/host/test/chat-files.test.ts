@@ -1,7 +1,7 @@
 // Which files are a chat's own, for the three tools that put one on a person's screen: a file is judged by
 // where it really lies, and what is published is the file that was judged.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -27,6 +27,32 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
 import { testGate, type Asked } from './helpers/gate.js';
+
+/** What a test does to the disk in the middle of a read: once, just after the first such call answers. */
+type Act = (() => void) | undefined;
+const midway = vi.hoisted((): { realpath?: Act; lstat?: Act } => ({}));
+
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  const watched = <F extends (...args: never[]) => unknown>(name: keyof typeof midway, call: F) =>
+    ((...args) => {
+      const answer = call(...args);
+      const act = midway[name];
+      midway[name] = undefined;
+      act?.();
+      return answer;
+    }) as F;
+  return {
+    ...actual,
+    realpathSync: Object.assign(
+      (...args: Parameters<typeof actual.realpathSync>) => actual.realpathSync(...args),
+      {
+        native: watched('realpath', actual.realpathSync.native),
+      },
+    ),
+    lstatSync: watched('lstat', actual.lstatSync),
+  };
+});
 
 const SECRET = 'not for the chat';
 
@@ -78,6 +104,34 @@ describe('a file judged and read', () => {
     renameSync(join(folder, 'sub'), join(folder, 'old'));
     symlinkSync(elsewhere, join(folder, 'sub'));
     expect(() => readPinned(file)).toThrow(/not the file that was checked/);
+  });
+
+  it('refuses when a folder is a link for the open alone, and itself again when checked', () => {
+    const [sub, old] = [join(folder, 'sub'), join(folder, 'old')];
+    mkdirSync(sub);
+    writeFileSync(join(sub, 'a.txt'), 'mine');
+    writeFileSync(join(elsewhere, 'a.txt'), SECRET);
+    const during = (use: () => unknown) => {
+      midway.realpath = () => {
+        renameSync(sub, old);
+        symlinkSync(elsewhere, sub);
+      };
+      const back = () => {
+        unlinkSync(sub);
+        renameSync(old, sub);
+      };
+      midway.lstat = back;
+      try {
+        return use();
+      } finally {
+        if (midway.lstat === back) back();
+        midway.lstat = undefined;
+      }
+    };
+    expect(() => during(() => pinFile(roots(), 'sub/a.txt'))).toThrow(/not the file that was/);
+    const file = pinFile(roots(), 'sub/a.txt');
+    expect(() => during(() => readPinned(file))).toThrow(/not the file that was/);
+    expect(readPinned(file).toString()).toBe('mine');
   });
 
   it('does not wait on a pipe', () => {

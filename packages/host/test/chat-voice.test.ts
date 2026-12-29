@@ -13,6 +13,7 @@ import type { CallRecord, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
+import { createRemoteHost } from '../src/link/remoteHost.js';
 import { createChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
@@ -347,8 +348,20 @@ describe('chat voice glue', () => {
     daemon.permissions.inject(chatId, 'AskUserQuestion', 'which one?');
     const second = daemon.permissions.inject(chatId, 'Edit', 'change a file')!;
     expect(glue.link.waitingApprovals(chatId)).toEqual([
-      { requestId: first, request: 'use Bash: run a command', question: expect.any(String) },
-      { requestId: second, request: 'use Edit: change a file', question: expect.any(String) },
+      {
+        requestId: first,
+        request: 'use Bash: run a command',
+        question: expect.any(String),
+        whole: true,
+        agentToldAll: true,
+      },
+      {
+        requestId: second,
+        request: 'use Edit: change a file',
+        question: expect.any(String),
+        whole: true,
+        agentToldAll: true,
+      },
     ]);
     glue.link.answerApproval(first, true);
     glue.link.answerApproval(second, false);
@@ -914,6 +927,96 @@ describe('chat voice glue', () => {
     openCall('call-2', chatId, null);
     await expect(take()).rejects.toThrow('on a call already');
     expect(lines()).toHaveLength(4);
+  });
+
+  it.each([true, false])(
+    'the note of a call that moved carries whether the chat it left was restricted (%s)',
+    async (restricted) => {
+      const { daemon, folder, glue, listing, events } = setup({
+        isRestricted: () => restricted,
+        gate: testGate('approve'),
+      });
+      const [from, near, far] = [
+        await daemon.spawner.spawn({ folder }),
+        await daemon.spawner.spawn({ folder }),
+        await daemon.spawner.spawn({ folder }),
+      ];
+      const plain = {
+        folder,
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+      } as const;
+      listing.push({ chatId: near, name: 'Garden', ...plain });
+      const told = (chatId: string) =>
+        vi.waitFor(() =>
+          expect(
+            events.some(
+              (e) => e.type === 'chat.message' && e.chatId === chatId && e.role === 'assistant',
+            ),
+          ).toBe(true),
+        );
+
+      // A voice device's switch, made here.
+      expect(await glue.link.switchChat('device', from, 'garden', 'a note')).toMatchObject({
+        ok: true,
+      });
+      await told(near);
+      expect(daemon.permissionMode.restrictedNow(near)).toBe(restricted);
+
+      // Any other call's, which the server hands to the host of the chat it goes to.
+      await glue.takeCall({
+        type: 'call.take',
+        requestId: 'r',
+        record: {
+          callId: 'call-9',
+          kind: 'direct',
+          chatId: 'far-chat',
+          state: 'live',
+          surfaceId: 'phone',
+          surfaceKind: 'mobile',
+          sessionId: null,
+          startedAt: 1,
+          rev: 7,
+        },
+        chatId: far,
+        fromName: 'Far away',
+        toName: 'Garden',
+        message: 'a note',
+        ...(restricted ? { restricted: true as const } : {}),
+      });
+      await told(far);
+      expect(daemon.permissionMode.restrictedNow(far)).toBe(restricted);
+    },
+  );
+
+  it('asks the server to move a call as a restricted one when its chat or the asker is', () => {
+    const sent: WireEvent[] = [];
+    const remote = createRemoteHost({
+      emit: (e) => void sent.push(e),
+      isLinkOnline: () => true,
+      hostId: 'h1',
+      configuredServerUrl: 'https://patch.example',
+      logger: silent,
+      isRestricted: (chatId) => chatId === 'marked',
+    });
+    remote.serverMovesCalls(true);
+    const move = (fromChatId: string, asking: { restricted?: true }) =>
+      void remote
+        .switchCallViaServer(
+          { sourceChatId: 'asker', fromChatId, targetChatId: 'there', message: 'a note' },
+          asking,
+        )
+        .catch(() => undefined);
+    move('plain', {});
+    move('marked', {});
+    move('plain', { restricted: true });
+    expect(sent.map((e) => (e as { restricted?: true }).restricted)).toEqual([
+      undefined,
+      true,
+      true,
+    ]);
   });
 
   it('move call: a take the server gave up on while it was being prepared does nothing', async () => {

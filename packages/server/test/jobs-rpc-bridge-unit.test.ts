@@ -199,7 +199,28 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(jobs.list()).toHaveLength(1);
   });
 
-  it('op=create with an invalid cron expression -> invalid_input, nothing persisted', async () => {
+  it('op=create cannot name an id, so it never answers with a job that is already there', async () => {
+    const body = {
+      name: 'theirs',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'a private prompt' },
+    } as const;
+    const { id } = jobs.create(body);
+    for (const named of [id, 'j_free']) {
+      await link.emit({
+        type: 'patch.jobs.request',
+        requestId: named,
+        op: 'create',
+        body: { ...body, id: named, name: 'mine' },
+      });
+      const resp = findResponse(link, named);
+      expect(resp).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+      expect(JSON.stringify(resp)).not.toContain('private');
+    }
+    expect(jobs.list().map((j) => j.name)).toEqual(['theirs']);
+  });
+
+  it('op=create with an invalid cron expression ->invalid_input, nothing persisted', async () => {
     await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-create-cron',

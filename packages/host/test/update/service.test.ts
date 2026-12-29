@@ -24,7 +24,7 @@ import { EXIT } from '../../src/installer/exitCodes.js';
 import type { InstallerExit } from '../../src/update/apply.js';
 import { fetchBuild } from '../../src/update/fetch.js';
 import { afterFailure } from '../../src/update/policy.js';
-import { readRecord, updateRecord } from '../../src/update/record.js';
+import { readRecord, updateRecord, updateRecordPath } from '../../src/update/record.js';
 import { UpdateService, type UpdateServiceDeps } from '../../src/update/service.js';
 import {
   TEST_KEY,
@@ -54,6 +54,18 @@ const exited = (code: number, output = ''): InstallerExit => ({
 });
 const rec = () => readRecord(home, () => undefined);
 
+/** What staging `version` leaves: the signed release as the server served it. */
+function stage(
+  version: string,
+  opts: { tamper?: Tamper } = {},
+  staged = join(home, 'staged', version),
+) {
+  mkdirSync(staged, { recursive: true });
+  for (const [name, bytes] of Object.entries(releaseFiles(dir, version, opts))) {
+    writeFileSync(join(staged, name), bytes);
+  }
+}
+
 function service(
   over: Partial<UpdateServiceDeps> & {
     installer?: InstallerExit;
@@ -74,6 +86,7 @@ function service(
     announce: () => undefined,
     logger: quietLogger,
     lifecycle: { own: () => undefined } as never,
+    approvalSecret: Buffer.from('the secret of this host'),
     fetchImpl: build
       ? release(dir, build)
       : serving(signedRelease({ version: '1.0.0', files: {}, hosts: [] })),
@@ -400,19 +413,28 @@ describe('an unattended update and the server', () => {
   it('the server restarting into a staged build installs it', async () => {
     const { svc, ran } = service({ server: '1.0.0' });
     await scheduledCheck(svc);
-    const dir = join(home, 'staged', '1.0.1');
-    mkdirSync(join(dir, 'build'), { recursive: true });
-    writeFileSync(join(dir, '.staged-ready'), '');
-    writeFileSync(join(dir, 'build', 'install'), '');
+    stage('1.0.1');
     svc.swapToStaged('1.0.1');
     await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
   });
 
+  it.each<Tamper>(['tarball', 'manifest', 'other-key'])(
+    'a staged build changed since it was checked (%s) is not run, and the next try downloads it',
+    async (tamper) => {
+      const { svc, ran } = service({ server: '1.0.0' });
+      stage('1.0.1', { tamper });
+      svc.swapToStaged('1.0.1');
+      await vi.waitFor(() =>
+        expect(rec().outcome).toMatchObject({ code: 'disk', kind: 'transient' }),
+      );
+      expect(ran).not.toHaveBeenCalled();
+      expect(existsSync(join(home, 'staged'))).toBe(false);
+      expect(await svc.update()).toMatchObject({ applied: true });
+    },
+  );
+
   it('a restart notice naming a folder instead of a version runs nothing from it', async () => {
-    const outside = join(home, 'outside');
-    mkdirSync(join(outside, 'build'), { recursive: true });
-    writeFileSync(join(outside, '.staged-ready'), '');
-    writeFileSync(join(outside, 'build', 'install'), '');
+    stage('1.0.1', {}, join(home, 'outside'));
     const { svc, ran } = service({ server: '1.0.0' });
     svc.swapToStaged(restartingVersion(restartingReason('../outside')));
     await new Promise((r) => setTimeout(r, 50));
@@ -619,6 +641,24 @@ describe('an update a chat was allowed', () => {
     expect(after.told).toEqual([]);
   });
 
+  it.each([
+    ['a request nobody allowed', { asked: { chatIds: ['c1'], at: 5 } }],
+    ['a request with a made-up proof', { asked: { chatIds: ['c1'], at: 5, proof: 'x' } }],
+    [
+      'a hold nobody asked for',
+      { outcome: { attemptId: 'a', version: '1.0.1', at: 5, result: 'held', message: '' } },
+    ],
+  ])('%s written into the record installs nothing', async (_what, planted) => {
+    writeFileSync(
+      updateRecordPath(home),
+      JSON.stringify({ v: 1, attempts: 0, wanted: '1.0.1', ...planted }),
+    );
+    const { svc, ran } = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    svc.callsEnded();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).not.toHaveBeenCalled();
+  });
+
   it('held, then failing, is told why', async () => {
     let calls = 1;
     const { svc, told } = await hostOn('1.0.0', {
@@ -692,16 +732,10 @@ describe('the server restarting into a build that was put back', () => {
           0,
         ),
     );
-  const staged = (version: string) => {
-    const dir = join(home, 'staged', version);
-    mkdirSync(join(dir, 'build'), { recursive: true });
-    writeFileSync(join(dir, '.staged-ready'), '');
-    writeFileSync(join(dir, 'build', 'install'), '');
-  };
 
   it('does not install the staged build again', async () => {
     await putBack();
-    staged('1.0.1');
+    stage('1.0.1');
     const { svc, ran } = service({ server: '1.0.0' });
     (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
     svc.swapToStaged('1.0.1');
@@ -723,7 +757,7 @@ describe('the server restarting into a build that was put back', () => {
 
   it('installs a newer staged build as normal', async () => {
     await putBack();
-    staged('1.0.2');
+    stage('1.0.2');
     const { svc, ran } = service({ server: '1.0.0', build: '1.0.2' });
     (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
     svc.swapToStaged('1.0.2');

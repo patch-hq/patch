@@ -7,21 +7,19 @@
 #
 # This Dockerfile is retained for reference and local experimentation only.
 
-ARG NODE_VERSION=22
-
 # ───────── Stage 1: builder ─────────────────────────────────────────────
-FROM node:${NODE_VERSION}-alpine AS builder
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 RUN apk add --no-cache git
 WORKDIR /repo
 
-# Pin pnpm via corepack — no surprise version drift.
+# corepack runs the pnpm package.json pins.
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
+RUN corepack enable
 
 # Fetch every package in the lockfile before the source arrives, so this layer
-# is cached until the lockfile changes, with no per-package manifest list to drift.
-COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+# is cached until one of these files changes, with no per-package manifest list to drift.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm fetch
 
@@ -55,7 +53,7 @@ RUN pnpm --filter @patch/server deploy --prod --legacy /out/server
 RUN mkdir -p /out/web && cp -r packages/web/dist /out/web/dist
 
 # ───────── Stage 2: runtime ─────────────────────────────────────────────
-FROM node:${NODE_VERSION}-alpine AS runtime
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
 RUN apk add --no-cache tini
 WORKDIR /app
 
@@ -86,4 +84,4 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:3000/api/healthz || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "dist/index.js"]
+CMD ["node", "--disable-sigusr1", "dist/index.js"]

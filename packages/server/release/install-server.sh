@@ -7,7 +7,7 @@
 # What it does, and nothing you have to answer:
 #   1. Makes a `patch` user and installs the server release into
 #      /var/lib/patch-server as a systemd service (spec/11 § Server installation).
-#   2. Provisions Node 22 into that home if the box has no Node 22.13+.
+#   2. Provisions Node 22 into that home if the box has no Node 22.14+.
 #   3. Puts Caddy in front of it for HTTPS — a certificate from Let's Encrypt for
 #      --domain, or, with no domain, for <your-ip>.sslip.io, a name that
 #      resolves to your IP so there is nothing to register or point.
@@ -39,6 +39,8 @@
 set -eu
 
 DEFAULT_RELEASE_URL="https://github.com/patch-hq/patch/releases/latest/download/patch-server.tar.gz"
+# The oldest release the default address may install (deploy.md § Channels).
+OLDEST_RELEASE="1.1.4627"
 RELEASE_URL="${PATCH_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
 DOMAIN=""
 EMAIL=""
@@ -88,6 +90,7 @@ resolve_domain() {
     *[!0-9.]*|"") die "'${IP}' is not an IPv4 address — pass --domain" ;;
   esac
   DOMAIN="$(printf '%s' "${IP}" | tr . -).sslip.io"
+  echo "The server's name will be ${DOMAIN}. It depends on sslip.io, a service Patch does not run: whoever runs it decides which computer that name leads to. For a name of your own, use --domain." >&2
 }
 
 caddyfile() {
@@ -226,18 +229,25 @@ verified_release "${RELEASE_URL%/*}"
 
 # The key signs every build, so the signature alone does not say this is one to install.
 VERSION=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "${WORK}/release.json")
-[ "${RELEASE_URL}" != "${DEFAULT_RELEASE_URL}" ] || grep -qxF '  "channel": "stable",' "${WORK}/release.json" \
-  || die "the latest release, ${VERSION}, is not signed as stable; nothing was installed"
+# Stops when the signed release is older than $1, described by $2.
+not_older_than() {
+  [ "$(printf '%s\n' "$1" "${VERSION}" | sort -V | tail -n 1)" = "${VERSION}" ] \
+    || die "release ${VERSION} is older than $2 $1; nothing was installed"
+}
+if [ "${RELEASE_URL}" = "${DEFAULT_RELEASE_URL}" ]; then
+  grep -qxF '  "channel": "stable",' "${WORK}/release.json" \
+    || die "the latest release, ${VERSION}, is not signed as stable; nothing was installed"
+  not_older_than "${OLDEST_RELEASE}" "the oldest this script installs,"
+fi
 if [ -e "${HOME_DIR}/current" ]; then
   INSTALLED=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "${HOME_DIR}/current/build-info.json")
   [ -n "${INSTALLED}" ] || die "${HOME_DIR}/current/build-info.json names no version; nothing was installed"
-  [ "$(printf '%s\n' "${INSTALLED}" "${VERSION}" | sort -V | tail -n 1)" = "${VERSION}" ] \
-    || die "release ${VERSION} is older than the installed ${INSTALLED}; nothing was installed"
+  not_older_than "${INSTALLED}" "the installed"
 fi
 
 # --- Node ---------------------------------------------------------------------------
-# node:sqlite, which the search index uses, is unflagged from Node 22.13.
-node_ok() { [ -x "$1" ] && [ "$("$1" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ]; }
+# What the release's own installer asks of a Node.
+node_ok() { [ -x "$1" ] && [ "$("$1" -p 'process.allowedNodeEnvironmentFlags.has("--disable-sigusr1")')" = true ]; }
 
 # As root, a Node in the home is only run when root put it there. One the server's
 # user could have written is replaced, never run.

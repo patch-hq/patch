@@ -4,8 +4,11 @@ The web tests cover the SPA inside the Electron window. This file covers the par
 
 ## Launching with remote debugging
 
+The packaged app refuses a debugging port, so run it from source. The folder keeps its sign-in between runs.
+
 ```bash
-open -a "Patch" --args --remote-debugging-port=9222
+PATCH_DESKTOP_SERVER_URL=<server>/app/ PATCH_USER_DATA_DIR=<folder> \
+  pnpm --filter @patch/desktop dev --remote-debugging-port=9222 &
 sleep 3
 curl -s http://localhost:9222/json/version | jq
 ```

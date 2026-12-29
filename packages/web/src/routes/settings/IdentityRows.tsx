@@ -19,14 +19,14 @@ function useWebBotAuth() {
 /** Whether this server can sign a browser's requests, and why not when it cannot. */
 export function IdentityStatusRow(): JSX.Element {
   const read = useWebBotAuth();
-  const { data, error, refetch } = read;
-  const { view } = useQueryView(read);
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read, ['web-bot-auth']);
   const enabled = usePreference((p) => p.agentIdentity.enabled);
   if (!data && view === 'waiting') return <Row title="Status" sub={waitWords(view)} />;
-  if (error) {
+  if (error || view === 'slow') {
     return (
-      <Row title="Status" sub={(error as Error).message}>
-        <button type="button" className="btn" onClick={() => void refetch()}>
+      <Row title="Status" sub={error ? (error as Error).message : waitWords(view)}>
+        <button type="button" className="btn" onClick={retry}>
           Retry
         </button>
       </Row>

@@ -139,7 +139,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     records: deps.records,
     roster: deps.roster,
     composerDrafts: deps.composerDrafts,
-    onUserInput: deps.onUserInput,
     onChatOpened: deps.onChatOpened,
     voiceTrustedDevices: deps.voiceTrustedDevices ?? (() => []),
     sensitiveAnswers: deps.permissions.answers,
@@ -183,7 +182,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
         helloTimeoutMs: deps.helloTimeoutMs,
         surfaceKeepalive: deps.surfaceKeepalive,
         nowSec: deps.nowSec,
-        authenticate: (sock, hello, log) =>
+        authenticate: (sock, hello, log, prove) =>
           authenticate(
             {
               logger,
@@ -216,6 +215,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
             sock,
             hello,
             log,
+            prove,
           ),
       },
       socket,
