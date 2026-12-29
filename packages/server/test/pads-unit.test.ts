@@ -262,6 +262,7 @@ describe('message', () => {
       ],
     });
     expect(text).toContain('[Pad] The user sent 2 changes on "Settings" (pad id: settings)');
+    expect(text).toContain("The design's own script can record a change too, though never a note");
     expect(text).toContain('Screen "Home" (index.html):');
     expect(text).toContain('picture: https://x/p1.png');
     expect(text).toContain('no picture: boom');
