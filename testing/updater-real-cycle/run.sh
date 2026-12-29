@@ -88,5 +88,5 @@ case "${1:-}" in
     echo "--- ShipIt"; grep -a "Beginning\|completed\|Aborting\|rror" ~/Library/Caches/$LABEL/ShipIt_stderr.log | tail -3 | cut -c1-150
     grep -q "could not finish updating" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
       && echo "OK: window closed, failure said so, Patch offered" || { echo FAILED; exit 1; } ;;
-  *) sed -n 2,7p "$0"; exit 2 ;;
+  *) sed -n 2,9p "$0"; exit 2 ;;
 esac
