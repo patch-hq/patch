@@ -144,15 +144,37 @@ describe('a watch and the host’s keys', () => {
 
 describe('the Claude permission card for a watch', () => {
   const signal = new AbortController().signal;
+  const ASK = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
+  const ask = async (
+    mode: 'default' | 'acceptEdits' | 'bypassPermissions' | 'auto',
+    settings: string[] = [],
+  ) =>
+    watchAskHooks(
+      () => mode,
+      () => settings,
+    )[0]!.hooks[0]!({} as never, undefined, { signal });
 
   it('is forced over allow rules in the modes that ask, and only there', async () => {
-    const ask = async (mode: 'default' | 'bypassPermissions' | 'auto') =>
-      watchAskHooks(() => mode)[0]!.hooks[0]!({} as never, undefined, { signal });
-    expect(await ask('default')).toMatchObject({
-      hookSpecificOutput: { permissionDecision: 'ask' },
-    });
-    expect(await ask('bypassPermissions')).toEqual({});
-    expect(await ask('auto')).toEqual({});
+    for (const mode of ['default', 'acceptEdits'] as const) expect(await ask(mode)).toEqual(ASK);
+    for (const mode of ['bypassPermissions', 'auto'] as const) expect(await ask(mode)).toEqual({});
+  });
+
+  it('is forced in auto too where a standing rule would let the call past the classifier', async () => {
+    const [user, folder] = [join(temp(), 'user.json'), join(temp(), 'folder.json')];
+    const allowing = async (...allow: string[]) => {
+      writeFileSync(folder, JSON.stringify({ permissions: { allow } }));
+      return ask('auto', [join(temp(), 'none.json'), user, folder]);
+    };
+    writeFileSync(user, JSON.stringify({ permissions: { deny: [WATCH_TOOL] } }));
+    for (const rule of [WATCH_TOOL, 'mcp__patch', 'mcp__patch__*', 'mcp__patch__patch_w*']) {
+      expect(await allowing('Bash(ls)', rule), rule).toEqual(ASK);
+      expect(await ask('bypassPermissions', [folder])).toEqual({});
+    }
+    // Claude Code skips the last two: an allow rule has to name one server whole.
+    const others = ['Bash(*)', 'mcp__patch__patch_wake_me', 'mcp__patch__*_agent', '*', 'mcp__*'];
+    expect(await allowing(...others)).toEqual({});
+    writeFileSync(folder, '{');
+    expect(await ask('auto', [folder])).toEqual(ASK);
   });
 
   it('is a Bash card showing the command, and approval leaves the tool input alone', async () => {

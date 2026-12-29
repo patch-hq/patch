@@ -205,6 +205,7 @@ describe('every provider asks', () => {
         async () => {},
         undefined,
         () => mode,
+        () => [],
       );
       const everyTool = hooks.PreToolUse.filter((m) => m.matcher === undefined);
       const out = await everyTool[0]!.hooks[0]!(
