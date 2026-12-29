@@ -480,11 +480,17 @@ Writing one is refused as reading it is, since a secret the agent chose is as
 good as one it read. A path is judged by the file it opens and not by how it is
 written: it is read as each provider's own tools read it (trimmed, its accents
 composed, a `file:` address, `%2F` undone), followed through `~`, `$HOME`,
-`$PATCH_HOME`, symlinks, `..`, wildcards and an earlier `cd`, and matched to the
+`$PATCH_HOME`, symlinks, `..` and wildcards, and matched to the
 Patch home by which folder it is, since macOS and a mount give one folder several
-names. One that cannot be judged is refused, such as `/proc/self/cwd`, which is
-another folder to each program. A command that names the Patch
-home and one of these files is refused even when it only mentions them.
+names. A path given to a tool that cannot be judged is refused, such as
+`/proc/self/cwd`, which is another folder to each program.
+
+**A shell command is checked for the paths that can be seen in it, and that is not a
+boundary.** It is refused only when a path written in its text, after an earlier `cd`,
+is one of these files, or is a folder holding them that it copies or searches. What cannot be judged is let
+through: refusing it would stop ordinary work and protect nothing, since a shell can
+always build a path that is not in its text. Text that spells such a path in full is
+refused even when it only mentions it.
 
 **What the host acts on is not changed by a chat.** Read, the rest of the Patch home
 is open to an ordinary chat; written, moved or removed it is not, by the same check:
@@ -518,8 +524,7 @@ Where it is asked:
   left as they are. A chat does not start unless Codex says it trusts the hook.
   The hook is not told of a restriction, so a restricted turn on Codex is held to
   the key files only. Nor is it told when a command runs in a folder other than
-  the chat's: a key file's bare name is refused unless the chat's folder has a
-  file of that name.
+  the chat's, so a relative path is read from the chat's.
 - ACP agents: when the agent asks permission. One that runs a tool without
   asking is not seen.
 - `patch_watch`, and the command of a job or gate a chat writes: by the host, as
@@ -531,7 +536,7 @@ Where it is asked:
 that sets out to reach a key, or a restricted one a transcript or the user's Claude
 config, still can: a path assembled at run time (from variables, encoded text or a
 program's own string handling), a wildcard that matches a link on the way, a script written to disk and
-then run, a program that walks the home folder, an MCP server that opens
+then run, a program that walks the home folder or any other above the Patch home, an MCP server that opens
 files by some other name, or the memory and environment of the user's other
 processes. A skill or a plugin linked in from a folder outside `~/.claude` can still
 be changed at that folder's own path. A turn also holds the credential it runs on and

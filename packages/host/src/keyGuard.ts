@@ -1,6 +1,6 @@
 // Which tool calls reach the files that hold this host's keys, or change what else it acts on (spec/10 § The
-// authority of a turn). Every provider's hook asks here. A path is judged by the file it opens, and refused when
-// that cannot be told. A command is read as it is written: a shell can still build a path this cannot see.
+// authority of a turn). Every provider's hook asks here. A tool's path is judged by the file it opens, and
+// refused when that cannot be told. A command is refused only for a path seen in its text, which is no boundary.
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -53,10 +53,6 @@ const slashed = (s: string): string => (process.platform === 'win32' ? s.replace
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const anyOf = (names: string[]): string => names.map(escaped).join('|');
-const KEY_NAME = new RegExp(
-  `(?<![\\w-])(${anyOf([...KEY_FILES, ...Object.values(KEYED_FOLDERS)])})`,
-  'i',
-);
 const KEY_PATH = new RegExp(
   `^((${anyOf(KEY_FILES)})[^/]*|${Object.entries(KEYED_FOLDERS)
     .map(([folder, file]) => `${folder}/(.*/)?${escaped(file)}[^/]*`)
@@ -80,8 +76,6 @@ export interface KeyGuard {
   only?: string[] | undefined;
   /** The folder of the Patch home the chat's agent keeps its own files in. */
   own?: string | undefined;
-  /** A command may run in another folder than `cwd` without the call saying so, as Codex's do. */
-  cwdUnsure?: boolean;
 }
 
 /** The path in an address of a file, a browser's `view-source:` one too, whichever computer it says that is on. */
@@ -261,7 +255,7 @@ class Guard {
       return at === -1 ? [] : words.slice(at + 1).filter((w) => !w.startsWith('-'));
     };
     return [
-      ...[...segment.matchAll(/>\|?\s*([^\s<>]+)/g)].map((m) => m[1]!),
+      ...[...segment.matchAll(/(?<!=)>\|?\s*([^\s<>]+)/g)].map((m) => m[1]!),
       ...after(CHANGES_ALL),
       ...after(CHANGES_LAST).slice(-1),
       ...(words.some((w) => /^(-[a-z]*i|--in-place)/i.test(w)) ? after(CHANGES_IN_PLACE) : []),
@@ -275,7 +269,7 @@ class Guard {
   }
 
   /** Whether reading everything under `path` reads a key file. `above`: also when the Patch home is somewhere below it. */
-  folder(path: string, base = this.given.cwd, above = true): boolean {
+  folder(path: string, above: boolean, base = this.given.cwd): boolean {
     return this.places(base, path).some((at) => {
       const rel = under(this.home, at);
       if (rel === undefined) return above && under(at, this.home) !== undefined;
@@ -324,78 +318,64 @@ class Guard {
     return this.path(text) || (/[*?[{]/.test(text) && this.wildcard(text, this.given.cwd));
   }
 
-  /** Whether a shell command names a key file: outright, by a wildcard, from inside its folder, or by reading the whole folder. */
+  /** Whether a path that can be seen in a shell command is refused. A word that cannot be judged is let through. */
   command(command: string): boolean {
-    const joined = this.expand(command.replace(/\\\r?\n/g, ''));
-    const text = slashed(joined).replace(/["'\\]/g, '');
-    const homes = [this.given.patchHome, this.home].map((h) => escaped(slashed(h))).join('|');
-    // `.patch` as a name of its own, for a script that joins the home folder on itself.
-    // Not `.claude`: every project may have one.
-    const name =
-      !this.shut && basename(this.home).startsWith('.') ? escaped(basename(this.home)) : undefined;
-    /** What follows each mention of the Patch home, however it is written. */
-    const after = (spelt: string): string[] =>
-      [...text.matchAll(new RegExp(`(?:${spelt})(?![\\w.-])([^\\s;|&()<>\`,]*)`, 'gi'))].map(
-        (m) => m[1]!,
-      );
-    const mentioned = after(name === undefined ? homes : `${homes}|(?<![\\w.-])${name}`).length > 0;
-    const inHome = under(this.home, this.place(resolve(this.given.cwd))) === '';
-    if ((mentioned || inHome) && KEY_NAME.test(text)) return true;
-    // `/other/.patch` is another folder's, and is judged below as the path it is.
-    const own = name === undefined ? homes : `${homes}|(?<![\\w.-]/?)${name}`;
-    const inside = after(own).filter((rest) => rest.startsWith('/'));
-    if (inside.some((r) => this.closed(join(this.home, r)) || this.path(`.${r}`, this.home))) {
-      return true;
-    }
-    // Codex runs an `apply_patch` written as a command itself.
-    if (patchedFiles(command).some((file) => this.change(file))) return true;
-    let base = this.given.cwd;
-    // `{a,b}` is read as a wildcard, so its commas do not split the word.
-    for (const segment of text.replace(/\{[^{}\s]*\}/g, '*').split(/[;|&\n()`]+/)) {
-      const words = segment.split(/[\s<>=,]+/).filter((w) => w !== '');
-      for (const word of new Set(words)) {
-        if (/[*?[]/.test(word) ? this.wildcard(word, base) : this.path(word, base)) return true;
-        if (this.given.cwdUnsure && KEY_PATH.test(word) && !existsSync(resolve(base, word))) {
-          return true;
+    const seen = (words: Iterable<string>, refused: (word: string) => boolean): boolean =>
+      [...words].some((word) => {
+        try {
+          return refused(word);
+        } catch {
+          return false;
         }
+      });
+    // Codex runs an `apply_patch` written as a command itself.
+    if (seen(patchedFiles(command), (file) => this.change(file))) return true;
+    const homes = anyOf([this.home, this.given.patchHome].map(slashed));
+    const text = slashed(this.expand(command.replace(/\\\r?\n/g, '')))
+      .replace(/["'\\]/g, '')
+      // A path starts where the Patch home is spelt out, whatever it is joined to: `-o/…`, `@/…`.
+      .replace(new RegExp(`(?<=[^\\s=])(${homes})`, 'gi'), ' $1')
+      // `{a,b}` is read as a wildcard, so its commas do not split the word; `**` goes no deeper than `*`.
+      .replace(/\{[^{}\s]*,[^{}\s]*\}/g, '*')
+      .replace(/\*{2,}/g, '*');
+    let base = this.given.cwd;
+    for (const segment of text.split(/[;|&\n()`]+/)) {
+      const words = segment.split(/[\s<>=,]+|:(?=\/)/).filter((w) => w !== '');
+      const isGlob = (word: string): boolean => /[*?[]/.test(word);
+      if (
+        seen(new Set(words), (w) => (isGlob(w) ? this.wildcard(w, base) : this.path(w, base))) ||
+        seen(
+          this.readWhole(segment.trim().split(/\s+/)),
+          (w) => !isGlob(w) && this.folder(w, false, base),
+        ) ||
+        seen(this.changedBy(words, segment), (w) => this.change(w, base))
+      ) {
+        return true;
       }
-      if (this.readsFolder(words, segment, text, base)) return true;
-      if (this.changedBy(words, segment).some((w) => this.change(w, base))) return true;
       const cd = words.findIndex((w) => w === 'cd' || w === 'pushd');
       if (cd !== -1 && words[cd + 1] !== undefined) base = resolve(base, words[cd + 1]!);
     }
     return false;
   }
 
-  /** Whether one command of a pipeline copies or searches a folder that holds the key files. */
-  private readsFolder(words: string[], segment: string, whole: string, base: string): boolean {
+  /** The folders one command of a pipeline copies or searches everything under. */
+  private readWhole(words: string[]): string[] {
     const at = words.findIndex((w) =>
       /^(.*\/)?([efz]?grep|rg|ag|ack|tar|zip|7z|cpio|pax|cp|mv|rsync|scp|ditto|ln|find)$/.test(w),
     );
-    if (at === -1) return false;
+    if (at === -1) return [];
     const tool = basename(words[at]!);
     const flags = (re: RegExp): boolean => words.slice(at + 1).some((w) => re.test(w));
-    let named = words.slice(at + 1).filter((w) => !w.startsWith('-'));
-    let above = true;
+    const named = words.slice(at + 1).filter((w) => !w.startsWith('-'));
+    if (/grep$/.test(tool) && !flags(/^(-[a-z]*r[a-z]*|--(dereference-)?recursive)$/i)) return [];
     if (/^([efz]?grep|rg|ag|ack)$/.test(tool)) {
-      if (!flags(/^(-[a-z]*[ef]|--regexp.*|--file.*)$/)) named = named.slice(1); // The first is the pattern.
-      if (named.length === 0) named = ['.'];
+      // The first is the pattern.
+      const from = flags(/^(-[a-z]*[ef]|--regexp.*|--file.*)$/) ? named : named.slice(1);
+      return from.length === 0 ? ['.'] : from;
     }
-    if (/grep$/.test(tool)) {
-      if (!flags(/^(-[a-z]*r[a-z]*|--(dereference-)?recursive)$/i)) return false;
-    } else if (/^(rg|ag|ack)$/.test(tool)) {
-      above = flags(/^(-[a-z]*(\.|uu)[a-z]*|--hidden)$/);
-    } else if (tool === 'tar') {
-      if (!/^-?[a-z]*[cru][a-z]*$/.test(words[at + 1] ?? '') && !flags(/^--(create|append)$/)) {
-        return false;
-      }
-    } else if (tool === 'find') {
-      if (!/-exec|-ok|\bxargs\b|\bread\b|\bfor\b/.test(whole)) return false;
-      above = false;
-    } else if (/^(cp|mv|rsync|scp|ditto|ln)$/.test(tool)) {
-      named = named.slice(0, -1); // The last is where it goes.
-    }
-    return named.some((w) => !/[*?[]/.test(w) && this.folder(w, base, above));
+    if (tool === 'find') return flags(/^-(exec|ok)/) ? named : [];
+    // The last is where it goes.
+    return /^(cp|mv|rsync|scp|ditto|ln)$/.test(tool) ? named.slice(0, -1) : named;
   }
 }
 
@@ -412,7 +392,7 @@ export function reaches(what: Reach, given: KeyGuard): boolean {
     commands.some((c) => guard.command(c)) ||
     [...opens, ...changes].some((p) => guard.named(p)) ||
     changes.some((p) => guard.change(p)) ||
-    searches.some((p) => guard.path(p) || guard.folder(p)) ||
+    searches.some((p) => guard.path(p) || guard.folder(p, true)) ||
     globs.some(({ pattern, from }) => guard.glob(pattern, from));
   try {
     return (
