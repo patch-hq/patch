@@ -315,7 +315,7 @@ describe('an answer given on a notification', () => {
   const bash = asked({ tool: 'Bash', args: { command: 'ls -la' } });
   const question = asked({
     tool: 'AskUserQuestion',
-    args: { questions: [{ question: 'Which?', options: [{ label: 'A' }] }] },
+    args: { questions: [{ header: 'h', question: 'Which?', options: [{ label: 'A' }] }] },
   });
   const sensitive = asked({
     tool: 'Bash',
