@@ -2,7 +2,8 @@
 // a subject builds from the real request.
 
 import type { FastifyRequest } from 'fastify';
-import type { ActionId, ChatSummary, PermissionMode, SensitiveUse } from '@patch/wire';
+import type { ActionId, ChatSummary, HostFileOp, PermissionMode, SensitiveUse } from '@patch/wire';
+import type { Refused } from '../caller/caller.js';
 import type { Asker, Request } from './permit.js';
 
 /** The parts of a request a subject reads: the same parsed values its handler is given. */
@@ -36,6 +37,15 @@ export interface Lookups {
   newChatMode(model: string | undefined): PermissionMode;
   /** The chats a bulk action would act on now. */
   bulkTargets(body: unknown): Promise<string[] | undefined>;
+  /** What the paths of `op` really come to on that computer, as it says. */
+  file(at: {
+    /** The computer the asking chat is on. */
+    from: string;
+    hostId: string;
+    op: HostFileOp;
+    path: string | undefined;
+    to?: string | undefined;
+  }): Promise<{ path: string; to?: string | undefined } | Refused>;
 }
 
 export type Need = Pick<Request, 'lineage'> & {
@@ -52,11 +62,10 @@ export type Need = Pick<Request, 'lineage'> & {
   narrows?: true;
   /** What the handler is given instead, when the request names what it acts on indirectly. */
   body?: unknown;
+  query?: unknown;
 };
-export type Subject = (
-  req: AgentRequest,
-  look: Lookups,
-) => Need | 'open' | 'never' | Promise<Need | 'open' | 'never'>;
+type Wants = Need | 'open' | 'never' | Refused;
+export type Subject = (req: AgentRequest, look: Lookups) => Wants | Promise<Wants>;
 export type AgentStance = 'open' | 'never' | Subject;
 
 export const agentRequest = (req: FastifyRequest, { chatId, hostId }: Asker): AgentRequest => ({
@@ -75,7 +84,7 @@ export const tells =
   (subject: Subject): Subject =>
   async (req, look) => {
     const wants = await subject(req, look);
-    return typeof wants === 'string' ? wants : { ...wants, tells: true };
+    return typeof wants === 'string' || 'refusal' in wants ? wants : { ...wants, tells: true };
   };
 /** The subject, for what a subagent leaves to the chat that started it, whoever would allow it. */
 export const parentsOnly =

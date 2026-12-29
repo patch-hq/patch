@@ -84,9 +84,25 @@ export class InProcessHostLink implements HostLink {
     return this.onlineHostIds().includes(hostId);
   }
 
+  /** Test helper: what a path an agent names comes to on this link's hosts, or the code it is refused with. */
+  realPath: ((path: string) => string | { code: 'permission_denied' }) | undefined;
+
   sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     if (!this.reachable) return false;
     this.sent.push({ surfaceId, event, hostId });
+    if (
+      event.type === 'patch.host_files.request' &&
+      event.forAgent === 'resolve' &&
+      this.realPath
+    ) {
+      const { requestId, path = '/home', to } = event;
+      const [at, into] = [this.realPath(path), to && this.realPath(to)];
+      const answer =
+        typeof at === 'string'
+          ? { ok: true, path: at, ...(typeof into === 'string' ? { to: into } : {}) }
+          : { ok: false, error: { ...at, message: 'refused' } };
+      void this.emit({ type: 'patch.host_files.response', requestId, hostId, ...answer }, hostId);
+    }
     return true;
   }
 

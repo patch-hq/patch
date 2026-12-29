@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SENSITIVE_ACTIONS_PROTOCOL, type ChatSummary } from '@patch/wire';
+import type { z } from 'zod';
+import {
+  ACTION_IDS,
+  ACTIONS,
+  SENSITIVE_ACTIONS_PROTOCOL,
+  type ChatSummary,
+  type WireEvent,
+} from '@patch/wire';
 import type { Permission, Request } from '../../src/permissions/permit.js';
 import { use } from '../../src/permissions/stance.js';
 import { cardFrom, permissionsRig, surfaceCaller } from '../helpers/permissions-rig.js';
@@ -117,10 +124,70 @@ describe('who may ask, and what is asked about', () => {
     expect(why(await permissions.permit(send('me', 'x', { lineage: 'not-enough' })))).toBe(
       'approval_required',
     );
-    const unless = { lineage: 'unless-restricted' as const };
-    expect(why(await permissions.permit(send('child', 'x', unless)))).toBe('ok');
-    const restricted = { ...unless, ...as('me', { restricted: true }) };
-    expect(why(await permissions.permit(send('child', 'x', restricted)))).toBe('approval_required');
+  });
+
+  it('a turn outside content started only reads its lineage, itself included, whatever the setting', async () => {
+    const restricted = as('me', { restricted: true });
+    const CHAT = {
+      change: 'x',
+      text: 'x',
+      what: 'recent',
+      until: 'x',
+      fromChat: 'me',
+      toChat: 'me',
+    };
+    for (const mode of ['ask', 'always'] as const) {
+      for (const chat of ['me', 'child', 'helper']) {
+        // Every action that reaches a chat, so that one added later is held to this too.
+        for (const action of ACTION_IDS) {
+          const fields = (ACTIONS[action].subject as z.AnyZodObject).shape;
+          if (!('chat' in fields) && !('toChat' in fields)) continue;
+          const subject = Object.fromEntries(
+            Object.entries({ ...CHAT, chat, toChat: chat }).filter(([name]) => name in fields),
+          );
+          const { permissions, state } = rig();
+          state.mode = mode;
+          const asked = send(chat, 'x', { ...restricted, uses: [use(action, subject)] });
+          expect(why(await permissions.permit(asked)), `${mode} ${action} ${chat}`).toBe(
+            action === 'chat.read' ? 'ok' : 'approval_required',
+          );
+        }
+      }
+    }
+  });
+
+  it('a turn outside content started may send what carries its mark, and only that', async () => {
+    const { permissions } = rig();
+    const marked = { ...as('me', { restricted: true }), lineage: 'marked' as const };
+    expect(why(await permissions.permit(send('child', 'x', marked)))).toBe('ok');
+    expect(why(await permissions.permit(send('other', 'x', marked)))).toBe('approval_required');
+    const wake = use('chat.change', { chat: 'child', change: 'Bring it back from the archive' });
+    const both = send('child', 'x', marked);
+    both.uses.push(wake);
+    expect(why(await permissions.permit(both))).toBe('approval_required');
+  });
+
+  it('a turn outside content started may stop a chat it started, until anyone else gives that chat work', async () => {
+    const { permissions, restrictedTurns } = rig();
+    const stop = (chat: string) =>
+      send(chat, 'x', { ...as('me', { restricted: true }), uses: [use('chat.stop', { chat })] });
+    const input = (over: object) =>
+      restrictedTurns.delivered({ type: 'chat.input', chatId: 'child', ...over } as WireEvent);
+    expect(why(await permissions.permit(stop('child')))).toBe('approval_required');
+    // A message to a chat a person started does not make it one of these.
+    input({ restricted: true });
+    expect(why(await permissions.permit(stop('child')))).toBe('approval_required');
+
+    permissions.startedRestricted('child');
+    expect(why(await permissions.permit(stop('child')))).toBe('ok');
+    input({ restricted: true });
+    expect(why(await permissions.permit(stop('child')))).toBe('ok');
+    input({});
+    input({ restricted: true });
+    expect(why(await permissions.permit(stop('child')))).toBe('approval_required');
+    // Nor is one it did not start its own to stop.
+    permissions.startedRestricted('other');
+    expect(why(await permissions.permit(stop('other')))).toBe('approval_required');
   });
 
   it('refuses when Off, even a chat always allowed', async () => {
@@ -420,7 +487,6 @@ describe('an approval that lasts', () => {
       }),
     ],
     runs: null,
-    lineage: 'unless-restricted',
   });
   const given = async (r: ReturnType<typeof rig>, request = onSite('me')) => {
     const { approvalId, card } = cardFrom(await r.permissions.permit(request));

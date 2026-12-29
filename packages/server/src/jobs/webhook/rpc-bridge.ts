@@ -20,7 +20,7 @@ import type { HostLink } from '../../host-link.js';
 import type { Permissions, Uses } from '../../permissions/permit.js';
 import { wordsFor } from '../../permissions/answer.js';
 import { named, use, without, wordsOf } from '../../permissions/stance.js';
-import type { AddressBook, ChangedBy } from './addresses.js';
+import type { AddressBook } from './addresses.js';
 import {
   asServiceError,
   BEARER_CHECK,
@@ -204,7 +204,6 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     op: Op,
     body: Body,
     restricted: true | undefined,
-    by: ChangedBy,
   ): Promise<unknown> {
     switch (op) {
       case 'list': {
@@ -220,16 +219,13 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'create': {
         const groups = (body['groups'] ?? []).map((g: string) => service.resolveGroup(g).id);
-        const made = service.createAddress(
-          {
-            name: body['name'],
-            ...service.senderToCheck(body['sender'], body['check']),
-            ...(body['secret'] !== undefined ? { secret: body['secret'] } : {}),
-            ...(body['handshake'] !== undefined ? { handshake: body['handshake'] } : {}),
-            ...(groups.length > 0 ? { groups } : {}),
-          },
-          by,
-        );
+        const made = service.createAddress({
+          name: body['name'],
+          ...service.senderToCheck(body['sender'], body['check']),
+          ...(body['secret'] !== undefined ? { secret: body['secret'] } : {}),
+          ...(body['handshake'] !== undefined ? { handshake: body['handshake'] } : {}),
+          ...(groups.length > 0 ? { groups } : {}),
+        });
         return {
           webhook: info(made.address, true),
           path: `/api/webhooks/${made.address.id}`,
@@ -245,10 +241,10 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'update': {
         const a = service.resolveAddress(body['webhook']);
-        return info(jobs.patchAddress(a.id, updatePatch(service, a, body), by), false);
+        return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), false);
       }
       case 'rotate': {
-        const r = service.rotate(body['webhook'], body['keepOldFor'], by);
+        const r = service.rotate(body['webhook'], body['keepOldFor']);
         return {
           webhook: info(r.address, false),
           secret: r.secret,
@@ -287,9 +283,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       case 'group_remove': {
         const g = service.resolveGroup(body['group']);
         const ids = body['webhooks'].map((w: string) => service.resolveAddress(w).id);
-        return op === 'group_add'
-          ? jobs.addToGroup(g.id, ids, by)
-          : jobs.removeFromGroup(g.id, ids);
+        return op === 'group_add' ? jobs.addToGroup(g.id, ids) : jobs.removeFromGroup(g.id, ids);
       }
       case 'requests': {
         const { webhook, group, ...query } = body;
@@ -363,8 +357,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       const uses = usesOf(chatId, op, body);
       const permission = uses && (await permissions.permit({ asker, uses, runs: { op, body } }));
       if (permission?.ok === false) return refuseSensitive(permission.refusal);
-      const by = { person: permission?.approver !== undefined };
-      send({ ok: true, result: await run(chatId, op, body, restricted, by) });
+      send({ ok: true, result: await run(chatId, op, body, restricted) });
     };
     void answer().catch((raw: unknown) => {
       const err = asServiceError(raw);

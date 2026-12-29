@@ -42,7 +42,10 @@ export interface ChatActionRelayDeps {
   hostLink: HostLink;
   chatState: Pick<ChatState, 'open'>;
   registry: Registry;
-  permissions: Pick<Permissions, 'permit' | 'isItself' | 'isRestricted' | 'refusal'>;
+  permissions: Pick<
+    Permissions,
+    'permit' | 'isItself' | 'isRestricted' | 'refusal' | 'startedRestricted'
+  >;
   refuseAway: RefuseAway;
   /** Told of each message a chat's host took from another chat. */
   sentMessages: SentMessages;
@@ -54,6 +57,8 @@ interface Route {
   message?: SentMessage | undefined;
   /** Set on a send that woke an archived chat; stated back to the caller by the server. */
   targetWasArchived: boolean;
+  /** Set on a start a restricted turn asked for. */
+  startedRestricted?: boolean;
   timer: NodeJS.Timeout;
 }
 
@@ -138,6 +143,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     fromHostId: string,
     uses: Uses,
     runs: Request['runs'],
+    lineage?: Request['lineage'],
   ): Promise<Refusal | undefined> => {
     if (event.sourceChatId === HOST_CALLER_ID) return undefined;
     const asker = askerOf(event, fromHostId);
@@ -145,6 +151,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       asker,
       uses,
       runs: { op: event.type, ...(runs as object) },
+      ...(lineage === undefined ? {} : { lineage }),
     });
     return permission.ok ? undefined : notAllowed(permission.refusal);
   };
@@ -191,7 +198,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     { approvalId: _spent, ...event }: Asking,
     fromHostId: string,
     toHostId: string,
-    sent: Pick<Route, 'targetWasArchived' | 'message'> = { targetWasArchived: false },
+    sent: Omit<Route, 'timer' | 'fromHostId'> = { targetWasArchived: false },
   ): void => {
     logger.info(
       { type: event.type, from: fromHostId, to: toHostId },
@@ -269,12 +276,8 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     if (targetWasArchived) {
       uses.push(use('chat.change', { chat, change: 'Bring it back from the archive' }));
     }
-    const refusal = await denied(event, fromHostId, uses, {
-      message,
-      voicePrefix,
-      goal,
-      revealTarget,
-    });
+    const runs = { message, voicePrefix, goal, revealTarget };
+    const refusal = await denied(event, fromHostId, uses, runs, 'marked');
     if (refusal) {
       refuse(refusal);
       return;
@@ -391,6 +394,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       },
       fromHostId,
       event.hostId,
+      { targetWasArchived: false, startedRestricted: restricted },
     );
   };
 
@@ -417,6 +421,9 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       return;
     }
     if (event.ok && route.message) sentMessages.add(route.message);
+    if (route.startedRestricted && 'chatId' in event && event.chatId !== undefined) {
+      permissions.startedRestricted(event.chatId);
+    }
     answer(
       route.fromHostId,
       event.type === 'patch.send_to.response' && route.targetWasArchived

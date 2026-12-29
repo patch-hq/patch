@@ -2,8 +2,8 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  AGENT_FILES_PROTOCOL,
   ApprovalRequired,
-  SENSITIVE_ACTIONS_PROTOCOL,
   type SensitiveCard,
   type WireEvent,
 } from '@patch/wire';
@@ -24,7 +24,8 @@ describe('a card shows everything the request does', () => {
       spawnErrorWaitMs: 10,
       validateClaudeToken: async () => ({ kind: 'valid', organizationId: 'org' }),
     });
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.realPath = (path) => path;
     hostKey = await rig.host('host-a');
     await rig.host('host-b');
     for (const id of ['host-a', 'host-b']) rig.hostLink.addOnlineHost(id);

@@ -222,7 +222,7 @@ A server from before `restricted` does not load a job or subscription that says 
 
 The server states the grant on each run as it leaves (`source.access: 'full'`). A host below wire protocol 21 would ignore the restriction, so it is never handed a restricted run: the run fails with an error saying to update the host.
 
-A restricted turn asks a person for every sensitive action, whatever the setting or the chat is always allowed (`10-auth.md` § Callers).
+A restricted turn asks a person for every sensitive action, whatever the setting or the chat is always allowed, and for all but three things in its own lineage (`10-auth.md` § Sensitive actions).
 
 ### What a restricted chat sends or schedules
 

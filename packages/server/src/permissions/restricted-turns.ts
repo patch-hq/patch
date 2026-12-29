@@ -8,6 +8,8 @@ import { startsRestricted } from '../jobs/outside-access.js';
  */
 export class RestrictedTurns {
   private readonly chats = new Set<string>();
+  /** Chats such a turn started, until anything else is sent to them. */
+  private readonly outsides = new Set<string>();
 
   /** Everything sent to a host: only what starts a turn counts. */
   delivered(event: WireEvent): void {
@@ -19,7 +21,16 @@ export class RestrictedTurns {
 
   private set(chatId: string, restricted: boolean | undefined): void {
     if (restricted) this.chats.add(chatId);
-    else this.chats.delete(chatId);
+    else this.forget(chatId);
+  }
+
+  started(chatId: string): void {
+    this.outsides.add(chatId);
+  }
+
+  /** Whether outside content's is the only work the chat has been given. */
+  onlyOutside(chatId: string): boolean {
+    return this.outsides.has(chatId);
   }
 
   has(chatId: string): boolean {
@@ -28,5 +39,6 @@ export class RestrictedTurns {
 
   forget(chatId: string): void {
     this.chats.delete(chatId);
+    this.outsides.delete(chatId);
   }
 }

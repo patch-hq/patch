@@ -24,6 +24,7 @@ import {
   listingTimeoutMessage,
 } from '../boundedListing.js';
 import {
+  changedOnDisk,
   contentVersion,
   fsError,
   HOST_FILE_MAX_BYTES,
@@ -183,10 +184,7 @@ export async function write(
     throw fsError(err, path);
   }
   if (contentVersion(current) !== baseVersion) {
-    throw new HostFileError(
-      'conflict',
-      `${path} changed on disk since it was opened; reopen it to see the new version`,
-    );
+    throw changedOnDisk(path);
   }
   const bytes = Buffer.from(content, 'utf8');
   // Temp file beside the target (same filesystem, so the rename is atomic),

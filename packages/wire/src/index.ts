@@ -24,16 +24,19 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * a host keeps a chat's switched-off tools and starts a spawned chat with its parent's (`disabledTools`, 24), and a chat a job starts, a linked chat
  * and a moved chat too (25); a surface sends what is done on an artifact's page itself (26); a host asks the server before an agent does something sensitive, and a server answers with a card
  * for the person (`approvalId` and `restricted` on a request made for a chat's agent, `sensitive` on its answer and on a permission
- * request; `sensitiveActions` replaces `agentsControlChats`, which is still sent, true only under Always allow) (27); a host asks for a list of the whole account and can be answered with a card (`mayAsk`, 28). A peer below
+ * request; `sensitiveActions` replaces `agentsControlChats`, which is still sent, true only under Always allow) (27); a host asks for a list of the whole account and can be answered with a card (`mayAsk`, 28); a host says what a file an agent names
+ * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 29). A peer below
  * the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 28;
+export const WIRE_PROTOCOL_VERSION = 29;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
 /** The host protocol from which a spawned chat is started with `disabledTools` off. An older host would drop them. */
 export const DISABLED_TOOLS_PROTOCOL = 24;
 /** The host protocol that reads `disabledTools` on `chat.spawn_request` and `chat.moved`. An older host would drop them. */
 export const START_TOOLS_OFF_PROTOCOL = 25;
+/** The host protocol from which an agent's file request can be judged by the real path. An agent is refused an older host's files. */
+export const AGENT_FILES_PROTOCOL = 29;
 /**
  * The server protocol from which a surface may send `folders`, `first` and `outsideProjects` on a search. A server below it
  * either drops them (it reads with `decodeCompat`) or refuses the whole request (one that still decodes strictly),
