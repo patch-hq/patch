@@ -24,17 +24,11 @@ import { appBrowserLink } from '../src/appBrowser.js';
 const DESKTOP = resolve(__dirname, '../../desktop');
 const ELECTRON = join(DESKTOP, 'node_modules/.bin/electron');
 const DIST = join(DESKTOP, 'dist');
-const electronDist = (): boolean => {
-  try {
-    return (
-      existsSync(join(DIST, 'agent-browser.js')) && spawnSync(ELECTRON, ['--version']).status === 0
-    );
-  } catch {
-    return false;
-  }
-};
+// CI has all of it, so there the suite runs or fails.
 const runnable =
-  process.platform === 'linux' && spawnSync('which', ['Xvfb']).status === 0 && electronDist();
+  process.platform === 'linux' &&
+  (process.env['CI'] !== undefined ||
+    (spawnSync('which', ['Xvfb']).status === 0 && existsSync(join(DIST, 'agent-browser.js'))));
 if (!runnable) {
   console.warn('app-browser.test: skipped — needs Linux with Xvfb, Electron and the desktop build');
 }
@@ -119,7 +113,7 @@ function fixture(): Promise<Site> {
 }
 
 describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
-  vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+  vi.setConfig({ testTimeout: 60_000, hookTimeout: 180_000 });
   let home: string;
   let app: ChildProcess;
   let xvfb: ChildProcess;
@@ -136,6 +130,11 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
       stdio: 'ignore',
     });
     await new Promise((r) => setTimeout(r, 500));
+    // Electron is fetched when it is first used, which would count against the start below.
+    const fetched = spawnSync(process.execPath, [
+      join(DESKTOP, 'node_modules/electron/install.js'),
+    ]);
+    expect(fetched.status, String(fetched.stderr)).toBe(0);
     site = await fixture();
     app = spawn(ELECTRON, ['--no-sandbox', join(__dirname, 'fixtures/app-browser-main.cjs')], {
       env: {
