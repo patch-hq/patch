@@ -35,7 +35,7 @@ export function SensitiveCard({
   const colors = useTheme();
   const { title, details, answers } = sensitiveCardView(card);
   const { allShown, onText } = useAllShown();
-  const line = useCheckLine(requestId);
+  const line = useCheckLine(requestId, !outcome);
   const busy = line.busy;
   return (
     <Group
@@ -95,8 +95,11 @@ export function SensitiveCard({
   );
 }
 
-/** Where this card's check stands: busy while it is being made or sent, else why it stopped, or what became of this device's own ask. */
-function useCheckLine(requestId: string | undefined): {
+/** Where a card still waiting for its answer stands: busy while it is being made or sent, else why it stopped, or what became of this device's own ask. */
+function useCheckLine(
+  requestId: string | undefined,
+  pending: boolean,
+): {
   busy: boolean;
   stopped: boolean;
   text: string | null;
@@ -104,14 +107,16 @@ function useCheckLine(requestId: string | undefined): {
   const answering = useCheckStore((s) => (requestId ? s.answering[requestId] : undefined));
   const join = useCheckStore((s) => s.join);
   const notice = useCheckStore((s) => s.notice);
+  if (!pending) return { busy: false, stopped: false, text: null };
   if (answering === 'checking' || answering === 'sent') {
     return { busy: true, stopped: false, text: null };
   }
+  // Not being allowed yet is what this ask is for: it is said once, as the wait.
+  if (join?.phase === 'waiting' && (!answering || answering === 'unknown-device')) {
+    return { busy: false, stopped: false, text: 'Waiting for another device to allow this one' };
+  }
   if (answering) {
     return { busy: false, stopped: true, text: stopWords(answering, deviceChecker()?.kind) };
-  }
-  if (join?.phase === 'waiting') {
-    return { busy: false, stopped: false, text: 'Waiting for another device to allow this one' };
   }
   return { busy: false, stopped: false, text: notice };
 }

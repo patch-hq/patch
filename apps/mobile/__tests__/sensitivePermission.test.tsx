@@ -207,6 +207,23 @@ describe('a sensitive action’s device check (phone)', () => {
     expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe('Allowed. Approve again.');
   });
 
+  it('says it as the wait, not as a stop, while this device’s ask is out', () => {
+    actSync(() => {
+      setAnswering('r1', 'unknown-device');
+      useCheckStore.setState({ join: { phase: 'waiting', id: 'q', expiresAt: 1 } });
+    });
+    expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
+      'Waiting for another device to allow this one',
+    );
+  });
+
+  it('shows nothing of the check on a card already answered', () => {
+    actSync(() => useCheckStore.setState({ join: { phase: 'waiting', id: 'q', expiresAt: 1 } }));
+    expect(
+      queryHost(show(CARD, { permissionResolved: 'approve' }), byTestId('sensitive-check')),
+    ).toBeNull();
+  });
+
   it('shows another card’s check on that card only', () => {
     actSync(() => setAnswering('other', 'failed'));
     expect(queryHost(show(), byTestId('sensitive-check'))).toBeNull();
