@@ -496,7 +496,9 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &publish-code
-          ref: ${{ inputs.sha }}
+          # This workflow's own commit, main's newest, not the app's: the steps below and the scripts
+          # they call have to match, and an app under way is often a few commits older.
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
