@@ -50,7 +50,10 @@ export const PAIR_CODE_GUESSES = 1000;
 /** Typed-code requests one caller may make in a minute, on each of the two routes. */
 export const PAIR_CODE_REQUESTS_PER_MINUTE = 20;
 
-/** All relayed devices together may make this many times one caller's requests to a route. */
+/**
+ * All relayed devices whose relay does not say which share an address may together
+ * make this many times one caller's requests to a route.
+ */
 export const RELAYED_TOTAL_FACTOR = 5;
 
 /** WebSockets one address may hold open at once. */

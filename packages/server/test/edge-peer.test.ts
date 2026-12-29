@@ -172,7 +172,19 @@ describe('the edge on a server', () => {
     expect(await relayed(server, 'b')).toBe(200);
   });
 
-  it('a relayed device that reconnects for a new id each time meets the total, and nobody else does', async () => {
+  it('a relayed stranger who keeps reconnecting uses up their own limit, and no other relayed device’s', async () => {
+    const server = await serverWith();
+    const codes: number[] = [];
+    for (let i = 0; i < 2 * RELAYED_TOTAL_FACTOR + 1; i++)
+      codes.push(await relayed(server, `id-${i}.stranger`));
+    expect(codes.slice(0, 3)).toEqual([200, 200, 429]);
+    // More callers than the total for a relay that does not say who is who.
+    for (let i = 0; i <= 2 * RELAYED_TOTAL_FACTOR; i++)
+      expect(await relayed(server, `phone-${i}.address-${i}`)).toBe(200);
+    expect(codes.slice(2).every((c) => c === 429)).toBe(true);
+  });
+
+  it('behind a relay that does not say who is who, one that reconnects meets the total, and nobody outside does', async () => {
     const server = await serverWith();
     const total = 2 * RELAYED_TOTAL_FACTOR;
     for (let i = 0; i < total; i++) expect(await relayed(server, `id-${i}`)).toBe(200);

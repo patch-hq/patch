@@ -114,7 +114,7 @@ export async function registerEdge(
       keyGenerator: () => 'relay',
     });
     route.onRequest = [route.onRequest ?? []].flat().concat(async (req, reply) => {
-      if (req.peer.kind !== 'relay') return;
+      if (req.peer.kind !== 'relay' || req.peer.from !== undefined) return;
       const used = await relayTotal(req);
       if (used.isAllowed || !used.isExceeded) return;
       reply.header('retry-after', used.ttlInSeconds);

@@ -13,7 +13,7 @@ let relay: TestRelay;
 let base: string;
 
 beforeEach(async () => {
-  relay = await startRelay({ maxClientsPerChannel: 3 });
+  relay = await startRelay({ maxClientsPerChannel: 3, trustedProxy: 'x-forwarded-for' });
   base = relay.url;
 });
 afterEach(async () => {
@@ -51,7 +51,8 @@ class Tape {
   }
 }
 
-const open = (url: string): Tape => new Tape(new WebSocket(url));
+const open = (url: string, headers: Record<string, string> = {}): Tape =>
+  new Tape(new WebSocket(url, { headers }));
 
 async function connectServer(
   id: ServerIdentity = generateServerIdentity(),
@@ -214,6 +215,42 @@ describe('a client reaching a server', () => {
     await b.until(() => (b.binaries.length ? true : undefined));
     expect(Array.from(b.binaries[0]!)).toEqual([7, 7]);
     expect(a.binaries).toHaveLength(0);
+  });
+
+  it('is known by its address when it reconnects, which no server is told or can match with another', async () => {
+    /** What `server` is told of a new device. The Worker sees this machine's own address, whatever `ip` says. */
+    const arrive = async (
+      server: { id: ServerIdentity; tape: Tape },
+      ip = '',
+    ): Promise<{ from: unknown; device: Tape }> => {
+      const before = server.tape.texts.length;
+      const device = open(
+        `${base}/v1/connect?channel=${channelFor(server.id.publicKey)}&role=client`,
+        { 'x-forwarded-for': `192.0.2.1, ${ip}` },
+      );
+      await device.text('ready');
+      const told = await server.tape.until(() =>
+        server.tape.texts.slice(before).find((t) => t['type'] === 'open'),
+      );
+      return { from: told['from'], device };
+    };
+    const server = await connectServer();
+    const first = await arrive(server, '203.0.113.5');
+    expect(first.from).toMatch(/^[\w-]{22}$/);
+    first.device.ws.close();
+    await server.tape.text('close');
+    expect((await arrive(server, '203.0.113.5')).from).toBe(first.from);
+
+    // The server's own newer connection is told the same of the device still here.
+    const again = await connectServer(server.id);
+    expect((await again.tape.text('open'))['from']).toBe(first.from);
+
+    const other = await connectServer();
+    expect((await arrive(other, '203.0.113.5')).from).not.toBe(first.from);
+    if (external) return;
+    expect((await arrive(again, '203.0.113.6')).from).not.toBe(first.from);
+    // The proxy named no one, so nothing is said rather than the proxy's own address.
+    expect((await arrive(other)).from).toBeUndefined();
   });
 
   it('tells the server when a client leaves, and the client when the server closes it', async () => {
