@@ -24,7 +24,7 @@ function setup(o: Parameters<typeof serverAsksRig>[0] = {}) {
     rig.asks.ask({
       timeoutMs: 1_000,
       failures,
-      frame: (requestId) => ({ type: 'timers.request', requestId }) as never,
+      frame: (requestId: string) => ({ type: 'timers.request', requestId }) as never,
       ...a,
     } as never) as Promise<{ type: string; requestId?: string }>;
   const answer = (requestId: string, extra = {}) =>
