@@ -173,6 +173,16 @@ describe('Pad screen', () => {
     expect(hasOpenedPad('p1')).toBe(true);
   });
 
+  it('loads nothing but the Pad pages of the server', async () => {
+    const wv = get(await mount(<PadScreen />), 'pad-webview');
+    expect(wv.props['originWhitelist']).toEqual([new URL(TEST_SERVER_URL).origin]);
+    const loads = (url: string) => wv.props['onShouldStartLoadWithRequest']({ url });
+    expect(loads(`${TEST_SERVER_URL}/api/padx/p1/other/`)).toBe(true);
+    expect(loads(`${TEST_SERVER_URL}/api/padx/p1/read/f/index.html`)).toBe(true);
+    expect(loads(`${TEST_SERVER_URL}/api/chats/c1/artifact/a1`)).toBe(false);
+    expect(loads('https://evil.example/api/padx/p1/sig/')).toBe(false);
+  });
+
   it('over a relay it says the editor needs a direct connection, with no frame', async () => {
     setRoute({ kind: 'relay', relay: { url: 'wss://r.example', channel: 'c', serverKey: 'k' } });
     const r = await mount(<PadScreen />);
