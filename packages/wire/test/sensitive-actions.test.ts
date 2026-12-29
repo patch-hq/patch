@@ -108,6 +108,8 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.settings': { changes: [{ path: 'timezone', value: 'UTC' }] },
   'account.hooks': { hook: 'h', change: 'c', command: 'x', runs: true },
   'account.commands': { runs: ['c'] },
+  'account.auto-answer': {},
+  'account.voice-address': {},
   'account.memory': { memory: 'm', change: 'c' },
   'account.server': { change: 'c' },
   'account.activity': {},
@@ -195,6 +197,7 @@ describe('the list of sensitive actions', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
+      'account.auto-answer',
       'account.bug-report',
       'account.bug-reporting',
       'account.commands',
@@ -203,6 +206,7 @@ describe('the list of sensitive actions', () => {
       'account.join-code',
       'account.pair-device',
       'account.refuse-sign-in',
+      'account.voice-address',
       'account.waiting-sign-ins',
       'job.outside-access',
       'webhook.handshake',

@@ -120,7 +120,10 @@ export const changeSettings: Subject = ({ body }, look) => {
   const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
   const kept = [...PROTECTED_SETTING_PATHS, ...RETIRED_SETTING_PATHS];
   if (changes.some(([path]) => kept.includes(path))) return 'never';
-  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), look.claudeSettings());
+  const now = look.settings();
+  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), now.claudeSettingsJson);
+  const answers = field(body, 'agentCallAutoAnswer') === true && !now.agentCallAutoAnswer;
+  const address = field(body, 'voiceAppAddress') ?? '';
   return {
     uses: [
       use('account.settings', {
@@ -130,6 +133,10 @@ export const changeSettings: Subject = ({ body }, look) => {
         })),
       }),
       ...(runs.length > 0 ? [use('account.commands', { runs })] : []),
+      ...(answers ? [use('account.auto-answer', {})] : []),
+      ...(address !== '' && address !== now.voiceAppAddress
+        ? [use('account.voice-address', {})]
+        : []),
     ],
     shows: 'all',
   };

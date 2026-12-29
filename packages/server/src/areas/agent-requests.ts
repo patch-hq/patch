@@ -55,7 +55,7 @@ export function openToAgents(
     },
     hideSecrets: (text) => hideSecrets(text, jobs.listAddresses()),
     hook: (id) => hooks.get(id)?.name,
-    claudeSettings: () => settings.current().claudeSettingsJson,
+    settings: settings.current,
     memory: (id) => memories.get(id)?.name,
     template: (id) => templates.template(id),
     device: (surfaceId) => core.registry.getSurface(surfaceId)?.label,

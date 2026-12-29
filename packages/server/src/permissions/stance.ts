@@ -2,7 +2,14 @@
 // a subject builds from the real request.
 
 import type { FastifyRequest } from 'fastify';
-import type { ActionId, ChatSummary, HostFileOp, PermissionMode, SensitiveUse } from '@patch/wire';
+import type {
+  ActionId,
+  ChatSummary,
+  HostFileOp,
+  PermissionMode,
+  SensitiveUse,
+  SharedSettings,
+} from '@patch/wire';
 import type { Template } from '../artifact-library.js';
 import type { Refused } from '../caller/caller.js';
 import type { Asker, Request, Uses } from './permit.js';
@@ -31,8 +38,8 @@ export interface Lookups {
   /** The text with every webhook's secret masked. */
   hideSecrets(text: string): string;
   hook(id: string): string | undefined;
-  /** The Claude Code settings text every computer has now. */
-  claudeSettings(): string;
+  /** The shared settings as they are now. */
+  settings(): SharedSettings;
   memory(id: string): string | undefined;
   template(id: string): Template | undefined;
   device(surfaceId: string): string | undefined;

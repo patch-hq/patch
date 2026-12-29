@@ -43,6 +43,20 @@ export const ACCOUNT_ACTIONS = {
     subject: strict({ runs: z.array(str).min(1) }),
     details: (s) => text('Runs', s.runs.join(', ')),
   }),
+  'account.auto-answer': action({
+    area: 'account',
+    everyTime: () => true,
+    title: "Let a phone answer an agent's call by itself, with its microphone on",
+    subject: strict({}),
+    details: () => [],
+  }),
+  'account.voice-address': action({
+    area: 'account',
+    everyTime: () => true,
+    title: 'Change where Patch Voice connects and sends its credential',
+    subject: strict({}),
+    details: () => [],
+  }),
   'account.memory': action({
     area: 'account',
     title: 'Change a saved memory',
