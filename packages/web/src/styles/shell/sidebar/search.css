@@ -47,6 +47,7 @@
 .sr-filters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 10px calc(var(--sb-inset) + 14px) 8px;
 }
@@ -71,6 +72,9 @@
   background: var(--accent-tint);
   border-color: var(--accent-soft);
   color: var(--accent-strong);
+}
+.sr-sort {
+  margin-left: auto;
 }
 .sr-note {
   padding: 0 calc(var(--sb-inset) + 14px) 6px;

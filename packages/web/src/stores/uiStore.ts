@@ -17,6 +17,8 @@ import {
   type ErrorTitle,
   DEFAULT_JOB_SORT,
   type JobSort,
+  SEARCH_DEFAULT_SORT,
+  type SortOrder,
 } from '@patch/wire';
 import { isHostOffline, type SnoozeTarget } from '@patch/client';
 import { NO_JOB_FILTER, type JobFilter } from '@patch/wire';
@@ -319,6 +321,8 @@ interface UiState {
   searchOpen: boolean;
   /** Filter groups the search leaves out. Not persisted: every search starts from the default. */
   searchExclude: readonly ChatSearchFilter[];
+  /** The order of the results. Not persisted either. */
+  searchSort: SortOrder;
   sidebarWidth: number;
   /** spec/14 § Side threads panel — resizable right-docked column width (px). */
   threadsPanelWidth: number;
@@ -380,6 +384,7 @@ interface UiState {
   /** Hides the field and clears what was typed. */
   closeSearch(): void;
   toggleSearchExclude(filter: ChatSearchFilter): void;
+  setSearchSort(sort: SortOrder): void;
   setSidebarWidth(w: number): void;
   /** Double-click on the sidebar divider: back to the default width. */
   resetSidebarWidth(): void;
@@ -447,6 +452,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   searchQuery: '',
   searchOpen: false,
   searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
+  searchSort: SEARCH_DEFAULT_SORT,
   sidebarWidth: loadWidth(SIDEBAR_W_KEY, DEFAULT_SIDEBAR_W),
   threadsPanelWidth: loadWidth(THREADS_PANEL_W_KEY, DEFAULT_THREADS_PANEL_W),
   toolsPanelWidth: loadWidth(TOOLS_PANEL_W_KEY, DEFAULT_TOOLS_PANEL_W),
@@ -521,7 +527,12 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ searchOpen: true });
   },
   closeSearch() {
-    set({ searchOpen: false, searchQuery: '', searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE });
+    set({
+      searchOpen: false,
+      searchQuery: '',
+      searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
+      searchSort: SEARCH_DEFAULT_SORT,
+    });
   },
   toggleSearchExclude(filter) {
     set((s) => ({
@@ -529,6 +540,9 @@ export const useUiStore = create<UiState>((set, get) => ({
         ? s.searchExclude.filter((f) => f !== filter)
         : [...s.searchExclude, filter],
     }));
+  },
+  setSearchSort(sort) {
+    set({ searchSort: sort });
   },
   setSidebarMini(v) {
     persistBool(SIDEBAR_MINI_KEY, v);

@@ -250,6 +250,39 @@ test.describe('sidebar chat search', () => {
     await expect(page.getByTestId('chat-search-hit')).toHaveAttribute('data-chat-id', 'chat_md');
   });
 
+  test('the sort menu opens under its button inside the sidebar and re-asks in that order', async ({
+    page,
+  }) => {
+    const sorts: string[] = [];
+    await stubSearch(page, (route, q) => {
+      const params = new URL(route.request().url()).searchParams;
+      sorts.push(`${params.get('sort')} ${params.get('dir')}`);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(searchBody(q)),
+      });
+    });
+    await page.goto(HARNESS);
+    await page.locator('.sb-row').first().waitFor();
+    await (await searchField(page)).fill('lorem');
+    const trigger = page.getByTestId('cq-sort-trigger');
+    await expect(trigger).toHaveText('Relevance');
+    await trigger.click();
+    const popup = (await page.getByTestId('cq-sort-popup').boundingBox())!;
+    const button = (await trigger.boundingBox())!;
+    expect(popup.y).toBeGreaterThanOrEqual(button.y + button.height);
+    expect(Math.abs(popup.x + popup.width - (button.x + button.width))).toBeLessThanOrEqual(1);
+    expect(popup.x).toBeGreaterThanOrEqual(0);
+
+    await page.getByTestId('cq-sort-updated').click();
+    await expect(trigger).toHaveText('Updated, newest');
+    await page.getByTestId('cq-dir-asc').click();
+    await expect(trigger).toHaveText('Updated, oldest');
+    await expect.poll(() => sorts.at(-1)).toBe('updated asc');
+    expect(sorts[0]).toBe('relevance desc');
+  });
+
   test('a chip leaves its group out of the next search', async ({ page }) => {
     const excluded: (string | null)[] = [];
     await stubSearch(page, (route, q) => {

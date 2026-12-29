@@ -1,9 +1,16 @@
 // The search's group chips: "Active 12 · Snoozed 3 …". All on by default; a tap
-// leaves a group out of the results (spec/03 § Chat search).
+// leaves a group out of the results (spec/03 § Chat search). At the end, the order
+// the results are in, which opens the sort sheet.
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
+import { ChevronDown } from 'lucide-react-native';
+import {
+  sortLabel,
+  type ChatSearchFilter,
+  type ChatSearchResponse,
+  type SortOrder,
+} from '@patch/wire';
 import { fonts, radii, space, useTheme } from '../../lib/theme';
 
 const GROUPS: { filter: ChatSearchFilter; label: string }[] = [
@@ -17,10 +24,14 @@ export function SearchChips({
   counts,
   exclude,
   onToggle,
+  sort,
+  onSort,
 }: {
   counts: ChatSearchResponse['counts'];
   exclude: readonly ChatSearchFilter[];
   onToggle: (filter: ChatSearchFilter) => void;
+  sort: SortOrder;
+  onSort: () => void;
 }): React.ReactElement {
   const colors = useTheme();
   return (
@@ -64,6 +75,29 @@ export function SearchChips({
           </Pressable>
         );
       })}
+      <Pressable
+        testID="chat-search-sort"
+        accessibilityRole="button"
+        accessibilityLabel={`Sort by: ${sortLabel(sort)}`}
+        onPress={onSort}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.xs,
+          marginLeft: 'auto',
+          paddingVertical: 6,
+          paddingHorizontal: space.md,
+          borderRadius: radii.pill,
+          borderWidth: 1,
+          borderColor: colors.divider,
+          backgroundColor: colors.paperRaised,
+        }}
+      >
+        <Text style={{ fontSize: 14, fontFamily: fonts.body, color: colors.ink2 }}>
+          {sortLabel(sort)}
+        </Text>
+        <ChevronDown size={14} color={colors.ink2} />
+      </Pressable>
     </View>
   );
 }

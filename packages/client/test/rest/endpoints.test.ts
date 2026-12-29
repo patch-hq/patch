@@ -38,7 +38,14 @@ const args: Record<string, unknown[]> = {
   directCallEnded: [{}],
   webhookRequests: [{ address: 'a' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
-  searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
+  searchChats: [
+    'q',
+    {
+      exclude: [],
+      sort: { by: 'relevance', dir: 'desc' },
+      signal: new AbortController().signal,
+    },
+  ],
   settings: [],
   testGate: [{ gate: { hostId: 'h', folder: '/f', command: 'true' } }],
 };
@@ -64,7 +71,11 @@ describe('the options an endpoint takes', () => {
     const signal = new AbortController().signal;
     await api.listChats();
     await api.listChats({ snoozed: 'include' });
-    await api.searchChats('q', { exclude: ['archived'], signal });
+    await api.searchChats('q', {
+      exclude: ['archived'],
+      sort: { by: 'name', dir: 'asc' },
+      signal,
+    });
     await api.queryChats({} as never, signal);
     await api.queryChats({} as never);
     await api.addAccount('claude-code', { apiKey: 'k', label: 'L' });

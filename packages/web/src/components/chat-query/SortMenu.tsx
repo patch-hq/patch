@@ -1,58 +1,51 @@
-// The Sort menu (spec/14 § Lifecycle views): the keys the view offers and a
-// direction for the one in force. Relevance is not a choice: a search is
-// ranked unless the user picks a key.
+// The Sort menu: the keys on offer and a direction for the one in force. A
+// lifecycle view and the chat search each say which keys (spec/14 § Lifecycle
+// views, § Chat search).
 import type { JSX } from 'react';
-import {
-  SORT_FIELDS,
-  sortLabel,
-  sortOfView,
-  type ChatQuery,
-  type ChatSortKey,
-  type ViewKind,
-  SECTION_VIEWS,
-} from '@patch/wire';
+import { SORT_FIELDS, sortLabel, type ChatSortKey, type SortOrder } from '@patch/wire';
 import { QueryMenu } from './QueryMenu.js';
 
 export function SortMenu({
-  kind,
-  query,
+  sorts,
+  sort,
   onChange,
+  align,
 }: {
-  kind: ViewKind;
-  query: ChatQuery;
-  onChange: (q: ChatQuery) => void;
+  sorts: readonly ChatSortKey[];
+  sort: SortOrder;
+  onChange: (sort: SortOrder) => void;
+  /** Which edge of the button the menu lines up with. */
+  align?: 'start' | 'end';
 }): JSX.Element {
-  const current = sortOfView(kind, query);
-  const choose = (by: Exclude<ChatSortKey, 'relevance'>, dir: 'asc' | 'desc'): void =>
-    onChange({ ...query, sort: { by, dir } });
+  const { dirLabels } = SORT_FIELDS[sort.by];
   return (
-    <QueryMenu label={sortLabel(kind, query)} testId="cq-sort">
+    <QueryMenu label={sortLabel(sort)} testId="cq-sort" align={align}>
       {() => (
         <>
-          {SECTION_VIEWS[kind].sorts.map((by) => (
+          {sorts.map((by) => (
             <button
               key={by}
               type="button"
-              className={`cq-item${current.by === by ? ' selected' : ''}`}
+              className={`cq-item${sort.by === by ? ' selected' : ''}`}
               data-testid={`cq-sort-${by}`}
-              onClick={() => choose(by, SORT_FIELDS[by].firstDir)}
+              onClick={() => onChange({ by, dir: SORT_FIELDS[by].firstDir })}
             >
               {SORT_FIELDS[by].label}
             </button>
           ))}
-          {current.by === 'relevance' ? null : (
+          {dirLabels === null ? null : (
             <div className="cq-foot" role="radiogroup" aria-label="Direction">
               {(['desc', 'asc'] as const).map((dir) => (
                 <button
                   key={dir}
                   type="button"
                   role="radio"
-                  aria-checked={current.dir === dir}
-                  className={`cq-link${current.dir === dir ? ' selected' : ''}`}
+                  aria-checked={sort.dir === dir}
+                  className={`cq-link${sort.dir === dir ? ' selected' : ''}`}
                   data-testid={`cq-dir-${dir}`}
-                  onClick={() => choose(current.by as Exclude<ChatSortKey, 'relevance'>, dir)}
+                  onClick={() => onChange({ by: sort.by, dir })}
                 >
-                  {SORT_FIELDS[current.by as Exclude<ChatSortKey, 'relevance'>].dirLabels[dir]}
+                  {dirLabels[dir]}
                 </button>
               ))}
             </div>
