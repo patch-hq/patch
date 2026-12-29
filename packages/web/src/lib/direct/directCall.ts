@@ -40,6 +40,8 @@ import {
   directLineOf,
   announceDirectCall,
   reportDirectReading,
+  submitChange,
+  type DirectCallEnded,
 } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
@@ -394,6 +396,13 @@ export async function dialDirect(record: CallRecord): Promise<void> {
   if (line?.callId === record.callId) await openLine(spec);
 }
 
+/** The report of a call's end is kept on the device until the server has it: the link is often why the call ended. */
+const keepCallEnd: DirectCallPost = async <T>(_path: string, body: object): Promise<T> =>
+  (await submitChange('call.ended', {
+    ...(body as Omit<DirectCallEnded, 'endedAt'>),
+    endedAt: Date.now(),
+  })) as T;
+
 /** The server link is back: the host may have marked the line lost while this device kept it. */
 export function reannounceDirect(): void {
   if (active !== null && call !== null) void announceDirectCall(deps.post ?? api.voiceDirect, call);
@@ -414,7 +423,7 @@ export function hangUpDirect(): void {
   const ended = call;
   call = null;
   reportDirectCallEnd({
-    post: deps.post ?? api.voiceDirect,
+    post: deps.post ?? keepCallEnd,
     chatId: ended.chatId,
     callId: ended.callId,
     startedAt: ended.startedAt,

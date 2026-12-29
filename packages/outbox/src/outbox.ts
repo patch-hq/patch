@@ -235,7 +235,7 @@ export class Outbox {
     }
   }
 
-  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
+  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked or refused one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
   async resume(): Promise<void> {
     try {
       await this.reload();
@@ -269,7 +269,7 @@ export class Outbox {
     }
     stored.sort((a, b) => a.at - b.at);
     for (const entry of stored) {
-      if (entry.failure?.stage !== 'blocked') delete entry.failure;
+      if (entry.failure?.stage !== 'blocked' && !entry.failure?.refused) delete entry.failure;
       this.add(entry);
       this.emit({ type: 'upsert', entry });
     }
@@ -285,7 +285,7 @@ export class Outbox {
   /** The chat refused turn `localId` (`chat.error` naming it): it is not sent, for `message`, until the user sends it again or discards it. False when the outbox holds no such turn. */
   refuse(lane: string, localId: string, message: string, detail?: string): boolean {
     const entry = this.turn(lane, localId);
-    if (entry) this.fail(entry, 'send', message, detail);
+    if (entry) this.fail(entry, 'send', message, detail, true);
     return entry !== undefined;
   }
 
@@ -330,11 +330,17 @@ export class Outbox {
 
   /**
    * Send an entry again. A turn the server has not answered goes again under the same id, which the server and the host dedup;
-   * one that is not sent also gets a new hour. Retrying a blocked turn sends it anyway.
+   * one that is not sent also gets a new hour. Retrying a blocked turn sends it anyway. A change ahead of a turn that was
+   * not sent goes again with it: the turn cannot go without it, and nothing beside the turn shows it.
    */
   retry(lane: string, localId: string): void {
     const entry = this.get(lane, localId);
     if (!entry) return;
+    if (entry.kind === 'turn') {
+      for (const e of this.ahead(lane, localId)) {
+        if (e.kind === 'change') this.retry(lane, e.localId);
+      }
+    }
     const stuck = entry.failure !== undefined || isExpired(entry, this.now());
     if (!stuck && entry.kind === 'change') return;
     if (entry.kind === 'turn' && entry.failure?.stage === 'blocked') delete entry.held;
@@ -519,8 +525,14 @@ export class Outbox {
     stage: NonNullable<QueueEntry['failure']>['stage'],
     message: string,
     detail?: string,
+    refused = false,
   ): void {
-    entry.failure = { stage, message, ...(detail !== undefined ? { detail } : {}) };
+    entry.failure = {
+      stage,
+      message,
+      ...(detail !== undefined ? { detail } : {}),
+      ...(refused ? { refused: true as const } : {}),
+    };
     if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
     this.emit({ type: 'failed', entry });
     this.persistQuietly(entry);
@@ -531,8 +543,9 @@ export class Outbox {
     stage: NonNullable<QueueEntry['failure']>['stage'],
     message: string,
     detail?: string,
+    refused = false,
   ): void {
-    this.markFailed(entry, stage, message, detail);
+    this.markFailed(entry, stage, message, detail, refused);
     this.pump(laneOf(entry));
   }
 

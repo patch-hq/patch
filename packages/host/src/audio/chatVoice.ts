@@ -1031,6 +1031,8 @@ export function createChatVoice(deps: {
   const callParts = new Map<string, { parts: CallCosting[]; owed: number }>();
   /** Calls whose line is written, so a late part is reported rather than given a second line. */
   const linesWritten: string[] = [];
+  /** Direct calls' reports already costed, by call and start: a device that lost the answer sends the same one again. */
+  const reported: string[] = [];
   /** Calls whose `Call started` line is written. */
   const callsAnnounced = new Set<string>();
 
@@ -1319,6 +1321,12 @@ export function createChatVoice(deps: {
     },
 
     directCallEnded(costing, callId) {
+      if (callId !== undefined) {
+        const report = `${callId}/${costing.surfaceKind}/${costing.startedAt}`;
+        if (reported.includes(report)) return;
+        reported.push(report);
+        if (reported.length > 100) reported.shift();
+      }
       settle(costing, 0, callId);
     },
 

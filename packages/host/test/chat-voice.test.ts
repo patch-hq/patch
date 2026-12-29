@@ -1569,6 +1569,14 @@ describe('chat voice glue', () => {
       expect(ledger.totals(Date.UTC(2026, 9, 10)).monthCalls).toBe(2);
     });
 
+    it('a report sent again, its answer lost, is costed once', async () => {
+      const { daemon, folder, glue, ledger } = setup({ callOpen: () => false });
+      const chatId = await daemon.spawner.spawn({ folder });
+      glue.directCallEnded(directPart(chatId, 'call-1', at(0), at(1)), 'call-1');
+      glue.directCallEnded(directPart(chatId, 'call-1', at(0), at(1)), 'call-1');
+      expect(ledger.totals(Date.UTC(2026, 9, 10)).monthCalls).toBe(1);
+    });
+
     it('an agent call ended while paused writes its line from the sessions it ran', async () => {
       const openCalls = new Set(['call-1']);
       const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });

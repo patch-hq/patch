@@ -311,6 +311,7 @@ describe('outbox', () => {
       stage: 'send',
       message: 'Folder not found',
       detail: 'folder_not_found: /x',
+      refused: true,
     });
     expect(changes.some((c) => c.type === 'remove' && c.delivered)).toBe(false);
     expect(phaseOf(box.get('c1', a)!)).toBe('notSent');
@@ -462,6 +463,23 @@ describe('outbox', () => {
     await second.resume();
     await settle();
     expect(w.sent.map((e) => e.message)).toEqual(['one']);
+  });
+
+  it('a refused turn is not sent by a restart, only by the person', async () => {
+    const w = world();
+    const first = w.make();
+    const id = await first.enqueue(turn('c1', 'no'));
+    await settle();
+    first.refuse('c1', id, 'Folder not found');
+    await settle();
+    const second = w.make();
+    await second.resume();
+    await settle();
+    expect(phaseOf(second.get('c1', id)!)).toBe('notSent');
+    expect(w.sent.map((e) => e.localId)).toEqual([id]);
+    second.retry('c1', id);
+    await settle();
+    expect(w.sent.map((e) => e.localId)).toEqual([id, id]);
   });
 
   it('survives a kill mid-upload: the new outbox uploads and sends what was stored', async () => {

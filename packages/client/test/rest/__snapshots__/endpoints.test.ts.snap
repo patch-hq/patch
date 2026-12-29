@@ -225,6 +225,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/voice/transcribe <form>",
   "POST /api/voice/turn-check <form>",
   "POST /api/voice/direct/x {}",
+  "POST /api/voice/direct/end {}",
   "POST /api/chats/x/tts {"text":"x"}",
 ]
 `;

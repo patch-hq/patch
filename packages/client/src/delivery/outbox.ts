@@ -16,6 +16,7 @@ import {
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
+import { TRY_LATER_CODES } from './tryLater.js';
 import { changeLanded } from '../changes/landed.js';
 import {
   DECISION_ANSWERS_PROTOCOL,
@@ -30,17 +31,6 @@ import { answerWords } from '../decisions/answerWords.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
-
-/** Codes the server uses for "not now": the host or link is away or restarting, so the change is held, not refused. */
-export const TRY_LATER_CODES: readonly string[] = [
-  'daemon_unavailable',
-  'daemon_timeout',
-  'host_offline',
-  'host_timeout',
-  'host_restarting',
-  'device_offline',
-  'device_timeout',
-];
 
 /**
  * The one rule for what a failed change says. A "not now" is held (`TryLater`); a refusal is the plain

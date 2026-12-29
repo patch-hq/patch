@@ -932,6 +932,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       /** The call's record: every part of one call is one line (spec/07 § Call lines). */
       callId: z.string().min(1).optional(),
       startedAt: z.number().int().nonnegative(),
+      /** When it ended, from a device that could not say so at the time; absent, it has just ended. */
+      endedAt: z.number().int().nonnegative().optional(),
       usage: DirectCallUsage,
     })
     .strict();
@@ -951,10 +953,11 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
           .code(400)
           .send({ error: `a ${registered ?? 'unknown'} surface cannot make a direct call` });
       }
-      const endedAt = Date.now();
+      const now = Date.now();
+      const endedAt = Math.min(body.data.endedAt ?? now, now);
       if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
       if (!inOwnCall(reply, 'end', auth.surfaceId, chatId, callId)) return reply;
-      deps.hostLink.send(auth.surfaceId, {
+      const taken = deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_end',
         chatId,
         callId: callId ?? deps.idGenerator(),
@@ -963,6 +966,12 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         endedAt,
         usage,
       });
+      if (!taken) {
+        // The device keeps the report and sends it again, so the call is still its own until then.
+        if (callId !== undefined && isVoiceApp(auth.surfaceId))
+          deps.surfaceCalls.startDirect(auth.surfaceId, chatId, callId);
+        return reply.code(503).send(NO_HOST);
+      }
       return reply.code(200).send({ ok: true });
     }),
   );
@@ -991,13 +1000,14 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
           .send({ error: `a ${registered ?? 'unknown'} surface cannot make a direct call` });
       }
       if (!inOwnCall(reply, 'turn', auth.surfaceId, chatId)) return reply;
-      deps.hostLink.send(auth.surfaceId, {
+      const taken = deps.hostLink.send(auth.surfaceId, {
         type: 'chat.input',
         chatId,
         message: text,
         localId: deps.idGenerator(),
         source: { kind: 'voice-app', surfaceKind: kind },
       });
+      if (!taken) return reply.code(503).send(NO_HOST);
       return reply.code(200).send({ ok: true, text });
     }),
   );
