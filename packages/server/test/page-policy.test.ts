@@ -30,4 +30,16 @@ describe('the policy of an HTML page the server answers with', () => {
       await app.close();
     }
   });
+
+  it('leaves a reply that cannot be sent answered with an error', async () => {
+    const { app } = await createServer({ logger: false });
+    app.get('/bad', async (_req, reply) =>
+      reply.type('application/octet-stream').send({ not: 'bytes' }),
+    );
+    try {
+      expect((await app.inject('/bad')).statusCode).toBe(500);
+    } finally {
+      await app.close();
+    }
+  });
 });
