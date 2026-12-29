@@ -191,7 +191,7 @@ describe('a sensitive action, asked about and answered', () => {
       return done.body;
     };
     expect(await allowed('GET', '/api/auth/signin/pending')).toMatchObject({
-      requests: [{ id: signIn, label: 'Chrome' }],
+      requests: [{ id: signIn, label: 'Web app: Chrome' }],
     });
     await allowed('POST', `/api/auth/signin/${signIn}/deny`, {});
     const left = await call(web, 'GET', '/api/auth/signin/pending');
