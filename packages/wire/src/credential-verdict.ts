@@ -58,21 +58,17 @@ export function renewalRefused(status: number | undefined): boolean {
 export const SESSION_EXPIRED = 'session expired';
 
 /**
- * The device key a credential is bound to (`surface_pubkey`), or null when it
- * carries none. Read without checking the signature: the surface only asks
- * whether to register its own key (`POST /api/auth/device-key`), and the server
- * checks everything when it does.
+ * What a credential says of itself; nothing when it cannot be read. Its
+ * signature is not checked: the surface only asks whether to register its own
+ * key (`POST /api/auth/device-key`), and the server checks everything when it does.
  */
-export function credentialDeviceKey(credential: string): string | null {
+function claimsOf(credential: string): { surface_pubkey?: unknown; exp?: unknown } {
   const payload = credential.split('.')[1];
-  if (!payload) return null;
+  if (!payload) return {};
   try {
-    const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
-      surface_pubkey?: unknown;
-    };
-    return typeof json.surface_pubkey === 'string' ? json.surface_pubkey : null;
+    return JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as object;
   } catch {
-    return null;
+    return {};
   }
 }
 
@@ -81,9 +77,11 @@ export function credentialDeviceKey(credential: string): string | null {
  * already bound to this device's key. Credentials
  * minted for an account's first device, by sign-in by
  * approval or by a desktop join carry no key, or one this device does not hold.
+ * A screen's may be bound and have no expiry: binding it again gives it one.
  */
 export function needsDeviceKey(credential: string, devicePublicKey: string): boolean {
-  return credentialDeviceKey(credential) !== devicePublicKey;
+  const { surface_pubkey, exp } = claimsOf(credential);
+  return surface_pubkey !== devicePublicKey || exp === undefined;
 }
 
 /** What a surface brings to renew its credential or bind its key: its storage, its key and its HTTP calls. */

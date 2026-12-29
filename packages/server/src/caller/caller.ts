@@ -53,6 +53,8 @@ interface Signed extends Known {
   surfaceId: string;
   label: string;
   issuedAt: number;
+  /** Its device is known to prove its key, and this call does not (`device-proof.ts`). */
+  unproved?: boolean;
 }
 
 /** No credential, or one that does not verify. `expired` when it was a genuine surface credential past its `exp`. */
@@ -66,8 +68,6 @@ export interface SurfaceCaller extends Signed {
   surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind> | 'screen';
   /** The chat whose agent this one request is really from, once it has been allowed (`permissions/`). */
   onBehalfOf?: string;
-  /** Its app is known to prove its device key, and this call does not (`device-proof.ts`). */
-  unproved?: boolean;
 }
 export interface DeviceCaller extends Signed {
   kind: 'device';
@@ -135,10 +135,13 @@ interface Surface {
 
 /**
  * What a surface may do. A local credential is a file, like a terminal's, and one shown without the
- * key it goes with may be a copy: either may do what a terminal may, whatever its kind.
+ * key it goes with may be a copy: either may do what a terminal may, whatever its kind. A copy of
+ * a screen's or a TV's may do nothing.
  */
-const scopesOf = (s: Surface): readonly Scope[] =>
-  SURFACE_SCOPES[isLocalSurfaceId(s.surfaceId) || s.unproved ? 'terminal' : s.surfaceKind];
+const scopesOf = (s: Surface): readonly Scope[] => {
+  if (s.unproved && isDeviceSurfaceKind(s.surfaceKind)) return [];
+  return SURFACE_SCOPES[isLocalSurfaceId(s.surfaceId) || s.unproved ? 'terminal' : s.surfaceKind];
+};
 
 /** Whether a surface may put this frame on the account socket. */
 export const mayPut = (s: Surface, frame: SurfaceFrameType): boolean => {

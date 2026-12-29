@@ -9,11 +9,12 @@
 // device or a chat no host owns is refused loudly.
 
 import { randomBytes } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
 import {
   AuthError,
+  CredentialExpiredError,
   isDeviceSurfaceKind,
   mintSurfaceCredential,
   verifySurfaceCredential,
@@ -27,6 +28,7 @@ import {
   encodeDeviceControl,
   type DeviceControlOutbound,
 } from '@patch/wire/device-control';
+import { proofOf, requestUnproved } from './caller/device-proof.js';
 import type { Registry } from './registry.js';
 import type { RecordSession } from './audio-relay.js';
 import type { ChatState } from './chat-state.js';
@@ -74,6 +76,14 @@ const CLOSE_UNAUTHORISED = 4401;
 
 /** The server will not take this device's token: final, unlike a fault while checking it. */
 class DeviceRefused extends Error {}
+
+/** The device has proved its key before, and did not on this connection. */
+class DeviceUnproved extends Error {
+  constructor() {
+    super('This device has not shown its key. Check its clock, or add it again in Patch settings.');
+  }
+}
+
 /** Closes a connection whose device has connected again elsewhere: the newest connection wins. */
 export const CLOSE_REPLACED = 4409;
 
@@ -234,38 +244,44 @@ export function registerDeviceControlRoute(
   };
 
   /**
-   * A device presents its token as a bearer header (firmware) or, from a
-   * browser that cannot set one, as the second WebSocket subprotocol after
-   * `patch.device`.
+   * A device presents its token, and the proof of its key when it has one, as
+   * headers (firmware, the TV app) or, from a browser that cannot set any, as
+   * the WebSocket subprotocols after `patch.device`.
    */
-  const tokenOf = (headers: Record<string, string | string[] | undefined>): string => {
-    const auth = headers['authorization'];
-    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
-      return auth.slice('Bearer '.length).trim();
+  const shownBy = (req: FastifyRequest): { token: string; proof: string | undefined } => {
+    const auth = req.headers.authorization;
+    if (auth?.startsWith('Bearer ')) {
+      return { token: auth.slice('Bearer '.length).trim(), proof: proofOf(req) };
     }
-    const proto = headers['sec-websocket-protocol'];
-    if (typeof proto === 'string') {
-      const [name, token] = proto.split(',').map((s) => s.trim());
-      if (name === DEVICE_SUBPROTOCOL && token) return token;
-    }
+    const offered = req.headers['sec-websocket-protocol'] ?? '';
+    const [name, token, proof] = offered.split(',').map((s) => s.trim());
+    if (name === DEVICE_SUBPROTOCOL && token) return { token, proof };
     throw new DeviceRefused('missing bearer');
   };
 
-  const authenticate = async (
-    token: string,
-  ): Promise<{ deviceId: string; label: string; accountId: string; kind: DeviceSurfaceKind }> => {
+  const authenticate = async ({
+    token,
+    proof,
+  }: ReturnType<typeof shownBy>): Promise<{
+    deviceId: string;
+    label: string;
+    accountId: string;
+    kind: DeviceSurfaceKind;
+  }> => {
     const account = deps.registry.getAccount();
     if (!account) throw new DeviceRefused('no account');
+    const nowSec = Math.floor(now() / 1000);
     const claims = await verify(token, {
       userPublicKey: account.userPublicKey,
-      // A device credential carries no exp by design; revocation ends it.
+      // One not bound to a device key carries no exp; removing the device ends it.
       expectAnyExp: true,
-      now: Math.floor(now() / 1000),
+      now: nowSec,
     });
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
       throw new DeviceRefused(`${claims.surface_kind} is not a device`);
     }
     if (deps.registry.surfaceCredentialRefusal(claims)) throw new DeviceRefused('device revoked');
+    if (requestUnproved(deps.registry, claims, token, proof, nowSec)) throw new DeviceUnproved();
     return {
       deviceId: claims.surface_id,
       label: claims.label,
@@ -363,7 +379,7 @@ export function registerDeviceControlRoute(
       }
     });
     void Promise.resolve()
-      .then(() => authenticate(tokenOf(req.headers)))
+      .then(() => authenticate(shownBy(req)))
       .then(
         ({ deviceId, label, accountId, kind }) => {
           allowFrames(socket, 'device');
@@ -522,12 +538,16 @@ export function registerDeviceControlRoute(
           });
         },
         (err: Error) => {
-          // A token refused is final for the device. A server that failed while
-          // checking it is not: the device dials again (spec/10 § Renewal, the
-          // same 4401 reasons as the account socket).
-          const refused = err instanceof DeviceRefused || err instanceof AuthError;
+          // A token refused is final for the device. One that ran out is renewed, and
+          // any other failure dialled again (spec/10 § Renewal, the same 4401 reasons
+          // as the account socket): a device without its proof may have its clock set
+          // yet, or its page replaced.
+          const expired = err instanceof CredentialExpiredError;
+          const refused = !expired && (err instanceof DeviceRefused || err instanceof AuthError);
           deps.logger.warn({ err: err.message, refused }, 'device-control: refused');
-          socket.close(CLOSE_UNAUTHORISED, refused ? 'unauthorised' : AUTH_CLOSE_REASONS.error);
+          if (err instanceof DeviceUnproved) send(socket, { type: 'error', message: err.message });
+          const again = expired ? AUTH_CLOSE_REASONS.expired : AUTH_CLOSE_REASONS.error;
+          socket.close(CLOSE_UNAUTHORISED, refused ? 'unauthorised' : again);
         },
       );
     socket.on('error', () => undefined);

@@ -15,6 +15,7 @@ import {
 import { base64UrlToBytes, bytesToBase64Url } from './base64url.js';
 import {
   mintSurfaceCredential,
+  SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   verifySurfaceCredential,
   type SurfaceCredentialClaims,
 } from './jwt.js';
@@ -82,6 +83,7 @@ export async function renewSurfaceCredential(
     label: claims.label,
     surfacePubkey: claims.surface_pubkey,
     now: opts.now,
+    expiresAt: opts.now + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   });
   return { ok: true, credential, surfaceId: claims.surface_id, surfacePubkey };
 }
@@ -179,6 +181,8 @@ export type BindDeviceKeyResult =
  * with one the device does not hold. It adds nothing the holder could not
  * already do: a live credential can pair a new device of its own choosing.
  * The answer is the same credential, with the same expiry, bound to the key.
+ * Hardware is set up with one that has no expiry: bound, it has one, since it
+ * can now be renewed.
  */
 export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDeviceKeyResult> {
   let claims;
@@ -186,6 +190,7 @@ export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDev
     claims = await verifySurfaceCredential(opts.credential, {
       userPublicKey: opts.userPublicKey,
       now: opts.now,
+      expectAnyExp: true,
     });
   } catch {
     return { ok: false, reason: 'invalid credential' };
@@ -203,7 +208,7 @@ export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDev
     surfacePubkey: opts.publicKey,
     now: opts.now,
     // Binding is not renewal: the credential runs out when it would have.
-    ...(claims.exp !== undefined ? { expiresAt: claims.exp } : {}),
+    expiresAt: claims.exp ?? opts.now + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   });
   return { ok: true, credential, surfaceId: claims.surface_id };
 }

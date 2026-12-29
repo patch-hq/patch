@@ -116,7 +116,7 @@ export const ROUTES = {
   'POST /api/auth/pair/start': agent(['mint'], pairDevice),
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
-  'POST /api/auth/device-key': ['account', 'voice', 'screen'],
+  'POST /api/auth/device-key': ['account', 'voice', 'screen', 'device'],
   'POST /api/auth/pair/code/start': 'public',
   'POST /api/auth/pair/code/finish': 'public',
   'POST /api/auth/signin/request': 'public',

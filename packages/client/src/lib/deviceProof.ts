@@ -30,6 +30,11 @@ export async function answerChallenge(
 /** What a REST call with this credential carries to show it is from this device; null to a server that asks for none. */
 export function requestProof(credential: string): Promise<string | null> | null {
   if ((usePresenceStore.getState().serverProtocol ?? 0) < DEVICE_PROOF_PROTOCOL) return null;
+  return proofNow(credential);
+}
+
+/** The same whatever server it is for: what a screen's control socket opens with. Null when this device cannot sign. */
+export function proofNow(credential: string): Promise<string | null> {
   const at = Math.floor(Date.now() / 1000);
   if (last?.credential !== credential || Math.abs(at - last.at) >= REUSED_FOR_SECONDS) {
     const { sign } = credentialPlatform();
