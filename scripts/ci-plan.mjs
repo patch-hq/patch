@@ -191,8 +191,8 @@ export function prSlices(affected, sizes, rest) {
 
 // How many of the account's 20 runners pull requests, and browser runs started by hand on a
 // branch, may test on at once. GitHub hands out runners in no order of importance, so without a
-// limit a busy hour holds up every release; this leaves a release six.
-export const PR_LANES = 14;
+// limit a busy hour holds up every release; this leaves a release four, and the first to come free.
+export const PR_LANES = 16;
 
 /**
  * Give each slice of a branch's run a lane. One job runs in a lane at a time and the others wait their
