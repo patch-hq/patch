@@ -650,7 +650,7 @@ describe('SharedSettingsService', () => {
       broadcast: () => undefined,
       keyCheckFetch: providerAnswers(200),
     });
-    svc.update({ sensitiveActions: 'always' });
+    svc.update({ sensitiveActions: 'always' }, { person: true });
     expect(told).toEqual({ '20': false, '21': false, '22': true });
     expect(svc.current().agentsControlChats).toBe(true);
   });
