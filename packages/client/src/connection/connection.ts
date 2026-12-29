@@ -33,6 +33,7 @@ export const NOT_CONNECTED_MESSAGE = 'Connection: not connected';
 /** The types the connection reads itself; features learn of them through `onLink`. */
 const CORE_EVENT_TYPES: ReadonlySet<string> = new Set([
   'surface.heartbeat_ack',
+  'auth.challenge',
   'auth.ok',
   'auth.revoked',
   'auth.expired',
