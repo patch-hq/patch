@@ -31,7 +31,7 @@ const { registerAppScheme, serveApp } = require(join(dist, 'web-bundle', 'app-pr
 const { APP_ORIGIN } = require(join(dist, 'web-bundle', 'app-scheme.js'));
 const { carriedScreens } = require('./carried-screens.cjs');
 const { settleSignIn } = require(join(dist, 'web-bundle', 'origin-carry-electron.js'));
-const { osKeyStore } = require(join(dist, 'key-store.js'));
+const { openAs, osKeyStore } = require(join(dist, 'key-store.js'));
 const { isSeed } = require(join(dist, 'device-key.js'));
 
 const scenario = process.argv.at(-1);
@@ -125,7 +125,8 @@ app.whenReady().then(async () => {
     await settleSignIn(opts);
 
     const sealed = readFileSync(opts.keyFile, 'utf8');
-    assert.equal(keyStore.open(sealed, opts.keyFile), seed, 'the device key is the same one');
+    const key = openAs(keyStore, 'device-key', sealed, opts.keyFile);
+    assert.equal(key, seed, 'the device key is the same one');
     assert.ok(isSeed(seed));
     const here = () =>
       inPage(`${APP_ORIGIN}/carry`, 'Object.fromEntries(Object.entries(localStorage))');

@@ -14,7 +14,15 @@
 // file, oversize and a failed publish are all loud errors that publish nothing.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import pino from 'pino';
@@ -62,7 +70,13 @@ interface PublishCall {
 }
 
 async function setup(
-  opts: { publishFails?: boolean; noPublisher?: boolean; person?: 'approve' | 'deny' } = {},
+  opts: {
+    publishFails?: boolean;
+    noPublisher?: boolean;
+    person?: 'approve' | 'deny';
+    /** What happens between the person's yes and the work it allows. */
+    meanwhile?: () => void;
+  } = {},
 ) {
   const gate = testGate(opts.person);
   const home = mkdtempSync(join(tmpdir(), 'patch-viewfile-'));
@@ -85,7 +99,17 @@ async function setup(
     testControlDeps({
       localKey: LOCAL_KEY,
       daemon,
-      gate,
+      gate: {
+        ...gate,
+        run: (id, work) =>
+          gate.run(id, {
+            ...work,
+            run: () => {
+              opts.meanwhile?.();
+              return work.run();
+            },
+          }),
+      },
       ...(opts.noPublisher
         ? {}
         : {
@@ -753,6 +777,46 @@ describe('POST /internal/link_file (link_file)', () => {
       expect(body.linked).toBe(true);
       expect(body.previewUrl).toBeUndefined();
       expect(typeof body.previewError).toBe('string');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('links a document too large to preview, without reading it', async () => {
+    const { app, chatId, folder, published } = await setup();
+    try {
+      const file = join(folder, 'big.docx');
+      writeFileSync(file, '');
+      truncateSync(file, MAX_VIEW_FILE_BYTES + 1);
+      const body = (await post(app, chatId, { file_path: file })).json() as object;
+      expect(body).toMatchObject({
+        linked: true,
+        size: MAX_VIEW_FILE_BYTES + 1,
+        previewError: expect.stringContaining('the limit is'),
+      });
+      expect(published).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('says nothing of a place a link was put at after a person allowed it', async () => {
+    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'patch-linkfile-swap-')));
+    const file = join(elsewhere, 'plan.xlsx');
+    writeFileSync(file, 'abc');
+    writeFileSync(join(elsewhere, 'other'), 'other');
+    const { app, chatId, asked } = await setup({
+      person: 'approve',
+      meanwhile: () => {
+        rmSync(file);
+        symlinkSync(join(elsewhere, 'other'), file);
+      },
+    });
+    try {
+      const res = await post(app, chatId, { file_path: file });
+      expect(asked).toHaveLength(1);
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'file_changed' });
     } finally {
       await app.close();
     }

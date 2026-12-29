@@ -1,7 +1,7 @@
 // The Artifacts page (spec/14 § Artifacts — The library): every artifact, the templates, their
 // pictures, and what an agent does with a template.
 
-import { createReadStream, existsSync, renameSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -14,14 +14,12 @@ import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
 import { localOrigin } from './http/local-origin.js';
 import { MEDIA_LINK_WINDOW_MS } from './media-links.js';
-import { ThumbDrawer } from './pads/pictures.js';
+import { KEEP_THUMB_MS, ThumbDrawer } from './pads/pictures.js';
 import type { Roster } from './roster.js';
 
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const PAGE = 60;
 const MAX_ROWS = 1200;
-/** A page that keeps changing is not drawn again for each change. */
-const KEEP_THUMB_MS = 5 * 60_000;
 
 export interface LibraryRoutesDeps {
   library: ArtifactLibrary;
@@ -189,9 +187,9 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
       const drawn = existsSync(out) ? statSync(out).mtimeMs : 0;
       if (drawn < library.drawnAt(chatId, artifactId) && Date.now() - drawn > KEEP_THUMB_MS) {
         // A read link, so drawing the page can change nothing on it.
-        const link = links.readUrl(chatId, artifactId, Date.now() + 60_000);
-        await drawer.draw(`${localOrigin(app)}${link}`, `${out}.tmp.jpg`);
-        renameSync(`${out}.tmp.jpg`, out);
+        const address = (): string =>
+          `${localOrigin(app)}${links.readUrl(chatId, artifactId, Date.now() + 60_000)}`;
+        await drawer.draw(address, out);
       }
       return serveContent(reply, {
         body: createReadStream(out),

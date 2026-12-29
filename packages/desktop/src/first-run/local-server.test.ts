@@ -14,12 +14,13 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeServer, withLocalSecret } from '../test-release.js';
 import { freePort, readLocalSecret, startLocalServer } from './local-server.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const LAUNCHER = join(here, '..', '..', '..', 'server', 'release', 'patch-server');
 
-/** A release whose server answers /api/healthz and records the env it was given. */
+/** A release whose server answers /api/healthz as the real one does and records the env it was given. */
 function fakeRelease(root: string, gitSha = 'abc1234', server?: string): string {
   const dir = join(root, 'server-release');
   mkdirSync(join(dir, 'server/dist'), { recursive: true });
@@ -33,15 +34,13 @@ function fakeRelease(root: string, gitSha = 'abc1234', server?: string): string 
   writeFileSync(
     join(dir, 'server/dist/index.js'),
     server ??
-      `const http = require('node:http');
-require('node:fs').writeFileSync(process.env.PATCH_DATA_DIR + '/env.json', JSON.stringify({
+      `require('node:fs').writeFileSync(process.env.PATCH_DATA_DIR + '/env.json', JSON.stringify({
   port: process.env.PORT, host: process.env.HOST, relay: process.env.PATCH_RELAY_URL ?? null,
   downloads: process.env.PATCH_DOWNLOADS_DIR, web: process.env.PATCH_WEB_DIST,
 }));
-http.createServer((req, res) => { res.setHeader('content-type','application/json'); res.end(JSON.stringify({ ok: true, version: '0.1.1', gitSha: ${JSON.stringify(gitSha)} })); }).listen(Number(process.env.PORT), process.env.HOST);
-process.on('SIGTERM', () => process.exit(0));`,
+${fakeServer(gitSha)}`,
   );
-  return dir;
+  return withLocalSecret(dir);
 }
 
 // realpath: on macOS tmpdir() is a symlink (/var -> /private/var) and the server
@@ -242,20 +241,24 @@ test('refuses a port held by a different build it did not start, rather than tal
   }
 });
 
-/** A release whose `local-secret` prints the file the real one reads, or fails saying it could not. */
-function withLocalSecret(releaseDir: string): string {
-  mkdirSync(join(releaseDir, 'server/dist/scripts'), { recursive: true });
-  writeFileSync(
-    join(releaseDir, 'server/dist/scripts/local-secret.js'),
-    `try { process.stdout.write(require('node:fs').readFileSync(process.env.PATCH_DATA_DIR + '/local-admin.token', 'utf8')); }
-catch (e) { process.stderr.write('patch-server local-secret: no secret\\n'); process.exit(1); }`,
-  );
-  return releaseDir;
-}
+test('refuses a program on the port that says it is this build but does not hold the server’s secret', async () => {
+  const root = scratch();
+  const port = await freePort();
+  // Another home, so another secret: the build is no secret, and anyone can answer with it.
+  const impostor = await startLocalServer({ ...opts(scratch()), port });
+  try {
+    const o = opts(root);
+    mkdirSync(join(o.home, 'data'), { recursive: true });
+    writeFileSync(join(o.home, 'data', 'local-admin.token'), 'a1b2c3');
+    await assert.rejects(startLocalServer({ ...o, port }), /Something other than this computer’s/);
+  } finally {
+    await impostor.stop();
+  }
+});
 
 test('reads the local secret of the server in its home, through the release launcher', async () => {
   const root = scratch();
-  const o = opts(root, { releaseDir: withLocalSecret(fakeRelease(root)) });
+  const o = opts(root);
   mkdirSync(join(o.home, 'data'), { recursive: true });
   writeFileSync(join(o.home, 'data', 'local-admin.token'), 'a1b2c3\n');
   assert.equal(await readLocalSecret(o), 'a1b2c3');
@@ -263,6 +266,6 @@ test('reads the local secret of the server in its home, through the release laun
 
 test('a server that gives no local secret is an error in the launcher’s words', async () => {
   const root = scratch();
-  const o = opts(root, { releaseDir: withLocalSecret(fakeRelease(root)) });
+  const o = opts(root);
   await assert.rejects(readLocalSecret(o), /did not give its local secret: .*no secret/);
 });

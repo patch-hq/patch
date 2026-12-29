@@ -7,6 +7,7 @@ import {
   type SensitiveCard,
 } from '@patch/wire';
 import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
+import { inReach } from './support/inReach.js';
 
 // Sensitive actions (spec/10 § Callers) in a real browser: the card's answers stay on screen whatever an agent wrote
 // on it, a long quote says there is more, and Always allow is saved only past its warning.
@@ -175,7 +176,7 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
           await shot(page, `web-card-${name}-${size}-${colorScheme}`);
           for (const answer of await answers.all()) {
             await expect(answer).toBeInViewport({ ratio: 1 });
-            await answer.click({ trial: true });
+            await inReach(answer);
           }
           await expect(page.getByTestId('sensitive-title')).toBeInViewport({ ratio: 1 });
           const sideways = await page
@@ -192,11 +193,15 @@ test('a long quote shows there is more until its end is reached', async ({ page 
   await ask(page, CARDS['long-quote']!);
   const quote = page.getByTestId('card-quote');
   const more = page.getByRole('button', { name: 'Scroll does' });
+  const approve = page.getByTestId('sensitive-approve');
   await expect(more).toBeVisible();
+  await expect(approve).toBeDisabled();
   await more.click();
   await expect.poll(() => quote.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await quote.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(more).toHaveCount(0);
+  await page.getByTestId('card-details').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(approve).toBeEnabled();
   await shot(page, 'web-card-long-quote-end');
 });
 

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sealAs } from '../key-store.js';
 import { testKeyStore } from '../test-key-store.js';
-import { originOf, savedFile, type SavedConnection } from './connection.js';
+import { originOf, resealOlder, savedFile, type SavedConnection } from './connection.js';
 
 const path = () => join(mkdtempSync(join(tmpdir(), 'patch-conn-')), 'saved.json');
 const RELAY = { url: 'wss://relay.example.com', channel: 'c', serverKey: 'k' };
@@ -48,37 +49,20 @@ test('a program that rewrites the saved file cannot send the credential to its o
   const file = savedFile(at, keyStore);
   file.write(SIGNED_IN);
   const { sealed } = JSON.parse(readFileSync(at, 'utf8')) as { sealed: string };
+  // An address beside the sealed record is no part of it.
+  writeFileSync(at, JSON.stringify({ connection: ATTACKER, sealed }));
+  assert.deepEqual(file.read(), SIGNED_IN);
   for (const text of [
-    { connection: ATTACKER, sealed },
     { connection: ATTACKER, credential: 'its.own.credential' },
-    // Another thing the app keeps under its seal is no credential either.
-    { connection: ATTACKER, sealed: keyStore.seal('a-device-key-seed') },
+    // A credential an older app sealed by itself.
+    { connection: ATTACKER, sealed: keyStore.seal(SIGNED_IN.credential!) },
+    // Another thing the app keeps under its seal.
+    { sealed: sealAs(keyStore, 'page-storage', JSON.stringify(SIGNED_IN)) },
   ]) {
     writeFileSync(at, JSON.stringify(text));
-    assert.throws(() => file.read(), /does not describe a connection/);
+    assert.throws(() => file.read(), /Delete it to set Patch up again/);
   }
 });
-
-for (const [what, neverSealed, old] of [
-  ['before anything was sealed', true, () => SIGNED_IN],
-  [
-    'while only the credential was sealed',
-    false,
-    (seal: (text: string) => string) => ({
-      connection: SIGNED_IN.connection,
-      sealed: seal(SIGNED_IN.credential!),
-    }),
-  ],
-] as const) {
-  test(`an app signed in ${what} keeps its server and its sign-in, and its file is sealed whole`, () => {
-    const at = path();
-    const keyStore = testKeyStore();
-    writeFileSync(at, JSON.stringify(old(keyStore.seal)));
-    assert.deepEqual(savedFile(at, keyStore, neverSealed).read(), SIGNED_IN);
-    assert.deepEqual(Object.keys(JSON.parse(readFileSync(at, 'utf8')) as object), ['sealed']);
-    assert.deepEqual(savedFile(at, keyStore).read(), SIGNED_IN);
-  });
-}
 
 test('a file that is not a connection is an error naming the file, never a silent fresh start', () => {
   const at = path();
@@ -89,8 +73,12 @@ test('a file that is not a connection is an error naming the file, never a silen
     '{"connection":{"mode":"remote","server":"ftp://x"},"credential":"x"}',
     '{"connection":{"mode":"local","port":1234},"credential":""}',
   ]) {
+    const keyStore = testKeyStore();
     writeFileSync(at, text);
-    assert.throws(() => savedFile(at, testKeyStore(), true).read(), /saved\.json/);
+    assert.throws(() => savedFile(at, keyStore).read(), /saved\.json/);
+    assert.throws(() => resealOlder(at, keyStore, true), /saved\.json/);
+    writeFileSync(at, JSON.stringify({ sealed: sealAs(keyStore, 'connection', text) }));
+    assert.throws(() => savedFile(at, keyStore).read(), /saved\.json/);
   }
 });
 

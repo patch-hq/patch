@@ -5,11 +5,11 @@
 // `require`.
 
 import { hostInstallFailure, noInstallCodeFailure } from './failure.js';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { deviceKeyFile, readDeviceKey } from '../device-key.js';
-import type { KeyStore } from '../key-store.js';
-import { savedFile, type SavedConnection, type SavedFile } from './connection.js';
+import { deviceKeyFile, isSeed, keepSeed, pageStorageFile, readDeviceKey } from '../device-key.js';
+import { sealAs, sealedAs, writeWhole, type KeyStore } from '../key-store.js';
+import { resealOlder, savedFile, type SavedConnection, type SavedFile } from './connection.js';
 
 /** The build calls this to prove the pairing-code WebAssembly loads from the finished bundle. */
 export { loadTypedCode } from '@patch/auth/typed-code';
@@ -59,14 +59,36 @@ export interface FirstRunEnv {
 
 /** The Node the app carries to run this computer's server (electron-builder.yml extraResources). */
 const nodeIn = (env: FirstRunEnv): string => join(env.resources, 'node', 'bin', 'node');
-/** The first launch that seals anything makes the device key, and it stays. */
-const neverSealed = (userData: string): boolean => !existsSync(deviceKeyFile(userData));
+const connectionPath = (userData: string): string => join(userData, 'connection.json');
 const connectionFile = (userData: string, keyStore: KeyStore): SavedFile =>
-  savedFile(join(userData, 'connection.json'), keyStore, neverSealed(userData));
+  savedFile(connectionPath(userData), keyStore);
 const localHome = (userData: string): string => join(userData, 'server');
 /** The sign-in to this computer's own server, kept through a Switch Server so it can be picked up again. */
+const localCredentialPath = (userData: string): string =>
+  join(localHome(userData), 'desktop.credential');
 const localCredentialFile = (userData: string, keyStore: KeyStore): SavedFile =>
-  savedFile(join(localHome(userData), 'desktop.credential'), keyStore, neverSealed(userData));
+  savedFile(localCredentialPath(userData), keyStore);
+
+/**
+ * Brings the files of an older app to the form they are read in. A device key sealed for its purpose says that is
+ * done, so it is sealed last, and from then on no older form is taken.
+ */
+function resealOlderFiles(userData: string, keyStore: KeyStore): void {
+  const keyFile = deviceKeyFile(userData);
+  const seed = existsSync(keyFile)
+    ? keyStore.open(readFileSync(keyFile, 'utf8'), keyFile)
+    : undefined;
+  if (seed !== undefined && !isSeed(seed)) return;
+  for (const file of [connectionPath(userData), localCredentialPath(userData)])
+    resealOlder(file, keyStore, seed === undefined);
+  const held = pageStorageFile(userData);
+  if (existsSync(held)) {
+    const opened = keyStore.open(readFileSync(held, 'utf8'), held);
+    if (sealedAs('page-storage', opened) === null)
+      writeWhole(held, sealAs(keyStore, 'page-storage', opened));
+  }
+  if (seed !== undefined) keepSeed(keyFile, seed, keyStore);
+}
 
 /** What signs a call in as this app, with its device key's proof once it has a key (spec/10 § Proof of the device key). */
 export function signedInHeaders(
@@ -228,9 +250,8 @@ export function updateCredential(
   }
 }
 
-/** What is remembered, for the shell to know which feed and which services apply. */
+/** What is remembered, asked first at every launch. */
 export function remembered(userData: string, keyStore: KeyStore): SavedConnection | null {
-  // Reading seals a file from before its whole record was; the one kept for later is read for that.
-  localCredentialFile(userData, keyStore).read();
+  resealOlderFiles(userData, keyStore);
   return connectionFile(userData, keyStore).read();
 }

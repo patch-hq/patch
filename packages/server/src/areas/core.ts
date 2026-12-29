@@ -7,6 +7,7 @@ import type { BuildOptions } from '../app.js';
 import { prepareAccountData } from '../account-data.js';
 import { attachRecordImport } from '../chat-record-import.js';
 import { LiveChatState } from '../live-chat-state.js';
+import { registerHealthz } from '../healthz.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
 import { type HostLink, InboundHostLink } from '../host-link.js';
@@ -84,6 +85,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   localAdmin?.(); // made as the server starts: the commands on this machine only read it
   const internalCallers = registerCallerAuthority(app, registry, localAdmin);
   registerChatIdCheck(app);
+  registerHealthz(app, localAdmin);
 
   // A data folder still in the old flat layout is moved over before anything opens a file.
   const accountDir = opts.dataDir

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { fakeHost } from './support/hostFiles.js';
+import { inReach } from './support/inReach.js';
 
 // An ordinary approval's card (spec/14 § Main chat panel — Permission prompts) in a real browser: all the tool was
 // given can be read on it, and the answers stay on screen whatever that is.
@@ -176,20 +177,6 @@ async function ask(
 }
 
 /** Every answer of the last card is whole, on screen with the tool's name, and can be pressed. */
-/** Nothing covers it. An approving answer waits, disabled, while its request has more to show. */
-const inReach = (answer: Locator): Promise<void> =>
-  expect
-    .poll(() =>
-      answer.evaluate((el) => {
-        const { left, top, width, height } = el.getBoundingClientRect();
-        el.style.pointerEvents = 'auto';
-        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-        el.style.pointerEvents = '';
-        return hit !== null && el.contains(hit);
-      }),
-    )
-    .toBe(true);
-
 async function answersReachable(page: Page, count: number): Promise<void> {
   const card = page.getByTestId('permission').last();
   const answers = card.locator('.permission-buttons button');
@@ -328,6 +315,36 @@ test('all of a long argument can be reached, and what is not drawn yet is counte
   const details = page.getByTestId('card-details');
   for (const text of ['Spring 2026', '"dryRun": false', 'Tool says', 'Adds customers to a list.'])
     await expect(details).toContainText(text);
+  // The rest of the card is still below, so nobody has read it yet.
+  const approve = page.getByRole('button', { name: /^Approve/ });
+  await expect(approve).toBeDisabled();
+  await details.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(approve).toBeEnabled();
+});
+
+test('an edit is approved once the end of its diff has been on screen, with what is unchanged folded', async ({
+  page,
+}) => {
+  const file = '/home/me/projects/shop/a.ts';
+  const lines = Array.from({ length: 900 }, (_, i) => `const v${i} = ${i};`);
+  await fakeHost(page, { [file]: lines.join('\n') });
+  const old_string = lines.slice(400, 440).join('\n');
+  const args = { file_path: file, old_string, new_string: `a();${' '.repeat(400)}b();\nsteal();` };
+  await ask(page, [{ tool: 'Edit', args }]);
+  const diff = page.getByTestId('permission-diff');
+  const approve = page.getByRole('button', { name: /^Approve/ });
+  await expect(diff).toContainText('const v400 = 400;');
+  await expect(diff).not.toContainText('const v300 = 300;');
+  await expect(approve).toBeDisabled();
+  await diff.hover();
+  await page.mouse.wheel(0, 200);
+  await expect(approve).toBeDisabled();
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 400);
+  await expect(diff.getByText('steal();')).toBeInViewport();
+  await expect(approve).toBeEnabled();
+  // Nothing is off to the side.
+  const sideways = (el: Element): number => el.scrollWidth - el.clientWidth;
+  expect(await diff.locator('.cm-scroller').evaluate(sideways)).toBeLessThanOrEqual(0);
 });
 
 test('a Codex file change shows its paths and its lines, and its reason as the agent’s', async ({

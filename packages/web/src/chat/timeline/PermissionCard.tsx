@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { isLogged, loggedOf } from '@patch/wire/rows';
 import {
@@ -19,11 +19,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { PermissionOutcome } from './PermissionOutcome.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
 import { rendererFor } from './tools/toolRenderers.js';
-import {
-  EMPTY_TIMELINE,
-  PendingApprovalCountContext,
-  matchesPermission,
-} from './timelineShared.js';
+import { ApprovalSweepContext, EMPTY_TIMELINE, matchesPermission } from './timelineShared.js';
 
 /** The one key each answer carries: the chip on its button and the keyboard handler both read this. */
 const PERMISSION_KEYS = { approve: '1', session: '2', deny: '3', all: '4', bypass: '5' } as const;
@@ -104,11 +100,15 @@ export function PermissionCard({
       : null,
   );
   const proposal = useProposal(chatId, resolved ? undefined : entry.tool, entry.toolArgs);
-  const pendingApprovalCount = useContext(PendingApprovalCountContext);
+  const { count: sweepable, onRead } = useContext(ApprovalSweepContext);
   const { allShown, onText } = useAllShown();
+  const { requestId } = entry;
+  useEffect(() => {
+    if (allShown && requestId !== undefined) onRead(requestId);
+  }, [allShown, requestId, onRead]);
   const [denying, setDenying] = useState(false);
   const [denyReason, setDenyReason] = useState('');
-  const offerAll = pendingApprovalCount > 1;
+  const offerAll = sweepable > 1;
   // The card never takes focus itself, so its number keys fire only once the person has selected it.
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
     if (!entry.requestId || resolved) return;
@@ -148,9 +148,9 @@ export function PermissionCard({
             diffDrawn={typeof proposal?.proposed === 'string'}
             answered={resolved !== undefined}
           />
+          {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
         </CardTexts>
       )}
-      {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
       {entry.requestId && !resolved && denying ? (
         <form
           className="permission-reason"

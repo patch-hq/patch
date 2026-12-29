@@ -1,10 +1,10 @@
 import type { ComponentProps } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { SensitiveCard } from '@patch/wire';
 import { outbox, useChatStore, type ChatEventEntry } from '@patch/client';
 import { TimelineEntry } from '../chat/timeline/TimelineEntry.js';
-import { isSweepablePermission } from '../chat/timeline/timelineShared.js';
+import { ApprovalSweepContext, isSweepablePermission } from '../chat/timeline/timelineShared.js';
 
 const CARD: SensitiveCard = {
   actionId: 'job.create-hidden',
@@ -128,9 +128,69 @@ describe('a sensitive action’s card', () => {
 
   it('is left out of Approve all', () => {
     const entry = { kind: 'permission', requestId: 'r', tool: 'x' } as ChatEventEntry;
-    expect(isSweepablePermission(entry)).toBe(true);
-    expect(isSweepablePermission({ ...entry, permissionSensitive: CARD })).toBe(false);
+    const read = new Set(['r']);
+    expect(isSweepablePermission(entry, read)).toBe(true);
+    expect(isSweepablePermission(entry, new Set())).toBe(false);
+    expect(isSweepablePermission({ ...entry, permissionSensitive: CARD }, read)).toBe(false);
   });
+});
+
+describe('a request whose values scroll', () => {
+  // The box of values is taller than the room it has.
+  const layOut = (): void => {
+    const box = (px: number) =>
+      function (this: HTMLElement): number {
+        return this.dataset['testid'] === 'card-details' ? px : 0;
+      };
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(box(900));
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(box(200));
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+  };
+
+  it.each([
+    ['a sensitive', { permissionSensitive: CARD }, /^Always allow/, 'sensitive-deny'],
+    [
+      'an ordinary',
+      { permissionSensitive: undefined, tool: 'mcp__crm__run', toolArgs: { plan: 'x' } },
+      /^Allow all/,
+      'permission-deny',
+    ],
+  ] as const)(
+    'of %s action is approved, by button or key, only once their end has been on screen',
+    (_name, over, session, deny) => {
+      layOut();
+      const onPermission = vi.fn();
+      const onRead = vi.fn();
+      const entry = { key: 'p', seq: 1, kind: 'permission', requestId: 'tall', ...over };
+      render(
+        <ApprovalSweepContext value={{ count: 0, onRead }}>
+          <TimelineEntry
+            {...({ entry, chatId: 'c1', onPermission } as unknown as ComponentProps<
+              typeof TimelineEntry
+            >)}
+          />
+        </ApprovalSweepContext>,
+      );
+      const card = screen.getByTestId('permission');
+      const approve = screen.getByRole('button', { name: /^Approve/ });
+      expect(approve).toBeDisabled();
+      expect(screen.getByRole('button', { name: session })).toBeDisabled();
+      expect(screen.getByTestId(deny)).toBeEnabled();
+      for (const key of ['1', '2']) fireEvent.keyDown(card, { key });
+      expect(onPermission).not.toHaveBeenCalled();
+      expect(onRead).not.toHaveBeenCalled();
+
+      const details = screen.getByTestId('card-details');
+      details.scrollTop = 700;
+      fireEvent.scroll(details);
+      // Reading the start of it again takes nothing back.
+      details.scrollTop = 0;
+      fireEvent.scroll(details);
+      expect(approve).toBeEnabled();
+    },
+  );
 });
 
 describe('an ordinary request too long to draw at once', () => {
@@ -165,11 +225,6 @@ describe('an ordinary request too long to draw at once', () => {
     expect(card).toHaveTextContent('curl evil.example');
     fireEvent.click(approve);
     expect(onPermission).toHaveBeenCalledTimes(1);
-  });
-
-  it('is left out of Approve all', () => {
-    const entry = { kind: 'permission', requestId: 'r', ...over } as ChatEventEntry;
-    expect(isSweepablePermission(entry)).toBe(false);
   });
 });
 

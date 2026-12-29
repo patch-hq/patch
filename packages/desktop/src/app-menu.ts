@@ -32,6 +32,8 @@ export interface AppMenuDeps {
    * run). Absent for a server that only this Mac can see.
    */
   webUrl?: string;
+  /** View → Toggle Developer Tools, whose console acts as the person. The app as it ships has none. */
+  devTools: boolean;
   /** App menu → Switch Server…: forget which server this app uses and ask again. */
   switchServer(): void;
   /** Help → Report a problem…: open Settings → Report a problem (spec/21). */
@@ -103,7 +105,7 @@ export function buildAppMenuTemplate(
       { role: 'zoomOut' },
       { type: 'separator' },
       { role: 'togglefullscreen' },
-      { role: 'toggleDevTools' },
+      ...(deps.devTools ? [{ role: 'toggleDevTools' as const }] : []),
     ],
   });
 

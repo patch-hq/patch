@@ -48,6 +48,22 @@ export function osKeyStore(
   };
 }
 
+/** What a value is sealed for. It is sealed with it, so one file's contents open as nothing else. */
+export type Purpose = 'connection' | 'device-key' | 'page-storage';
+
+export const sealAs = (keyStore: KeyStore, purpose: Purpose, text: string): string =>
+  keyStore.seal(`${purpose}\n${text}`);
+
+/** The value in `opened`, or null when it was not sealed for `purpose`. */
+export const sealedAs = (purpose: Purpose, opened: string): string | null =>
+  opened.startsWith(`${purpose}\n`) ? opened.slice(purpose.length + 1) : null;
+
+export function openAs(keyStore: KeyStore, purpose: Purpose, sealed: string, file: string): string {
+  const text = sealedAs(purpose, keyStore.open(sealed, file));
+  if (text !== null) return text;
+  throw new Error(`${file} does not hold what Patch keeps in it. Delete it to set Patch up again.`);
+}
+
 /** Write `file` whole or not at all, readable by this user only. */
 export function writeWhole(file: string, text: string): void {
   const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;

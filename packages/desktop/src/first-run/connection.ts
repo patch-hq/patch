@@ -11,7 +11,7 @@
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { PairingRelay } from '@patch/wire';
-import { writeWhole, type KeyStore } from '../key-store.js';
+import { openAs, sealAs, sealedAs, writeWhole, type KeyStore } from '../key-store.js';
 
 export type Connection =
   | { mode: 'local'; port: number }
@@ -62,44 +62,57 @@ export interface SavedFile {
   forget(): void;
 }
 
-/** `neverSealed`: this app has sealed nothing yet, so a file in the clear is one it wrote before it did. */
-export function savedFile(file: string, keyStore: KeyStore, neverSealed = false): SavedFile {
-  const write = (saved: SavedConnection): void =>
-    writeWhole(file, JSON.stringify({ sealed: keyStore.seal(JSON.stringify(saved)) }));
-  const parse = (
-    text: string,
-  ): Partial<Record<'connection' | 'credential' | 'sealed', unknown>> => {
-    try {
-      return JSON.parse(text);
-    } catch (e) {
-      throw new Error(
-        `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
-      );
-    }
-  };
+type Fields = Partial<Record<'connection' | 'credential' | 'sealed', unknown>>;
+
+function parse(file: string, text: string): Fields {
+  try {
+    return JSON.parse(text) as Fields;
+  } catch (e) {
+    throw new Error(
+      `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
+    );
+  }
+}
+
+function described(file: string, { connection, credential }: Fields): SavedConnection {
+  if (valid(connection) && (credential === null || nonEmpty(credential)))
+    return { connection, credential };
+  throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
+}
+
+export function savedFile(file: string, keyStore: KeyStore): SavedFile {
   return {
-    write,
+    write: (saved) =>
+      writeWhole(
+        file,
+        JSON.stringify({ sealed: sealAs(keyStore, 'connection', JSON.stringify(saved)) }),
+      ),
     forget: () => rmSync(file, { force: true }),
     read() {
       if (!existsSync(file)) return null;
-      const kept = parse(readFileSync(file, 'utf8'));
-      const opened = nonEmpty(kept.sealed) ? keyStore.open(kept.sealed, file) : null;
-      if (opened !== null && kept.connection === undefined) {
-        const { connection, credential } = parse(opened);
-        if (valid(connection) && (credential === null || nonEmpty(credential)))
-          return { connection, credential };
-      } else {
-        // Written before the connection was sealed too: the sealed file takes its place.
-        const credential = opened ?? (neverSealed ? kept.credential : undefined);
-        if (valid(kept.connection) && isCredential(credential)) {
-          const saved = { connection: kept.connection, credential };
-          write(saved);
-          return saved;
-        }
-      }
-      throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
+      const { sealed } = parse(file, readFileSync(file, 'utf8'));
+      if (!nonEmpty(sealed)) return described(file, {});
+      return described(file, parse(file, openAs(keyStore, 'connection', sealed, file)));
     },
   };
+}
+
+/**
+ * Seals a file from an app older than purposes as `savedFile` keeps it. `neverSealed`: this app has no device key
+ * yet, so it may have kept the file in the clear; one that has a key sealed at least the credential.
+ */
+export function resealOlder(file: string, keyStore: KeyStore, neverSealed: boolean): void {
+  if (!existsSync(file)) return;
+  const kept = parse(file, readFileSync(file, 'utf8'));
+  const opened = nonEmpty(kept.sealed) ? keyStore.open(kept.sealed, file) : null;
+  if (opened !== null && sealedAs('connection', opened) !== null) return;
+  const saved =
+    opened === null
+      ? neverSealed && kept
+      : isCredential(opened)
+        ? !neverSealed && { connection: kept.connection, credential: opened }
+        : parse(file, opened);
+  savedFile(file, keyStore).write(described(file, saved || {}));
 }
 
 /** What the window talks to: this host for a local or bridged server, else the server itself. */

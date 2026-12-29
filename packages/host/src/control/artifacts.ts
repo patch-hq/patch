@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, statSync, writeFileSync, type Stats } from 'node:fs';
+import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -22,11 +22,12 @@ import {
   placeForNewFile,
   placeOf,
   readPinned,
+  statPlaced,
   type PinnedFile,
 } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import { PadInputError, runPadOp, type PadRequest } from '../pads.js';
-import { buildPreviewHtml, previewBytes, previewable } from '../viewFilePreview.js';
+import { buildPreviewHtml, previewBytes, previewLimit, previewable } from '../viewFilePreview.js';
 import {
   artifact,
   artifactArchive,
@@ -447,27 +448,21 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
       // Only a preview reads the file. One that cannot be opened leaves the card, which says why.
       let shown: PinnedFile | undefined;
       let unread: { previewError?: string } = {};
-      if (previewable(extname(name).toLowerCase())) {
+      const ext = extname(name).toLowerCase();
+      if (previewable(ext)) {
         try {
-          shown = pinFile(roots, absPath);
+          shown = pinFile(roots, absPath, previewLimit(ext));
         } catch (err) {
           unread = { previewError: errorMessage(err) };
         }
       }
-      const { uses, file } = toShow(shown ?? placeOf(roots, absPath));
+      const place = shown ?? placeOf(roots, absPath);
+      const { uses, file } = toShow(place);
       return {
         uses,
         value: { link: absPath, file },
         run: async () => {
-          let stat: Stats;
-          try {
-            stat = statSync(absPath);
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException).code;
-            throw code === 'ENOENT' || code === 'ENOTDIR'
-              ? refuse(404, 'link_file_not_found', `nothing at ${absPath}`)
-              : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
-          }
+          const stat = reading('link_file_not_found', () => statPlaced(place));
           const linked = { ok: true, linked: true, kind: 'link', name, absPath } as const;
           if (!stat.isFile()) return { ...linked, isDirectory: stat.isDirectory() };
           return {

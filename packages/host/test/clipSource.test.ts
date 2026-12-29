@@ -7,29 +7,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { publicFetch } from '@patch/wire/public-fetch';
-import { decodeClip, fetchClip } from '../src/audio/clipSource.js';
+import { CLIP_FILE, decodeClip, fetchClip } from '../src/audio/clipSource.js';
 import { pcm16ToWav } from '../src/audio/whisper.js';
 
 vi.mock('@patch/wire/public-fetch', () => ({ publicFetch: vi.fn() }));
 
-it('stops taking a clip once it is past the limit, whatever size it says it is', async () => {
-  const MB = 1024 * 1024;
-  const stopped = vi.fn();
-  let sent = 0;
-  const clip = new ReadableStream<Uint8Array>({
-    pull: (to) => {
-      sent += MB;
-      if (sent > 80 * MB) to.close();
-      else to.enqueue(new Uint8Array(MB));
-    },
-    cancel: stopped,
-  });
-  vi.mocked(publicFetch).mockResolvedValueOnce(
-    new Response(clip, { headers: { 'content-length': '10' } }),
-  );
-  await expect(fetchClip('https://clips.example/a.mp3')).rejects.toThrow('larger than 50 MB');
-  expect(stopped).toHaveBeenCalled();
-  expect(sent).toBeLessThan(55 * MB);
+it('takes no clip past the limit', async () => {
+  vi.mocked(publicFetch).mockResolvedValueOnce(new Response('clip'));
+  expect(String(await fetchClip('https://clips.example/a.mp3'))).toBe('clip');
+  expect(publicFetch).toHaveBeenCalledWith('https://clips.example/a.mp3', {}, CLIP_FILE.max);
 });
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;

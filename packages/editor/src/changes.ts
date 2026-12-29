@@ -3,10 +3,14 @@ import type { EditorState, Extension } from '@codemirror/state';
 
 export const UNDO_LABEL = 'Undo change';
 
-/** The text against `original`, each changed chunk with one control that reverts it to `original`. */
-export function changeView(original: string, readOnly: boolean): Extension {
+/**
+ * The text against `original`, each changed chunk with one control that reverts it to `original`. `onlyChanges`
+ * folds the rest away, but for a few lines around each.
+ */
+export function changeView(original: string, readOnly: boolean, onlyChanges: boolean): Extension {
   return unifiedMergeView({
     original,
+    ...(onlyChanges ? { collapseUnchanged: {} } : {}),
     gutter: true,
     highlightChanges: false,
     syntaxHighlightDeletions: true,

@@ -3,7 +3,14 @@
 
 import React from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { CARD_ARROW_SIZE, cardArrow, useShownText, type CardQuote } from '@patch/client';
+import {
+  CARD_ARROW_SIZE,
+  cardArrow,
+  useHeldApproval,
+  useShownText,
+  type CardQuote,
+  type ShownText,
+} from '@patch/client';
 import { labelText, type CardDetail } from '@patch/wire';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ScrollArrow, useScrollArea } from '../ui/ScrollArrow';
@@ -43,9 +50,24 @@ function ArgumentName({ name }: { name: string }): React.ReactElement {
   );
 }
 
-function QuotedText({ detail: { kind, value } }: { detail: CardDetail }): React.ReactElement {
+/** A scroll area of a card, whose approval waits until the end of it has been on screen with all of it `drawn`. */
+function useReadArea(drawn: boolean): ReturnType<typeof useScrollArea> {
+  const [read, setRead] = React.useState(false);
+  const area = useScrollArea(() => {
+    if (drawn) setRead(true);
+  });
+  useHeldApproval(area.more && !read);
+  return area;
+}
+
+function QuotedText({
+  kind,
+  shown: { text, more, showMore },
+}: {
+  kind: CardDetail['kind'];
+  shown: ShownText;
+}): React.ReactElement {
   const colors = useTheme();
-  const { text, more, showMore } = useShownText(value, kind === 'diff');
   const words = { ...typography.meta, color: colors.ink };
   const code = { fontFamily: fonts.mono, fontSize: textMin, lineHeight: 20, color: colors.ink };
   const changed: Record<string, object> = {
@@ -100,7 +122,8 @@ function Quote({
 }): React.ReactElement {
   const colors = useTheme();
   const { height } = useWindowDimensions();
-  const { props, scrolls, more, down } = useScrollArea();
+  const shown = useShownText(detail.value, detail.kind === 'diff');
+  const { props, scrolls, more, down } = useReadArea(shown.more === null);
   React.useEffect(() => onChange(index, { scrolls, more }), [onChange, index, scrolls, more]);
   return (
     <View
@@ -131,7 +154,7 @@ function Quote({
             style={{ maxHeight: height * 0.25 }}
           >
             <View style={{ padding: space.md }}>
-              <QuotedText detail={detail} />
+              <QuotedText kind={detail.kind} shown={shown} />
             </View>
           </ScrollView>
         </View>
@@ -160,7 +183,7 @@ function Details({ details }: { details: readonly CardDetail[] }): React.ReactEl
   const { height: screen } = useWindowDimensions();
   const room = React.useContext(TranscriptRoom) ?? screen - REST_OF_SCREEN;
   const most = Math.min(screen * 0.42, room - REST_OF_CARD);
-  const { props, scrolls, more, top, height, to, down } = useScrollArea();
+  const { props, scrolls, more, top, height, to, down } = useReadArea(true);
   const [labelWidth, setLabelWidth] = React.useState(0);
   const [quotes, setQuotes] = React.useState<ReadonlyMap<number, QuoteState>>(new Map());
   const changeQuote = React.useCallback((index: number, change: Partial<QuoteState>): void => {

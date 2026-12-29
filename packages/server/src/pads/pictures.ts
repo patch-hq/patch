@@ -15,7 +15,7 @@
 // A change whose element is no longer on its screen still gets a picture of
 // the screen, captioned as such, rather than being skipped.
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Change } from './store.js';
@@ -186,18 +186,41 @@ export async function renderThumbnails(opts: {
   }
 }
 
+/** A page that keeps changing, or cannot be drawn, is not drawn again each time its picture is asked for. */
+export const KEEP_THUMB_MS = 5 * 60_000;
+
 /** Small pictures of single pages, one at a time, with one browser for as long as there are more to draw. */
 export class ThumbDrawer {
   private browser: Promise<Browser> | null = null;
   private last: Promise<void> = Promise.resolve();
   private waiting = 0;
+  /** By where the picture goes: what is being drawn, and what could not be. */
+  private readonly tries = new Map<string, { done: Promise<void>; failedAt?: number }>();
+
+  /** Whoever asks for a picture that is being drawn waits for that one. `address` is read when its turn comes. */
+  draw(address: () => string, out: string): Promise<void> {
+    const held = this.tries.get(out);
+    if (held && Date.now() - (held.failedAt ?? Infinity) < KEEP_THUMB_MS) return held.done;
+    const tried: { done: Promise<void>; failedAt?: number } = {
+      done: this.queue(address, out).then(
+        () => void this.tries.delete(out),
+        (err: unknown) => {
+          tried.failedAt = Date.now();
+          throw err;
+        },
+      ),
+    };
+    this.tries.set(out, tried);
+    return tried.done;
+  }
 
   /** The page is one document with its data inside, so it reaches that and nothing else. */
-  draw(url: string, out: string): Promise<void> {
+  private queue(address: () => string, out: string): Promise<void> {
     this.waiting++;
     const next = this.last
       .catch(() => undefined)
       .then(async () => {
+        const url = address();
         this.browser ??= launch();
         const ctx = await fencedContext(await this.browser, (asked) => asked === url, {
           width: 1280,
@@ -208,7 +231,8 @@ export class ThumbDrawer {
           const page = await ctx.newPage();
           await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
           await page.waitForTimeout(300);
-          await page.screenshot({ path: out, type: 'jpeg', quality: 80 });
+          await page.screenshot({ path: `${out}.tmp.jpg`, type: 'jpeg', quality: 80 });
+          renameSync(`${out}.tmp.jpg`, out);
         } finally {
           await ctx.close();
         }

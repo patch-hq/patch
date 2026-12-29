@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import type { Browser, Page } from 'playwright';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { CONTENT_CSP, CONTENT_SANDBOX, type WireEvent } from '@patch/wire';
+import { CONTENT_CSP, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { renderThumbnails } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
@@ -149,10 +149,10 @@ describe('a pad design is sandboxed', () => {
   const TARGET = { selector: '#t', label: 'h1 "Credit"', context: '' };
   const settle = (page: Page): Promise<void> => page.waitForTimeout(600);
 
-  it('the frames carry the sandbox the wire names, and only a Pad’s own files are sandboxed by header', async () => {
+  it('a design’s frame opens no window itself, and only a Pad’s own files are sandboxed by header', async () => {
     for (const file of ['editor.html', 'shared.html']) {
       const m = /<iframe[^>]*\ssandbox="([^"]*)"/.exec(readFileSync(join(PUBLIC, file), 'utf8'));
-      expect(m?.[1], file).toBe(CONTENT_SANDBOX);
+      expect(m?.[1], file).toBe('allow-scripts');
     }
     const frameUrl = await newPad(PROBE);
     const design = await fetch(`${frameUrl}f/index.html`);

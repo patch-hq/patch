@@ -75,7 +75,7 @@ import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
 import { rowsOf, rowsStateOf, type AttemptSelection } from '@patch/wire/rows';
 import { LoadEarlier, WakeHoldBubble } from '../chat/timeline/TurnStatus.js';
 import { ProviderContextPanel } from '../chat/timeline/messageParts.js';
-import { EMPTY_TIMELINE, PendingApprovalCountContext } from '../chat/timeline/timelineShared.js';
+import { EMPTY_TIMELINE, ApprovalSweepContext } from '../chat/timeline/timelineShared.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
@@ -148,7 +148,7 @@ function ChatPane({
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row.model, editedToBranchRef);
-  const { promoteHover, pendingApprovalCount } = actions;
+  const { promoteHover, approvalSweep } = actions;
   const { turnEdit, handleFork, endTurnEdit } = turns;
 
   // spec/14 § Attempt pager — which attempt each re-sent turn's pager is parked
@@ -256,7 +256,7 @@ function ChatPane({
       <OutOfUsageBanner hostId={row.hostId} model={row.model ?? undefined} chatId={chatId} />
       <MeetingLayout chatId={chatId}>
         <BlobChatIdContext.Provider value={chatId}>
-          <PendingApprovalCountContext.Provider value={pendingApprovalCount}>
+          <ApprovalSweepContext.Provider value={approvalSweep}>
             <section
               className="chat-stream"
               data-testid="chat-stream"
@@ -311,7 +311,7 @@ function ChatPane({
               </div>
               <ScrollControls scroll={scroll} request={needsYouWords(row)} />
             </section>
-          </PendingApprovalCountContext.Provider>
+          </ApprovalSweepContext.Provider>
         </BlobChatIdContext.Provider>
         <div className="chat-foot">
           <TaskBar key={`tasks-${row.chatId}`} row={row} />

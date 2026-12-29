@@ -17,8 +17,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { localServerProof } from '@patch/auth';
 import { layOutRelease, serverPlist, type ServiceControl } from './server-service.js';
 
 export interface LocalServerOptions {
@@ -64,15 +66,29 @@ export function freePort(): Promise<number> {
 
 interface Health {
   gitSha?: string;
+  proof?: string;
+  /** What it was asked to prove itself with. */
+  challenge: string;
 }
 
 async function healthz(origin: string): Promise<Health | null> {
+  const challenge = randomBytes(32).toString('hex');
   try {
-    const res = await fetch(`${origin}/api/healthz`, { signal: AbortSignal.timeout(1500) });
-    return res.ok ? ((await res.json()) as Health) : null;
+    const res = await fetch(`${origin}/api/healthz?challenge=${challenge}`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    return res.ok ? { ...((await res.json()) as Omit<Health, 'challenge'>), challenge } : null;
   } catch {
     return null;
   }
+}
+
+/** Refuses what answered on the port when it is not the server whose home is `opts.home`, whatever build it says it is. */
+async function requireOurs(health: Health, opts: LocalServerOptions): Promise<void> {
+  if (health.proof === localServerProof(await readLocalSecret(opts), health.challenge)) return;
+  throw new Error(
+    `Something other than this computer’s Patch server is answering on port ${opts.port}. Quit it, then open Patch again.`,
+  );
 }
 
 const alive = (pid: number): boolean => {
@@ -204,6 +220,7 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
         `Port ${opts.port} is already answering as a different Patch server (build ${running.gitSha}, this app carries ${ourSha}). Quit that one first.`,
       );
     }
+    await requireOurs(running, opts);
     return { origin, stop: async () => undefined };
   }
 
@@ -252,7 +269,15 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
       );
     }
     const h = await healthz(origin);
-    if (h !== null) return { origin, stop };
+    if (h !== null) {
+      try {
+        await requireOurs(h, opts);
+      } catch (e) {
+        await stop();
+        throw e;
+      }
+      return { origin, stop };
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   await stop();
@@ -313,7 +338,10 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const h = await healthz(origin);
-    if (h !== null && h.gitSha === info.gitSha) return { origin, stop: async () => undefined };
+    if (h !== null && h.gitSha === info.gitSha) {
+      await requireOurs(h, opts);
+      return { origin, stop: async () => undefined };
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(

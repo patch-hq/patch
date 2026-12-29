@@ -198,6 +198,10 @@ The agent is `io.github.patch-hq.server`, registered from
 `~/Library/LaunchAgents`, running the install home's `current/patch-server`
 with the app's own Node on a loopback port chosen once and kept. The home is the
 app's `server` folder (`data/`, `downloads/`, `logs/`, `versions/`, `current`).
+Any program on the computer can listen on that port while the server is down, so
+at each launch the app asks what answers there to prove that it holds the
+server's local-admin secret (`GET /api/healthz?challenge=`; `10-auth.md` § Local
+credentials), and opens nothing on it if it cannot.
 Opening the app enables the label, which an older app's turn-off may have
 disabled, and starts the agent. A desktop install from before the agent, whose app
 started the server as its own child process, is migrated on its next launch:
@@ -952,7 +956,7 @@ A person gives the app their microphone, camera and Accessibility permissions, s
 
 - The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
 - Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
-- Chromium's switches have no fuse: they open a debugging port, start the app's processes under another program, send its traffic through a proxy or log it. The packaged app reads what it was started with before Chromium acts on it, and with any switch but its own two it says it does not run with it and exits (`packages/desktop/src/shipped-app.ts`). On Linux it also takes the few that pick a keyring, a display or no sandbox. The environment variables that point a development run or a test at a server, a data folder or a recording do nothing in it. An app run from source takes all of them. So does a copy with the inspector fuse on, which is what the packaged-app tests drive; the build refuses to ship one.
+- Chromium's switches have no fuse: they open a debugging port, start the app's processes under another program, send its traffic through a proxy or log it. The packaged app reads what it was started with before Chromium acts on it, and with any switch but its own two it says it does not run with it and exits (`packages/desktop/src/shipped-app.ts`). On Linux it also takes the few that pick a keyring, a display or no sandbox. It reads its environment as strictly (`settleEnv`). On a Mac it keeps only what macOS gives an app it opens, sets `PATH` to the system's own folders and takes the login shell from the user's account, because a program it starts acts with the app's permissions. On Linux it drops only Patch's, Node's and the TLS key log's variables: the rest is the desktop's, and a program that sets that can load its own code into the app anyway (`LD_PRELOAD`). On both, the two variables that choose a global shortcut are the only ones of Patch's that do anything. An app run from source takes all of them. So does a copy with the inspector fuse on, which is what the packaged-app tests drive; the build refuses to ship one.
 - Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
 - The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 

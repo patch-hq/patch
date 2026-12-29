@@ -1,22 +1,36 @@
 // The app as it ships takes no orders from the program that starts it (spec/11 § Desktop
 // app hardening). The Node inspector, ELECTRON_RUN_AS_NODE and NODE_OPTIONS are off by
-// fuse (scripts/electron-policy.cjs); Chromium's switches and Patch's own test variables
-// have none, so the app reads them as it starts, before Chromium or anything here acts on them.
+// fuse (scripts/electron-policy.cjs); Chromium's switches and the environment have none, so
+// the app reads them as it starts, before Chromium or anything here acts on them.
 
 import { OPENED_AT_LOGIN_ARG } from './keep-running';
 import { OPEN_WHILE_INSTALLING_ARG } from './shipit';
 
+/** What macOS gives an app it opens. PATH and SHELL are set, not taken. */
+const MAC_ENV = /^(HOME|CFFIXED_USER_HOME|USER|LOGNAME|TMPDIR|LANG|LC_\w+|TZ|__CF\w+|XPC_\w+)$/;
+/** On Linux the desktop, the keyring and the AppImage each pass their own, so only these are taken away. */
+const NOT_ON_LINUX = /^(PATCH_\w+|NODE_\w+|SSLKEYLOGFILE)$/;
+/** The global shortcuts, which are a person's to choose. */
+const SHORTCUTS = /^PATCH_GLOBAL_(CALL_)?HOTKEY$/;
+
 /**
- * What development and tests set to point a run at a server, a data folder or a recording.
- * PATCH_AUDIO_* are read by the audio helper, which gets this process's environment.
+ * Leaves in `env` only what the shipped app reads or hands on. On a Mac a program it starts by name is always the
+ * system's own, because that program acts with the microphone and Accessibility the person gave Patch.
  */
-export const TEST_ENV = [
-  'PATCH_DESKTOP_SERVER_URL',
-  'PATCH_USER_DATA_DIR',
-  'PATCH_AUDIO_TAP_FILE',
-  'PATCH_AUDIO_MIC_FEED',
-  'PATCH_AUDIO_SPEAKERS_FEED',
-];
+export function settleEnv(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  loginShell: string | null,
+): void {
+  const linux = platform === 'linux';
+  for (const name of Object.keys(env)) {
+    const taken = linux ? !NOT_ON_LINUX.test(name) : MAC_ENV.test(name);
+    if (!taken && !SHORTCUTS.test(name)) delete env[name];
+  }
+  if (linux) return;
+  env['PATH'] = '/usr/bin:/bin:/usr/sbin:/sbin';
+  if (loginShell) env['SHELL'] = loginShell;
+}
 
 const OWN_SWITCHES = [OPEN_WHILE_INSTALLING_ARG, OPENED_AT_LOGIN_ARG].map((s) => s.slice(2));
 

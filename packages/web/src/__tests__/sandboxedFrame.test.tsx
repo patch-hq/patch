@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { render } from '@testing-library/react';
 import { CONTENT_SANDBOX } from '@patch/wire';
 import { SandboxedFrame } from '../components/SandboxedFrame.js';
@@ -15,6 +15,19 @@ describe('the frame agent- and host-authored content is shown in', () => {
   });
 
   it('can only be narrowed: a document with no script of its own runs none', () => {
+    expect(sandboxOf(<SandboxedFrame src="/a" label="a" scripts={false} />)).toBe(
+      'allow-popups allow-popups-to-escape-sandbox',
+    );
+  });
+
+  it('opens no window itself in the desktop app, unless it has no script to open one with', () => {
+    const shell = window as unknown as { patch?: unknown };
+    shell.patch = {};
+    onTestFinished(() => {
+      delete shell.patch;
+    });
+    expect(sandboxOf(<SandboxedFrame src="/a" label="a" />)).toBe('allow-scripts');
+    expect(createContentFrame().getAttribute('sandbox')).toBe('allow-scripts');
     expect(sandboxOf(<SandboxedFrame src="/a" label="a" scripts={false} />)).toBe(
       'allow-popups allow-popups-to-escape-sandbox',
     );

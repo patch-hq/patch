@@ -4,7 +4,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import type { SensitiveCard as Card } from '@patch/wire';
-import { sensitiveCardView, type PermissionAnswer } from '@patch/client';
+import { CardTexts, sensitiveCardView, useAllShown, type PermissionAnswer } from '@patch/client';
 import { fonts, space, useTheme } from '../../lib/theme';
 import { Group } from '../ui/Group';
 import { Row } from '../ui/Row';
@@ -22,6 +22,7 @@ export function SensitiveCard({
 }): React.ReactElement {
   const colors = useTheme();
   const { title, details, answers } = sensitiveCardView(card);
+  const { allShown, onText } = useAllShown();
   return (
     <Group
       testID={outcome ? 'permission-resolved' : 'permission'}
@@ -40,19 +41,28 @@ export function SensitiveCard({
         >
           {title}
         </Text>
-        {details.length > 0 ? <CardDetails details={details} /> : null}
+        {details.length > 0 ? (
+          <CardTexts value={onText}>
+            <CardDetails details={details} />
+          </CardTexts>
+        ) : null}
         {outcome ? <View style={{ paddingHorizontal: space.md + 2 }}>{outcome}</View> : null}
       </View>
       {onAnswer
-        ? answers.map(({ answer, label }, i) => (
-            <Row
-              key={answer}
-              testID={`sensitive-${answer}`}
-              title={`${i + 1}. ${label}`}
-              titleColor={answer === 'approve' ? colors.leafSoft : colors.ink}
-              onPress={() => onAnswer(answer)}
-            />
-          ))
+        ? answers.map(({ answer, label }, i) => {
+            const held = !allShown && answer !== 'deny';
+            return (
+              <Row
+                key={answer}
+                testID={`sensitive-${answer}`}
+                title={`${i + 1}. ${label}`}
+                titleColor={
+                  held ? colors.ink3 : answer === 'approve' ? colors.leafSoft : colors.ink
+                }
+                onPress={held ? undefined : () => onAnswer(answer)}
+              />
+            );
+          })
         : null}
     </Group>
   );
