@@ -2,7 +2,7 @@
 
 export type Modifier = 'super' | 'ctrl' | 'shift' | 'alt';
 
-const MODIFIERS: Record<string, Modifier> = {
+export const MODIFIERS: Record<string, Modifier> = {
   meta: 'super',
   super: 'super',
   win: 'super',

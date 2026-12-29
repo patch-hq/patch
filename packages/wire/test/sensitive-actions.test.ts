@@ -110,6 +110,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.commands': { runs: ['c'] },
   'account.auto-answer': {},
   'account.voice-address': {},
+  'account.tv-bedtime': { start: '22:00', end: '07:00' },
   'account.memory': { memory: 'm', change: 'c' },
   'account.server': { change: 'c' },
   'account.activity': {},
@@ -185,15 +186,7 @@ describe('the list of sensitive actions', () => {
     expect(shown).toBeGreaterThan(40);
   });
 
-  it('marks exactly the credential-minting actions', () => {
-    expect(ACTION_IDS.filter((id) => ACTIONS[id].mints).sort()).toEqual([
-      'account.device-token',
-      'account.join-code',
-      'account.pair-device',
-    ]);
-  });
-
-  it('asks every time for a credential, what is left running or open, what a person does in their app, and input to it', () => {
+  it('asks every time for what is left running or open, what a person does in their app, and input to it', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
@@ -201,11 +194,9 @@ describe('the list of sensitive actions', () => {
       'account.bug-report',
       'account.bug-reporting',
       'account.commands',
-      'account.device-token',
       'account.hooks',
-      'account.join-code',
-      'account.pair-device',
       'account.refuse-sign-in',
+      'account.tv-bedtime',
       'account.voice-address',
       'account.waiting-sign-ins',
       'job.outside-access',

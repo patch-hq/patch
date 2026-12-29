@@ -4,7 +4,7 @@
 import type { SensitiveUse } from '@patch/wire';
 import { startUnder, type StartRequest } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
-import { armsHandshake, type SpawnAction } from '@patch/wire/jobs';
+import { webhookTriggerUses, type SpawnAction } from '@patch/wire/jobs';
 import type { Job, JobAction, JobCreateBody, JobPatchBody } from '../jobs-interface.js';
 import { refuse } from '../control/errors.js';
 import { reachesHostKeys } from '../keyGuard.js';
@@ -146,27 +146,7 @@ export function heldJob<B extends Body>(
     return { ...asked, folder, permissionMode };
   };
 
-  // Listening on an address or group that is already there reads what it receives, as a subscription does.
-  if (trigger?.type === 'webhook') {
-    const { address, group } = trigger as { address?: string; group?: string };
-    const target = address ?? group;
-    if (target !== undefined) {
-      needs.push({
-        action: 'webhook.subscribe',
-        subject: {
-          target,
-          ...(typeof body.filter === 'string' ? { filter: body.filter } : {}),
-          ...(name !== undefined ? { description: name } : {}),
-        },
-      });
-    }
-    const { addressName, handshake, secret } = trigger as Partial<
-      Extract<typeof trigger, { check: unknown }>
-    >;
-    if (armsHandshake({ handshake, secret })) {
-      needs.push({ action: 'webhook.handshake', subject: { webhook: addressName ?? name } });
-    }
-  }
+  needs.push(...webhookTriggerUses({ trigger, name, filter: body.filter }));
   const held: B = {
     ...body,
     ...(action ? { action: does(action) } : {}),

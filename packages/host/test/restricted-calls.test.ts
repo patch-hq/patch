@@ -359,11 +359,11 @@ describe('the TV’s bedtime', () => {
     for (const body of [change, { action: 'tv_limits', bedtimeEnd: '07:00' }]) {
       expect((await t.call('/internal/screens', body)).status).toBe(200);
     }
-    expect(t.asked.map(({ uses }) => uses.map((u) => u.action))).toEqual([
-      ['account.interface'],
-      ['account.interface'],
-    ]);
-    expect(JSON.stringify(t.asked[0]!.uses)).toContain('21:00');
+    expect(t.asked.map(({ uses }) => uses)).toEqual(
+      [{ start: '21:00' }, { end: '07:00' }].map((subject) => [
+        { action: 'account.tv-bedtime', subject },
+      ]),
+    );
   });
 
   it('stays as it is when the person says no', async () => {
@@ -409,6 +409,19 @@ describe('the screen, where the Patch app would have the input', () => {
       expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(403);
     }
     expect(t.did).toEqual([]);
+  });
+
+  it('asks about the app’s own shortcuts whatever is in front, however they are written', async () => {
+    const t = await setup({ person: 'deny' });
+    const press = async (...keys: string[]) =>
+      (await t.call('/internal/screen/keys', { keys })).status;
+    for (const chord of ['ctrl+space', 'Shift+Control+Space', 'space+ctrl']) {
+      expect(await press('a', chord), chord).toBe(403);
+    }
+    expect(t.asked.map((a) => a.uses[0]!.subject)).toEqual(
+      Array(3).fill(expect.objectContaining({ patch: true })),
+    );
+    expect(await press('cmd+space', 'space')).toBe(200);
   });
 
   it('sends nothing when what was another app is Patch by then, and says so', async () => {
@@ -494,6 +507,33 @@ describe('screens, timers and the phone', () => {
     t.restrict(true);
     expect((await t.call(url, body)).status).toBe(403);
     expect(t.sent).not.toContain(ran);
+  });
+});
+
+describe('what an ordinary turn does unasked and a restricted one asks about', () => {
+  const said = { message: 'done' };
+  it.each([
+    ['a notification spoken aloud', '/internal/notify', { ...said, channel: 'speakers' }],
+    ['one with words to say', '/internal/notify', { ...said, priority: 'urgent', spoken: 'done' }],
+    ['one that opens a link', '/internal/notify', { ...said, deepLink: 'https://a.example/' }],
+    ['an address that wakes the chat', '/internal/webhook-watch', {}],
+    ['a picture of the app', '/internal/pad', { op: 'capture' }],
+  ])('%s', async (_name, url, body) => {
+    const t = await setup({ person: 'deny' });
+    expect((await t.call(url, body)).status).not.toBe(403);
+    expect(t.asked).toEqual([]);
+    const sent = t.sent.length;
+    t.restrict(true);
+    expect((await t.call(url, body)).status).toBe(403);
+    expect(t.asked).toHaveLength(1);
+    expect(t.sent).toHaveLength(sent);
+  });
+
+  it('asks nobody about a plain notification, which opens its own chat', async () => {
+    const t = await setup({ person: 'deny' });
+    t.restrict(true);
+    expect((await t.call('/internal/notify', said)).status).toBe(200);
+    expect(t.sent).toEqual(['notify']);
   });
 });
 

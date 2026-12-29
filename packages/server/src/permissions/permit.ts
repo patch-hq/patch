@@ -12,7 +12,6 @@ import {
   lastsOf,
   lineageOf,
   mayUnasked,
-  mintsOf,
   SENSITIVE_ACTIONS_PROTOCOL,
   SENSITIVE_DENIAL_PROMPTS,
   SensitiveTooLong,
@@ -137,12 +136,13 @@ export class Permissions {
     const use = { hostId: asker.hostId, chatId: asker.chatId, cardChatId, digest };
 
     const mode = this.deps.mode();
+    const mints = onlyMints(request);
     const verdict = decideAll(
       uses.map((u): Facts => {
         const targets = chatsOf(u).map((id) => reached.get(id));
         return {
           mode,
-          everyTime: everyTimeOf(u),
+          everyTime: mints || everyTimeOf(u),
           restricted,
           allowed: this.deps.allowances.allows(cardChatId, areaOf(u.action)),
           inLineage:
@@ -174,7 +174,7 @@ export class Permissions {
       use,
       {
         askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
-        everyTime: restricted,
+        everyTime: restricted || mints,
         part: request.part,
       },
       {
@@ -319,11 +319,10 @@ const WORDED_WITHOUT_ACTION: ReadonlySet<SensitiveRefusalCode> = new Set([
   'never_for_agents',
 ]);
 
+/** Whether only a caller that may mint makes this request: it asks every time, whatever its action says. */
+const onlyMints = ({ scopes }: Pick<Request, 'scopes'>): boolean =>
+  scopes?.length === 1 && scopes[0] === 'mint';
+
 /** Whether this app could do itself what it is asked to approve. */
-export function mayApprove(
-  app: SurfaceCaller,
-  approval: Pick<Approval, 'uses' | 'scopes'>,
-): boolean {
-  if (approval.uses.some((u) => mintsOf(u.action)) && !app.scopes.includes('mint')) return false;
-  return !approval.scopes || approval.scopes.some((s) => app.scopes.includes(s));
-}
+export const mayApprove = (app: SurfaceCaller, { scopes }: Pick<Approval, 'scopes'>): boolean =>
+  !scopes || scopes.some((s) => app.scopes.includes(s));

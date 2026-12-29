@@ -138,17 +138,18 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   };
 
   /** What using the tab a body names needs: another chat's tab is a change to that chat. */
-  const tabUses = (req: FastifyRequest, entry: RouteDef, body: object) => {
+  const tabUses = (req: FastifyRequest, entry: RouteDef, body: object, how: Use) => {
     const { tabId } = body as { tabId?: string };
     const owner = tabId === undefined ? undefined : manager().ownerOf(tabId);
     const caller = callerOf(req);
-    const isOwn = (chatId: string) =>
-      caller.kind === 'chat' && worksFor(caller.chatId, daemon).includes(chatId);
+    // Its own tabs are its to use, and those of the chats it is a subagent of to look at: a restricted turn is asked about the site instead.
+    const isFree = (chatId: string) =>
+      caller.kind === 'chat' &&
+      (how === 'looks' ? worksFor(caller.chatId, daemon) : [caller.chatId]).includes(chatId);
     const what = entry.path.replace('/internal/browser/', '');
     return {
       uses:
-        // Its own tabs, and those of the chat it is a subagent of, are its to use: a restricted turn is asked about the site instead.
-        owner === undefined || isOwn(owner)
+        owner === undefined || isFree(owner)
           ? []
           : onChat(
               req,
@@ -207,9 +208,9 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       app,
       entry,
       asks(({ body, req, reply }) => {
-        const tab = tabUses(req, entry, body as object);
         const target = body as Target;
         const use = how(body);
+        const tab = tabUses(req, entry, body as object, use);
         const place = usersUse(req, use, target);
         const files = sends(body, req);
         const sent = files.map(toShow);
@@ -354,8 +355,10 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     browserState,
     asks(async ({ body, req }) => {
       const { tabId, ...asked } = body;
-      const tab = tabUses(req, browserState, body);
-      const state = await answered(() => stateWork(daemon, callerOf(req), tabId, asked));
+      const tab = tabUses(req, browserState, body, 'stays');
+      const state = await answered(() =>
+        stateWork(daemon, callerOf(req), deps.serverOrigin(), tabId, asked),
+      );
       return {
         uses: [...tab.uses, ...state.uses],
         value: { ...tab.value, state: state.value },

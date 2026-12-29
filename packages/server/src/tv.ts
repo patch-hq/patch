@@ -103,6 +103,7 @@ export class TvService {
       timeZone: this.deps.timeZone(),
       pin: this.store.pin,
       unlockedNight: this.store.unlockedNight,
+      now: this.now(),
     };
   }
 
@@ -113,14 +114,19 @@ export class TvService {
     for (const tv of this.deps.tvs()) this.deps.send(tv.id, frame);
   }
 
-  /** Change the bedtime. `end` null puts it back to the default end. */
-  setBedtime(start: string, end: string | null): void {
+  /**
+   * Change the bedtime. `end` null puts it back to the default end. The PIN is what lifts the lock, so while
+   * it is up only a `person` in the app may move the bedtime from under it.
+   */
+  setBedtime(start: string, end: string | null, { person }: { person: boolean }): void {
     if (!TIME.test(start) || (end !== null && !TIME.test(end))) {
       throw new Error('A bedtime is a time like 22:00.');
     }
     if (start === (end ?? DEFAULT_BEDTIME_END)) {
       throw new Error('Bedtime cannot start and end at the same time.');
     }
+    const locked = person ? null : this.lockedReason();
+    if (locked) throw new Error(locked);
     this.store = { ...this.store, bedtimeStart: start, bedtimeEnd: end };
     this.save();
     this.syncConfig();
@@ -134,8 +140,13 @@ export class TvService {
     this.syncConfig();
   }
 
-  /** The PIN was entered on the TV. */
+  /** The PIN was entered on the TV, which is good for that night alone: a TV cannot open one to come. */
   unlocked(night: string): void {
+    const tonight = bedtimeState(this.now(), this.deps.timeZone(), this.bedtime()).night;
+    if (night !== tonight) {
+      this.deps.logger.warn({ night, tonight }, 'tv: an unlock for another night was not kept');
+      return;
+    }
     this.store = { ...this.store, unlockedNight: night };
     this.save();
     this.syncConfig();
@@ -195,7 +206,9 @@ export class TvService {
   private limits(req: ScreensRequestEvent): ScreenOutcome {
     if (req.bedtimeStart !== undefined || req.bedtimeEnd !== undefined) {
       const cur = this.bedtime();
-      this.setBedtime(req.bedtimeStart ?? cur.start, req.bedtimeEnd ?? this.store.bedtimeEnd);
+      this.setBedtime(req.bedtimeStart ?? cur.start, req.bedtimeEnd ?? this.store.bedtimeEnd, {
+        person: false,
+      });
     }
     const b = this.bedtime();
     const pin = this.pinIsSet()
