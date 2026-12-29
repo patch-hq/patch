@@ -117,6 +117,7 @@ function FloatingButton({
         right: space.md,
         bottom,
         minWidth: 40,
+        maxWidth: '75%',
         height: 40,
         borderRadius: 20,
         paddingHorizontal: space.sm,
@@ -175,7 +176,11 @@ export function ScrollButtons({
           onPress={toWaiting ? onWaiting : onDown}
         >
           <Chevron size={20} color={colors.ink} />
-          {words ? <Text style={{ color: colors.ink, fontSize: textMin }}>{words}</Text> : null}
+          {words ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink, fontSize: textMin }}>
+              {words}
+            </Text>
+          ) : null}
           {callOn ? <Text style={{ color: colors.ink, fontSize: textMin }}>new</Text> : null}
         </FloatingButton>
       ) : null}

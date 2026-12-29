@@ -116,6 +116,17 @@ describe('keys', () => {
       expect(rowsOf(state)[0]).toMatchObject({ entry: { kind: 'error' } });
     });
 
+    it('with no turn held marks no other turn as failed, whatever code the host gave', () => {
+      const { state } = build(
+        [user(1), reply(2)],
+        [failure(9, 'That decision is already answered', 'sdk_error', { rejectedLocalId: 'L' })],
+      );
+      expect(JSON.stringify(rowsOf(state))).not.toContain('turnFailure');
+      expect(rowsOf(state).at(-1)).toMatchObject({
+        entry: { kind: 'error', content: 'That decision is already answered' },
+      });
+    });
+
     it('leaves a try-later refusal to the link', () => {
       const { state } = build(
         [queued('L', 'hi')],

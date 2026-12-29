@@ -234,6 +234,33 @@ describe('a refusal that comes after the server took the answer', () => {
     expect(shownCards('c1')).toEqual([]);
   });
 
+  it('goes again as an ordinary message once its card was settled elsewhere', async () => {
+    seed(...cards('a'));
+    const typed = { text: 'by Friday', picks: ['A'] };
+    const localId = (await sendDecisionAnswer('c1', card('a'), typed))!;
+    await vi.advanceTimersByTimeAsync(0);
+    observeDelivery({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
+    useChatStore.getState().applyEvents([refusal(localId, 9)]);
+    useChatStore.setState({ chats: { c1: { chatId: 'c1', decisions: [] } as never } });
+    wire.sent = [];
+    sendAgain('c1', localId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire.sent).toMatchObject([{ type: 'chat.input', message: 'A\n\nby Friday' }]);
+    expect(wire.sent[0]).not.toHaveProperty('answers');
+    expect(echo(localId)).toBeUndefined();
+  });
+
+  it('is not sent to a server too old to know which card it answers', async () => {
+    seed(...cards('a'));
+    usePresenceStore.setState({ serverProtocol: 28 });
+    wire.sent = [];
+    expect(await sendDecisionAnswer('c1', card('a'), { text: 'x' })).toBeNull();
+    usePresenceStore.setState({ serverProtocol: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wire.sent).toEqual([]);
+    expect(ids(shownCards('c1'))).toEqual(['a']);
+  });
+
   it('is gone on Discard, and the card stays up', async () => {
     const localId = await sent();
     useChatStore.getState().applyEvents([refusal(localId, 9)]);
