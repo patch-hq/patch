@@ -173,7 +173,11 @@ export class DrawingQueue {
   async close(): Promise<void> {
     const b = this.browser;
     this.browser = null;
-    if (b) await (await b).close();
+    // One that did not open has told whoever was drawing.
+    await b?.then(
+      (open) => open.close(),
+      () => undefined,
+    );
   }
 }
 
