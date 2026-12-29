@@ -684,6 +684,7 @@ describe('SharedSettingsService', () => {
       hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
+      hostAsks: hostAsksWithNoHost(),
       sendToHost: (hostId, event) => {
         if (event.type === 'settings.snapshot') {
           told[hostId] = 'archivedSessionHistoryDays' in event.settings;

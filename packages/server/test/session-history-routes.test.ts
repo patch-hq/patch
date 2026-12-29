@@ -24,18 +24,21 @@ class FakeHost extends InProcessHostLink {
     this.protocol = SESSION_HISTORY_PROTOCOL;
     this.addOnlineHost('d1');
   }
-  override send(surfaceId: string, event: WireEvent): boolean {
-    const sent = super.send(surfaceId, event);
-    if (event.type !== 'patch.session_history.request') return sent;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (!sent || event.type !== 'patch.session_history.request') return sent;
     this.asked.push(event);
     const reply = this.answer?.(event);
     if (!reply) return sent;
-    void this.emit({
-      type: 'patch.session_history.response',
-      requestId: event.requestId,
-      hostId: 'd1',
-      ...reply,
-    } as Response);
+    void this.emit(
+      {
+        type: 'patch.session_history.response',
+        requestId: event.requestId,
+        hostId: 'd1',
+        ...reply,
+      } as Response,
+      hostId,
+    );
     return sent;
   }
 }
@@ -176,6 +179,7 @@ describe('session history routes', () => {
       hostLink.protocol = SESSION_HISTORY_PROTOCOL;
       hostLink.dropOnlineHost('d1');
       hostLink.setHostId(null);
+      hostLink.reachable = false;
       const offline = await built.app.inject({
         method: 'GET',
         url: '/api/hosts/d1/session-history',
