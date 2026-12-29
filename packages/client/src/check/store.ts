@@ -3,7 +3,7 @@ import { createAccountStore } from '../stores/accountStore.js';
 import type { CheckStop } from './words.js';
 
 /** Where one card's answer stands: being checked, sent and waiting for the host, or stopped. */
-export type Answering = 'checking' | 'sent' | CheckStop;
+export type Answering = 'checking' | 'sent' | CheckStop | { refused: string };
 
 /** This device's own ask to be allowed to approve. */
 export type Join = { phase: 'checking' } | { phase: 'waiting'; id: string };
