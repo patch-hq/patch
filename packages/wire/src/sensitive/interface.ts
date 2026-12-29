@@ -299,6 +299,7 @@ export const HOST_ROUTE_WORDS: Readonly<Record<string, string>> = {
   'POST /internal/notify': 'Send you a notification or speak aloud',
   'POST /internal/phone': 'Control your phone',
   'POST /internal/report': 'Add a report for you to read',
+  'POST /internal/app-post': 'Post to an app you connected',
 };
 
 type Kind = 's' | 'p' | 'w';
