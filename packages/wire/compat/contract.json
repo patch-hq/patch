@@ -1130,6 +1130,7 @@
     "chat.permission_response:chatId": {"kind":"string","optional":true},
     "chat.permission_response:decision": {"kind":"enum","values":["approve","deny","approve_with_edits","approve_with_session_allow"],"optional":true},
     "chat.permission_response:editedNewString": {"kind":"string","optional":true,"nullable":true},
+    "chat.permission_response:notice": {"kind":"string","optional":true},
     "chat.permission_response:reason": {"kind":"string","optional":true},
     "chat.permission_response:requestId": {"kind":"string"},
     "chat.permission_response:withdrawn": {"kind":"literal:true","optional":true},
