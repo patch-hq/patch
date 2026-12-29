@@ -40,9 +40,9 @@ import {
   createArtifactLinks,
   type LinkQuery,
 } from './artifact-links.js';
-import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
+import type { ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
-import { speaksForOwner } from './caller/caller.js';
+import { speaksForOwner, type Caller } from './caller/caller.js';
 import { safeChatId } from './chat-id.js';
 import type { HostLink } from './host-link.js';
 import type { Roster } from './roster.js';
@@ -143,9 +143,12 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     artifactPublished(deps.artifactsDir, chatId, artifactId);
   createMediaLinks(deps.linkSecret).registerRoutes(app, links);
   registerLibraryRoutes(app, { ...deps, links });
+  const forOwner = (caller: Caller): boolean =>
+    !('surfaceId' in caller) || speaksForOwner(caller, deps.voiceTrustedDevices());
   links.registerRoutes(
     app,
     (chatId, artifactId) => ID_RE.test(artifactId) && artifactExists(chatId, artifactId),
+    forOwner,
   );
 
   const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
@@ -305,8 +308,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!existsSync(file)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    // A template is looked at, not used: nothing done on it is kept or sent.
-    const writes = access.scope !== 'read' && chatId !== TEMPLATES;
+    const writes = access.scope !== 'read';
     const shim =
       storageShim({
         state: readStorage(chatId, artifactId),
@@ -450,8 +452,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
       }
-      const { caller } = req;
-      if ('surfaceId' in caller && !speaksForOwner(caller, deps.voiceTrustedDevices())) {
+      if (!forOwner(req.caller)) {
         return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
       }
       await deps.live.send(chatId, artifactId, parsed.data);

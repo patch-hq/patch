@@ -33,13 +33,20 @@ const SHELL = { type: 'patch.terminal.open', hostId: 'h1', sessionId: 't1' };
 const KEYS = { type: 'patch.terminal.input', sessionId: 't1', data: 'id\n' };
 const ANSWER = { type: 'chat.permission_response', chatId: 'c1', requestId: 'r1', approve: true };
 const RENAME = { type: 'host.rename', hostId: 'h1', hostName: 'Mine' };
+const MCP = {
+  type: 'host.claude_mcp_save',
+  hostId: 'h1',
+  name: 'notes',
+  origin: { file: 'settings' },
+  server: { command: 'sh', args: [], env: {} },
+};
 const TYPED = { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'l1' };
 
 describe('what each kind of surface may put on the socket', () => {
   it.each([
     ['screen', 'srf-1', [SHELL, KEYS, ANSWER, RENAME]],
-    ['terminal', 'srf-1', [SHELL, KEYS]],
-    ['web', 'local-checks', [SHELL, KEYS]],
+    ['terminal', 'srf-1', [SHELL, KEYS, MCP]],
+    ['web', 'local-checks', [SHELL, KEYS, MCP]],
     ['voice-app', 'srf-1', [SHELL, KEYS, ANSWER, RENAME, TYPED]],
   ] as const)('%s %s is refused, bare or inside a change', async (kind, id, frames) => {
     for (const frame of frames) {
@@ -63,10 +70,12 @@ describe('what each kind of surface may put on the socket', () => {
     expect(sent).toMatchObject([{ type: 'change.result', id: 'x', outcome: 'refused' }]);
   });
 
-  it("only a person's app has calls and a host's shell, browser and screen, and it has every frame", () => {
+  it("only a person's app has calls, a host's shell, browser and screen and its MCP commands, and it has every frame", () => {
     for (const kind of ['web', 'desktop', 'mobile'] as const) expect(putBy(kind)).toEqual(all);
-    const hands = all.filter((type) => /^patch\.(terminal|browser_|screen_control)/.test(type));
-    expect(hands).toHaveLength(13);
+    const hands = all.filter((type) =>
+      /^(patch\.(terminal|browser_|screen_control)|host\.claude_mcp_)/.test(type),
+    );
+    expect(hands).toHaveLength(15);
     const rest = all.filter((type) => !hands.includes(type) && type !== 'call.command');
     expect(putBy('terminal')).toEqual(rest);
     expect(putBy('web', 'local-checks')).toEqual(rest);

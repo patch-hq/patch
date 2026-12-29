@@ -107,6 +107,20 @@ it('keeps a page and its data as a template, and deleting it leaves the artifact
   });
   expect(await titles(`?templateId=${id}`)).toEqual(['Roast']);
 
+  // Nothing done on a template is kept, by its link or by the account's own credential.
+  const at = `/api/chats/_templates/artifact/${id}`;
+  const link = String((await call('POST', `${at}/view`)).body['url']).split('?')[1];
+  expect(await call('PUT', `${at}/storage`, { x: '1' })).toMatchObject({
+    status: 403,
+    body: { error: 'link_read_only' },
+  });
+  const byLink = await built.app.inject({
+    method: 'PUT',
+    url: `${at}/storage?${link}`,
+    payload: { x: '1' },
+  });
+  expect(byLink.statusCode).toBe(403);
+
   const again = await call('POST', '/api/artifact-templates', {
     chatId: 'c2',
     name: 'Meal',

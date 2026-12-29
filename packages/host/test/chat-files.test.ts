@@ -128,7 +128,9 @@ describe('a file judged and read', () => {
         midway.lstat = undefined;
       }
     };
-    expect(() => during(() => pinFile(roots(), 'sub/a.txt'))).toThrow(/not the file that was/);
+    expect(() => during(() => readPinned(pinFile(roots(), 'sub/a.txt')))).toThrow(
+      /not the file that was/,
+    );
     const file = pinFile(roots(), 'sub/a.txt');
     expect(() => during(() => readPinned(file))).toThrow(/not the file that was/);
     expect(readPinned(file).toString()).toBe('mine');
@@ -265,6 +267,25 @@ describe.each(tools)('%s', (tool, url, param) => {
       expect(uses()).toEqual(readsOf(join(elsewhere, named)));
     },
   );
+
+  it('says nothing of what is outside the chat, or that nothing is, until a person allows it', async () => {
+    writeFileSync(join(elsewhere, named), SECRET);
+    mkdirSync(join(elsewhere, `folder-${named}`));
+    const names = [named, `none-${named}`, `folder-${named}`];
+    await open(folder, 'deny');
+    const answers = new Set<string>();
+    for (const name of names) {
+      const { statusCode, body } = await show(join(elsewhere, name));
+      answers.add(`${statusCode} ${body.replaceAll(name, 'NAME')}`);
+    }
+    expect([...answers]).toEqual([expect.stringMatching(/^403 /)]);
+    expect(uses()).toEqual(names.flatMap((name) => readsOf(join(elsewhere, name))));
+    await app.close();
+    await open(folder);
+    expect((await show(join(elsewhere, `none-${named}`))).statusCode).toBe(404);
+    expect((await show(join(folder, `none-${named}`))).statusCode).toBe(404);
+    expect(uses()).toHaveLength(1);
+  });
 
   it('shows a file outside the chat once a person has allowed it', async () => {
     writeFileSync(join(elsewhere, named), SECRET);

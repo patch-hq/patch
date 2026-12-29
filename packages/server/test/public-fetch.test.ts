@@ -1,7 +1,10 @@
 // Requests to an address a caller named (@patch/wire/public-fetch), and the MCP sign-in that makes them: nobody can use
 // the server to reach its own machine, its network or a metadata service.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import type { RequestOptions } from 'node:https';
+import { Readable } from 'node:stream';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { realMcpOAuthOps } from '../src/mcp-oauth.js';
 import { isPrivateAddress, publicFetch } from '@patch/wire/public-fetch';
 
@@ -10,15 +13,26 @@ const names: Record<string, string[]> = {
   'inside.example.com': ['93.184.216.34', '10.0.0.7'],
 };
 vi.mock('node:dns/promises', () => ({
-  lookup: async (host: string) => (names[host] ?? [host]).map((address) => ({ address })),
+  lookup: async (host: string) =>
+    (names[host] ?? [host]).map((address) => ({ address, family: address.includes(':') ? 6 : 4 })),
 }));
 
-const requests = vi.fn<typeof fetch>();
-beforeEach(() => vi.stubGlobal('fetch', requests));
-afterEach(() => {
-  vi.unstubAllGlobals();
-  requests.mockReset();
-});
+/** What the network answers, in place of a connection. */
+const requests = vi.fn<(url: string, options: RequestOptions, body: Buffer) => Promise<Response>>();
+vi.mock('node:https', async (original) => ({
+  ...(await original<typeof import('node:https')>()),
+  request: (url: URL, options: RequestOptions) => {
+    const req = new EventEmitter();
+    const end = async (body: Buffer) => {
+      const answer = await requests(String(url), options, body);
+      const res = Readable.from([Buffer.from(await answer.arrayBuffer())]);
+      const rawHeaders = [...answer.headers].flat();
+      req.emit('response', Object.assign(res, { statusCode: answer.status, rawHeaders }));
+    };
+    return Object.assign(req, { end });
+  },
+}));
+beforeEach(() => void requests.mockReset());
 const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
 
 describe('isPrivateAddress', () => {
@@ -59,10 +73,35 @@ describe('publicFetch', () => {
     expect(requests).not.toHaveBeenCalled();
   });
 
+  it('connects to the address it checked, whatever the name says by then', async () => {
+    requests.mockResolvedValueOnce(new Response('ok'));
+    await publicFetch('https://mcp.example.com/a', {
+      method: 'POST',
+      headers: { 'x-a': '1' },
+      body: new URLSearchParams({ code: 'c' }),
+    });
+    const [, options, body] = requests.mock.calls[0]!;
+    expect(options).toMatchObject({
+      method: 'POST',
+      headers: {
+        'x-a': '1',
+        'content-type': expect.stringContaining('application/x-www-form-urlencoded'),
+      },
+    });
+    expect(String(body)).toBe('code=c');
+    const found = vi.fn();
+    options.lookup!('mcp.example.com', { all: true }, found);
+    options.lookup!('mcp.example.com', {}, found);
+    expect(found.mock.calls).toEqual([
+      [null, [{ address: '93.184.216.34', family: 4 }]],
+      [null, '93.184.216.34', 4],
+    ]);
+  });
+
   it('follows a redirect only to another address it would fetch', async () => {
     requests.mockResolvedValueOnce(redirect('/moved')).mockResolvedValueOnce(new Response('ok'));
     expect(await (await publicFetch('https://mcp.example.com/a')).text()).toBe('ok');
-    expect(String(requests.mock.calls[1]![0])).toBe('https://mcp.example.com/moved');
+    expect(requests.mock.calls[1]![0]).toBe('https://mcp.example.com/moved');
 
     requests.mockReset().mockResolvedValueOnce(redirect('https://169.254.169.254/'));
     await expect(publicFetch('https://mcp.example.com/a')).rejects.toThrow(/private network/);
@@ -90,7 +129,7 @@ describe('signing in to an MCP server', () => {
 
   it('does not post to a private address the server’s own metadata names', async () => {
     requests.mockImplementation(async (url) =>
-      String(url).includes('oauth-protected-resource')
+      url.includes('oauth-protected-resource')
         ? new Response(null, { status: 404 })
         : Response.json({
             issuer: 'https://mcp.example.com',
@@ -104,9 +143,9 @@ describe('signing in to an MCP server', () => {
     await expect(begin('https://mcp.example.com/mcp')).rejects.toThrow(
       /10\.0\.0\.7.*private network/,
     );
-    expect(
-      requests.mock.calls.every(([url]) => String(url).startsWith('https://mcp.example.com/')),
-    ).toBe(true);
+    expect(requests.mock.calls.every(([url]) => url.startsWith('https://mcp.example.com/'))).toBe(
+      true,
+    );
   });
 
   it('does not renew against a private address', async () => {

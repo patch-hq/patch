@@ -47,7 +47,7 @@ import {
   TooManySignInRequestsError,
 } from './signin-requests.js';
 import type { DeviceNetworks } from './device-networks.js';
-import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
+import { signInPrompt, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
 import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
@@ -60,12 +60,12 @@ import {
   isAgents,
   isPerson,
   isPersonsApp,
-  isVoiceOnly,
   readsForAgent,
   senderOf,
   type AuthedCaller,
 } from './caller/caller.js';
 import { proofOf, requestUnproved } from './caller/device-proof.js';
+import { keysHeld, settingsSentTo } from './caller/sent.js';
 import { authed, called, surfaceAuthed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
@@ -1268,24 +1268,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.get(
     '/api/settings',
     authed(deps.registry, async (req, reply, auth) => {
-      // A voice-only app is shown the preferences a call reads and nothing else of the account (spec/07 § What its credential can do).
-      if (isVoiceOnly(auth)) {
+      // A voice-only app and a screen are shown the preferences they read and nothing else of the account.
+      const cut = settingsSentTo(auth);
+      if (cut) {
+        const all = deps.accountSettings?.changedEvent();
         return reply.code(200).send({
           devices: [],
           push: { tokenCount: 0 },
-          preferences: voiceAppSettings(deps.accountSettings?.current() ?? DEFAULT_SETTINGS),
-          // Which provider keys the account holds, and nothing else of them: a direct call
-          // picks its cloud speech engines by the keys that are set (spec/07 § Direct calls).
-          ...(deps.accountSettings
-            ? (({ version, secrets }) => ({
-                shared: {
-                  version,
-                  secrets: {
-                    providerKeys: secrets.providerKeys.map((k) => ({ id: k.id, set: k.set })),
-                  },
-                },
-              }))(deps.accountSettings.changedEvent())
-            : {}),
+          preferences: cut(all?.settings ?? DEFAULT_SETTINGS),
+          ...(all && {
+            shared: { version: all.version, secrets: { providerKeys: keysHeld(all) } },
+          }),
         });
       }
       const seen = settingsFor(auth);

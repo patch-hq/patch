@@ -1327,7 +1327,7 @@ describe('artifacts', () => {
       },
     );
 
-    it('Send on a screen reaches the agent only where the owner trusts everyone at it', async () => {
+    it('Send and what is ticked on a screen are kept only where the owner trusts everyone at it', async () => {
       const { built, registry, user, told } = await setUp();
       registry.upsertSurface({
         surfaceId: 'scr-1',
@@ -1348,7 +1348,21 @@ describe('artifacts', () => {
           headers: { authorization: `Bearer ${screen}` },
           payload: { id, text: 'Step done' },
         });
+      const tick = async () => {
+        const headers = { authorization: `Bearer ${screen}` };
+        const view = await built.app.inject({ method: 'POST', url: `${base}/view`, headers });
+        const link = (view.json() as { url: string }).url;
+        expect((await built.app.inject({ method: 'GET', url: link })).statusCode).toBe(200);
+        const kept = await built.app.inject({
+          method: 'PUT',
+          url: link.replace('?', '/storage?'),
+          headers: { 'content-type': 'text/plain' },
+          payload: JSON.stringify({ 'patch:state': '{"n":1}' }),
+        });
+        return kept.statusCode;
+      };
       try {
+        expect(await tick()).toBe(403);
         const refused = await press('x1');
         expect(refused.statusCode).toBe(403);
         expect(refused.json()).toMatchObject({ error: 'speaker_not_trusted' });
@@ -1360,6 +1374,7 @@ describe('artifacts', () => {
           payload: { voiceTrustedDevices: ['scr-1'] },
         });
         expect(trusted.statusCode).toBe(200);
+        expect(await tick()).toBe(204);
         expect((await press('x2')).statusCode).toBe(204);
         expect(told()).toHaveLength(1);
       } finally {
