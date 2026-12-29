@@ -95,11 +95,7 @@ describe('a tool call and a link an MCP app asks for', () => {
     fireEvent.click(allow);
     await waitFor(() => expect(calls()).toHaveLength(1));
     expect(calls()[0]![1]).toMatchObject({ server: 'weather', tool: 'refresh' });
-    expect(open).toHaveBeenCalledExactlyOnceWith(
-      'https://example.com/a',
-      '_blank',
-      'noopener,noreferrer',
-    );
+    expect(open.mock.calls).toEqual([['https://example.com/a', '_blank', 'noopener,noreferrer']]);
     expect(frame).toBeInTheDocument();
   });
 });
