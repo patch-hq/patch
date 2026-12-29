@@ -331,7 +331,7 @@ Anything beyond that is a sensitive action. `packages/wire/src/sensitive/` holds
 | Other chats   | Seeing, messaging, stopping, snoozing or changing a chat outside the lineage, the Manager's included, and using or moving its call                                                                                                                 |
 | Jobs          | Seeing, changing or running a job that is not the chat's; a job that outlives the chat, starts hidden chats or joins another job's chats; running unsaved changes; a job's full access to outside content; a script or gate from a restricted chat |
 | Webhooks      | Reading what a webhook received, subscribing, changing webhooks and groups, showing a secret                                                                                                                                                       |
-| Computers     | A host's folders, files, components, Claude Code MCP servers, screen rules, browser sign-ins beyond the chat's own open sites, the signed-in browser from a restricted turn, diagnostics, name, update, stop and removal                           |
+| Computers     | A host's folders, files, components, Claude Code MCP servers, screen rules, browser sign-ins beyond the chat's own open sites, the signed-in browser and the screen from a restricted turn, diagnostics, name, update, stop and removal            |
 | Account       | Accounts, provider keys, settings, hooks, memories, the server, the event tail, signing a device out, pairing a device, join codes and device tokens, and any part of the API made for a person                                                    |
 
 Reaching a chat in the lineage is enough for its area, except for what gives the chat more than it has: a wider permission mode, trusting its folder, a public link to its artifact.
@@ -379,6 +379,7 @@ Approvals hold an agent that works through Patch. They are not a wall between an
 - Detached processes. The command line refuses the local key when it can see that a chat's process started it. A process that has detached from its chat, or been handed to another parent, is not recognised.
 - Windows. The command line cannot trace which process started it, so that check does not apply. The other checks do.
 - Opening a site. A chat that opens a tab on a site in the signed-in browser has that site's sign-in from then on, so naming other sites on a card limits what a call takes in passing, not what a chat may visit.
+- The screen under a restricted turn. A person allows one call as it is written, and a click is only a place in the last picture: what is there can have changed. The host stops such a call while a card it raised is open; it does not know of a card another host raised, so one shown in an app on this screen could be pressed.
 - Folder swap. A folder is fixed to the real directory when the person is asked and checked again just before the work starts. A directory swapped between that last check and the start is not caught.
 
 Closing the first three needs agents to run as a separate user or in a sandbox.

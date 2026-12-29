@@ -51,7 +51,9 @@ class FakeProvider implements ProviderSession {
     this.settledTimes++;
     order.push('markSettled');
   }
+  interrupted = 0;
   interrupt(): Promise<void> {
+    this.interrupted++;
     return Promise.resolve();
   }
   readonly applied: LiveSettings[] = [];
@@ -101,6 +103,7 @@ const baseSpec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  restricted: false,
   controlContract: 2,
 };
 
@@ -266,6 +269,7 @@ describe('spec hash', () => {
     fork: undefined,
     settingSources: ['user'],
     effort: 'low',
+    restricted: false,
     controlContract: 2,
   };
   it('is the same for the same spec whatever the order of its lists', () => {
@@ -273,6 +277,7 @@ describe('spec hash', () => {
   });
   it.each([
     ['cwd', { cwd: '/other' }],
+    ['restricted', { restricted: true }],
     ['account', { accountId: 'b' }],
     ['disabled tools', { disabledTools: ['x'] }],
     ['system prompt', { systemPrompt: 'q' }],
@@ -590,6 +595,18 @@ describe('ChatSession', () => {
     await next;
     expect(h.procs).toHaveLength(2);
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
+  });
+
+  it('cuts a turn short for a "now" that needs a differently started process', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.wantSpec({ ...baseSpec, restricted: true });
+    const next = h.session.send({ localId: 'n', content: 'now' }, 'now');
+    await vi.waitFor(() => expect(h.procs[0]!.interrupted).toBe(1));
+    work(h.procs[0]!, 'a');
+    h.procs[0]!.emit({ type: 'idle' });
+    await next;
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['n']);
   });
 
   it('withdraws the messages that asked for a process that could not start, and says why', async () => {

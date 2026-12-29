@@ -109,6 +109,7 @@ export class Intake {
     if (req.retryOfSeq !== undefined && state.lastError != null) {
       if (await this.host.sessionTurns.carryOn(req.chatId, req.localId)) return;
     }
+    if (req.restricted !== true) this.host.permissionMode.givenOtherWork(req.chatId);
     req.restricted = this.restrictedAs(req, state);
     this.host.delegates.rearm(req.chatId);
     const released =

@@ -8,9 +8,16 @@ import { isRelated } from './reach.js';
 
 export type ChatRead = 'recent' | 'history' | 'reply' | 'files' | 'diagnostics';
 
-type Chats = Pick<Daemon, 'chatState'>;
+type Chats = Pick<Daemon, 'chatState' | 'permissionMode'>;
 
-/** `use`, unless the caller always reaches `chatId`. */
+/**
+ * What a restricted caller still does in its lineage unasked, its own chat included, as the server has it
+ * (`Permissions.whileRestricted`). The third, sending a marked message, is the server's to run.
+ */
+const whileRestricted = ({ action }: SensitiveUse, chatId: string, daemon: Chats): boolean =>
+  action === 'chat.read' || (action === 'chat.stop' && daemon.permissionMode.onlyOutside(chatId));
+
+/** `use`, unless the caller does it to `chatId` unasked, for being related to it. */
 export const onChat = (
   req: FastifyRequest,
   chatId: string,
@@ -18,20 +25,27 @@ export const onChat = (
   use: SensitiveUse,
 ): SensitiveUse[] => {
   const caller = callerOf(req);
-  return caller.kind === 'host' || isRelated(caller.chatId, chatId, daemon) ? [] : [use];
+  if (caller.kind === 'host') return [];
+  const free =
+    isRelated(caller.chatId, chatId, daemon) &&
+    (!daemon.permissionMode.restrictedNow(caller.chatId) || whileRestricted(use, chatId, daemon));
+  return free ? [] : [use];
 };
 
 /**
- * `use`, unless `chatId` is the caller itself: for what starts a turn there, which the server lets a related
- * chat do only when no outside content is behind it.
+ * `use`, which starts a turn in `chatId`: only the chat itself does that unasked here. The server lets a
+ * related one, as it does no restricted one.
  */
 export const startsTurnIn = (
   req: FastifyRequest,
   chatId: string,
+  daemon: Chats,
   use: SensitiveUse,
 ): SensitiveUse[] => {
   const caller = callerOf(req);
-  return caller.kind === 'host' || caller.chatId === chatId ? [] : [use];
+  return caller.kind === 'chat' && caller.chatId !== chatId
+    ? [use]
+    : onChat(req, chatId, daemon, use);
 };
 
 export const chatRead = (chat: string, what: ChatRead): SensitiveUse => ({

@@ -129,7 +129,7 @@ export class ApprovalGate {
   }
 }
 
-const refused = (error: SensitiveRefusal['error'], action: string): SensitiveRefused =>
+export const refused = (error: SensitiveRefusal['error'], action: string): SensitiveRefused =>
   new SensitiveRefused({
     error,
     message: prompts.render(SENSITIVE_DENIAL_PROMPTS[error], { action }),

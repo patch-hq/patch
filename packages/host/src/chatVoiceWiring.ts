@@ -2,7 +2,6 @@
 
 import { sensitiveIn, throwIfSensitive, type Asking } from './permission/asking.js';
 import type { ApprovalGate } from './permission/gate.js';
-import { isRelated } from './permission/reach.js';
 import { archiveCancelledNote, type ArchiveCancelled } from '@patch/wire';
 import { prompts } from './promptStore.js';
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
@@ -183,7 +182,6 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     isLocal: (chatId) => daemon().chatState.has(chatId),
     isRestricted: (chatId) => daemon().permissionMode.restrictedNow(chatId),
     gate,
-    related: (fromChatId, chatId) => isRelated(fromChatId, chatId, daemon()),
     endCall: (sessionId) => runningAudio().endSession(sessionId),
     retargetCall: (sessionId, chatId) => runningAudio().retargetCall(sessionId, chatId),
     ledger: deps.voiceLedger,

@@ -13,7 +13,8 @@ export interface AskOfCallDeps extends CallActionDeps {
 
 /**
  * The caller's own lineage is acted on here, and by the server's finding when this host runs no such call. Any
- * other chat goes to the server at once, which asks the person, finds the call and passes it back if it is here.
+ * other chat, and any at all from a restricted caller, goes to the server at once, which asks the person, finds
+ * the call and passes it back if it is here.
  */
 export function createAskOfCall(d: AskOfCallDeps) {
   return async (
@@ -23,7 +24,7 @@ export function createAskOfCall(d: AskOfCallDeps) {
     asking: Asking,
   ): Promise<string> => {
     const viaServer = { sourceChatId, targetChatId, action };
-    if (!isRelated(sourceChatId, targetChatId, d.daemon)) {
+    if (asking.restricted || !isRelated(sourceChatId, targetChatId, d.daemon)) {
       return await d.callActionViaServer(viaServer, asking);
     }
     const here = await runCallAction({ targetChatId, action }, d);

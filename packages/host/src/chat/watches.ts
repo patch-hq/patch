@@ -11,7 +11,7 @@ import { pinFolder, unmoved } from '../permission/folder.js';
 import type { Work } from '../permission/work.js';
 import { prompts } from '../promptStore.js';
 import { assertShellOn, startUnder } from './confinement.js';
-import { restrictedPatchHome } from './restriction.js';
+import { restrictedPatchHome, restriction } from './restriction.js';
 import {
   WatchRefusedError,
   claudeSettingsFiles,
@@ -45,6 +45,7 @@ export class ChatWatches {
     chatId: string,
     command: string,
     within: string,
+    restricted: boolean,
     approvedMode?: PermissionMode,
   ): WatchLaunch {
     const { host } = this;
@@ -58,16 +59,17 @@ export class ChatWatches {
     const guard = {
       patchHome: patchHomeOf(host.metaStore),
       cwd,
-      only: restrictedPatchHome(host, chatId),
+      only: restrictedPatchHome(host, chatId, restricted),
     };
     if (reachesHostKeys('patch_watch', { command }, guard)) {
       throw new WatchRefusedError(prompts.text('denial.host-keys'));
     }
     const harness = host.chatState.harnessOf(chatId);
+    const own = host.permissionMode.of(chatId);
     return watchLaunch(
       {
         sandbox: HARNESS_TRAITS[harness].watchSandbox,
-        mode: approvedMode ?? host.permissionMode.of(chatId),
+        mode: approvedMode ?? (restricted ? restriction(own).permissionMode : own),
         folder,
         claudeSettings: () =>
           claudeSettingsFiles(
@@ -125,16 +127,13 @@ export class ChatWatches {
       ...(approvedMode !== undefined ? { approvedMode } : {}),
     };
     // One that cannot run is refused before the person is asked about it.
-    this.confine(chatId, opts.command, folder.path, approvedMode);
+    const restricted = host.permissionMode.restrictedNow(chatId);
+    this.confine(chatId, opts.command, folder.path, restricted, approvedMode);
     return {
       uses: needs,
       value: { watch, folder },
       run: () => {
-        const rec = host.watch.start({
-          ...watch,
-          cwd: unmoved(folder),
-          restricted: host.permissionMode.restrictedNow(chatId),
-        });
+        const rec = host.watch.start({ ...watch, cwd: unmoved(folder), restricted });
         host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
         return rec;
       },

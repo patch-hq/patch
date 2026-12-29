@@ -271,8 +271,6 @@ export function createChatVoice(deps: {
   retargetCall?: (sessionId: string, chatId: string) => void;
   /** Asks a person before a sensitive action of the call's own voice. */
   gate?: Pick<ApprovalGate, 'withApproval' | 'run'>;
-  /** Whether one chat always reaches the other. */
-  related?: (fromChatId: string, chatId: string) => boolean;
   /** Whether what the chat starts is restricted; the note of a switch from it is. */
   isRestricted?: (chatId: string) => boolean;
   /** The direct call open on a chat, by its call id: it has no session on this host. */
@@ -825,7 +823,7 @@ export function createChatVoice(deps: {
     chat: string,
     message: string | undefined,
   ): Promise<SwitchOutcome> {
-    if (!deps.isLocal || !deps.retargetCall || !deps.related || !deps.isRestricted || !deps.gate) {
+    if (!deps.isLocal || !deps.retargetCall || !deps.isRestricted || !deps.gate) {
       throw new Error('this host cannot move a call to another chat');
     }
     let target: ChatEntry;
@@ -848,9 +846,8 @@ export function createChatVoice(deps: {
     const { retargetCall, isRestricted } = deps;
     const restricted = isRestricted(fromChatId);
     // The user may move their call anywhere by asking. A restricted chat's voice may be saying what that chat read.
-    const asks = restricted && !deps.related(fromChatId, target.chatId);
     return deps.gate.run(fromChatId, {
-      uses: asks
+      uses: restricted
         ? [
             {
               action: 'chat.call',

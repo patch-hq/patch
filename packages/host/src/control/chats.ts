@@ -173,7 +173,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     const { change, value, startsTurn, run } = here(chatId);
     const use = chatChange(chatId, change, value);
     return {
-      uses: startsTurn ? startsTurnIn(req, chatId, use) : onChat(req, chatId, daemon, use),
+      uses: startsTurn ? startsTurnIn(req, chatId, daemon, use) : onChat(req, chatId, daemon, use),
       value: { chatId, action, value },
       run: async () => {
         try {

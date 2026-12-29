@@ -17,7 +17,7 @@ import {
 import type { BrowserService } from '../browserService.js';
 import { placeOf, TabMovedError } from '../browserHold.js';
 import { isRelated } from '../permission/reach.js';
-import { turnFor } from '../permission/turn.js';
+import { turnFor, worksFor } from '../permission/turn.js';
 import { chatChange, onChat } from '../permission/uses.js';
 import { saidWords } from '../permission/words.js';
 import { callerChat, callerOf } from './caller.js';
@@ -123,10 +123,14 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   const tabUses = (req: FastifyRequest, entry: RouteDef, body: object) => {
     const { tabId } = body as { tabId?: string };
     const owner = tabId === undefined ? undefined : manager().ownerOf(tabId);
+    const caller = callerOf(req);
+    const isOwn = (chatId: string) =>
+      caller.kind === 'chat' && worksFor(caller.chatId, daemon).includes(chatId);
     const what = entry.path.replace('/internal/browser/', '');
     return {
       uses:
-        owner === undefined
+        // Its own tabs, and those of the chat it is a subagent of, are its to use: a restricted turn is asked about the site instead.
+        owner === undefined || isOwn(owner)
           ? []
           : onChat(
               req,

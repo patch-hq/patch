@@ -14,7 +14,7 @@ import {
 import { askingChat, serverPath } from './caller.js';
 import { linkFailure, refuse } from './errors.js';
 import { serverApiRelay, serverEventsRelay } from './hostRoutes.js';
-import { asks, open, serverDecides, type RouteKit } from './kit.js';
+import { asks, open, serverDecides, switchedOn, type RouteKit } from './kit.js';
 
 export interface AccountDeps {
   /** The shared accounts over the server link: list, and change order or strategy. */
@@ -145,12 +145,14 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
   kit.route(
     app,
     screens,
-    open(async ({ body }) => {
-      try {
-        return { message: await deps.screens(body) };
-      } catch (err) {
-        throw refuse(409, 'screen_refused', err);
-      }
-    }),
+    switchedOn(({ body }) => ({
+      run: async () => {
+        try {
+          return { message: await deps.screens(body) };
+        } catch (err) {
+          throw refuse(409, 'screen_refused', err);
+        }
+      },
+    })),
   );
 }

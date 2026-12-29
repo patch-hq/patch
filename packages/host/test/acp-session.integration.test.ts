@@ -120,6 +120,7 @@ const spec: SessionSpec = {
   settingSources: undefined,
   effort: undefined,
   agent: 'fake',
+  restricted: false,
   controlContract: 2,
 };
 

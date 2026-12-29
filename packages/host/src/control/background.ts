@@ -15,7 +15,7 @@ import {
 } from '@patch/wire/control';
 import { callerChat } from './caller.js';
 import { refuse, viaChat } from './errors.js';
-import { asks, open, type RouteKit } from './kit.js';
+import { asks, open, switchedOn, type RouteKit } from './kit.js';
 
 export interface BackgroundDeps {
   daemon: Daemon;
@@ -162,12 +162,14 @@ export function registerBackground(
   kit.route(
     app,
     timers,
-    open(async ({ body }) => {
-      try {
-        return { message: await deps.timers(body) };
-      } catch (err) {
-        throw refuse(409, 'timer_refused', err);
-      }
-    }),
+    switchedOn(({ body }) => ({
+      run: async () => {
+        try {
+          return { message: await deps.timers(body) };
+        } catch (err) {
+          throw refuse(409, 'timer_refused', err);
+        }
+      },
+    })),
   );
 }

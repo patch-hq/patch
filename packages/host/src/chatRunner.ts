@@ -268,8 +268,8 @@ export class Daemon implements ChatContext {
       deliver: (chatId, message, restricted) => this.watches.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
-      chatEnv: (chatId) => {
-        const token = this.chatTokenFor(chatId);
+      chatEnv: (chatId, restricted) => {
+        const token = this.chatTokenFor(chatId, restricted);
         return {
           PATCH_CHAT_ID: chatId,
           ...(token !== undefined ? { PATCH_CHAT_BEARER: token } : {}),
@@ -277,8 +277,8 @@ export class Daemon implements ChatContext {
       },
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
-      confine: (chatId, command, cwd, approvedMode) =>
-        this.watches.confine(chatId, command, cwd, approvedMode),
+      confine: (chatId, command, cwd, restricted, approvedMode) =>
+        this.watches.confine(chatId, command, cwd, restricted, approvedMode),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,
@@ -367,11 +367,14 @@ export class Daemon implements ChatContext {
     };
   }
 
-  /** The chat's control-socket token; a chat that is archived, deleted or not here has none. */
-  chatTokenFor(chatId: string): string | undefined {
+  /**
+   * The chat's control-socket token, or the one for what a restricted turn starts; a chat that is archived,
+   * deleted or not here has none.
+   */
+  chatTokenFor(chatId: string, restricted: boolean): string | undefined {
     const meta = this.metaStore.read(chatId);
     if (!meta || meta.status === 'archived' || meta.status === 'deleted') return undefined;
-    return this.opts.chatToken?.(chatId, meta.tokenEpoch ?? 0);
+    return this.opts.chatToken?.(chatId, meta.tokenEpoch ?? 0, restricted);
   }
 
   readonly accounts = new AccountRoute();

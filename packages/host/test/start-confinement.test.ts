@@ -136,7 +136,7 @@ describe('a watch starts under its chat', () => {
       expect(daemon.watches.list(chatId)).toEqual([]);
     }
     // What a reboot asks before it re-runs a watch that started while the tool was on.
-    expect(() => daemon.watches.confine(parentChatId, 'true', folder)).toThrow(
+    expect(() => daemon.watches.confine(parentChatId, 'true', folder, false)).toThrow(
       'shell tool (Bash) is switched off',
     );
   });
@@ -152,7 +152,7 @@ describe('a watch starts under its chat', () => {
   it('does not run again in plan mode, nor in a folder that now leads outside, unless that was approved', async () => {
     const { daemon, parentChatId, folder, beneath, outside } = await setup();
     const again = (cwd: string, approved?: 'default') =>
-      daemon.watches.confine(parentChatId, 'true', cwd, approved);
+      daemon.watches.confine(parentChatId, 'true', cwd, false, approved);
     expect(() => again(folder)).toThrow('plan mode');
     expect(again(outside, 'default').cwd).toBe(outside);
     rmSync(beneath, { recursive: true });

@@ -47,6 +47,8 @@ export interface TurnSdkInputs {
   resumeId: string | undefined;
   turnIds: { promptId: string; newSessionId?: string } | undefined;
   permissionMode: SdkRunOptions['permissionMode'];
+  /** A restricted turn is what it starts: its token says so, for it and whatever it leaves running. */
+  restricted: boolean;
   harness: HarnessId;
 }
 
@@ -109,7 +111,7 @@ export async function buildSdkOptions(
   const { chatId, fork } = subject;
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, subject.track);
-  const chatToken = host.chatTokenFor(chatId);
+  const chatToken = host.chatTokenFor(chatId, i.restricted);
   const harness = host.harnessConfig;
   // A tool edit that cannot be applied stops the turn here, naming the prompt, rather than in the tool server.
   const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');

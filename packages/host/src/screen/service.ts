@@ -15,9 +15,16 @@ import type {
   ScreenLook,
   ScreenProbe,
 } from './driver.js';
+import { ScreenDisabledError } from './errors.js';
 import { ScreenGate } from './gate.js';
 import { ScreenReach } from './reach.js';
-import { realClock, ScreenSession, type Clock, type StoppedChats } from './session.js';
+import {
+  realClock,
+  ScreenSession,
+  type AllowedOnce,
+  type Clock,
+  type StoppedChats,
+} from './session.js';
 
 export { SCREEN_CONTROL_TOOL, IDLE_FOR_MS } from './gate.js';
 export { PERMISSION_WAIT_MS } from './reach.js';
@@ -60,6 +67,8 @@ export class ScreenService {
   private readonly gate: ScreenGate;
   private readonly reach: ScreenReach;
   private readonly lastShot = new Map<string, Shot>();
+  /** What was last read, to name the controls in it. */
+  private lastLook: (ScreenLook & { chatId: string }) | undefined;
 
   constructor(private readonly deps: ScreenServiceDeps) {
     const clock = deps.clock ?? realClock;
@@ -156,28 +165,39 @@ export class ScreenService {
     label: string,
     level: 'controls' | 'full',
     reads: boolean,
+    once: AllowedOnce | undefined,
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
+    const allowedOnce = once !== undefined;
+    let shot: Shot | undefined;
     const call = this.session.begin(chatId);
     try {
       // A chat that has the session is first told of, or made to wait for, a person who took over;
       // only then is it gated, since a take over spends its approval. One that has not asks first.
-      if (!this.session.holds(chatId)) await this.gate.pass(call);
+      if (!this.session.holds(chatId)) await this.gate.pass(call, allowedOnce);
       return await this.session.run(
         call,
-        { label, reads },
+        { label, reads, once },
         async (waiting) => {
-          await this.gate.pass(call);
+          await this.gate.pass(call, allowedOnce);
           await this.reach.need(level, {
             waiting,
             signal: call.signal,
             alone: () => this.session.soleCall(),
           });
         },
-        work,
+        async (guard) => {
+          try {
+            return await work(guard);
+          } finally {
+            if (allowedOnce) shot = this.lastShot.get(chatId);
+          }
+        },
       );
     } finally {
       call.end();
+      // The session ended with the call, but the next one points into the picture this one took.
+      if (shot) this.lastShot.set(chatId, shot);
       this.reach.invalidate();
     }
   }
@@ -206,11 +226,29 @@ export class ScreenService {
     };
   }
 
-  async open(chatId: string, target: { app?: string; path?: string; url?: string }) {
+  /** Fails a call that could not go ahead whatever a person said, before they are asked. */
+  mayAsk(chatId: string): void {
+    if (this.mode() === 'disabled' || !this.deps.experimental()) throw new ScreenDisabledError();
+    this.session.begin(chatId).end();
+  }
+
+  /** The control `ref` names, as the chat last read it. */
+  seen(chatId: string, ref: string): { app: string; element: ScreenElement } | undefined {
+    const look = this.lastLook?.chatId === chatId ? this.lastLook : undefined;
+    const element = look?.elements.find((e) => e.ref === ref);
+    return look && element && { app: look.app, element };
+  }
+
+  async open(
+    chatId: string,
+    target: { app?: string; path?: string; url?: string },
+    once?: AllowedOnce,
+  ) {
     const given = [target.app, target.path, target.url].filter((v) => v !== undefined);
     if (given.length !== 1) throw new Error('give exactly one of app, path or url');
     const what = target.app ?? target.path ?? target.url ?? '';
-    return this.act(chatId, `Opening ${what}`, 'controls', false, async () => {
+    return this.act(chatId, `Opening ${what}`, 'controls', false, once, async (guard) => {
+      await guard.step();
       await this.deps.driver.open(target);
       this.reach.invalidate();
       const p = await this.deps.driver.probe();
@@ -219,13 +257,20 @@ export class ScreenService {
     });
   }
 
-  look(chatId: string, opts: { app?: string; maxChars?: number }): Promise<ScreenLook> {
-    return this.act(chatId, `Reading ${opts.app ?? 'the front app'}`, 'controls', true, () =>
-      this.deps.driver.look({
+  look(
+    chatId: string,
+    opts: { app?: string; maxChars?: number },
+    once?: AllowedOnce,
+  ): Promise<ScreenLook> {
+    const label = `Reading ${opts.app ?? 'the front app'}`;
+    return this.act(chatId, label, 'controls', true, once, async () => {
+      const look = await this.deps.driver.look({
         ...(opts.app !== undefined ? { app: opts.app } : {}),
         maxChars: opts.maxChars ?? 50_000,
-      }),
-    );
+      });
+      this.lastLook = { ...look, chatId };
+      return look;
+    });
   }
 
   actOn(
@@ -233,6 +278,7 @@ export class ScreenService {
     ref: string,
     action: ScreenAction,
     value?: string,
+    once?: AllowedOnce,
   ): Promise<{ element: ScreenElement }> {
     const verb = {
       press: 'Pressing',
@@ -241,14 +287,16 @@ export class ScreenService {
       show_menu: 'Opening the menu of',
       raise: 'Raising',
     }[action];
-    return this.act(chatId, `${verb} a control`, 'controls', false, async (guard) => {
+    return this.act(chatId, `${verb} a control`, 'controls', false, once, async (guard) => {
       await guard.step();
       return { element: await this.deps.driver.act(ref, action, value) };
     });
   }
 
-  async screenshot(chatId: string) {
-    return this.act(chatId, 'Looking at the screen', 'full', true, () => this.capture(chatId));
+  async screenshot(chatId: string, once?: AllowedOnce) {
+    return this.act(chatId, 'Looking at the screen', 'full', true, once, () =>
+      this.capture(chatId),
+    );
   }
 
   private async capture(chatId: string) {
@@ -267,7 +315,7 @@ export class ScreenService {
     };
   }
 
-  async mouse(chatId: string, req: PointerRequest) {
+  async mouse(chatId: string, req: PointerRequest, once?: AllowedOnce) {
     const label = {
       click: 'Clicking',
       double_click: 'Double-clicking',
@@ -276,7 +324,7 @@ export class ScreenService {
       drag: 'Dragging',
       scroll: 'Scrolling',
     }[req.action];
-    return this.act(chatId, label, 'full', false, async (guard) => {
+    return this.act(chatId, label, 'full', false, once, async (guard) => {
       const shot = this.lastShot.get(chatId);
       if (!shot)
         throw new Error(
@@ -311,15 +359,22 @@ export class ScreenService {
     });
   }
 
-  keys(chatId: string, keys: string[]) {
-    return this.act(chatId, `Pressing ${keys.join(', ')}`, 'controls', false, async (guard) => {
-      await this.deps.driver.keys(keys, guard);
-      return {};
-    });
+  keys(chatId: string, keys: string[], once?: AllowedOnce) {
+    return this.act(
+      chatId,
+      `Pressing ${keys.join(', ')}`,
+      'controls',
+      false,
+      once,
+      async (guard) => {
+        await this.deps.driver.keys(keys, guard);
+        return {};
+      },
+    );
   }
 
-  type(chatId: string, text: string) {
-    return this.act(chatId, 'Typing', 'controls', false, async (guard) => {
+  type(chatId: string, text: string, once?: AllowedOnce) {
+    return this.act(chatId, 'Typing', 'controls', false, once, async (guard) => {
       await this.deps.driver.type(text, guard);
       return {};
     });

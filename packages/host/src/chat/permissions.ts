@@ -130,6 +130,11 @@ export class ChatPermissions {
     return this.requestsFor(chatId).length > 0;
   }
 
+  /** A card is waiting for its answer, in any chat. */
+  anyPending(): boolean {
+    return this.requests.size > 0;
+  }
+
   /**
    * The approvals outstanding on `chatId` that a spoken yes or no may answer, oldest first: not a question,
    * which neither answers, nor a sensitive action, which only the person in an app does.

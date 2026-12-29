@@ -162,6 +162,7 @@ const spec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  restricted: false,
   controlContract: 2,
 };
 

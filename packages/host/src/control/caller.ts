@@ -6,7 +6,14 @@ import type { FastifyRequest } from 'fastify';
 import { HOST_CALLER_ID } from '@patch/wire';
 import { refuse } from './refusal.js';
 
-export type ControlCaller = { kind: 'host' } | { kind: 'chat'; chatId: string };
+export type ControlCaller =
+  | { kind: 'host' }
+  | {
+      kind: 'chat';
+      chatId: string;
+      /** A restricted turn started what calls, whatever the chat is doing now. */
+      restricted?: true;
+    };
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -17,9 +24,16 @@ declare module 'fastify' {
 
 const PREFIX = 'chat.';
 
-/** One chat's bearer. Epoch 0 signs the id alone, as running agents' tokens from before epochs do. */
-export function chatToken(secret: Buffer, chatId: string, epoch = 0): string {
-  const signed = epoch === 0 ? chatId : `${chatId}\u0000${epoch}`;
+/** A chat's bearer, for what a restricted turn starts or for the rest; a chat that may not call has none. */
+export type ChatTokenFor = (chatId: string, restricted: boolean) => string | undefined;
+
+/**
+ * One chat's bearer. Epoch 0 signs the id alone, as running agents' tokens from before epochs do. What a
+ * restricted turn starts holds another, so that it stays restricted for as long as it runs.
+ */
+export function chatToken(secret: Buffer, chatId: string, epoch = 0, restricted = false): string {
+  const plain = epoch === 0 ? chatId : `${chatId}\u0000${epoch}`;
+  const signed = restricted ? `${chatId}\u0000${epoch}\u0000restricted` : plain;
   return `${PREFIX}${chatId}.${createHmac('sha256', secret).update(signed).digest('base64url')}`;
 }
 
@@ -29,14 +43,18 @@ const sameText = (a: string, b: string): boolean =>
 /** The caller a bearer proves, or undefined for one that proves nothing. */
 export function callerFromBearer(
   bearer: string,
-  known: { localKey: string; chatTokenFor: (chatId: string) => string | undefined },
+  known: { localKey: string; chatTokenFor: ChatTokenFor },
 ): ControlCaller | undefined {
   if (!bearer.startsWith(PREFIX)) {
     return sameText(bearer, known.localKey) ? { kind: 'host' } : undefined;
   }
   const chatId = bearer.slice(PREFIX.length, bearer.lastIndexOf('.'));
-  const token = known.chatTokenFor(chatId);
-  return token !== undefined && sameText(bearer, token) ? { kind: 'chat', chatId } : undefined;
+  const holds = (restricted: boolean): boolean => {
+    const token = known.chatTokenFor(chatId, restricted);
+    return token !== undefined && sameText(bearer, token);
+  };
+  if (holds(true)) return { kind: 'chat', chatId, restricted: true };
+  return holds(false) ? { kind: 'chat', chatId } : undefined;
 }
 
 export function callerOf(req: FastifyRequest): ControlCaller {
