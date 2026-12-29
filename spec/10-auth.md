@@ -334,6 +334,57 @@ What this does not stop:
 - A copy of the key as well as the credential. How well each app keeps its key is in § Renewal.
 - A proof read off a call in flight, which vouches for calls with that credential until it is five minutes old.
 
+## Device check
+
+An agent that can drive a computer's screen could press Approve on its own request. While Computer use is on, an approval also needs the approving device's own check: Touch ID or the Mac password, a fingerprint or the phone's PIN, the desktop's own password or fingerprint window, or a passkey. A code never reads, keeps or logs a password; the system's window takes it.
+
+**When it is required.** The account's Computer use switch (`experimentalComputerUse`) is on and at least one registered computer is not `disabled`. Each host says its mode as `screenMode` on `host.host`, on connect and whenever it changes, and the server uses the last report it holds. A computer that has not reported (the server has restarted, or it is a host of protocol 32 or below) counts as on, and so does one that is offline until it reports `disabled` or is removed. It is decided at the moment of the answer.
+
+**What it covers.** Approve and Always allow on a sensitive card (`approve` and `approve_with_session_allow`; Deny never needs it), and the calls that end in a new signed-in device or app: approving a sign-in, starting pairing and making a device token. Changing Sensitive actions (`sensitiveActions`) in a settings write, and allowing a new device to approve (below), need it too. A route opts in with one marker in the route table (`caller/routes.ts`), so a route added later, such as trusting a chat or a job, is one line. It does not cover joining a computer or moving the server: a joined computer holds a host credential with the `host` scope, an answer counts only from an app a person drives, and the routes that mint a credential admit only such an app, so a computer that joined cannot approve or sign anything in. An agent's request that a person approved on a card was checked at the card and is not checked again. A computer's own tool cards (a command, a file edit, Screen control) are not covered.
+
+**Keys.** A device keeps a check key that only its own check can use. The server holds the public half, keyed by surface id.
+
+| kind       | where it lives                                                                   | public key sent                                    | proof sent                                                   |
+| ---------- | -------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------ |
+| `p256`     | Mac: a Secure Enclave key; Android: a Keystore key. Each asks the person to sign | 65 bytes `04‖X‖Y`, base64url                       | ECDSA with SHA-256 in DER, base64url, over the message bytes |
+| `ed25519`  | Linux app: its device key, after the system's password window                    | 32 bytes, base64url                                | 64 bytes, base64url, over the message bytes                  |
+| `webauthn` | A passkey in a browser                                                           | the registration response, read once by the server | an authentication response                                   |
+
+The server verifies `p256` and `ed25519` with Node's own crypto and `webauthn` with `@simplewebauthn/server`; nothing is written by hand. On Linux the server takes the app's word that the window was shown; the others send a proof only the person's check can make.
+
+**Challenge.** `POST /api/check/challenge` (an app a person drives, with its device proof) answers a body `{for:'answer', requestId, decision}` or `{for:'join', label}` with `{required:false}` or `{required:true, id, message, expiresAt, webauthn:{challenge, userId, userName}}`. A checked REST call made without a proof is refused 403 `check_required` with `challenge` set to that same object, made for that exact call. The challenge is made by the server from its own records, never from what the app says. It lives 60 seconds, is single use (it is gone at the first attempt, good or bad), belongs to the surface it was made for, and a surface holds at most five. `message` is UTF-8 text of these lines joined by `\n`, with no final newline:
+
+```
+patch-check 1
+account <accountId>
+device <surfaceId>
+challenge <id> <nonce>
+expires <unix ms>
+for <answer|route|join>
+subject <sha256 hex of the subject, as JSON with its keys sorted and no spaces>
+```
+
+The subject of an answer is `{approvalId, digest, card, decision}`: the approval's `digest` and the whole card as the server holds them, so a proof cannot be moved to another card, another answer, another device, another server or later. The subject of a route is `{method, route, params, query, body}`, with the route as its table key and a missing body as `null`. The subject of a join is `{label}`. A `webauthn` challenge is `base64url(sha256(message))`. The app signs the message bytes unchanged.
+
+**A proof** is `{id, kind, signature}`, or for `webauthn` `{id, kind, assertion}`. It travels as the `check` field of `chat.permission_response`, or, on a REST call, as the header `x-patch-check`, the proof as JSON in base64url. A device that is not yet set up adds `publicKey` (`p256`, `ed25519`) or sends `registration` instead of `assertion` (`webauthn`); the proof is then checked against that key, and only if it holds is the key kept. A `webauthn` proof is checked against the origin the browser signed, which must be the credential's address (`rpId`), and with user verification required. The credential's counter is kept as the library reports it; a passkey that always reports 0 passes, and one that counts must keep rising.
+
+**Setting up.** The first device sets itself up in the step that needs it, whatever its kind, and the store then remembers that setup has happened (`setUp`). An empty list afterwards does not open setup again: only the reset command does. A device not in the list, once setup has happened, is refused `check_unknown_device` and asks to be allowed: `POST /api/check/requests` with `{id, kind, label, signature, publicKey}` or `{id, kind, label, registration}`, made from a `join` challenge, which proves the device holds the key. Every app a person drives is sent `check.device_requested` and `check.device_resolved`; the waiting requests are read at `GET /api/check/state`. Allow is `POST /api/check/requests/:id/allow`, a checked route, so only a device already set up can allow one; Deny is `POST /api/check/requests/:id/deny` and needs none. A request lives five minutes and is held in memory: a restart makes the device ask again. `GET /api/check/state` answers `{protocol, required, setUp, broken, enrolled, devices:[{surfaceId, kind, label, addedAt}], requests:[{id, label, kind, expiresAt}]}`.
+
+**The store.** `check-devices.json` in the account's data folder, owner only, written atomically, with a version. A file that is missing means setup has never happened. One that cannot be read or does not match its shape puts the check in `broken`: the error is logged, the file is left untouched, every checked action is refused `check_unreadable`, and the server stays up. It is never read as empty. A device's row goes when its surface is revoked or signs out; revoking needs no check. `patch-server check reset`, which needs the machine's administrator as `pair --recover` does, deletes the file, so the next device sets itself up.
+
+**An app that knows nothing of this** sends an answer with no proof. While the check is required it is refused `forbidden` over the socket, in words that tell the person to update the app or approve on another device, and a REST call is refused 403 `check_required`. Deny still works.
+
+**Through a relay,** the page of a relayed server is loaded from a loopback listener on the person's own computer (`05-surfaces.md` § Add to my Patch), so its passkeys belong to `localhost`, shared by every server a computer loads that way. The server's own list decides which credential counts, so a passkey made for one server is unknown to another, and a proof names its account and surface and is bound to a challenge only that server made.
+
+What this does not stop:
+
+- Before the first setup, an agent that controls a signed-in browser can enrol a passkey of its own as the first device (a virtual authenticator needs no person).
+- An agent that runs as the server's own user can delete `check-devices.json` and so start setup again, as it can change any file the server holds (§ What approvals do not protect against).
+- On Linux the server believes the app, and an unlocked keyring answers any program of the same person.
+- Turning Computer use off ends the requirement: the screen tools stop with it, and what a shell can still send to the app is an existing limit.
+- Revoking a device needs no check, and removing the last one does not reopen setup.
+- Android keys are not attested; the server cannot tell a Keystore key from a software one.
+
 ## Revocation
 
 Any linked surface can be revoked from the app (Settings → Devices). Server invalidates the JWT and terminates the WebSocket. `POST /api/auth/revoke` takes `kind` (`surface` or `host`) to say which an id names; without it, a surface of that id is meant, else a host.
@@ -416,7 +467,7 @@ The server decides, for its own routes and for a host's (`03-wire-protocol.md` �
 - One request is one card, however many actions it needs. The first gives the title and the others are named under it. An approval covers all of them or none. Always allow is offered only when they share an area.
 - It shows everything that would run, the text an agent wrote set apart as plain text, in a name such as a setting's as in a value. A character that does not show, or that draws over its neighbours, is marked with its code, and in a path so is any space but the plain one; emoji and the scripts spelled with such characters read as usual. A request too long to show whole (a name over 40 characters, a value over 1,000, a command or message over 20,000, more than 12 settings at once) is refused and nobody is asked. What a request holds that its action has no words for is shown as sent, in the body or the query; in the query of a read it only picks a part of what the card names, so it does not change whether it asks. The webhook tools' calls follow the same rule. A secret is left out and its name shown, and a webhook's own secret is masked in the filter a chat gives; what says what will happen is never left out. An address is shown as sent but for the password in `user:password@` and a query or fragment value whose name and form both say it is a secret (`addressWords`, the one rule for these cards); a value that reads as text is shown whatever its name. An MCP server's variable is hidden by the same test, and only while everything else on the card is plain words, paths and options: beside anything that may be code, in the command or in another variable, all of them are shown. What a script or a package does with its own variables is not on the card.
 - Ten cards may wait on one chat and 100 on the account. Past that a request is refused.
-- An answer counts only when the server receives it on the connection of an app a person drives, and that app could do the thing itself. A host's word counts for nothing, so neither a spoken yes nor a notification's button approves one.
+- An answer counts only when the server receives it on the connection of an app a person drives, and that app could do the thing itself. A host's word counts for nothing, so neither a spoken yes nor a notification's button approves one. While Computer use is on it also needs that app's own check (§ Device check), which a notification's button cannot give.
 - An approval is for the exact request that was shown, by the agent's chat, and works once within the hour from asking. The request is resolved before it is asked about (a folder to its real directory, a file on any host to its real path, `02-host.md` § Files), and one that has changed by the time it runs is refused. Identical requests waiting at once share a card, and one of them runs.
 - Some actions' approvals last: a list of the whole account, whose card covers every page and every search, and using the signed-in browser on a site, which only a restricted turn asks about. One is good until that turn or its hour ends, for the chat its card is on and that chat's subagents, and it ends when the chat is archived or deleted. The server still checks every use, so the setting, and signing out the device that approved it, count at once. The card says how long it lasts.
 - An approved request to the server runs with the authority of the person who approved it, except that stored secrets stay masked. It is still the agent's: the server never takes it for the app that approved it, or for any device, so it is told which host it is on, and what a device does as itself (its push token, its key, its log, taking a call or running its own) is `never_for_agents`.
