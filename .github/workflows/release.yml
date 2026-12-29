@@ -897,7 +897,7 @@ jobs:
   # published is removed by the next one.
   stage:
     if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
-    needs: [server, host, mac, mac-sign, linux-desktop]
+    needs: [server, host, mac, mac-sign, linux-desktop, mobile-update]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -923,7 +923,7 @@ jobs:
         with: *stage-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: '{server,host-linux-*,linux-desktop,mac-host}'
+          pattern: '{server,host-linux-*,linux-desktop,mac-host,mobile-update}'
           merge-multiple: true
           path: assets
       - name: Upload the large files to a draft

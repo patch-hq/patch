@@ -117,9 +117,9 @@ test('most of a suite is run as the whole suite, beside the files of the others'
 test('a PR joins the shortest lanes, and counts its own slices as it goes', () => {
   const slices = Array.from({ length: 4 }, (_, i) => ({ name: `s${i}` }));
   const lanes = inLanes(slices, 7, [2, 0, 3, 1]).map((s) => s.lane);
-  assert.equal(lanes[0], 1);
-  assert.deepEqual(lanes.slice(1, 3).sort(), [1, 3]);
-  assert.ok(!lanes.includes(2));
+  assert.equal(lanes[0], 'pr-tests-1');
+  assert.deepEqual(lanes.slice(1, 3).sort(), ['pr-tests-1', 'pr-tests-3']);
+  assert.ok(!lanes.includes('pr-tests-2'));
 });
 
 test('two PR runs planned at once start in different lanes, and every lane is a real one', () => {
@@ -129,8 +129,8 @@ test('two PR runs planned at once start in different lanes, and every lane is a 
   assert.equal(new Set([...lanes(41), ...lanes(42)]).size, 6);
   const used = new Set(Array.from({ length: PR_LANES }, (_, run) => lanes(run)[0]));
   assert.deepEqual(
-    [...used].sort((a, b) => a - b),
-    Array.from({ length: PR_LANES }, (_, i) => i),
+    [...used].sort(),
+    Array.from({ length: PR_LANES }, (_, i) => `pr-tests-${i}`).sort(),
   );
 });
 
