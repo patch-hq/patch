@@ -21,7 +21,7 @@ import {
   type AsyncJobsInterface,
   type Job,
   type JobCreateBody,
-  type JobGate,
+  type JobGateTestBody,
   type JobGateTestResult,
   type JobManualRun,
   type JobPatchBody,
@@ -62,7 +62,7 @@ export type JobsStore = AsyncJobsInterface &
     /** Fire a job's action once, now. */
     run(id: string): Promise<JobManualRun>;
     /** Run a check once, recording nothing. */
-    testGate(gate: JobGate): Promise<JobGateTestResult>;
+    testGate(asked: JobGateTestBody): Promise<JobGateTestResult>;
   };
 
 /** How long past a check's own time limit its test may take to be answered; the server allows 20s of it. */
@@ -203,16 +203,16 @@ export class RemoteJobsStore implements JobsStore {
       jobId: id,
     }));
   }
-  testGate(gate: JobGate): Promise<JobGateTestResult> {
+  testGate(asked: JobGateTestBody): Promise<JobGateTestResult> {
     return this.request<JobGateTestResult>(
       'testGate',
       (requestId) => ({
         type: 'patch.jobs.run.request',
         requestId,
         op: 'testGate',
-        body: { gate },
+        body: asked,
       }),
-      (gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS) + GATE_TEST_SLACK_MS,
+      (asked.gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS) + GATE_TEST_SLACK_MS,
     );
   }
 }
@@ -260,6 +260,7 @@ export class MemoryJobsStore implements JobsStore {
       enabled: body.enabled ?? true,
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.disabledTools !== undefined ? { disabledTools: body.disabledTools } : {}),
+      ...(body.commandChatId !== undefined ? { commandChatId: body.commandChatId } : {}),
       ...(body.ownerChatId !== undefined ? { ownerChatId: body.ownerChatId } : {}),
       ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
       createdAt: t,
@@ -310,14 +311,14 @@ export class MemoryJobsStore implements JobsStore {
 
   /** The jobs fired and the checks tried, for a test to read: this store runs neither. */
   readonly ran: string[] = [];
-  readonly tested: JobGate[] = [];
+  readonly tested: JobGateTestBody[] = [];
   async run(id: string): Promise<JobManualRun> {
     if (!this.jobs.has(id)) throw new JobNotFoundError(id);
     this.ran.push(id);
     return { status: 'sent', fireId: `f_${this.ran.length}` };
   }
-  async testGate(gate: JobGate): Promise<JobGateTestResult> {
-    this.tested.push(gate);
+  async testGate(asked: JobGateTestBody): Promise<JobGateTestResult> {
+    this.tested.push(asked);
     return { result: 'run', exitCode: 0, stdout: '' };
   }
 }

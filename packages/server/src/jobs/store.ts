@@ -268,9 +268,9 @@ export class JobStore implements JobsInterface {
   }
 
   /**
-   * A server from before `restricted` or a job's `disabledTools` does not load a record that says
-   * it, so it would not count it as a listener and could delete the address, secret and all, with
-   * another listener.
+   * A server from before `restricted`, or a job's `disabledTools` or `commandChatId`, does not load a
+   * record that says it, so it would not count it as a listener and could delete the address, secret
+   * and all, with another listener.
    */
   private keepForOlderServers(unread: boolean, addressId: string | undefined): void {
     if (unread && addressId !== undefined) this.addresses.keep(addressId);
@@ -278,7 +278,7 @@ export class JobStore implements JobsInterface {
 
   private writeAtomic(job: Job): void {
     this.keepForOlderServers(
-      job.restricted === true || job.disabledTools !== undefined,
+      (job.restricted ?? job.disabledTools ?? job.commandChatId) !== undefined,
       addressOf(job),
     );
     // Defense-in-depth: id is server-generated as `j_<ulid>` so this should
@@ -351,6 +351,7 @@ export class JobStore implements JobsInterface {
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.commandChatId !== undefined ? { commandChatId: body.commandChatId } : {}),
       ...(body.disabledTools?.length ? { disabledTools: body.disabledTools } : {}),
       // `null` means "use the default" same as omitted, since a brand-new
       // job has no stored override to clear either way (spec/08 § Autonomy
@@ -941,6 +942,7 @@ export class JobStore implements JobsInterface {
       // string-field semantics, no separate null-to-clear convention.
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.commandChatId !== undefined ? { commandChatId: body.commandChatId } : {}),
       ...(body.disabledTools?.length
         ? {
             disabledTools: [...new Set([...(existing.disabledTools ?? []), ...body.disabledTools])],

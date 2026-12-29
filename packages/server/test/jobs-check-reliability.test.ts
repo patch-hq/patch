@@ -314,7 +314,7 @@ describe('testing a check', () => {
     stdout = '',
     extra: { stderr?: string; error?: string } = {},
   ): Promise<JobGateTestResult> => {
-    const pending = d.testGate(gate);
+    const pending = d.testGate({ gate });
     const ask = rig.execs().at(-1);
     await rig.link.emit({
       type: 'job.exec_result',
@@ -361,7 +361,7 @@ describe('testing a check', () => {
   });
 
   it('a host that is offline is broken, and nothing is sent', async () => {
-    const r = await d.testGate({ ...gate, hostId: 'elsewhere' });
+    const r = await d.testGate({ gate: { ...gate, hostId: 'elsewhere' } });
     expect(r.result).toBe('broken');
     expect(r.reason).toContain('offline');
     expect(rig.execs()).toEqual([]);
@@ -369,12 +369,12 @@ describe('testing a check', () => {
 
   it('a request that cannot be sent is broken at once', async () => {
     rig.link.reachable = false;
-    expect((await d.testGate(gate)).result).toBe('broken');
+    expect((await d.testGate({ gate })).result).toBe('broken');
   });
 
   it('a host that never answers is broken when the time is up', async () => {
     const fast = rig.dispatcher({ ackTimeoutMs: 10 });
-    const pending = fast.testGate({ ...gate, timeoutMs: 1000 });
+    const pending = fast.testGate({ gate: { ...gate, timeoutMs: 1000 } });
     const r = await pending;
     expect(r).toMatchObject({ result: 'broken', exitCode: null });
     expect(r.reason).toContain('did not answer');

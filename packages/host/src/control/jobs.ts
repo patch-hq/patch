@@ -114,11 +114,17 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   };
 
   /**
-   * A chat's write carries what holds that chat: a restricted one marks the job so, and its
-   * switched-off tools are off in every chat the job starts. An edit that names no action may
-   * still change what such a chat is told, so it carries them too.
+   * A chat's write carries what holds that chat: its script or gate runs as that chat, whatever the
+   * body says; a restricted one marks the job so; and its switched-off tools are off in every chat
+   * the job starts. An edit that names no action may still change what such a chat is told, so it
+   * carries them too.
    */
-  const marked = <B extends Pick<JobPatchBody, 'action' | 'disabledTools' | 'restricted'>>(
+  const marked = <
+    B extends Pick<
+      JobPatchBody,
+      'action' | 'gate' | 'commandChatId' | 'disabledTools' | 'restricted'
+    >,
+  >(
     req: FastifyRequest,
     body: B,
   ): B => {
@@ -126,8 +132,10 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     if (caller.kind !== 'chat') return body;
     const starts = body.action === undefined || STARTS_A_CHAT.has(body.action.type);
     const off = starts ? daemon.chatState.require(caller.chatId).disabledTools : undefined;
+    const runs = body.action?.type === 'script' || body.gate;
     return {
       ...body,
+      commandChatId: runs ? caller.chatId : undefined,
       ...(restricted(req) ? { restricted: true as const } : {}),
       ...(off ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] } : {}),
     };
@@ -236,11 +244,14 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     jobGateTest,
     asks(({ body: asked, req }) => {
       const caller = callerOf(req);
+      const body = marked(req, asked);
       const held =
         caller.kind === 'host'
-          ? { body: asked, needs: [], pins: [] }
-          : heldJob(daemon, caller.chatId, asked, 'Try a check', true);
-      return write(held, { op: 'test-gate' }, ({ gate }) => deps.jobs.testGate(gate));
+          ? { body, needs: [], pins: [] }
+          : heldJob(daemon, caller.chatId, body, 'Try a check', true);
+      return write(held, { op: 'test-gate' }, ({ gate, commandChatId, restricted }) =>
+        deps.jobs.testGate({ gate, commandChatId, restricted }),
+      );
     }),
   );
   // patch_watch_webhook*: a job that belongs to the calling chat.

@@ -55,6 +55,7 @@ import { startHostHealth } from './hostHealth.js';
 import { createDaemon } from './daemonHost.js';
 import { bootClaude } from './bootClaude.js';
 import { createSessions } from './link/sessions.js';
+import { startAsNobody } from './launchEnv.js';
 import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
@@ -82,9 +83,7 @@ import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
-  // A host started from inside a chat must not pass that chat's identity to what it starts for others.
-  delete process.env['PATCH_CHAT_BEARER'];
-  delete process.env['PATCH_CHAT_ID'];
+  startAsNobody();
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
   await startRelayBridgeFromEnv(process.env);
@@ -389,6 +388,7 @@ async function startHost(
     lifecycle,
     folderRegistry: () => folderRegistry,
     send: port.send,
+    chatTokenFor: (chatId, restricted) => daemon.chatTokenFor(chatId, restricted),
   });
 
   const health = startHostHealth({

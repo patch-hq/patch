@@ -2,6 +2,7 @@ import { isAnthropicApiKey, type BedrockRegionPrefix } from '@patch/wire';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { asChat } from '../../launchEnv.js';
 import { MCP_CONNECT_WAIT_MS } from '../../mcpSupervisor.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
@@ -282,8 +283,7 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   if (opts.chatId !== undefined) env['PATCH_CHAT_ID'] = opts.chatId;
   // Claude Code starts its MCP servers with its own environment, which is how
   // the patch tools server gets the token.
-  delete env['PATCH_CHAT_BEARER'];
-  if (opts.chatToken !== undefined) env['PATCH_CHAT_BEARER'] = opts.chatToken;
+  Object.assign(env, asChat(opts.chatToken));
   // Turn off the SDK's own auto-backgrounding of a foreground Bash/MCP-tool
   // call that runs past its own idle threshold, as well as the explicit
   // `run_in_background` flag. This is the harness silently converting an

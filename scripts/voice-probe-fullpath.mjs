@@ -168,7 +168,7 @@ step(`mic fixture loaded — ${(mic.length / 16000).toFixed(1)}s of speech (${MI
 // ---- leg 1: mint via the real server route --------------------------------
 let credential;
 try {
-  credential = readFileSync(CRED_PATH, 'utf8').trim();
+  credential = readFileSync(CRED_PATH, 'utf8').trim().split('\n')[0];
 } catch {
   fail('credential', `no surface credential at ${CRED_PATH} — run \`patch auth login\` there`);
 }

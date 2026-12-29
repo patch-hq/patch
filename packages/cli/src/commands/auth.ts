@@ -127,9 +127,13 @@ export function registerAuthCommands(program: Command): void {
           );
         }
 
-        // 4. Persist, for the address this CLI is set up to call: `--server` is only the way
-        // to the same server from its own machine.
-        writeCredential(jwt, config.serverUrl);
+        // 4. Persist, for the address that issued it. Nothing here shows that another address is the same server.
+        writeCredential(jwt, serverUrl);
+        if (new URL(serverUrl).origin !== new URL(config.serverUrl).origin) {
+          process.stderr.write(
+            `[patch] this sign-in is for ${serverUrl} alone, and this CLI is set up for ${config.serverUrl}: run \`patch auth login\` to sign in there too, or set serverUrl to ${serverUrl}.\n`,
+          );
+        }
 
         const out = {
           ok: true,

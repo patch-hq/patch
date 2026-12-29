@@ -8,7 +8,7 @@
 import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
-import { ensureChatId, type JobGate, type JobGateTestResult } from '@patch/wire/jobs';
+import { ensureChatId, type JobGateTestBody, type JobGateTestResult } from '@patch/wire/jobs';
 import { isFinished } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
@@ -740,8 +740,8 @@ export class JobDispatcher {
    * Asks a check once for a person trying it, as a real fire would be asked. No run row, no action, and
    * no fire budget: nothing here is a fire.
    */
-  testGate(gate: JobGate): Promise<JobGateTestResult> {
-    return this.gate.test(gate, { payload: { firedAt: new Date(this.nowMs()).toISOString() } });
+  testGate(asked: JobGateTestBody): Promise<JobGateTestResult> {
+    return this.gate.test(asked, { payload: { firedAt: new Date(this.nowMs()).toISOString() } });
   }
 
   heldCount(jobId: string): number {

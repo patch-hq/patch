@@ -95,6 +95,51 @@ test('chats list (no --json): human output', async () => {
   );
 });
 
+test('a chat’s name reaches the terminal with its control characters marked, and as JSON escaped', async () => {
+  const name = 'a\u001b]52;c;cm0=\u0007\u009b2J';
+  await withSetup(
+    () => ({
+      status: 200,
+      body: { chats: [{ chatId: '01M3N32N9T7V75JCV7XHY9NRHM', status: 'active', name }] },
+    }),
+    async (env) => {
+      const shown = await runCli(['chats', 'list'], env);
+      assert.match(shown.stdout, /a‹U\+001B›\]52;c;cm0=‹U\+0007›‹U\+009B›2J/);
+      const json = await runCli(['chats', 'list', '--json'], env);
+      for (const { stdout } of [shown, json])
+        assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+      assert.equal(JSON.parse(json.stdout).chats[0].name, name);
+    },
+  );
+});
+
+test('what is not easily undone needs a yes, and with no terminal to ask on that is --yes', async () => {
+  const wrote: string[] = [];
+  await withSetup(
+    (req) => {
+      if (req.method !== 'GET') wrote.push(req.url);
+      return { status: 200, body: { hosts: [{ hostId: 'd1', hostName: 'mac', online: true }] } };
+    },
+    async (env) => {
+      const commands = [
+        ['hosts', 'remove', '--host', 'mac'],
+        ['surfaces', 'revoke', 's1'],
+        ['keys', 'revoke', 'groq'],
+        ['accounts', 'disconnect', 'claude-code', 'a1'],
+      ];
+      for (const command of commands) {
+        const refused = await runCli(command, env);
+        assert.equal(refused.code, 1, command.join(' '));
+        assert.match(refused.stderr, /--yes/);
+      }
+      assert.deepEqual(wrote, []);
+      for (const command of commands)
+        assert.equal((await runCli([...command, '--yes'], env)).code, 0, command.join(' '));
+      assert.equal(wrote.length, commands.length);
+    },
+  );
+});
+
 test('chats list: host id shown when the server returns one', async () => {
   await withSetup(
     () => ({

@@ -61,6 +61,7 @@ import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
 import { VoiceBridge } from './chat/voiceBridge.js';
 import { WatchScheduler } from './watch.js';
+import { asChat } from './launchEnv.js';
 import { StrayProcesses } from './strayProcesses.js';
 import { RunningWork } from './chat/running.js';
 import { agentDisabledToolIds } from '@patch/wire';
@@ -269,13 +270,10 @@ export class Daemon implements ChatContext {
       deliver: (chatId, message, restricted) => this.watches.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
-      chatEnv: (chatId, restricted) => {
-        const token = this.chatTokenFor(chatId, restricted);
-        return {
-          PATCH_CHAT_ID: chatId,
-          ...(token !== undefined ? { PATCH_CHAT_BEARER: token } : {}),
-        };
-      },
+      chatEnv: (chatId, restricted) => ({
+        PATCH_CHAT_ID: chatId,
+        ...asChat(this.chatTokenFor(chatId, restricted)),
+      }),
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
       confine: (chatId, command, cwd, restricted, approvedMode) =>

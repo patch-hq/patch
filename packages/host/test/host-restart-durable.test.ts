@@ -176,7 +176,13 @@ describe('a host restart keeps the other long-running work going', () => {
     const runDir = realpathSync(mkdtempSync(join('/tmp', 'prj-')));
     const results: Wire[] = [];
     const build = (): JobRuns =>
-      new JobRuns({ runDir, emit: (e) => void results.push(e), logger: silent, pollMs: 25 });
+      new JobRuns({
+        runDir,
+        emit: (e) => void results.push(e),
+        logger: silent,
+        chatTokenFor: () => undefined,
+        pollMs: 25,
+      });
     let jobs = build();
     jobs.start({
       type: 'job.exec_request',

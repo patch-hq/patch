@@ -31,7 +31,7 @@ import {
   models,
 } from '@patch/wire/control';
 import type { Transport } from '../transport/index.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, listAccountChats, run } from './_common.js';
 
 interface HostsOpts extends CommonOpts {
   host?: string;
@@ -312,13 +312,19 @@ export function registerHostsCommands(program: Command): void {
     .command('remove')
     .description('Revoke a host (requires --host)')
     .requiredOption('--host <h>', 'host name or hostId prefix — never defaulted')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (opts: HostsOpts) => {
+    .action(async (opts: HostsOpts & { yes?: boolean }) => {
       await run(opts, async () => {
         // `--host` is REQUIRED here: an irreversible revocation must never be
         // aimed at a host by default (spec/17 § Hosts and the CLI).
         const hostId = await resolveHost(opts);
         const t = getTransport({ ...opts, remote: true });
+        await confirmed(opts, async () => {
+          const { chats } = await listAccountChats(t);
+          const count = chats.filter((c) => c.hostId === hostId).length;
+          return `Remove ${opts.host} (${hostId}) from the account? Chats on it: ${count}.`;
+        });
         emitJson(await t.post<unknown>('/api/auth/revoke', { id: hostId, kind: 'host' }));
       });
     });

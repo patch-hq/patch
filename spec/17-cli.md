@@ -40,7 +40,7 @@ patch hosts update [--host H]             # apply an available host update
 patch hosts claude-settings [--host H]                    # that host's Claude Code settings.json text and memory entries
 patch hosts claude-settings set <file> [--host H]         # replace that host's settings.json from a file
 patch hosts memory remove <project> <file> [--host H]     # delete one Claude Code memory entry
-patch hosts remove --host H               # revoke a host (confirmed; names its chat count). The Manager's home is refused while another host remains: move the home first. Not available from a host (revocation is not relayable): it fails with a pointer to Settings → Hosts → Remove
+patch hosts remove --host H [--yes]       # revoke a host (confirmed; names its chat count). The Manager's home is refused while another host remains: move the home first. Not available from a host (revocation is not relayable): it fails with a pointer to Settings → Hosts → Remove
 
 patch settings                            # every shared setting, and each host's applied version (01-server.md § Settings)
 patch settings set <key> <value>          # change a shared setting (all but Sensitive actions, 10-auth.md § Callers), e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
@@ -56,7 +56,7 @@ patch accounts add-bedrock --host H --profile P --region R --cap USD --label L [
 patch accounts set <backend> <accountId> [--auto on|off] [--label L] [--cap USD] [--region R] [--prefix X]   # --auto on any account; cap, region and prefix on a Bedrock one
 patch accounts sign-in <backend>                   # sign in through the server: prints the address and code to open on any device (10-auth.md § Signing in)
 patch accounts connect <backend> <accountId> [--token T]   # read from stdin when not given
-patch accounts disconnect <backend> <accountId>        # confirmed; takes it out of every host's sequence
+patch accounts disconnect <backend> <accountId> [--yes]   # confirmed; takes it out of every host's sequence
 patch accounts order <backend> <accountId>...
 patch accounts strategy <backend> <strategy>          # priority, round-robin, soonest-reset or least-used
 patch accounts acp                                     # ACP agents' accounts: agent, label, last four, state
@@ -65,8 +65,8 @@ patch accounts acp order <agent> <accountId>...       # one agent's accounts, fi
 patch accounts acp strategy <strategy>                # how a turn picks among each agent's accounts
 patch accounts acp remove <agent> <accountId>
 patch keys                                # provider keys: source and last four
-patch keys set <keyId> <value>
-patch keys revoke <keyId>                 # confirmed
+patch keys set <keyId> [value]            # read from stdin when not given
+patch keys revoke <keyId> [--yes]         # confirmed
 
 patch chats list                          # list active chats
 patch chats get <id>                      # show one chat (state, last activity)
@@ -120,7 +120,7 @@ patch threads send-finished               # deliver now: nothing waiting / alrea
 
 patch surfaces list                       # connected devices/sessions, with build (OTA/JS) and, if Settings allows, app (installed native version)
 patch surfaces ping <id>                  # heartbeat probe
-patch surfaces revoke <id>                # revoke a linked surface (confirmed)
+patch surfaces revoke <id> [--yes]        # revoke a linked surface (confirmed)
 patch notify speak-test <text> (--surface <id> | --kind desktop|mobile) [--chat <id>]   # speak one alert aloud on exactly that surface, as Auto-notify would (09-notifications.md § Reaching the user)
 
 patch auth bootstrap                      # make the account and get this CLI's credential; run on the server's machine with PATCH_LOCAL_SECRET="$(patch-server local-secret)"
@@ -207,12 +207,22 @@ run inside a chat names that chat; one run in a terminal needs none. The
 socket's `/chats/unreadable` lists only the chats this host could not load,
 for `patch doctor`.
 
+A command marked confirmed asks on the terminal first. With no terminal to ask on it changes nothing
+and exits non-zero, unless `--yes` was given.
+
+A key, token or secret is left out of the command to be typed or piped in, since other users of the
+computer can read a command and the shell keeps it. One given in the command still works, with a warning.
+
+What is printed for a person, and everything the terminal app shows, has its hidden and control
+characters marked (`‹U+001B›`): names, messages and tool output may be an agent's, and a terminal
+would obey them.
+
 `--host` accepts a host name or a `hostId` prefix. An ambiguous or unknown
 value is an error listing the candidates.
 
 ## Auth
 
-Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat, and a command that needs a person waits for the answer on its card. A chat's command never uses the sign-in kept on the computer either: `patch logs --server` with the host's own server goes through the host, another server is refused, and the terminal app, which needs a sign-in of its own, does not connect. A command that finds a chat's process started it but has no such token refuses to run, whatever keys are kept beside it. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
+Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat, and a command that needs a person waits for the answer on its card. A chat's command never uses the sign-in kept on the computer either: `patch logs --server` with the host's own server goes through the host, another server is refused, and the terminal app, which needs a sign-in of its own, does not connect. A command that finds a chat's process started it but has no such token, or that was given an empty one (`02-host.md` § Control IPC), refuses to run, whatever keys are kept beside it. One in a job's script or gate calls as whoever wrote it (`08-triggers-and-jobs.md` § Whose command it is). The `0600` socket carries the same-user boundary; the key is defence in depth over it.
 
 What each may do is `10-auth.md` § Callers:
 
@@ -222,7 +232,7 @@ What each may do is `10-auth.md` § Callers:
 
 `patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it takes every device and computer off the account and changes the account's keys, then pairs one app. It needs the machine's administrator, so it may ask for a password (`10-auth.md` § Local credentials).
 
-The credential is kept with the address of the server that issued it (`credential.server`), and goes to no other: a command aimed elsewhere, by `--server`, `PATCH_SERVER_URL` or the config, is refused until `patch auth login` there. One kept without that address, from an older CLI or because the record is gone, goes to the configured server and no other. Signing in over plain `http://` to another machine prints a warning.
+The credential file holds the address of the server that issued it beside the token, and the token goes to no other: a command aimed elsewhere, by `--server`, `PATCH_SERVER_URL` or the config, is refused until `patch auth login` there. No other file is asked whose it is, so changing the config cannot send it anywhere. One from an older CLI, which kept the address in a file of its own or not at all, belongs to that address or else to the configured server, and is written the new way when it is first used. `patch auth bootstrap --server` signs in to the address it was given, and says so when the CLI is set up for another. A redirect is an error, never followed: a request carries what is for that server alone. Signing in over plain `http://` to another machine prints a warning.
 
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
 

@@ -544,6 +544,23 @@ A fire's turn is a `user` turn — the job dispatched it on the user's behalf, n
 
 Suppression follows the chat, not the turn: a turn the user types into a suppressed job's chat is silent too, because the flag names this job's chats as not worth a doorbell rather than this fire. Only the doorbell is silenced — a `patch_notify` from inside the run still reaches the user, which is how a job that mostly has nothing to say still reports the fire that does.
 
+### Whose command it is
+
+A `script` action's command and a gate's command run on a host with nobody watching, and may call the
+`patch` command line. It calls as whoever wrote the command:
+
+- A person wrote it, in an app or in a terminal: it calls as the host, as that person would.
+- A chat wrote it: it calls as that chat, and a call a person must allow waits on that chat's card. The job
+  records the last chat to write its script or gate (`commandChatId`), set by that chat's host whatever the
+  request says, and nothing clears it, a person's later edit included. Each run is sent with that chat
+  (`runAs` on `job.exec_request`, `03-wire-protocol.md`), and the host gives the command that chat's token, the
+  restricted one for a job marked `restricted`. Once the chat is archived, gone or on another host there is no
+  token to give: the command still runs, and `patch` inside it is refused.
+
+Trying a gate follows the same rule: a chat's try runs as that chat. A job saved before this was recorded
+names no chat, so its command calls as the host until a chat next writes it. A host too old to read `runAs`
+is not sent the command: the run fails and says to update it.
+
 ### The command gets the trigger event
 
 A `script` action's command and a gate's command both get the event that fired them,

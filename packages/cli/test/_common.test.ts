@@ -2,12 +2,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
 import { Readable } from 'node:stream';
 
 import { buildPath } from '@patch/wire/control';
 import { errorMessage, listAccountChats, parseLimit, secretFrom } from '../src/commands/_common.js';
 import { needsPerson } from '@patch/wire';
-import { RestError } from '../src/transport/rest.js';
+import { RestClient, RestError } from '../src/transport/rest.js';
 import { UdsError } from '../src/transport/uds.js';
 
 // Single shared --limit contract across every command that accepts --limit
@@ -104,5 +105,34 @@ test('a secret left out of the arguments is read from stdin, and none there is a
   } finally {
     Object.defineProperty(process, 'stdin', stdin);
   }
-  assert.equal(await secretFrom('flag', 'token'), 'flag');
+  const write = process.stderr.write;
+  let warned = '';
+  process.stderr.write = ((s: string) => ((warned += s), true)) as typeof process.stderr.write;
+  try {
+    assert.equal(await secretFrom('flag', 'token'), 'flag');
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.match(warned, /can be read by other users/);
+});
+
+test('a redirect is an error, so the local-admin secret never follows one', async () => {
+  const reached: string[] = [];
+  const servers = [307, 200].map((status) =>
+    createServer((req, res) => {
+      reached.push(`${status} ${String(req.headers['x-patch-local-admin'])}`);
+      res.writeHead(status, status === 307 ? { location: urlOf(servers[1]!) } : {}).end('{}');
+    }),
+  );
+  const urlOf = (s: Server): string =>
+    `http://127.0.0.1:${(s.address() as { port: number }).port}/taken`;
+  await Promise.all(servers.map((s) => new Promise<void>((r) => s.listen(0, '127.0.0.1', r))));
+  try {
+    const serverUrl = new URL(urlOf(servers[0]!)).origin;
+    const rest = new RestClient({ serverUrl, bearer: null, localSecret: 'sealed' });
+    await assert.rejects(rest.post('/api/auth/account', {}), { status: 307 });
+    assert.deepEqual(reached, ['307 sealed']);
+  } finally {
+    for (const s of servers) s.close();
+  }
 });

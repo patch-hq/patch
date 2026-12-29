@@ -27,9 +27,12 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * request; `sensitiveActions` replaces `agentsControlChats`, which is still sent, true only under Always allow) (27); a host asks for a list of the whole
  * account and can be answered with a card (`mayAsk`, 28); a message answers a decision card (`chat.input.answers`, 29); a host says what a file an agent names
  * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 30); an app
- * proves its device key as it connects (`auth.challenge`, 31). A peer below the minimum is told to update and dropped.
+ * proves its device key as it connects (`auth.challenge`, 31); a host runs a job's command as the chat that wrote it
+ * (`runAs` on `job.exec_request`, 32). A peer below the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 31;
+export const WIRE_PROTOCOL_VERSION = 32;
+/** The host protocol that reads `runAs` on `job.exec_request`. An older host would run a chat's command as a person's. */
+export const COMMAND_CHAT_PROTOCOL = 32;
 /** The surface protocol that answers `auth.challenge`. An older app would drop it, so it is sent none. */
 export const DEVICE_PROOF_PROTOCOL = 31;
 /** The host protocol that settles a card from a `chat.input` that answers it. An older host would send the words as a plain message and leave the card open. */

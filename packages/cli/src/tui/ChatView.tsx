@@ -2,7 +2,7 @@
 // Per spec/13-design-terminal.md — same shape as Claude Code, plus the
 // patch status strip.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { ASK_USER_QUESTION, markHidden, parseAskUserQuestion, type WireEvent } from '@patch/wire';
 import type { ConnectionState, PatchWsClient } from '../transport/ws.js';
@@ -78,32 +78,39 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
   const asked = pending[0];
   const ctrlCAtRef = useRef<number>(0);
 
+  /** The words may be an agent's or a tool's, so what a terminal would obey is marked. */
+  const add = useCallback(
+    (line: DisplayLine): void =>
+      setLines((ls) => [...ls, { ...line, text: markHidden(line.text) }]),
+    [],
+  );
+
   useEffect(() => {
     const offState = props.ws.onState(setState);
     const offMsg = props.ws.on('chat.message', (e) => {
       if (e.chatId !== props.chatId) return;
-      setLines((ls) => [...ls, { key: `m-${e.seq}`, text: `${e.role}: ${e.content}` }]);
+      add({ key: `m-${e.seq}`, text: `${e.role}: ${e.content}` });
     });
     const offTool = props.ws.on('chat.tool_call', (e) => {
       if (e.chatId !== props.chatId) return;
       // Native-Claude-Code shape: `[Read src/layout.ts]`.
       const summary = summariseToolArgs(e.args);
       const text = summary.length > 0 ? `[${e.tool}  ${summary}]` : `[${e.tool}]`;
-      setLines((ls) => [...ls, { key: `t-${e.seq}`, text, dim: true }]);
+      add({ key: `t-${e.seq}`, text, dim: true });
     });
     const offToolResult = props.ws.on('chat.tool_result', (e) => {
       if (e.chatId !== props.chatId) return;
       const summary = summariseResult(e.result);
       const prefix = e.isError ? `[${e.tool} ✗]` : `[${e.tool} ✓]`;
       const text = summary.length > 0 ? `${prefix} ${summary}` : prefix;
-      setLines((ls) => [...ls, { key: `tr-${e.seq}`, text, dim: true }]);
+      add({ key: `tr-${e.seq}`, text, dim: true });
     });
     const offPerm = props.ws.on('chat.permission_request', (e) => {
       if (e.chatId !== props.chatId) return;
       const { requestId, request } = e;
       const elsewhere = answeredElsewhere(request);
       if (elsewhere !== null) {
-        setLines((ls) => [...ls, { key: `p-${e.seq}`, text: markHidden(elsewhere) }]);
+        add({ key: `p-${e.seq}`, text: elsewhere });
         return;
       }
       setPending((ps) => [...ps.filter((p) => p.requestId !== requestId), { requestId, request }]);
@@ -132,7 +139,7 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
       offFg();
       offBg();
     };
-  }, [props.ws, props.chatId]);
+  }, [props.ws, props.chatId, add]);
 
   function answer({ requestId, request }: PendingPermission, approve: boolean): void {
     try {
@@ -147,8 +154,8 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
       return;
     }
     setHint('');
-    const outcome = `${approve ? '✔ approved' : '✘ denied'}: ${markHidden(request.tool)}`;
-    setLines((ls) => [...ls, { key: `pr-${requestId}`, text: outcome, dim: true }]);
+    const outcome = `${approve ? '✔ approved' : '✘ denied'}: ${request.tool}`;
+    add({ key: `pr-${requestId}`, text: outcome, dim: true });
     setPending((ps) => ps.filter((p) => p.requestId !== requestId));
   }
 
@@ -165,7 +172,7 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
     try {
       props.ws.sendInput(props.chatId, input);
     } catch {
-      setLines((ls) => [...ls, { key: `e-${Date.now()}`, text: '(send failed)', dim: true }]);
+      add({ key: `e-${Date.now()}`, text: '(send failed)', dim: true });
     }
     pushHistory(input);
     setInput('');
