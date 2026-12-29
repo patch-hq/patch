@@ -15,6 +15,9 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { padWriteUrl } from './helpers/pad-write-url.js';
 import { actAsPadSurface } from './helpers/pad-surface.js';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare const window: any;
+
 const DESIGN = '<!doctype html><html><body><h1 id="t">Credit</h1></body></html>';
 
 describe('the message bar of a pad', () => {
@@ -98,18 +101,16 @@ describe('the message bar of a pad', () => {
     const page = await (await browser.newContext(size)).newPage();
     if (surface) await actAsPadSurface(page, bearer);
     await page.addInitScript(() => {
-      const w = window as unknown as { asked: string[] };
-      w.asked = [];
-      window.addEventListener('message', (e) => {
-        if (e.data?.type === 'pad:dictate') w.asked.push(e.data.action);
+      window.asked = [];
+      window.addEventListener('message', (e: any) => {
+        if (e.data?.type === 'pad:dictate') window.asked.push(e.data.action);
       });
     });
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('body').waitFor({ state: 'attached' });
     return page;
   };
-  const asked = (page: Page) =>
-    page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+  const asked = (page: Page) => page.evaluate(() => window.asked);
   const say = (page: Page, m: object) =>
     page.evaluate((d) => window.postMessage({ type: 'pad:dictation', ...d }, '*'), m);
   const delivered = (): string[] =>
