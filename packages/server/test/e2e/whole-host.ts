@@ -116,7 +116,7 @@ export async function startWhole(opts: WholeOptions = {}) {
       main({
         onReady,
         readShellPath: async () => '/usr/bin:/bin',
-        installClaudeCode: async () => ({ ok: false, exitCode: 1, output: 'not in a test' }),
+        installClaudeCode: async () => ({ ok: false, output: 'not in a test' }),
         voiceCatalogFetch: async () => new Response('no network in tests', { status: 503 }),
         logStream: { write: () => undefined },
       }).catch(reject);

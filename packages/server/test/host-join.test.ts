@@ -3,16 +3,35 @@
 // server with a public address and for one reachable only through a relay, and
 // the installer's reports come back to the surface that showed it.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type * as Auth from '@patch/auth';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { parsePairingUri } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import {
+  INSTALL_SCRIPT,
+  publishHostBuild,
+  releaseSigner,
+  type ReleaseSigner,
+} from './helpers/signed-release.js';
 import type { RelayService } from '../src/relay-service.js';
+
+// A server trusts one signer, the project. Here that is the one this test signs with.
+const trusted = vi.hoisted(() => ({ publicKey: '' }));
+vi.mock('@patch/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof Auth>();
+  return {
+    ...actual,
+    verifyRelease: (manifest: Uint8Array, signature: string) =>
+      actual.verifyRelease(manifest, signature, trusted.publicKey),
+  };
+});
 
 const relay = {
   info: () => ({ url: 'wss://relay.example', channel: 'chan', serverKey: 'server-key' }),
@@ -21,6 +40,14 @@ const relay = {
 describe('Add a computer or server', () => {
   let dir: string;
   let downloads: string;
+  let signerDir: string;
+  let signer: ReleaseSigner;
+  beforeAll(() => {
+    signerDir = mkdtempSync(join(tmpdir(), 'patch-join-signer-'));
+    signer = releaseSigner(signerDir);
+    trusted.publicKey = signer.publicKey;
+  });
+  afterAll(() => rmSync(signerDir, { recursive: true, force: true }));
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-join-'));
     downloads = mkdtempSync(join(tmpdir(), 'patch-join-downloads-'));
@@ -33,13 +60,27 @@ describe('Add a computer or server', () => {
     delete process.env['PATCH_DOWNLOADS_DIR'];
   });
 
-  const publish = (version = '1.2.3', tag = `dev-${version}`) => {
-    writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version, artifacts: [] }));
-    // What the release mirror records about the release it served these files from.
-    writeFileSync(
-      join(downloads, 'release-mirror.json'),
-      JSON.stringify({ tag, version, mirroredAt: '2026-12-01T00:00:00Z' }),
-    );
+  const publish = (version?: string, stable?: 'stable') =>
+    publishHostBuild(downloads, signer, version, stable);
+
+  /** The address and the code in a relay-only command. */
+  const partsOf = (command: string) => {
+    const m = /^PATCH_JOIN_CODE='([^']+)' sh -c '[^']*curl -fsSL (\S+) [^']*'$/.exec(command);
+    if (!m) throw new Error(`not a relay-only command: ${command}`);
+    return { code: m[1]!, url: m[2]! };
+  };
+
+  /** Runs `command` as the new machine would, with `served` as GitHub's answer. */
+  const runWith = (command: string, served: string) => {
+    writeFileSync(join(dir, 'served'), served);
+    // `curl -fsSL <url> -o <file>`
+    writeFileSync(join(dir, 'curl'), `#!/bin/sh\nexec cp "${join(dir, 'served')}" "$4"\n`, {
+      mode: 0o755,
+    });
+    return spawnSync('sh', ['-c', command], {
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env['PATH']}` },
+    });
   };
 
   async function boot(withRelay: boolean) {
@@ -84,7 +125,7 @@ describe('Add a computer or server', () => {
 
   it('gives a public-address server a command that names the code and nothing else', async () => {
     process.env['PATCH_PUBLIC_URL'] = 'https://patch.example/';
-    publish();
+    await publish();
     const t = await boot(false);
     try {
       const res = await t.start();
@@ -102,17 +143,16 @@ describe('Add a computer or server', () => {
   });
 
   it('gives a relay-only server a command whose code carries the relay and the release', async () => {
-    publish('1.2.3');
+    await publish('1.2.3');
     const t = await boot(true);
     try {
       const body = (await t.start()).json();
       expect(body.via).toBe('relay');
-      const m = /^curl -fsSL (\S+) \| PATCH_JOIN_CODE='([^']+)' sh$/.exec(body.command);
-      expect(m).not.toBeNull();
-      expect(m![1]).toBe(
+      const { code, url } = partsOf(body.command);
+      expect(url).toBe(
         'https://github.com/patch-hq/patch/releases/download/dev-1.2.3/install-host.sh',
       );
-      const parsed = parsePairingUri(m![2]!);
+      const parsed = parsePairingUri(code);
       expect(parsed.nonce).toBe(body.code);
       expect(parsed.relay).toEqual(relay.info());
       expect(parsed.release).toBe('dev-1.2.3');
@@ -122,22 +162,40 @@ describe('Add a computer or server', () => {
   });
 
   it('names the release the server itself serves from, on the stable channel too', async () => {
-    publish('2.0.1', 'v2.0.1');
+    await publish('2.0.1', 'stable');
     const t = await boot(true);
     try {
       const body = (await t.start()).json();
-      const m = /^curl -fsSL (\S+) \| PATCH_JOIN_CODE='([^']+)' sh$/.exec(body.command);
-      expect(m![1]).toBe(
+      const { code, url } = partsOf(body.command);
+      expect(url).toBe(
         'https://github.com/patch-hq/patch/releases/download/v2.0.1/install-host.sh',
       );
-      expect(parsePairingUri(m![2]!).release).toBe('v2.0.1');
+      expect(parsePairingUri(code).release).toBe('v2.0.1');
       expect(body.command).not.toMatch(/dev-/);
     } finally {
       await t.app.close();
     }
   });
 
-  it('refuses a relay-only command when the release it came from is not recorded', async () => {
+  it('gives a relay-only command that runs the script only as the release signed it', async () => {
+    await publish();
+    const t = await boot(true);
+    try {
+      const { command } = (await t.start()).json();
+      const swapped = runWith(command, INSTALL_SCRIPT.replace('signed', 'swapped'));
+      expect(swapped.stdout).toBe('');
+      expect(swapped.stderr).toMatch(/not the one your server names; nothing was run/);
+      expect(swapped.status).toBe(65);
+
+      const genuine = runWith(command, INSTALL_SCRIPT);
+      expect(genuine.stdout).toBe(`the signed script ran with ${partsOf(command).code}\n`);
+      expect(genuine.status).toBe(0);
+    } finally {
+      await t.app.close();
+    }
+  });
+
+  it('refuses a relay-only command when no signed release names its install script', async () => {
     writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version: '1.2.3' }));
     const t = await boot(true);
     try {
@@ -176,7 +234,7 @@ describe('Add a computer or server', () => {
   });
 
   it('refuses a server nobody else can reach, saying why', async () => {
-    publish();
+    await publish();
     const t = await boot(false);
     try {
       const res = await t.start();
@@ -199,7 +257,7 @@ describe('Add a computer or server', () => {
   });
 
   it('needs a credential to mint or read, but not to report', async () => {
-    publish();
+    await publish();
     const t = await boot(true);
     try {
       expect(
@@ -224,7 +282,7 @@ describe('Add a computer or server', () => {
   });
 
   it('takes the code in a body, and tells a surface that puts it in the URL to update', async () => {
-    publish();
+    await publish();
     const t = await boot(true);
     try {
       const { code } = (await t.start()).json();
@@ -247,7 +305,7 @@ describe('Add a computer or server', () => {
   });
 
   it('reports the installer’s stages in order and never walks back', async () => {
-    publish();
+    await publish();
     const t = await boot(true);
     try {
       const { code } = (await t.start()).json();
@@ -273,7 +331,7 @@ describe('Add a computer or server', () => {
   });
 
   it('says a failure in the installer’s own words', async () => {
-    publish();
+    await publish();
     const t = await boot(true);
     try {
       const { code } = (await t.start()).json();
@@ -288,7 +346,7 @@ describe('Add a computer or server', () => {
   });
 
   it('knows nothing of a code it never issued', async () => {
-    publish();
+    await publish();
     const t = await boot(true);
     try {
       expect((await t.status('unissued')).statusCode).toBe(404);

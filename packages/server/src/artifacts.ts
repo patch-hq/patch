@@ -46,8 +46,7 @@ import type { HostLink } from './host-link.js';
 import type { Roster } from './roster.js';
 import {
   PageAction,
-  PageRequest,
-  MAX_REQUEST_BYTES,
+  MAX_ACTION_BYTES,
   type ArtifactLive,
   type LiveEvent,
 } from './artifact-live.js';
@@ -433,45 +432,11 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       .send(stream);
   });
 
-  const uiPath = '/api/chats/:chatId/artifact/:artifactId/ui';
-  app.options(uiPath, { logLevel: 'warn' }, async (_req, reply) => {
-    storageCors(reply);
-    return reply.code(204).send();
-  });
-  app.post(
-    uiPath,
-    { logLevel: 'warn', bodyLimit: MAX_REQUEST_BYTES },
-    async (req: StorageReq, reply) => {
-      storageCors(reply);
-      const { chatId, artifactId } = req.params;
-      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
-        return reply.code(404).send({ error: 'artifact not found' });
-      }
-      const access = links.access(req, chatId, artifactId);
-      if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
-      if (access.scope === 'read') return reply.code(403).send({ error: 'link_read_only' });
-      let body: unknown = req.body;
-      if (typeof body === 'string') {
-        try {
-          body = JSON.parse(body);
-        } catch {
-          return reply.code(400).send({ error: 'body must be JSON' });
-        }
-      }
-      const parsed = PageRequest.safeParse(body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
-      }
-      deps.live.keepContext(chatId, artifactId, parsed.data.params.structuredContent);
-      return reply.code(204).send();
-    },
-  );
-
   // An action wakes the agent, so it takes the surface's credential: the surface has shown the
   // user the text and they have pressed Send, on a control the page cannot reach.
   app.post<{ Params: { chatId: string; artifactId: string } }>(
     '/api/chats/:chatId/artifact/:artifactId/action',
-    { bodyLimit: MAX_REQUEST_BYTES },
+    { bodyLimit: MAX_ACTION_BYTES },
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
       if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {

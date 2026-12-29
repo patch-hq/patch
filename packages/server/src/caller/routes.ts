@@ -267,6 +267,7 @@ export const ROUTES = {
   'GET /api/padx/:id/:link/pad-view.js': 'public',
   'GET /api/padx/:id/:link/marks.css': 'public',
   'GET /api/padx/:id/:link/frame-link.js': 'public',
+  'GET /api/padx/:id/:link/shared.js': 'public',
   'GET /api/padx/:id/:link/icon.svg': 'public',
   'GET /api/padx/:id/:link/f/*': 'public',
   'GET /api/padx/:id/:link/pictures/:name': 'public',
@@ -306,8 +307,6 @@ export const ROUTES = {
   ),
   'OPTIONS /api/chats/:chatId/artifact/:artifactId/storage': 'public',
   'GET /api/chats/:chatId/artifact/:artifactId/live': 'public',
-  'POST /api/chats/:chatId/artifact/:artifactId/ui': 'public',
-  'OPTIONS /api/chats/:chatId/artifact/:artifactId/ui': 'public',
   'PUT /api/chats/:id/artifacts/:artifactId/data': agent(
     ['account', 'host'],
     tells(changeChat("Change an artifact's data")),

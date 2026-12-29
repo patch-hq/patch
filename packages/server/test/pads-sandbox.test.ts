@@ -164,7 +164,9 @@ describe('a pad design is sandboxed', () => {
     expect(data.headers.get('content-security-policy')).toBe(CONTENT_CSP);
     // Patch's own editor runs in the app's origin, and may frame nothing but this server.
     const editor = await fetch(frameUrl);
-    expect(editor.headers.get('content-security-policy')).toBe("frame-src 'self'");
+    expect(editor.headers.get('content-security-policy')).toBe(
+      "default-src 'self';style-src 'self' 'unsafe-inline';object-src 'none';base-uri 'none';form-action 'none';frame-ancestors 'self' patch:",
+    );
     // The design it frames is not told the editor's address.
     expect(editor.headers.get('referrer-policy')).toBe('no-referrer');
     // Nothing of the editor's is reachable through a Pad's files, and no other file by its name.
@@ -336,6 +338,11 @@ describe('a pad design is sandboxed', () => {
       link.sent.filter((x) => x.event.type === 'chat.input' && x.event.message.includes(name))
         .length;
     expect(delivered()).toBe(0);
+    // ⌘Enter with the list closed shows the list, which is not a Send.
+    await page.locator('#panelClose').click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(() => page.locator('#panel').isVisible()).toBe(true);
+    expect((await state(frameUrl)).batches).toEqual([]);
     // The person's own press does.
     await page.locator('#send').click();
     await expect

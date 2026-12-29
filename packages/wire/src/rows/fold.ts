@@ -315,7 +315,10 @@ function onError(w: Work, e: Of<'chat.error'>): void {
   // A try-later code is the link's state, which the status line says; old logs hold some, and they draw nothing.
   if (isTransientChatError(e.error.code)) return;
   if (e.rejectedLocalId !== undefined && refuse(w, e.rejectedLocalId, e.error)) return;
+  // A message the chat did not take never became a turn: with it held nowhere, no other turn is the one that failed.
+  const neverRan = e.rejectedLocalId !== undefined && !w.held.byKey.has(e.rejectedLocalId);
   if (
+    !neverRan &&
     e.seq !== undefined &&
     isTurnFailureCode(e.error.code) &&
     markFailedTurn(w, { ...e, seq: e.seq })

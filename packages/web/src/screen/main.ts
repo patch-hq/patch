@@ -75,6 +75,7 @@ import { getActiveWs } from '../api/ws.js';
 import {
   formatDuration,
   listedRows,
+  asksForLink,
   pageLink,
   MAX_PAGE_ASKS,
   PageAskGate,
@@ -558,6 +559,7 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   if (artifact && page && e.source === page) {
     const asked = pageAskIn(e.data, (answer) => page.postMessage(answer, '*'));
     if (asked) artifact.gate.ask(asked);
+    if (asksForLink(e.data)) loadArtifact(artifact);
     const color = footColor(e.data);
     if (color !== null) {
       artifact.foot = color;
