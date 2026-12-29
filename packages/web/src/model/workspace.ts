@@ -1,20 +1,12 @@
 // Workspaces: the tabs a group is a window onto, and every operation that changes one.
 // A subject (any ref) has at most one workspace, shown by at most one group.
-import { newDraftId, newTab, newWorkspace, withTab, withoutTab } from '@patch/client';
+import { newDraftId, newTab } from '@patch/client';
 import { withHistory } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
-import { findGroup, newGroup, updateGroup } from './tree.js';
+import { newWorkspace, shownTabs, withTab, withoutTab } from './splits.js';
+import { findGroup, groupsOf, newGroup, updateGroup } from './tree.js';
 import { refKey, sameRef } from './tab.js';
-import {
-  KINDS,
-  type Group,
-  type Layout,
-  type Node,
-  type Ref,
-  type RefOf,
-  type Tab,
-  type Workspace,
-} from './types.js';
+import type { Group, Layout, Node, Ref, RefOf, Tab, Workspace } from './types.js';
 
 export const newDraft = (): RefOf<'newChat'> => ({ kind: 'newChat', draft: newDraftId() });
 
@@ -26,14 +18,6 @@ export function emptyLayout(): Layout {
     focusedGroupId: group.id,
     workspaces: { [workspace.id]: workspace },
   });
-}
-
-/** The subject a ref belongs to: what the sidebar lights and where an Open of it lands. */
-export function homeOf(ref: Ref): Ref {
-  const home = KINDS[ref.kind].home;
-  if (home === 'self') return ref;
-  if (home === 'chat') return { kind: 'chat', chatId: (ref as { chatId: string }).chatId };
-  return { kind: home };
 }
 
 export const topRightGroup = (node: Node): Group =>
@@ -90,13 +74,21 @@ export function show(layout: Layout, groupId: string, workspace: Workspace): Lay
   };
 }
 
-/** Focus the group showing `subject`, else swap the focused group to its workspace. */
-export function reveal(layout: Layout, subject: Ref): Layout {
+/** Focus `subject` where it is on screen: its side of a split, else the group showing its workspace. */
+export function focusShown(layout: Layout, subject: Ref): Layout | undefined {
+  for (const group of groupsOf(layout.root)) {
+    const workspace = workspaceOf(layout, group);
+    const panes = shownTabs(workspace);
+    const side = panes.length > 1 && panes.find((t) => refKey(t.ref) === refKey(subject));
+    if (side) return { ...activate(layout, workspace.id, side.id), focusedGroupId: group.id };
+  }
   const shown = showing(layout, subject);
-  return shown
-    ? { ...layout, focusedGroupId: shown.id }
-    : show(layout, layout.focusedGroupId, workspaceFor(layout, subject));
+  return shown && { ...layout, focusedGroupId: shown.id };
 }
+
+/** Focus `subject` where it is on screen, else swap the focused group to its workspace. */
+export const reveal = (layout: Layout, subject: Ref): Layout =>
+  focusShown(layout, subject) ?? show(layout, layout.focusedGroupId, workspaceFor(layout, subject));
 
 /** `tab` showing `ref`; a new target replaces the jump, the same page keeps it. */
 export function aim(tab: Tab, ref: Ref, seq?: number): Tab {

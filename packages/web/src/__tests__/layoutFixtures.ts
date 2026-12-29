@@ -20,7 +20,7 @@ export const group = (id: string, workspaceId: string = id): Group => ({
 /** A workspace of `refs`, the first its subject; tab ids are `<id>-t<i>`. */
 export function ws(id: string, refs: Ref[], active = 0): Workspace {
   const tabs = refs.map((r, i) => newTab(r, `${id}-t${i}`));
-  return { id, subject: refs[0]!, tabs, activeId: tabs[active]!.id };
+  return { id, subject: refs[0]!, tabs, activeId: tabs[active]!.id, splits: [] };
 }
 
 export const split = (id: string, dir: Split['dir'], ...nodes: Node[]): Split => ({

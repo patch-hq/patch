@@ -57,7 +57,8 @@ describe('pages', () => {
 
   it('lists the rows an app shows, dropping empty sections', () => {
     expect(idsOf('server', 'web')).toContain('server-move');
-    expect(idsOf('server', 'phone')).not.toContain('server-move');
+    expect(idsOf('server', 'phone')).toContain('server-move');
+    expect(idsOf('server', 'phone')).not.toContain('server-connection');
     expect(entriesOf('devices', 'phone', base).every((s) => s.entries.length > 0)).toBe(true);
     expect(() => entriesOf('nope', 'web', base)).toThrow('no page called nope');
   });

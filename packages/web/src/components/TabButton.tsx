@@ -17,7 +17,10 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useActionGlyphs, shortcutTitle } from '../lib/shortcuts.js';
 import { isSpecialThread } from './chatActions.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
+import { Mic } from 'lucide-react';
 import { CloseIcon } from './icons.js';
+import { toggleChatDictation } from '../lib/composerMic.js';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { dragSource } from './useTabDrag.js';
 
 const behaviour = (ref: Ref): KindBehaviour<Ref> => TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
@@ -136,17 +139,47 @@ function ChatBadge({ chatId }: { chatId: string }): JSX.Element | null {
   return row ? <ChatStatusBadge row={row} /> : null;
 }
 
+/** Dictate into this chat's composer; stays on the tab while it is listening. */
+function TabMic({ chatId, onActivate }: { chatId: string; onActivate(): void }): JSX.Element {
+  const dictating = useDictationSessionStore(
+    (s) => s.session?.target.kind === 'composer' && s.session.target.id === chatId,
+  );
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={`icon-btn pane-tab-mic${dictating ? ' active' : ''}`}
+      data-testid={`tab-mic-${chatId}`}
+      aria-label={dictating ? 'Stop dictating' : 'Dictate into this chat'}
+      aria-pressed={dictating}
+      title={dictating ? 'Stop dictating' : 'Dictate'}
+      onClick={(e) => {
+        e.stopPropagation();
+        onActivate();
+        toggleChatDictation(chatId, e.timeStamp);
+      }}
+    >
+      <Mic size={14} aria-hidden />
+    </button>
+  );
+}
+
 export const TabButton = memo(function TabButton({
   tab,
   groupId,
   active,
+  shown,
   subject,
+  closesGroup,
   onContextMenu,
 }: {
   tab: Tab;
   groupId: string;
-  /** The workspace's own tab: closing it closes the group. */
+  /** On screen: the active tab, or beside it in its split. */
+  shown: boolean;
+  /** The workspace's own tab, which leads the row. */
   subject: boolean;
+  closesGroup: boolean;
   active: boolean;
   onContextMenu(e: MouseEvent, tab: Tab): void;
 }): JSX.Element {
@@ -165,7 +198,7 @@ export const TabButton = memo(function TabButton({
       role="tab"
       tabIndex={0}
       aria-selected={active}
-      className={`pane-tab${active ? ' active' : ''}`}
+      className={`pane-tab${shown ? ' shown' : ''}${active ? ' active' : ''}`}
       data-testid={`tab-${tab.id}`}
       onClick={onActivate}
       onKeyDown={(e) => {
@@ -196,13 +229,14 @@ export const TabButton = memo(function TabButton({
           aria-label="unsaved changes"
         />
       ) : null}
+      {ref.kind === 'chat' ? <TabMic chatId={ref.chatId} onActivate={onActivate} /> : null}
       <button
         type="button"
         tabIndex={-1}
         className="icon-btn pane-tab-close"
         data-testid={`tab-close-${tab.id}`}
-        aria-label={subject ? 'Close group' : 'Close tab'}
-        title={shortcutTitle(subject ? 'Close group' : 'Close tab', closeGlyphs)}
+        aria-label={closesGroup ? 'Close group' : 'Close tab'}
+        title={shortcutTitle(closesGroup ? 'Close group' : 'Close tab', closeGlyphs)}
         onClick={(e) => {
           e.stopPropagation();
           onClose();

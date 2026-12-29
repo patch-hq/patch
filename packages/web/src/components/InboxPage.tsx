@@ -25,6 +25,7 @@ import {
   useChatStore,
   useOutboxVersion,
   useExperimental,
+  useHoldLine,
   useReportsStore,
   visibleReports,
 } from '@patch/client';
@@ -40,6 +41,7 @@ import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { InboxDecision } from './decisions/InboxDecision.js';
 import { HookBlockCard } from './HookBlockCard.js';
+import { InboxEmpty } from './InboxEmpty.js';
 import { LoadState } from './LoadState.js';
 
 export function InboxPage({ ws }: { ws: Connection | null }): JSX.Element {
@@ -114,6 +116,7 @@ function Reply({
   onSent(): void;
 }): JSX.Element {
   const { chatId } = row;
+  const holds = useHoldLine(row);
   const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
     useSend({
       chatId,
@@ -134,6 +137,11 @@ function Reply({
             if (handleHookSendAnyway()) onSent();
           }}
         />
+      ) : null}
+      {holds !== null ? (
+        <p className="inbox-holds" data-testid="inbox-holds">
+          {holds}
+        </p>
       ) : null}
       <Composer
         chatId={chatId}
@@ -331,9 +339,7 @@ function Inbox({ ws }: { ws: Connection | null }): JSX.Element {
           </p>
         ) : null}
         {items.length === 0 ? (
-          <p className="inbox-empty" data-testid="inbox-empty">
-            Nothing waiting.
-          </p>
+          <InboxEmpty />
         ) : (
           <div className="inbox-bar">
             <div className="fx-mode" role="radiogroup" aria-label="Show">

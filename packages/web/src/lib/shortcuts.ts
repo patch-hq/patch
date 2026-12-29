@@ -86,8 +86,7 @@ export interface ShortcutHandlers {
   onNextTab(): void;
   /** ⌘1–⌘9 — the tab at `index` in the active pane; -1 is the last. */
   onSelectTab(index: number): void;
-  /** ⌘\ — split the active pane, moving its active tab into a new pane
-   *  beside it. */
+  /** ⌘\ — a new chat beside the active pane, in the same group. */
   onSplitPane(): void;
   /** ⌘←/⌘→ — Back and Forward through the selection history. */
   onBack(): void;

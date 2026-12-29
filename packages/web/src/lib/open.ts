@@ -5,14 +5,13 @@ import { linkedCardId } from '@patch/wire';
 import { parseUrl } from '../layout/tabKinds.js';
 import type { Intent } from '../model/place.js';
 import { findTab, focusedTab } from '../model/select.js';
-import { refKey } from '../model/tab.js';
+import { homeOf, refKey } from '../model/tab.js';
 import type { Ref } from '../model/types.js';
-import { homeOf } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { MIN_GROUP_WIDTH_PX, SIDEBAR_AUTO_COLLAPSE_WIDTH } from './responsiveShell.js';
 import { openRefInNewWindow } from './newWindow.js';
 
-/** Beside needs room for two groups; without it the ref takes over as a sidebar click would. */
+/** Beside needs room for two panes; without it the ref takes over as a sidebar click would. */
 const room = (): boolean => window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH + MIN_GROUP_WIDTH_PX;
 
 export function openRef(ref: Ref, intent: Intent = 'open', seq?: number): void {

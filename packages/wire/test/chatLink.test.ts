@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { appPath, chatLink } from '../src/index.js';
+import { appPath, chatLink, sharedChatLink } from '../src/index.js';
 
 const SERVER = 'https://patch.example';
+
+describe('sharedChatLink', () => {
+  it('is the page on the server, and leads back to the chat', () => {
+    const link = sharedChatLink('c1', `${SERVER}/`);
+    expect(link).toBe(`${SERVER}/app/chats/c1`);
+    expect(appPath(link, SERVER)).toBe('/chats/c1');
+  });
+
+  it('is the app address where no server address is known', () => {
+    expect(sharedChatLink('c1', null)).toBe(chatLink('c1'));
+  });
+});
 
 describe('appPath', () => {
   it.each([

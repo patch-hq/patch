@@ -2,35 +2,17 @@
 
 import type { JSX } from 'react';
 import { Check, X } from 'lucide-react';
-import { errorCopy, formatBytes, type ServerMoveRecord, type ServerMoveStep } from '@patch/wire';
+import {
+  SERVER_MOVE_OLD_COPY,
+  SERVER_MOVE_STEP_LABEL,
+  serverMoveCopyFraction,
+  serverMoveFigure,
+  serverMoveTitle,
+} from '@patch/client';
+import { errorCopy, type ServerMoveRecord } from '@patch/wire';
 import { api } from '../../../api/rest.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { Group } from '../ui.js';
-
-const LABEL: Record<ServerMoveStep, string> = {
-  install: 'Install the server',
-  stop: 'Stop the server',
-  copy: 'Copy the data folder',
-  start: 'Start it',
-  reconnect: 'Reconnect hosts and devices',
-};
-
-function figure(step: ServerMoveStep, move: ServerMoveRecord): string {
-  if (step === 'copy' && move.copy) {
-    return `${formatBytes(move.copy.bytesDone)} of ${formatBytes(move.copy.bytes)}`;
-  }
-  if (step === 'reconnect' && move.hosts) {
-    return `${move.hosts.reconnected} of ${move.hosts.expected}`;
-  }
-  return '';
-}
-
-const TITLE: Record<ServerMoveRecord['state'], (name: string) => string> = {
-  running: (name) => `Moving to ${name}`,
-  done: () => 'Server moved',
-  failed: () => 'Move failed',
-  cancelled: () => 'Move cancelled',
-};
 
 /** A move step that fails says so where it was pressed. */
 const said = (call: Promise<unknown>): Promise<void> =>
@@ -41,12 +23,11 @@ const said = (call: Promise<unknown>): Promise<void> =>
   );
 
 export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element {
-  const active = move.steps.find((s) => s.step === 'copy')?.status === 'active';
-  const fraction = move.copy && move.copy.bytes > 0 ? move.copy.bytesDone / move.copy.bytes : 0;
+  const fraction = serverMoveCopyFraction(move);
   const over = move.state !== 'running';
   return (
     <div data-testid="settings-server-move">
-      <h2 className="set-label">{TITLE[move.state](move.targetName)}</h2>
+      <h2 className="set-label">{serverMoveTitle(move)}</h2>
       <Group testid="move-progress">
         {move.state === 'running' ? (
           <div className="srv-state" data-testid="move-unavailable">
@@ -55,8 +36,7 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
         ) : null}
         {move.state === 'done' ? (
           <div className="srv-state" data-testid="move-old-copy">
-            The old computer still has a copy of this server’s data and keys. Delete its data folder
-            once you no longer need it.
+            {SERVER_MOVE_OLD_COPY}
           </div>
         ) : null}
         {move.reason && (move.state === 'failed' || move.state === 'cancelled') ? (
@@ -85,12 +65,12 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
               ) : (
                 <span className="srv-pend" />
               )}
-              <span>{LABEL[step]}</span>
-              <span className="n">{figure(step, move)}</span>
+              <span>{SERVER_MOVE_STEP_LABEL[step]}</span>
+              <span className="n">{serverMoveFigure(step, move)}</span>
             </li>
           ))}
         </ul>
-        {active ? (
+        {fraction !== null ? (
           <div
             className="srv-bar"
             role="progressbar"

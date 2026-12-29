@@ -1,21 +1,16 @@
 // Settings → Server → Move: where to move the server to.
 
-import { usePresenceStore } from '@patch/client';
+import { serverMoveRefusal, usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatBytes, type ServerMovePreflight } from '@patch/wire';
-import { ApiError, api } from '../../../api/rest.js';
+import { api } from '../../../api/rest.js';
 import { CommandBox, joinProblem } from '../../../components/AddMachine.js';
 import { useQueryView } from '../../../lib/useQueryView.js';
 import { Group, LoadNote } from '../ui.js';
 
 const NEW_DEVICE = 'new';
-
-function refusal(err: unknown): string {
-  const body = err instanceof ApiError ? (err.body as { message?: unknown } | null) : null;
-  return typeof body?.message === 'string' ? body.message : (err as Error).message;
-}
 
 function Pick({
   title,
@@ -148,7 +143,7 @@ function Choices({
       ) : null}
       {move.error ? (
         <p className="set-error" role="alert" data-testid="move-error">
-          {refusal(move.error)}
+          {serverMoveRefusal(move.error)}
         </p>
       ) : null}
       <div className="srv-actions">
@@ -182,7 +177,11 @@ export function MoveChoose({ onClose }: { onClose: () => void }): JSX.Element {
     <div data-testid="settings-server-move">
       <h2 className="set-label">Move server</h2>
       {data === undefined ? (
-        <LoadNote view={load.view} failed={error ? refusal(error) : ''} onRetry={load.retry} />
+        <LoadNote
+          view={load.view}
+          failed={error ? serverMoveRefusal(error) : ''}
+          onRetry={load.retry}
+        />
       ) : !data.eligible ? (
         <>
           <p className="set-error" role="alert" data-testid="move-ineligible">

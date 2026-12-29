@@ -207,11 +207,24 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
   };
 }
 
+const stances = new WeakMap<FastifyInstance, Map<string, string>>();
+
+/** The stance of every route registered on a control app, by its method and pattern, for a test to walk. */
+export function controlStances(app: FastifyInstance): ReadonlyMap<string, string> {
+  const seen = stances.get(app);
+  if (!seen) throw new Error('requireStances was not called on this app');
+  return seen;
+}
+
 /** Start-up fails on a route registered without a stance. */
 export function requireStances(app: FastifyInstance): void {
+  const seen = new Map<string, string>();
+  stances.set(app, seen);
   app.addHook('onRoute', ({ method, url, config }) => {
-    if ((config as { stance?: string } | undefined)?.stance === undefined) {
+    const stance = (config as { stance?: string } | undefined)?.stance;
+    if (stance === undefined) {
       throw new Error(`control: ${String(method)} ${url} says nothing about what an agent may do`);
     }
+    for (const m of [method].flat()) seen.set(`${m} ${url}`, stance);
   });
 }

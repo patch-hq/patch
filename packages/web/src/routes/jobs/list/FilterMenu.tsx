@@ -1,18 +1,20 @@
 // The one Filter menu: sort, status, trigger and model in a popup under its button.
-// The rules live in lib/jobFilter and lib/jobSort; this only draws the choices.
+// The rules live in @patch/wire (job-filter, job-sort); this only draws the choices.
 
 import { type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { compactModelLabel, JOB_SORTS, type JobSort } from '@patch/wire';
-import { MenuButton } from '../../../components/MenuButton.js';
 import {
+  activeJobFilters,
   ALL_MODELS,
+  JOB_SORTS,
   JOB_STATUS_FILTERS,
   JOB_TRIGGER_FILTERS,
-  UNSET_MODEL,
   NO_JOB_FILTER,
+  type jobModelOptions,
   type JobFilter,
-} from '../../../lib/jobFilter.js';
+  type JobSort,
+} from '@patch/wire';
+import { MenuButton } from '../../../components/MenuButton.js';
 import { Tag } from '../../../components/Tag.js';
 import { Select } from '../../../components/Select.js';
 
@@ -21,8 +23,7 @@ interface Props {
   setFilter(next: JobFilter): void;
   sort: JobSort;
   setSort(next: JobSort): void;
-  models: readonly string[];
-  hasUnsetModel: boolean;
+  models: ReturnType<typeof jobModelOptions>;
 }
 
 function Segmented<T extends string>({
@@ -58,23 +59,8 @@ function Segmented<T extends string>({
   );
 }
 
-export function FilterMenu({
-  filter,
-  setFilter,
-  sort,
-  setSort,
-  models,
-  hasUnsetModel,
-}: Props): JSX.Element {
-  const active = [
-    filter.status !== NO_JOB_FILTER.status,
-    filter.trigger !== NO_JOB_FILTER.trigger,
-    filter.model !== NO_JOB_FILTER.model,
-  ].filter(Boolean).length;
-  const modelIds =
-    filter.model === ALL_MODELS || filter.model === UNSET_MODEL || models.includes(filter.model)
-      ? models
-      : [...models, filter.model];
+export function FilterMenu({ filter, setFilter, sort, setSort, models }: Props): JSX.Element {
+  const active = activeJobFilters(filter);
 
   return (
     <MenuButton
@@ -117,14 +103,11 @@ export function FilterMenu({
               onChange={(e) => setFilter({ ...filter, model: e.target.value })}
             >
               <option value={ALL_MODELS}>All</option>
-              {modelIds.map((id) => (
-                <option key={id} value={id}>
-                  {compactModelLabel(id)}
+              {models.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
-              {hasUnsetModel || filter.model === UNSET_MODEL ? (
-                <option value={UNSET_MODEL}>None set</option>
-              ) : null}
             </Select>
           </div>
           {active > 0 ? (

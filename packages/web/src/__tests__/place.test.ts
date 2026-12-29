@@ -3,13 +3,7 @@ import { commit, go } from '../model/commit.js';
 import { violation } from '../model/invariants.js';
 import { decodeLayout, encodeLayout } from '../layout/persist.js';
 import { place, type Intent } from '../model/place.js';
-import {
-  focusedGroup,
-  focusedRef,
-  focusedSubject,
-  focusedWorkspace,
-  groupShowing,
-} from '../model/select.js';
+import { focusedRef, focusedSubject, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout, Ref } from '../model/types.js';
 import { chat, view, group, jobs, layout, split, ws } from './layoutFixtures.js';
@@ -67,14 +61,6 @@ describe('beside', () => {
     expect(out.focusedGroupId).toBe('g1');
     expect(shownBy(out, 'g2').subject).toEqual(chat('z'));
     expect(shownBy(out, 'g1').id).toBe('wa');
-  });
-
-  it('splits a group to the right when there is none, without taking focus', () => {
-    const out = run(layout(group('g1', 'wa'), 'g1', ws('wa', [chat('a')])), chat('z'), 'beside');
-    expect(groupsOf(out.root)).toHaveLength(2);
-    expect(out.focusedGroupId).toBe('g1');
-    expect(focusedSubject(out)).toEqual(chat('a'));
-    expect(shownBy(out, groupsOf(out.root)[1]!.id).subject).toEqual(chat('z'));
   });
 
   it('does not move a chat that is already showing', () => {
@@ -197,12 +183,11 @@ describe('drops', () => {
     expect(shownBy(out, 'g1').tabs[0]!.ref).toEqual(chat('a'));
   });
 
-  it('drop-edge splits at that edge', () => {
-    const out = run(two(), chat('z'), { type: 'drop-edge', groupId: 'g2', edge: 'bottom' });
-    const g = focusedGroup(out);
+  it('a split stays inside the group it is dropped on', () => {
+    const out = run(two(), chat('z'), { type: 'split', tabId: 'wc-t0', edge: 'bottom' });
     expect(focusedSubject(out)).toEqual(chat('z'));
-    expect(groupShowing(out, focusedWorkspace(out).id)).toBe(g);
-    expect(groupsOf(out.root)).toHaveLength(3);
+    expect(out.focusedGroupId).toBe('g2');
+    expect(groupsOf(out.root)).toHaveLength(2);
   });
 
   it('window changes nothing', () => {
