@@ -324,10 +324,22 @@ describe('what an ACP call would change', () => {
     ).toMatchObject({ changes: [{ path: '/a.ts', before: null, after: 'y' }] });
   });
 
-  it('leaves the input alone where there is one', () => {
+  it('is beside the input where there is one, and the input’s own `changes` is not taken for it', () => {
     const t = new AcpTranslator('k');
-    const rawInput = { path: '/a.ts' };
-    expect(t.ensureTool({ toolCallId: 'c', rawInput, content: [diff] }).args).toEqual(rawInput);
+    const ask = (rawInput: object, content?: [typeof diff]) => {
+      const { args, fileChanges } = t.ensureTool({
+        toolCallId: JSON.stringify(rawInput),
+        rawInput,
+        ...(content ? { content } : {}),
+      });
+      return { args, fileChanges };
+    };
+    const path = { path: '/a.ts' };
+    const own = { changes: [{ path: '/b.ts', after: 'z', before: null }] };
+    expect(ask(path)).toEqual({ args: path, fileChanges: false });
+    expect(ask(path, [diff])).toEqual({ args: { ...path, changes }, fileChanges: true });
+    expect(ask(own)).toEqual({ args: own, fileChanges: false });
+    expect(ask(own, [diff])).toEqual({ args: { input: own, changes }, fileChanges: true });
   });
 });
 

@@ -1,4 +1,4 @@
-import { PROTECTED_SETTING_PATHS, RETIRED_SETTING_PATHS } from '@patch/wire';
+import { PROTECTED_SETTING_PATHS, RETIRED_SETTING_PATHS, addressWords } from '@patch/wire';
 import { newlyRunEverywhere } from '../runs-everywhere.js';
 import {
   field,
@@ -90,9 +90,13 @@ export const changeKey =
     const known = key ?? keyOf(req);
     const { url, ...rest } = (req.body ?? {}) as Record<string, unknown>;
     const says = openly(known === undefined ? rest : req.body, look);
+    const of = known ?? url;
     return need(
       'account.keys',
-      { key: known ?? url, change: [change, says].filter(Boolean).join(': ') },
+      {
+        key: typeof of === 'string' ? addressWords(of) : of,
+        change: [change, says].filter(Boolean).join(': '),
+      },
       { shows: 'all', showsQuery: known === req.query['url'] ? ['url'] : [] },
     );
   };

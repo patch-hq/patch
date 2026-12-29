@@ -126,6 +126,15 @@ const ASKS: [string, (m: Made) => Asked | Promise<Asked>][] = [
     () => rest('PATCH', '/api/settings', { ...claude(hooksOf('second')), questionExpiry: true }),
   ],
   [
+    'a command in the Claude Code settings',
+    () =>
+      rest(
+        'PATCH',
+        '/api/settings',
+        claude({ ...hooksOf('first'), statusLine: { type: 'command', command: 'second' } }),
+      ),
+  ],
+  [
     'the same by the other settings address',
     () => rest('PATCH', '/api/settings/shared', claude(hooksOf('second'))),
   ],

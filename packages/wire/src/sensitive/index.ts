@@ -12,6 +12,7 @@ import {
 import { quote, text, type Names } from './define.js';
 import { ACTIONS, type ActionId, type SensitiveUse } from './use.js';
 
+export * from './address.js';
 export * from './card.js';
 export * from './check.js';
 export * from './setting.js';

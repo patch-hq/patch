@@ -3,13 +3,8 @@
 
 import React from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import {
-  CARD_ARROW_SIZE,
-  cardArrow,
-  useShownText,
-  type CardDetail,
-  type CardQuote,
-} from '@patch/client';
+import { CARD_ARROW_SIZE, cardArrow, useShownText, type CardQuote } from '@patch/client';
+import { labelText, type CardDetail } from '@patch/wire';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ScrollArrow, useScrollArea } from '../ui/ScrollArrow';
 
@@ -20,12 +15,33 @@ interface QuoteState extends CardQuote {
 /** Kept clear of text for the arrow. */
 const GUTTER = CARD_ARROW_SIZE + space.sm;
 const EDGE = space.md + 2;
-/** Everything on screen with the values: the chat's header and message box, the system bars, the title and the answers. */
-const REST_OF_SCREEN = 460;
-/** What a decision's folded card above the message box takes from them; 0 with none. */
-export const DockRoom = React.createContext(0);
-export const FOLDED_DOCK = 72;
+/** The title and the answers, on screen with the values. */
+const REST_OF_CARD = 280;
+/** The chat's header, its message box and the system bars. */
+const REST_OF_SCREEN = 180;
+/**
+ * How tall the transcript is; null where none is drawn. Values that filled it could not be scrolled up to their top:
+ * Android carries a swipe that starts on them into the inverted list the wrong way round.
+ */
+export const TranscriptRoom = React.createContext<number | null>(null);
 const QUOTED = new Set<CardDetail['kind']>(['quote', 'command', 'diff']);
+
+/** An argument's own name is code, so it cannot pass for one of Patch's words. */
+function ArgumentName({ name }: { name: string }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Text
+      style={{
+        fontFamily: fonts.mono,
+        fontSize: textMin,
+        color: colors.ink2,
+        backgroundColor: colors.lineSoft,
+      }}
+    >
+      {name}
+    </Text>
+  );
+}
 
 function QuotedText({ detail: { kind, value } }: { detail: CardDetail }): React.ReactElement {
   const colors = useTheme();
@@ -95,7 +111,7 @@ function Quote({
       }
     >
       <Text style={{ ...typography.meta, color: colors.ink3, paddingRight: gutter }}>
-        {detail.label}
+        {detail.given ? <ArgumentName name={detail.label} /> : detail.label}
       </Text>
       <View style={{ flexDirection: 'row' }}>
         <View
@@ -111,7 +127,7 @@ function Quote({
           <ScrollView
             {...props}
             testID="card-quote"
-            accessibilityLabel={detail.label}
+            accessibilityLabel={labelText(detail)}
             style={{ maxHeight: height * 0.25 }}
           >
             <View style={{ padding: space.md }}>
@@ -122,7 +138,7 @@ function Quote({
         <View style={{ width: gutter, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
           {arrow ? (
             <ScrollArrow
-              label={`Scroll ${detail.label.toLowerCase()}`}
+              label={`Scroll ${labelText(detail).toLowerCase()}`}
               testID="card-quote-more"
               onPress={down}
             />
@@ -142,7 +158,8 @@ export function CardDetails({ details }: { details: readonly CardDetail[] }): Re
 function Details({ details }: { details: readonly CardDetail[] }): React.ReactElement {
   const colors = useTheme();
   const { height: screen } = useWindowDimensions();
-  const most = Math.min(screen * 0.42, screen - REST_OF_SCREEN) - React.useContext(DockRoom);
+  const room = React.useContext(TranscriptRoom) ?? screen - REST_OF_SCREEN;
+  const most = Math.min(screen * 0.42, room - REST_OF_CARD);
   const { props, scrolls, more, top, height, to, down } = useScrollArea();
   const [labelWidth, setLabelWidth] = React.useState(0);
   const [quotes, setQuotes] = React.useState<ReadonlyMap<number, QuoteState>>(new Map());
@@ -195,7 +212,7 @@ function Details({ details }: { details: readonly CardDetail[] }): React.ReactEl
                     setLabelWidth((widest) => Math.max(widest, layout.width))
                   }
                 >
-                  {detail.label}
+                  {detail.given ? <ArgumentName name={detail.label} /> : detail.label}
                 </Text>
                 <View style={{ flex: 1 }}>
                   <Text style={{ ...typography.meta, color: colors.ink }}>{detail.value}</Text>
@@ -229,7 +246,7 @@ function Details({ details }: { details: readonly CardDetail[] }): React.ReactEl
         <View style={{ position: 'absolute', top: space.xs, right: EDGE }}>
           <ScrollArrow
             up
-            label={`Scroll up to ${details[arrow.index]!.label.toLowerCase()}`}
+            label={`Scroll up to ${labelText(details[arrow.index]!).toLowerCase()}`}
             testID="card-details-back"
             onPress={() => to(arrow.to)}
           />

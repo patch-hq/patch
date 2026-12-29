@@ -1,4 +1,5 @@
-import { fileKey, markCode, useChatStore, useFilesStore } from '@patch/client';
+import { fileKey, useChatStore, useFilesStore } from '@patch/client';
+import { markCode } from '@patch/wire';
 import { createEditor, type Editor } from '@patch/editor';
 import { useEffect, useRef, type JSX } from 'react';
 import { openChatFile } from './openFile.js';

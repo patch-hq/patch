@@ -31,6 +31,12 @@
     --dc-cap: 100cqh;
   }
 }
+/* A request above it can still be read and answered, unless a keyboard has taken the room. */
+@container (min-height: 400px) {
+  .chat-stream-content:has(:is(.permission-buttons, .permission-reason)) .dc-card {
+    --dc-cap: calc(50cqh + 36px);
+  }
+}
 
 /* Folded: one line. */
 .dc-fold {

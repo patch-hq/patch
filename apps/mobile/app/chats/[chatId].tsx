@@ -26,7 +26,7 @@ import {
   useChatStore,
   useDeckStore,
   useReadEverything,
-  waitingCardAbove,
+  waitingCards,
   type Subject,
 } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
@@ -121,8 +121,8 @@ function ChatTab(): React.ReactElement {
   // A live call reads the replies itself; a second reader would talk over it.
   const callLive = useVoiceStore((s) => s.activeSession !== null);
   useReadEverything(useReadAloud, chatId, transcript.timeline, callLive || !inFront);
-  const waitingSeq = React.useMemo(
-    () => waitingCardAbove(row, transcript.timeline),
+  const waiting = React.useMemo(
+    () => waitingCards(row, transcript.timeline),
     [row, transcript.timeline],
   );
   const scroll = useTranscriptScroll({
@@ -130,7 +130,7 @@ function ChatTab(): React.ReactElement {
     timeline: transcript.timeline,
     invertedRows: transcript.invertedRows,
     targetSeq: parseSeqParam(params.seq),
-    waitingSeq,
+    waiting,
     justCreated: params.justCreated === '1',
   });
   // Paging reshapes what sits below the turn: keep the turn the user is paging in view, not the newest end.

@@ -4,6 +4,5 @@ export * from './allowances.js';
 export * from './serverLacks.js';
 export * from './chooseOption.js';
 export * from './cardArrow.js';
-export * from './diffLines.js';
-export * from './requestView.js';
+export * from './askedOf.js';
 export * from './shownText.js';

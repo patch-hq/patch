@@ -532,7 +532,15 @@ describe('GeminiLiveSession — a spoken answer to a permission', () => {
   async function asked() {
     const clock = { ms: 1 };
     const made = makeDeps({ now: () => clock.ms });
-    const waiting = [{ requestId: 'r1', request: 'use Bash: rm -rf build', whole: true }];
+    const waiting = [
+      {
+        requestId: 'r1',
+        request: 'use Bash: rm -rf build',
+        question: 'May it',
+        whole: true,
+        agentToldAll: true,
+      },
+    ];
     const answers: Array<[string, boolean]> = [];
     made.link.waitingApprovals = () => waiting;
     made.link.answerApproval = (id, approve) => {

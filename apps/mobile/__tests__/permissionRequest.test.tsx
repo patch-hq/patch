@@ -3,8 +3,9 @@
 import React from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useChatStore, type ChatEventEntry } from '@patch/client';
-import { CardDetails, DockRoom, FOLDED_DOCK } from '../src/components/chat/CardDetails';
+import { CardDetails, TranscriptRoom } from '../src/components/chat/CardDetails';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
+import { fonts } from '../src/lib/theme';
 import { __setWindowDimensions } from './stubs/react-native';
 import {
   actSync,
@@ -51,12 +52,27 @@ describe('an ordinary approval’s card (phone)', () => {
       },
       permissionDescription: 'This is safe',
       permissionAgentWords: true,
+      permissionFileChanges: true,
     });
     const quotes = findAllHost(root, byTestId('card-quote'));
     expect(quotes.map((q) => q.props['accessibilityLabel'])).toEqual(['Change', 'Agent says']);
     expect(textOf(quotes[0]!)).toBe('@@ -1 +1 @@-x+y');
     expect(textOf(quotes[1]!)).toBe('This is safe');
     expect(textOf(root)).toContain('src/a.ts');
+  });
+
+  it('names an argument apart from Patch’s own words', () => {
+    const root = show({
+      tool: 'mcp__x__y',
+      toolArgs: { File: 'a', 'Agent says': 'one\ntwo' },
+      permissionDescription: 'Real',
+    });
+    const quotes = findAllHost(root, byTestId('card-quote'));
+    expect(quotes.map((q) => q.props['accessibilityLabel'])).toEqual(['"Agent says"', 'Tool says']);
+    const label = findHost(root, byTestId('card-label'));
+    expect(textOf(label)).toBe('File');
+    const { fontFamily } = findHost(label, (n) => n.children[0] === 'File').props['style'];
+    expect(fontFamily).toBe(fonts.mono);
   });
 
   it('counts what of a huge argument is not drawn, and draws it on a press', () => {
@@ -67,15 +83,22 @@ describe('an ordinary approval’s card (phone)', () => {
     expect(textOf(quote())).toMatch(/^x{25000}END$/);
   });
 
-  it('gives up the height a decision’s card above the message box takes', () => {
-    __setWindowDimensions({ height: 1000 });
-    const { root } = renderRN(
-      <DockRoom.Provider value={FOLDED_DOCK}>
-        <CardDetails details={[{ label: 'a', value: 'b', kind: 'text' }]} />
-      </DockRoom.Provider>,
-    );
-    expect(findHost(root, byTestId('card-details')).props['style']).toEqual({ maxHeight: 348 });
-  });
+  it.each([
+    [900, 420],
+    [500, 220],
+    [300, 96],
+  ])(
+    'in a transcript %i high the values take at most %i, however tall the screen',
+    (room, most) => {
+      __setWindowDimensions({ height: 1000 });
+      const { root } = renderRN(
+        <TranscriptRoom.Provider value={room}>
+          <CardDetails details={[{ label: 'a', value: 'b', kind: 'text' }]} />
+        </TranscriptRoom.Provider>,
+      );
+      expect(findHost(root, byTestId('card-details')).props['style']).toEqual({ maxHeight: most });
+    },
+  );
 
   it('keeps the command and why once answered', () => {
     const root = show({

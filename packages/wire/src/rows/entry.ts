@@ -62,6 +62,8 @@ export interface Entry {
   permissionDescription?: string;
   /** The description is the agent's own words. */
   permissionAgentWords?: true;
+  /** `toolArgs.changes` is the change to files the agent's program reported. */
+  permissionFileChanges?: true;
   /** A sensitive action's card, drawn in place of the tool's arguments. */
   permissionSensitive?: SensitiveCard;
   permissionResolved?: 'approve' | 'deny';

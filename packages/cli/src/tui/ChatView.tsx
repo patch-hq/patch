@@ -4,8 +4,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
-import type { WireEvent } from '@patch/wire';
+import { ASK_USER_QUESTION, markHidden, parseAskUserQuestion, type WireEvent } from '@patch/wire';
 import type { ConnectionState, PatchWsClient } from '../transport/ws.js';
+import { RequestPrompt } from './RequestPrompt.js';
 import { StatusStrip } from './StatusStrip.js';
 import { clipCodePoints, dropLastCodePoint } from './text.js';
 
@@ -31,12 +32,18 @@ function summariseResult(result: unknown): string {
   return clipCodePoints(firstLine, 80);
 }
 
-/** A permission prompt awaiting the user's approve/deny. */
-interface PendingPermission {
-  requestId: string;
-  tool: string;
-  args: unknown;
-  description?: string;
+type PermissionRequest = Extract<WireEvent, { type: 'chat.permission_request' }>;
+type PendingPermission = Pick<PermissionRequest, 'requestId' | 'request'>;
+
+/** What is said of a request a yes or no here cannot answer; null for one it can. */
+function answeredElsewhere({ sensitive, tool, args }: PermissionRequest['request']): string | null {
+  if (sensitive) return `⚠ ${sensitive.title}\nAnswer it in the Patch app`;
+  if (tool !== ASK_USER_QUESTION) return null;
+  const questions = parseAskUserQuestion(args);
+  if (questions === null) return '? The agent asked something that cannot be read';
+  return questions
+    .flatMap((q) => [`? ${q.question}`, ...q.options.map((o) => `  - ${o.label}`)])
+    .join('\n');
 }
 
 export interface ChatViewProps {
@@ -66,7 +73,9 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState<number | null>(null);
   const [hint, setHint] = useState<string>('');
-  const [pendingPermission, setPendingPermission] = useState<PendingPermission | null>(null);
+  /** Oldest first, one asked at a time. */
+  const [pending, setPending] = useState<PendingPermission[]>([]);
+  const asked = pending[0];
   const ctrlCAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -91,26 +100,17 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
     });
     const offPerm = props.ws.on('chat.permission_request', (e) => {
       if (e.chatId !== props.chatId) return;
-      const summary = summariseToolArgs(e.request.args);
-      const head = summary.length > 0 ? `${e.request.tool}  ${summary}` : e.request.tool;
-      setLines((ls) => [...ls, { key: `p-${e.seq}`, text: `⚠ permission requested: ${head}` }]);
-      // If a proposed diff was attached, render it inline like native output.
-      const diff = e.request.proposedDiff;
-      if (typeof diff === 'string' && diff.length > 0) {
-        setLines((ls) => [
-          ...ls,
-          ...diff
-            .split('\n')
-            .filter((l) => l.length > 0)
-            .map((l, i) => ({ key: `pd-${e.seq}-${i}`, text: l, dim: true })),
-        ]);
+      const { requestId, request } = e;
+      const elsewhere = answeredElsewhere(request);
+      if (elsewhere !== null) {
+        setLines((ls) => [...ls, { key: `p-${e.seq}`, text: markHidden(elsewhere) }]);
+        return;
       }
-      setPendingPermission({
-        requestId: e.requestId,
-        tool: e.request.tool,
-        args: e.request.args,
-        ...(e.request.description !== undefined ? { description: e.request.description } : {}),
-      });
+      setPending((ps) => [...ps.filter((p) => p.requestId !== requestId), { requestId, request }]);
+    });
+    // Answered here or on another device, or no longer asked.
+    const offAnswer = props.ws.on('chat.permission_response', (e) => {
+      setPending((ps) => ps.filter((p) => p.requestId !== e.requestId));
     });
     const offFg = props.ws.on('surface.foregrounded', () => setPhoneActive(true));
     const offBg = props.ws.on('surface.backgrounded', () => setPhoneActive(false));
@@ -128,29 +128,28 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
       offTool();
       offToolResult();
       offPerm();
+      offAnswer();
       offFg();
       offBg();
     };
   }, [props.ws, props.chatId]);
 
-  function resolvePermission(approve: boolean): void {
-    const p = pendingPermission;
-    if (!p) return;
+  function answer({ requestId, request }: PendingPermission, approve: boolean): void {
     try {
       props.ws.send({
         type: 'chat.permission_response',
         chatId: props.chatId,
-        requestId: p.requestId,
+        requestId,
         approve,
       });
     } catch {
-      // ignore — surface the decision locally regardless.
+      setHint('Not sent: not connected');
+      return;
     }
-    setLines((ls) => [
-      ...ls,
-      { key: `pr-${p.requestId}`, text: approve ? '✔ approved' : '✘ denied', dim: true },
-    ]);
-    setPendingPermission(null);
+    setHint('');
+    const outcome = `${approve ? '✔ approved' : '✘ denied'}: ${markHidden(request.tool)}`;
+    setLines((ls) => [...ls, { key: `pr-${requestId}`, text: outcome, dim: true }]);
+    setPending((ps) => ps.filter((p) => p.requestId !== requestId));
   }
 
   function pushHistory(value: string): void {
@@ -174,19 +173,8 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
   }
 
   useInput((char, key) => {
-    // A permission prompt takes precedence: approve/deny it before anything
-    // else (mirrors native Claude Code's blocking permission affordance).
-    if (pendingPermission) {
-      if (char === 'a' || char === 'y') {
-        resolvePermission(true);
-        return;
-      }
-      if (char === 'd' || char === 'n' || key.escape) {
-        resolvePermission(false);
-        return;
-      }
-      return;
-    }
+    // `RequestPrompt` has the keys while a request waits.
+    if (asked) return;
 
     if (phoneActive) {
       setPhoneActive(false);
@@ -274,10 +262,12 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
           </Text>
         ))}
       </Box>
-      {pendingPermission ? (
-        <Box marginTop={1}>
-          <Text>{`Allow ${pendingPermission.tool}? [a]pprove / [d]eny`}</Text>
-        </Box>
+      {asked ? (
+        <RequestPrompt
+          key={asked.requestId}
+          request={asked.request}
+          onAnswer={(approve) => answer(asked, approve)}
+        />
       ) : (
         <Box marginTop={1}>
           <Text>{'> '}</Text>

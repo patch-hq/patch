@@ -3,13 +3,8 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import {
-  cardArrow,
-  useShownText,
-  type CardArrow,
-  type CardDetail,
-  type CardQuote,
-} from '@patch/client';
+import { cardArrow, useShownText, type CardArrow, type CardQuote } from '@patch/client';
+import { labelText, type CardDetail } from '@patch/wire';
 
 interface Reading {
   arrow: CardArrow | null;
@@ -126,7 +121,7 @@ export function CardDetails({ details }: { details: readonly CardDetail[] }): JS
         <div className="card-details-top">
           <Arrow
             up
-            label={`Scroll up to ${details[arrow.index]!.label.toLowerCase()}`}
+            label={`Scroll up to ${labelText(details[arrow.index]!).toLowerCase()}`}
             onClick={() => box.current!.scrollTo({ top: arrow.to, behavior: 'smooth' })}
           />
         </div>
@@ -134,7 +129,7 @@ export function CardDetails({ details }: { details: readonly CardDetail[] }): JS
       <dl>
         {details.map((d, i) => (
           <div key={i} data-kind={d.kind} data-quoted={QUOTED.has(d.kind) || undefined}>
-            <dt>{d.label}</dt>
+            <dt>{d.given ? <code className="md-inline-code">{d.label}</code> : d.label}</dt>
             <dd>
               {QUOTED.has(d.kind) ? (
                 <>
@@ -145,13 +140,13 @@ export function CardDetails({ details }: { details: readonly CardDetail[] }): JS
                     }}
                     className="card-quote"
                     data-testid={d.kind === 'command' ? 'permission-command' : 'card-quote'}
-                    {...region(scrolling.includes(i), d.label)}
+                    {...region(scrolling.includes(i), labelText(d))}
                   >
                     <Quoted detail={d} />
                   </div>
                   {arrow?.at === 'quote' && arrow.index === i ? (
                     <Arrow
-                      label={`Scroll ${d.label.toLowerCase()}`}
+                      label={`Scroll ${labelText(d).toLowerCase()}`}
                       onClick={() => down(quotes.current.get(i)!)}
                     />
                   ) : null}

@@ -20,6 +20,7 @@ interface PermissionAsk {
   args: Record<string, unknown>;
   description?: string;
   agentWords?: true;
+  fileChanges?: true;
   decisionReason?: string;
 }
 
@@ -86,7 +87,7 @@ async function askPerson(
     ask.description,
     branchId,
     ask.decisionReason,
-    ask.agentWords,
+    ask,
   );
   if (
     result.by === 'expiry' &&

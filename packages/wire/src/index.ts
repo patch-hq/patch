@@ -553,6 +553,8 @@ export * from './tts.js';
 export * from './autoJobs.js';
 export * from './lineage.js';
 export * from './sensitive/index.js';
+export * from './diff-lines.js';
+export * from './request-view.js';
 export * from './history-ledger.js';
 export * from './webhook-marks.js';
 export * from './voice-app-allowed.js';

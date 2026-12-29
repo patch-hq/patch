@@ -550,7 +550,15 @@ describe('CascadeSession — tools and hand-offs', () => {
 
   test('a waiting permission is said, and the yes to it is used up: no reply, no hand-off', async () => {
     const s = setup([[text('It wants to delete the build folder. Yes or no?')]], {}, ['yes']);
-    const waiting = [{ requestId: 'r1', request: 'use Bash: rm -rf build', whole: true }];
+    const waiting = [
+      {
+        requestId: 'r1',
+        request: 'use Bash: rm -rf build',
+        question: 'May it',
+        whole: true,
+        agentToldAll: true,
+      },
+    ];
     s.link.waitingApprovals = () => waiting;
     s.link.answerApproval = vi.fn(() => void waiting.pop());
     await open(s);

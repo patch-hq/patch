@@ -255,7 +255,8 @@ A `push` or `desktop` notification carries inline actions so it can be acted on 
 | Notification                                                  | Actions                                                                                                                                                                                 |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Any chat notification (turn finished, failed, `patch_notify`) | Reply — a text field whose typed text sends as the user's own message into that chat (queued if the chat is already running).                                                           |
-| Pending permission (an ordinary tool approval)                | Approve / Deny. Approve requires the device to be unlocked, because approving can run a command; Deny and Reply both work from the lock screen.                                         |
+| Pending permission that the notification says whole           | Approve / Deny. Approve requires the device to be unlocked, because approving can run a command; Deny and Reply both work from the lock screen.                                         |
+| Any other pending permission                                  | None: the tap opens its card, which has all of it (§ Waiting on you).                                                                                                                   |
 | Pending sensitive action (`10-auth.md` § Callers)             | None: its card says what would run, which a line cannot.                                                                                                                                |
 | Pending question (`AskUserQuestion`)                          | Its options as buttons, when there are 3 or fewer and it's a single question with a single-select answer. Otherwise, Reply — the typed text becomes the answer.                         |
 | `patch_notify` with `quickReplies`                            | Each of up to 2 short strings renders as its own button alongside Reply; tapping one sends that exact text as the user's reply (`06-threads-manager-speakers.md` § Cross-chat toolset). |
@@ -471,7 +472,9 @@ It fires on the transition into waiting for the user, so a re-sent state frame i
 
 Origin is deliberately not consulted here. A machine turn is silent when it finishes because nobody was waiting on it; a machine turn that stops to ask is the opposite — it is the run nobody is watching, and it stays stopped until a human answers. This is the same judgement that unarchives such a chat.
 
-The message names the chat and what is being asked: the question text itself for `AskUserQuestion`, otherwise the tool being requested and the description carried with it.
+The message names the chat and what is being asked: the question text itself for `AskUserQuestion`, otherwise what the tool was given, as the request's card says it (`requestView`): the tool, then each value, with an argument's own name in quotes and the agent's own words after `Agent says`. The server writes it, so every phone and computer shows the same.
+
+A request can be approved from a notification only when the notification holds all of it. One that is too long, changes a file, spans lines, has a hidden character, or would be altered as markdown is taken out of a notification says how it starts, ends in `…` and has no buttons. A chat's name is cut to 40 characters, so it cannot push the request out of view.
 
 ## Snoozed chats
 

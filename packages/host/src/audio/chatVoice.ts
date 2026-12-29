@@ -109,6 +109,7 @@ export interface ChatVoiceHost {
   intake: Pick<Intake, 'sendInput'>;
   /** The approvals the chat is waiting on, and the way to answer one. */
   permissions: Pick<ChatPermissions, 'approvalsFor' | 'respond'>;
+  chatState: { get(chatId: string): { folder: string } | undefined };
 }
 
 export type MoveCallOutcome =
@@ -599,7 +600,10 @@ export function createChatVoice(deps: {
     startContext,
     relayInstructions: deps.relayInstructions,
 
-    waitingApprovals: (chatId) => deps.daemon.permissions.approvalsFor(chatId).map(approvalInWords),
+    waitingApprovals: (chatId) => {
+      const folder = deps.daemon.chatState.get(chatId)?.folder;
+      return deps.daemon.permissions.approvalsFor(chatId).map((ev) => approvalInWords(ev, folder));
+    },
 
     answerApproval(requestId, approve) {
       deps.daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' });

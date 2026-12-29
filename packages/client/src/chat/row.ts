@@ -274,6 +274,8 @@ export interface PendingPermission {
   description: string | undefined;
   /** The description is the agent's own words. */
   agentWords?: true;
+  /** `args.changes` is the change to files the agent's program reported. */
+  fileChanges?: true;
   args: unknown;
   /** A sensitive action's card, drawn in place of the tool. */
   sensitive?: SensitiveCard;

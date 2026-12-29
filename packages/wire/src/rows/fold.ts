@@ -502,6 +502,7 @@ function onPermissionRequest(w: Work, e: Of<'chat.permission_request'>): void {
     requestId: e.requestId,
     permissionDescription: e.request.description,
     ...(e.request.agentWords ? { permissionAgentWords: true as const } : {}),
+    ...(e.request.fileChanges ? { permissionFileChanges: true as const } : {}),
     ...(e.request.sensitive !== undefined ? { permissionSensitive: e.request.sensitive } : {}),
     toolArgs: e.request.args,
     ...(e.expiry !== undefined ? { permissionExpiry: e.expiry } : {}),

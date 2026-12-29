@@ -265,7 +265,7 @@ describe('jump to a search hit', () => {
       );
     const button = () => findHost(r.root, byTestId('scroll-to-bottom'));
     show(1);
-    expect(button().props['accessibilityLabel']).toBe('Scroll to latest message');
+    expect(r.root.findAll(byTestId('scroll-to-bottom'))).toHaveLength(0);
     show(0);
     expect(button().props['accessibilityLabel']).toBe('Needs your approval. Go to what is waiting');
     actSync(() => button().props['onPress']());

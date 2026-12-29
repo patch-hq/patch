@@ -21,13 +21,12 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { ChevronLeft, GitFork } from 'lucide-react-native';
-import { modelHasCapability, type ChatBranch } from '@patch/wire';
+import { modelHasCapability, requestView, type ChatBranch } from '@patch/wire';
 import {
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
   type PermissionAnswer,
-  requestView,
   answerPermission,
   type SideThreadDraft,
   sendToBranch,

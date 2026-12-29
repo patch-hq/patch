@@ -1,9 +1,10 @@
 // The open card (spec/15 § Decision cards): the head, then the body and the answers scrolling together. It is as tall
 // as its content and no taller than the room the layout leaves it, so the head above and the composer below stay in
-// view with the keyboard up.
+// view with the keyboard up. It takes half that room at most while a request waits in the transcript above it.
 
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { useChatStore, waitingCards } from '@patch/client';
 import type { DecisionView } from '@patch/wire';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
 import { DRAFT_EMPTY, type Answering } from './answering';
@@ -26,12 +27,16 @@ export function DecisionCardView({
 }): React.ReactElement {
   const colors = useTheme();
   const { card } = answering;
+  const requestWaits = useChatStore(
+    (s) => waitingCards(s.chats[chatId], s.timelines[chatId] ?? []) !== null,
+  );
   const emptied = answering.draft?.trim() === '' ? DRAFT_EMPTY : null;
   return (
     <View
       testID="decision-card"
       style={{
         flexShrink: 1,
+        ...(requestWaits ? { maxHeight: '50%' } : {}),
         minHeight: 0,
         marginHorizontal: 10,
         marginBottom: space.sm,

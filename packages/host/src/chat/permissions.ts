@@ -172,7 +172,7 @@ export class ChatPermissions {
     description: string | undefined,
     branchId?: string,
     decisionReason?: string,
-    agentWords?: true,
+    { agentWords, fileChanges }: { agentWords?: true; fileChanges?: true } = {},
   ): Promise<PermissionResult> {
     const mode = this.host.permissionMode.running(chatId, branchId);
     const refused = refusal({
@@ -203,6 +203,7 @@ export class ChatPermissions {
           args,
           description: shown,
           ...(agentWords ? { agentWords } : {}),
+          ...(fileChanges ? { fileChanges } : {}),
         },
         branchId,
         gate,
@@ -245,6 +246,8 @@ export class ChatPermissions {
       description?: string | undefined;
       /** `description` is the agent's own words. */
       agentWords?: true;
+      /** `args.changes` is the change to files the agent's program reported. */
+      fileChanges?: true;
       sensitive?: SensitiveCard;
     },
     branchId?: string,
@@ -277,6 +280,7 @@ export class ChatPermissions {
         args: perm.args,
         ...(perm.description !== undefined ? { description: perm.description } : {}),
         ...(perm.agentWords ? { agentWords: true as const } : {}),
+        ...(perm.fileChanges ? { fileChanges: true as const } : {}),
         ...(edit ? { proposedDiff: edit.proposedDiff } : {}),
         ...(perm.sensitive !== undefined ? { sensitive: perm.sensitive } : {}),
       },

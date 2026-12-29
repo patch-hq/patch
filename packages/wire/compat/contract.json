@@ -1103,6 +1103,7 @@
     "chat.permission_request:request.agentWords": {"kind":"literal:true","optional":true},
     "chat.permission_request:request.args": {"kind":"unknown"},
     "chat.permission_request:request.description": {"kind":"string","optional":true},
+    "chat.permission_request:request.fileChanges": {"kind":"literal:true","optional":true},
     "chat.permission_request:request.proposedDiff": {"kind":"string","optional":true,"nullable":true},
     "chat.permission_request:request.sensitive": {"kind":"object","optional":true},
     "chat.permission_request:request.sensitive.actionId": {"kind":"string"},

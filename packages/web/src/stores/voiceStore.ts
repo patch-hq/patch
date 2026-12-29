@@ -15,8 +15,8 @@
 // end / read its sessionId without importing the audio module.
 
 import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
-import type { SensitiveCard } from '@patch/wire';
-import { createCallRecordSlice, type AskedRequest } from '@patch/client';
+import type { AskedRequest, SensitiveCard } from '@patch/wire';
+import { createCallRecordSlice } from '@patch/client';
 import { pausedClock } from '@patch/wire/audio';
 import {
   callOnChat,

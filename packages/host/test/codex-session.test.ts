@@ -377,8 +377,9 @@ describe('CodexSession approvals', () => {
         args: { changes: started, grantRoot: '/w' },
         description: 'It is safe',
         agentWords: true,
+        fileChanges: true,
       },
-      { tool: 'Edit', args: { changes: updated } },
+      { tool: 'Edit', args: { changes: updated }, fileChanges: true },
       { tool: 'Edit', args: { changes: 'Codex did not say what it would change' } },
       {
         tool: 'Bash',
