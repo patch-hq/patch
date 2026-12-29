@@ -45,6 +45,10 @@ class Log {
   }
 }
 
+/** A device's first audio frame, carrying the token its `session_start` gave it. */
+const audioStart = ({ voiceToken }: { voiceToken: string }): string =>
+  JSON.stringify({ type: 'audio.session_start', role: 'voice-device-conv', token: voiceToken });
+
 describe('voice device control on the server', () => {
   let dir: string;
   let url: string;
@@ -179,9 +183,9 @@ describe('voice device control on the server', () => {
 
     const audio = new WebSocket(`${url}/audio/${start1.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
-    audio.send('{"type":"audio.session_start"}');
+    audio.send(audioStart(start1));
     await log.waitFor(() => upstreamGot().length > 0);
-    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(upstreamGot()[0]).toBe(audioStart(start1));
     audio.close();
     ws.close();
   });
@@ -793,6 +797,7 @@ describe('voice device control on the server', () => {
     await log.waitFor(() => log.frames.some((f) => f.type === 'session_start'));
     const st = log.frames.find((f) => f.type === 'session_start') as {
       sessionId: string;
+      voiceToken: string;
       chatId: string;
       conversational: boolean;
     };
@@ -800,9 +805,9 @@ describe('voice device control on the server', () => {
     expect(st.conversational).toBe(false);
     const audio = new WebSocket(`${url}/audio/${st.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
-    audio.send('{"type":"audio.session_start"}');
+    audio.send(audioStart(st));
     await log.waitFor(() => upstreamGot().length >= 2);
-    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(upstreamGot()[0]).toBe(audioStart(st));
     expect(JSON.parse(upstreamGot()[1] as string)).toEqual({
       type: 'audio.speak',
       sessionId: st.sessionId,
@@ -897,7 +902,7 @@ describe('voice device control keepalive', () => {
       chatState: { open: async () => undefined } as never,
       mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),
       isHostOnline: () => true,
-      recordSessionHost: () => undefined,
+      recordSession: () => undefined,
       keepalive: { pingIntervalMs: 20, silenceTimeoutMs: 100 },
     });
     await app.listen({ port: 0, host: '127.0.0.1' });

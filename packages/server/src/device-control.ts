@@ -28,6 +28,7 @@ import {
   type DeviceControlOutbound,
 } from '@patch/wire/device-control';
 import type { Registry } from './registry.js';
+import type { RecordSession } from './audio-relay.js';
 import type { ChatState } from './chat-state.js';
 import type { MintVoice } from './voice/token.js';
 import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
@@ -86,7 +87,7 @@ export interface DeviceControlDeps {
   chatState: Pick<ChatState, 'open'>;
   mintVoice: MintVoice;
   isHostOnline: (hostId: string) => boolean;
-  recordSessionHost: (sessionId: string, hostId: string, surfaceId: string) => void;
+  recordSession: RecordSession;
   /** The chat a wake-word conversation goes to. Defaults to the Manager. */
   targetChatId?: () => string;
   /** The follow-up window sent with each session. */
@@ -285,7 +286,7 @@ export function registerDeviceControlRoute(
       chatId,
       nowMs: now(),
     });
-    deps.recordSessionHost(sessionId, chat.hostId, deviceId);
+    deps.recordSession(sessionId, { hostId: chat.hostId, surfaceId: deviceId });
     if (opts.speak !== undefined) deps.queueSpeech?.(sessionId, opts.speak);
     send(socket, {
       type: 'session_start',
