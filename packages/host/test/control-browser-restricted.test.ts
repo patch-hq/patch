@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, expect, it } from 'vitest';
-import { TabHold } from '../src/browserHold.js';
+import { pageAt } from '../src/browserAddress.js';
+import { placeOf, TabHold } from '../src/browserHold.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { createMetaStore } from '../src/meta.js';
@@ -34,7 +35,11 @@ afterEach(async () => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
-async function setup({ restricted = true, answer = 'approve' as 'approve' | 'deny' } = {}) {
+async function setup({
+  restricted = true,
+  answer = 'approve' as 'approve' | 'deny',
+  server = PATCH,
+} = {}) {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-browser-restricted-')));
   let id = 0;
   const d = new Daemon({
@@ -74,7 +79,7 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
   const leads: Record<string, string> = {};
   const go = (tabId: string, url: string) => {
     const at = tabs.get(tabId)!;
-    at.place = leads[url] ?? new URL(url).origin;
+    at.place = leads[url] ?? placeOf(pageAt(url));
     at.moves++;
   };
   const ran: string[] = [];
@@ -120,6 +125,7 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
   const a = await buildControl(
     testControlDeps({
       localKey: LOCAL_KEY,
+      serverOrigin: () => server,
       daemon: d,
       gate: {
         withApproval: gate.withApproval.bind(gate),
@@ -149,6 +155,7 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
     uses: () => gate.asked.map(({ uses }) => uses),
     helper,
     leads,
+    moveTo: (tabId: string, place: string) => (tabs.get(tabId)!.place = place),
     listed: async () =>
       (await a.inject({ url: '/internal/browser/tabs', headers: chatAuth(mine) })).json().tabs,
     newTurn: (to: string | undefined) => (turn = to),
@@ -195,6 +202,36 @@ it('asks any run about each call that opens the account’s own Patch or acts in
   ]);
   expect(said.every((s) => s.patch)).toBe(true);
   expect(t.ran).toHaveLength(7);
+});
+
+it.each([
+  [PATCH, 'https://patch.test./chats'],
+  [PATCH, 'https://PATCH.test.:443'],
+  [PATCH, ' https:\\\\me@patch.te\nst'],
+  [PATCH, 'http://patch.test/'],
+  ['http://localhost:4000', 'localhost:4000/chats'],
+  ['http://127.0.0.1:4000', 'http://127.1:4000/'],
+])('knows the account’s own Patch at %s written as %j', async (server, url) => {
+  const t = await setup({ restricted: false, answer: 'deny', server });
+  expect((await t.call('open', { url })).status).toBe(403);
+  t.moveTo('t', new URL(url.startsWith('localhost') ? `http://${url}` : url).origin);
+  expect((await t.call('click', { tabId: 't', ref: 'approve' })).status).toBe(403);
+  expect(t.ran).toEqual([]);
+});
+
+it.each(['patch.test/chats', '//patch.test/chats', 'file:///etc/hosts'])(
+  'refuses %j, which the browser would not open, without asking',
+  async (url) => {
+    const t = await setup();
+    expect((await t.call('open', { url })).status).toBe(400);
+    expect([t.asked(), t.ran]).toEqual([[], []]);
+  },
+);
+
+it('asks about a site apart from the same name written with its closing dot', async () => {
+  const t = await setup();
+  for (const url of [`${BANK}/`, `${BANK}./`, 'localhost:3000/app']) await t.call('open', { url });
+  expect(t.asked().map((s) => s.site)).toEqual([BANK, `${BANK}.`, 'http://localhost:3000']);
 });
 
 it('does nothing in the account’s own Patch when the person says no', async () => {

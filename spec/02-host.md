@@ -1047,7 +1047,9 @@ a signed-in one, and asks. `patch_browser_state` asks apart, once a call.
 
 The account's own Patch. Any turn asks a person about each call that opens the address
 this host has for its server, or that acts in a tab already there, exactly as input to
-the Patch app does (§ Screen control — The Patch app). Looking there (a read, a
+the Patch app does (§ Screen control — The Patch app). The address is judged as the
+browser resolves it, and is the same server with a closing dot on its name, or over http.
+To a restricted run's approval those are still other sites. Looking there (a read, a
 screenshot, the console) asks nothing more, and neither does handing the tab to the person.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
