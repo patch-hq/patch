@@ -20,6 +20,7 @@ import { BrowserManager, UserHandedBackError } from '../src/browser.js';
 import { BrowserHandoff } from '../src/browserHandoff.js';
 import { TurnControl } from '../src/turnControl.js';
 import { appBrowserLink } from '../src/appBrowser.js';
+import { webrtcPackets } from './helpers/webrtc.js';
 
 const DESKTOP = resolve(__dirname, '../../desktop');
 const ELECTRON = join(DESKTOP, 'node_modules/.bin/electron');
@@ -185,6 +186,14 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
   it('allows a web tab nothing sensitive before an agent uses the browser; Electron alone allows it all', async () => {
     expect(await nextSaid('bare')).toEqual(ALL);
     expect(await nextSaid('web')).toEqual(NOTHING);
+  });
+
+  it('sends nothing past the proxy of a public-only tab by WebRTC', async () => {
+    for (const publicOnly of [true, false]) {
+      const { tabId } = await browser.open({ url: site.base, profile: 'logged-out', publicOnly });
+      expect((await webrtcPackets(browser, tabId)) > 0).toBe(!publicOnly);
+      await browser.close(tabId);
+    }
   });
 
   it('keeps what an agent is granted to the agent’s tab, not a web tab on the same site', async () => {

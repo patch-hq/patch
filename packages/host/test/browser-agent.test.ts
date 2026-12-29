@@ -22,6 +22,7 @@ import {
 } from '../src/browser.js';
 import { Sites } from '../src/browserSites.js';
 import { describeRealBrowser } from './helpers/realBrowser.js';
+import { webrtcPackets } from './helpers/webrtc.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -642,7 +643,12 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
       const status = `fetch('${base}/nav1').then((r) => r.status, () => 'unreachable')`;
       expect((await m.evaluate(tabId, status)).value).not.toBe(200);
     }
+    expect(await webrtcPackets(m, tabId)).toBe(0);
     await m.close(tabId);
+
+    const free = await m.open({ url, profile: 'logged-out' });
+    expect(await webrtcPackets(m, free.tabId)).toBeGreaterThan(0);
+    await m.close(free.tabId);
   }, 30_000);
 
   describe('debugging', () => {

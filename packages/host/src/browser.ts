@@ -606,11 +606,15 @@ const LAUNCH_OPTIONS = {
   chromiumSandbox: true,
   args: ['--disable-blink-features=AutomationControlled', '--disable-gpu'],
 };
+/** WebRTC sends straight from the computer unless its browser is held to the proxy. */
+const PROXIED_WEBRTC = '--force-webrtc-ip-handling-policy=disable_non_proxied_udp';
 
 export class BrowserManager {
   private readonly tabsById = new Map<string, Tab>();
   private loggedInContext: BrowserContext | null = null;
   private ephemeralBrowser: Browser | null = null;
+  /** The browser of this host's public-only contexts. */
+  private publicBrowser: Browser | null = null;
   /** This manager's own Xvfb, starting or up. Both profiles share it. */
   private virtualDisplay: Promise<VirtualDisplay> | null = null;
   private playwrightMod: typeof import('playwright') | null = null;
@@ -991,7 +995,6 @@ export class BrowserManager {
         if (this.appConnection !== browser) return;
         this.appConnection = null;
         this.loggedInContext = null;
-        this.ephemeralBrowser = null;
         this.markContextDead('logged-in', undefined, browser);
         this.markContextDead('logged-out', undefined, browser);
       });
@@ -1057,25 +1060,25 @@ export class BrowserManager {
     return context;
   }
 
-  private getEphemeralBrowser(): Promise<Browser> {
-    return this.serialised('logged-out', () => this.launchEphemeralBrowser());
+  private getEphemeralBrowser(publicOnly: boolean): Promise<Browser> {
+    return this.serialised('logged-out', () => this.launchEphemeralBrowser(publicOnly));
   }
 
-  private async launchEphemeralBrowser(): Promise<Browser> {
-    if (this.usingApp()) {
-      const browser = await this.connectApp();
-      this.ephemeralBrowser = browser;
-      return browser;
-    }
-    if (this.ephemeralBrowser) return this.ephemeralBrowser;
-    const browser = await this.launchChromium((chromium, options) => chromium.launch(options));
+  private async launchEphemeralBrowser(publicOnly: boolean): Promise<Browser> {
+    if (this.usingApp()) return this.connectApp();
+    const slot = publicOnly ? 'publicBrowser' : 'ephemeralBrowser';
+    const running = this[slot];
+    if (running) return running;
+    const browser = await this.launchChromium((chromium, options) =>
+      chromium.launch(
+        publicOnly ? { ...options, args: [...LAUNCH_OPTIONS.args, PROXIED_WEBRTC] } : options,
+      ),
+    );
     browser.on('disconnected', () => {
-      if (this.ephemeralBrowser === browser) {
-        this.ephemeralBrowser = null;
-      }
+      if (this[slot] === browser) this[slot] = null;
       this.markContextDead('logged-out', undefined, browser);
     });
-    this.ephemeralBrowser = browser;
+    this[slot] = browser;
     return browser;
   }
 
@@ -1222,8 +1225,7 @@ export class BrowserManager {
         this.notify(tab.ownerChatId);
         throw new TabNotFoundError(tab.tabId);
       }
-      const browser = await this.getEphemeralBrowser();
-      const context = await this.newThrowawayContext(browser, tab.publicOnly);
+      const context = await this.newThrowawayContext(tab.publicOnly);
       tab.ephemeralContext = context;
       page = await context.newPage();
     } else {
@@ -1274,10 +1276,8 @@ export class BrowserManager {
     }
   }
 
-  private async newThrowawayContext(
-    browser: Browser,
-    publicOnly: boolean,
-  ): Promise<BrowserContext> {
+  private async newThrowawayContext(publicOnly: boolean): Promise<BrowserContext> {
+    const browser = await this.getEphemeralBrowser(publicOnly);
     if (publicOnly) this.publicProxy ??= startPublicProxy();
     const proxy = publicOnly ? { proxy: { server: (await this.publicProxy!).address } } : {};
     const context = await browser.newContext(proxy);
@@ -1544,8 +1544,7 @@ export class BrowserManager {
       const context = await this.getLoggedInContext();
       page = await context.newPage();
     } else {
-      const browser = await this.getEphemeralBrowser();
-      ephemeralContext = await this.newThrowawayContext(browser, publicOnly);
+      ephemeralContext = await this.newThrowawayContext(publicOnly);
       page = await ephemeralContext.newPage();
     }
     const tabId = randomUUID();
@@ -3117,16 +3116,15 @@ export class BrowserManager {
       const app = this.appConnection;
       this.appConnection = null;
       this.loggedInContext = null;
-      this.ephemeralBrowser = null;
       await app.close().catch(() => undefined);
     }
     if (this.loggedInContext) {
       await this.loggedInContext.close().catch(() => undefined);
       this.loggedInContext = null;
     }
-    if (this.ephemeralBrowser) {
-      await this.ephemeralBrowser.close().catch(() => undefined);
-      this.ephemeralBrowser = null;
+    for (const slot of ['ephemeralBrowser', 'publicBrowser'] as const) {
+      await this[slot]?.close().catch(() => undefined);
+      this[slot] = null;
     }
     (await this.publicProxy?.catch(() => undefined))?.server.close();
     const display = await this.virtualDisplay?.catch(() => undefined);

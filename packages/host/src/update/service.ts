@@ -9,12 +9,13 @@
 // is connected but was not pushed to: the server pushes only to hosts outside the supported
 // window, and a missed push would otherwise go unnoticed until the next restart.
 
-import { createHmac, randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareVersions, type HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
+import { chatTokenSecretPath } from '../localKey.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
@@ -66,8 +67,6 @@ export interface UpdateServiceDeps {
   announce: () => void;
   logger: Logger;
   lifecycle: HostLifecycle;
-  /** Proves, after a restart, that a request on the record is one this host was allowed. */
-  approvalSecret: Buffer;
   now?: () => number;
   fetchImpl?: typeof fetch;
   /** Test hooks: the key a test signs its releases with, and stand-ins so a unit test starts no process. */
@@ -158,9 +157,7 @@ export class UpdateService {
 
   /** Ask the server now and, on an unattended host, install what is found. */
   checkNow(): void {
-    const { asked } = this.rec;
-    const allowed = askedWaits(this.rec) && asked!.proof === this.proofOf(asked!.at);
-    void this.run(allowed ? 'manual' : 'scheduled')
+    void this.run(this.allowed() ? 'manual' : 'scheduled')
       .then((result) => this.tellAskers(result))
       .catch((err: unknown) => this.deps.logger.warn({ err }, 'self-update: check failed'));
   }
@@ -176,11 +173,20 @@ export class UpdateService {
     }
   }
 
-  /** The record is a plain file others can write, so a request on it counts only with this. It is good for leaving the version that was running. */
-  private proofOf(at: number): string {
-    return createHmac('sha256', this.deps.approvalSecret)
-      .update(`update from ${this.deps.version} asked for at ${at}`)
-      .digest('base64url');
+  /**
+   * The record is a plain file others can write, so a request on it counts only while this file holds
+   * its proof. It is named as a copy of a key file, which a chat's agent is kept out of (keyGuard.ts).
+   */
+  private get approval(): string {
+    return `${chatTokenSecretPath(this.deps.patchHome)}.update`;
+  }
+
+  private allowed(): boolean {
+    return (
+      askedWaits(this.rec) &&
+      existsSync(this.approval) &&
+      readFileSync(this.approval, 'utf8') === this.rec.asked!.proof
+    );
   }
 
   /** Update now, whatever the schedule says. Safe to call from any caller. */
@@ -213,9 +219,10 @@ export class UpdateService {
         return { applied: ended.result === 'succeeded', message: ended.message };
       }
       await this.change((r) => {
-        const at = r.asked?.at ?? this.now();
+        const proof = randomUUID();
+        writeFileSync(this.approval, proof, { mode: 0o600 });
         const chatIds = [...new Set([...(r.asked?.chatIds ?? []), chatId])];
-        return { ...r, asked: { chatIds, at, proof: this.proofOf(at) } };
+        return { ...r, asked: { chatIds, at: r.asked?.at ?? this.now(), proof } };
       });
       // One already under way is this one, unless it was only the schedule's and chose not to install.
       const underWay = this.flight && (await this.flight);
@@ -284,6 +291,8 @@ export class UpdateService {
 
   private async change(change: (r: UpdateRecord) => UpdateRecord): Promise<void> {
     this.rec = await updateRecord(this.deps.patchHome, (m) => this.deps.logger.error(m), change);
+    // An approval is for one update: once that has begun or ended, a copy of the request is worth nothing.
+    if (!askedWaits(this.rec)) rmSync(this.approval, { force: true });
     this.deps.announce();
   }
 

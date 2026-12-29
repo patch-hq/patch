@@ -63,6 +63,8 @@ interface AgentContext {
   ses: Session;
   grants: { origin: string | undefined; permissions: string[] }[];
   temporary: boolean;
+  /** Its pages may leave only through a proxy. */
+  proxied?: true;
 }
 
 interface Target {
@@ -360,6 +362,7 @@ export class AgentBrowser {
         const ses = electronSession.fromPartition(`agent-temp-${id}`);
         const ctx = this.prepareContext(id, ses, true);
         if (typeof params['proxyServer'] === 'string') {
+          ctx.proxied = true;
           await ses.setProxy({
             proxyRules: params['proxyServer'],
             ...(typeof params['proxyBypassList'] === 'string'
@@ -562,6 +565,8 @@ export class AgentBrowser {
     openerId: string | undefined,
   ): Promise<Target> {
     const wc = view.webContents;
+    // WebRTC sends straight from the computer unless its page is held to the proxy.
+    if (context.proxied) wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     wc.debugger.attach('1.3');
     // Its own target id: Playwright requires it to equal the main frame's id.
     const { targetInfo } = (await wc.debugger.sendCommand('Target.getTargetInfo')) as {

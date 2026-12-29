@@ -9,6 +9,7 @@ import {
   RELEASE_SIGNATURE,
   ReleaseRefused,
   checkReleaseIsNewer,
+  compareVersions,
   verifyRelease,
   type ReleaseHost,
   type ReleaseManifest,
@@ -76,9 +77,21 @@ async function fetchSigned(source: ReleaseSource): Promise<SignedManifest> {
 const verified = (signed: SignedManifest, source: ReleaseSource): ReleaseManifest =>
   verifyRelease(signed.manifest, signed.signature.toString('utf8'), source.releasePublicKey);
 
-/** The release the server publishes, verified. Throws ReleaseRefused when it serves none that verifies. */
-export async function fetchRelease(source: ReleaseSource): Promise<ReleaseManifest> {
-  return verified(await fetchSigned(source), source);
+/**
+ * The release the server publishes, for installing something other than this host from it.
+ * Throws ReleaseRefused when it serves none that verifies, or one older than this host's `version`.
+ */
+export async function fetchRelease(
+  source: ReleaseSource & { version: string },
+): Promise<ReleaseManifest> {
+  const manifest = verified(await fetchSigned(source), source);
+  const age = compareVersions(manifest.version, source.version);
+  if (age === null || age < 0) {
+    throw new ReleaseRefused(
+      `release ${manifest.version} is older than this host's ${source.version}: refusing it`,
+    );
+  }
+  return manifest;
 }
 
 /**
