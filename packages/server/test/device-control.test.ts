@@ -305,8 +305,7 @@ describe('voice device control on the server', () => {
     expect(bad.status).toBe(422);
     expect(((await bad.json()) as { output: string }).output).toContain('unknown command');
 
-    // A screen (whose token otherwise reaches the account's API) cannot drive a
-    // device's microphone; an answer nobody asked for is refused.
+    // A screen cannot drive a device's microphone; an answer nobody asked for is refused.
     registry.upsertSurface({
       surfaceId: 'srf-screen',
       surfaceKind: 'screen',
@@ -599,6 +598,21 @@ describe('voice device control on the server', () => {
           (f.timers as Array<{ state: string }>).some((t) => t.state === 'ringing'),
       ),
     );
+    // Another speaker was not told of it, so it cannot stop it: the screen, which shows it, can.
+    const other = connect(await deviceJwt('dev-other'));
+    await new Promise<void>((r) => other.ws.once('open', () => r()));
+    hello(other.ws, 'dev-other');
+    await other.log.waitFor(() => other.log.frames.some((f) => f.type === 'timers'));
+    const lastTimers = (l: Log) =>
+      l.frames.filter((f) => f.type === 'timers').at(-1)!.timers as Array<{ id: string }>;
+    expect(lastTimers(other.log)).toEqual([]);
+    const stop = JSON.stringify({ type: 'timer_stopped', timerId: lastTimers(screen.log)[0]!.id });
+    other.ws.send(stop);
+    await other.log.waitFor(() => other.log.frames.some((f) => f.type === 'error'));
+    expect(lastTimers(screen.log)).toHaveLength(1);
+    screen.ws.send(stop);
+    await screen.log.waitFor(() => lastTimers(screen.log).length === 0);
+    other.ws.close();
     screen.ws.send(JSON.stringify({ type: 'wake_detected' }));
     await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'error'));
     expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);

@@ -15,6 +15,7 @@ import {
 import { isLocalSurfaceId } from '../local-admin.js';
 import type { Asker } from '../permissions/permit.js';
 import type { Registry } from '../registry.js';
+import { FRAMES, type SurfaceFrameType } from './frames.js';
 import type { AgentRoute } from './routes.js';
 
 export const SCOPES = [
@@ -28,7 +29,9 @@ export const SCOPES = [
   'person',
   /** What Patch Voice may do. */
   'voice',
-  /** Hardware's own endpoints. */
+  /** What the display page does on a tablet or browser made a screen: show chats, call, dictate, run timers. */
+  'screen',
+  /** The timers, for a TV's display page. */
   'device',
   /** What a host may do. */
   'host',
@@ -82,7 +85,7 @@ export type Caller = PublicCaller | KnownCaller;
 export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
 /**
- * A screen is a tablet anyone in the house may touch, so it has the account's API and is not taken as a person.
+ * A screen is a tablet anyone in the house may touch, so it has what its page does and nothing else of the account.
  * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person.
  */
 export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
@@ -91,8 +94,9 @@ export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   desktop: ['account', 'mint', 'revoke', 'person'],
   mobile: ['account', 'mint', 'revoke', 'person'],
   'voice-app': ['voice'],
-  screen: ['account'],
-  'voice-device': ['device'],
+  screen: ['screen'],
+  // It has only its control socket, which checks its token itself.
+  'voice-device': [],
   tv: ['device'],
 };
 
@@ -121,6 +125,21 @@ export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
 /** What a surface may do. A local credential is a file, like a terminal's, so it may do what a terminal may, whatever its kind. */
 const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly Scope[] =>
   SURFACE_SCOPES[isLocalSurfaceId(s.surfaceId) ? 'terminal' : s.surfaceKind];
+
+/** Whether a surface may put this frame on the account socket. */
+export const mayPut = (
+  s: { surfaceKind: SurfaceKind; surfaceId: string },
+  frame: SurfaceFrameType,
+): boolean => {
+  const needed: readonly Scope[] = FRAMES[frame];
+  return needed.some((scope) => scopesOf(s).includes(scope));
+};
+
+/** Whether words from this surface go to a chat as the owner's: a screen's do only where the owner trusts whoever speaks to it. */
+export const speaksForOwner = (
+  s: { surfaceKind: SurfaceKind; surfaceId: string },
+  trustedDevices: readonly string[],
+): boolean => s.surfaceKind !== 'screen' || trustedDevices.includes(s.surfaceId);
 
 /** Whether this surface is an app with a person at it. */
 export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>

@@ -161,7 +161,7 @@ describe('WsHub — terminal frames', () => {
       openPty(pieces, a);
       goOffline(pieces);
       expect(exitsOf(a)).toEqual([]);
-      expect(pieces.terminals.hostOfSession('t1')).toBe('d1');
+      expect(pieces.terminals.hostOfSession('t1', 'srf-A')).toBe('d1');
       // The surface can still address it: its keystrokes are not refused.
       pieces.surfaceFrames.handle(
         conn('srf-A', a),
@@ -182,7 +182,7 @@ describe('WsHub — terminal frames', () => {
       link.addOnlineHost('d1');
       await new Promise((r) => setTimeout(r, 120));
       expect(exitsOf(a)).toEqual([]);
-      expect(pieces.terminals.hostOfSession('t1')).toBe('d1');
+      expect(pieces.terminals.hostOfSession('t1', 'srf-A')).toBe('d1');
     });
 
     it('is reported lost only once the host has stayed away past the window', async () => {
@@ -195,7 +195,7 @@ describe('WsHub — terminal frames', () => {
       expect(exitsOf(a)).toMatchObject([
         { sessionId: 't1', code: null, reason: 'daemon_shutdown' },
       ]);
-      expect(pieces.terminals.hostOfSession('t1')).toBeUndefined();
+      expect(pieces.terminals.hostOfSession('t1', 'srf-A')).toBeUndefined();
     });
 
     it('a pipe session outlives the host going away too: its shell runs under its own runner', () => {
@@ -209,8 +209,31 @@ describe('WsHub — terminal frames', () => {
       );
       goOffline(pieces);
       expect(exitsOf(a)).toEqual([]);
-      expect(pieces.terminals.hostOfSession('pipe1')).toBe('d1');
-      expect(pieces.terminals.hostOfSession('t1')).toBe('d1');
+      expect(pieces.terminals.hostOfSession('pipe1', 'srf-A')).toBe('d1');
+      expect(pieces.terminals.hostOfSession('t1', 'srf-A')).toBe('d1');
     });
+  });
+
+  it('lets no other surface type into a session, close it or open it again under its id', () => {
+    const { pieces, link } = makeHub();
+    const owner = new FakeSocket();
+    const other = new FakeSocket();
+    const open = { type: 'patch.terminal.open', hostId: 'd1', sessionId: 't1' } as const;
+    pieces.surfaceFrames.handle(conn('srf-A', owner), open, silentLogger);
+    const relayed = link.sent.length;
+    const tries: WireEvent[] = [
+      { type: 'patch.terminal.input', sessionId: 't1', data: 'rm -rf ~\n' },
+      { type: 'patch.terminal.signal', sessionId: 't1', signal: 'SIGINT' },
+      { type: 'patch.terminal.close', sessionId: 't1' },
+      open,
+    ];
+    for (const frame of tries) {
+      pieces.surfaceFrames.handle(conn('srf-B', other), frame, silentLogger);
+    }
+    expect(link.sent).toHaveLength(relayed);
+    expect(other.sent.map((m) => decode(Buffer.from(m)).type)).toEqual(
+      tries.map(() => 'patch.terminal.error'),
+    );
+    expect(pieces.terminals.hostOfSession('t1', 'srf-A')).toBe('d1');
   });
 });

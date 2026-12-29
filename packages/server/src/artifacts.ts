@@ -33,6 +33,7 @@ import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
+import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import {
   artifactPath,
   artifactTabPath,
@@ -41,6 +42,7 @@ import {
 } from './artifact-links.js';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
+import { speaksForOwner } from './caller/caller.js';
 import { safeChatId } from './chat-id.js';
 import type { HostLink } from './host-link.js';
 import type { Roster } from './roster.js';
@@ -83,6 +85,8 @@ export interface ArtifactRoutesDeps {
   live: ArtifactLive;
   library: ArtifactLibrary;
   roster: Pick<Roster, 'get'>;
+  /** The screens the owner has said trust everyone. */
+  voiceTrustedDevices: () => readonly string[];
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -445,6 +449,10 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       const parsed = PageAction.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
+      }
+      const { caller } = req;
+      if ('surfaceId' in caller && !speaksForOwner(caller, deps.voiceTrustedDevices())) {
+        return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
       }
       await deps.live.send(chatId, artifactId, parsed.data);
       return reply.code(204).send();
