@@ -122,9 +122,11 @@ gh workflow run promote.yml -R patch-hq/patch -f version=$v
 ```
 
 Then approve the run: it waits for the `stable` environment's reviewer. By then it has
-checked the build, that the tag is on the build's commit and the settings under Secrets
-below, and its page shows the commit, the digest of what will be signed, and every
-change to the promotion itself since the last one. The job that holds the keys runs
+checked the build, that the tag is on the build's commit, that it is newer than the stable
+release already out, and the settings under Secrets below. Its page shows the commit, the
+digest of what will be signed (the signing job prints the same one), and every change to the
+promotion itself since the commit of the last release the stable key signed, or the whole of
+it before the first. The job that holds the keys runs
 nothing from the repository. But `promote.yml` comes from `main` like everything else, so a
 commit that changes it changes that job, and could change what the page says too: before approving, read
 [its history](https://github.com/patch-hq/patch/commits/main/.github/workflows/promote.yml)
@@ -212,9 +214,12 @@ updates.
 
 `bash scripts/check-github.sh` fails if one of these settings has changed: a secret held
 outside an environment, an environment open to more than `main`, `stable` without its
-reviewer, published releases that can be edited, or a `main` that takes a commit without its
-tests. Every promotion runs it, but a workflow may not list the repository's secrets, so
-run it as a maintainer now and then.
+reviewer, published releases that can be edited, a `main` that takes a commit without its
+tests, a release tag that can be moved, or anyone let past those rules. It also fails while
+the release new installs download can still be edited, as one published before releases were
+made immutable can; promoting a newer build ends that. Every promotion runs it, but a workflow
+may not read all of these and only names those it could not, so run it as a maintainer now
+and then.
 
 ## The server install
 

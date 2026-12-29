@@ -41,7 +41,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The settings on GitHub that keep the keys
-        run: bash scripts/check-github.sh
+        run: bash scripts/check-github.sh --replacing-latest
       - name: The development build, checked against its signature
         id: build
         run: |
@@ -52,33 +52,37 @@ jobs:
           ! grep -qxF "$tag-mac" <<<"$tags" || tag="$tag-mac"
           bash scripts/gh-retry.sh release download "$tag" --dir assets --clobber
           bash scripts/check-release.sh assets "$VERSION"
-          built=$(jq -re .gitSha assets/release.json)
-          tagged=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha)
-          if [ "$tagged" != "$built" ]; then
-            echo "::error::v$VERSION is on $tagged, but the build is of $built" >&2
-            exit 1
-          fi
+          bash scripts/check-promotion.sh assets "$VERSION"
           node scripts/promote.mjs manifest assets "$VERSION" > stable.json
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "manifest=$(base64 < stable.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
       - name: Show what the approval is for
         run: |
           set -euo pipefail
-          last=$(bash scripts/gh-retry.sh run list --workflow promote.yml --status success --limit 1 --json headSha --jq '.[].headSha')
+          # The last promotion is the one the stable key signed: a run on any branch can succeed, and
+          # anything that can write can publish a release. Before the first, all of it is new.
+          last=$(git hash-object -t tree /dev/null)
+          since="the last promotion"
+          names=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name, .assets[].name')
+          if grep -qx release.json <<<"$names"; then
+            tag=$(head -n 1 <<<"$names")
+            bash scripts/gh-retry.sh release download "$tag" --pattern 'release.json*' --dir last
+            bash scripts/check-release.sh last "${tag#v}"
+            [ "$(jq -r .channel last/release.json)" = stable ] || { echo "::error::$tag is not signed as stable" >&2; exit 1; }
+            last=$(jq -re .gitSha last/release.json)
+            git fetch -q --depth 1 origin "$last"
+          else
+            since="the beginning: none has been signed before this one"
+          fi
+          changes=$(git diff "$last" HEAD -- .github/workflows/promote.yml release scripts/promote.mjs scripts/check-promotion.sh \
+            scripts/check-release.sh scripts/check-github.sh scripts/gh-retry.sh scripts/lib/is-main.mjs)
           {
             echo "## Approving signs Patch $VERSION as stable"
             jq -r '"\nCommit \(.gitSha), built \(.builtAt), \(.files | length) files."' stable.json
             printf '\nThe manifest to sign has sha256 `%s`.\n' "$(sha256sum stable.json | cut -d' ' -f1)"
-            printf '\n### What changed in how it is promoted, since the last promotion\n\n'
-            if [ -z "$last" ]; then
-              echo "No promotion has finished before this one."
-            else
-              git fetch -q --depth 1 origin "$last"
-              changes=$(git diff "$last" HEAD -- .github/workflows/promote.yml release scripts/promote.mjs \
-                scripts/check-release.sh scripts/check-github.sh scripts/gh-retry.sh scripts/lib/is-main.mjs)
-              # Indented, not fenced: a line of the change could close a fence.
-              sed 's/^/    /' <<<"${changes:-Nothing.}"
-            fi
+            printf '\n### What changed in how it is promoted, since %s\n\n' "$since"
+            # Indented, not fenced: a line of the change could close a fence.
+            sed 's/^/    /' <<<"${changes:-Nothing.}"
           } >> "$GITHUB_STEP_SUMMARY"
 
   sign:
@@ -103,6 +107,7 @@ jobs:
           declare +x RELEASE_KEY STABLE_KEY
           cd "$(mktemp -d)"
           base64 -d <<<"$MANIFEST" > release.json
+          sha256sum release.json
           eval "$(ssh-agent -s)"
           trap 'ssh-agent -k' EXIT
           # The release key's first: it is the one `ssh-keygen` reads.
@@ -136,7 +141,11 @@ jobs:
           base64 -d <<<"$MANIFEST" > assets/release.json
           base64 -d <<<"$SIGNATURE" > assets/release.json.sig
           bash scripts/check-release.sh assets "$VERSION"
+          bash scripts/check-promotion.sh assets "$VERSION"
       - name: Add the website's downloads
         run: node scripts/promote.mjs downloads assets
       - name: Publish it onto its tag
-        run: gh release create "v$VERSION" assets/* --verify-tag --title "Patch $VERSION" --generate-notes --latest
+        run: |
+          gh release create "v$VERSION" assets/* --verify-tag --title "Patch $VERSION" --generate-notes --latest
+          sealed=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq .immutable)
+          [ "$sealed" = true ] || { echo "::error::v$VERSION is out, but can still be changed" >&2; exit 1; }

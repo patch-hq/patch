@@ -71,7 +71,12 @@ export function stableManifest(body) {
 if (isMain(import.meta.url)) {
   const [step, dir, version] = process.argv.slice(2);
   const read = (name) => readFileSync(join(dir, name), 'utf8');
-  const copies = stableAliases(readdirSync(dir));
+  const names = readdirSync(dir);
+  const lost = Object.keys(JSON.parse(read('release.json')).files).filter(
+    (n) => !names.includes(n),
+  );
+  if (lost.length > 0) throw new Error(`the release has lost ${lost.join(', ')}`);
+  const copies = stableAliases(names);
   if (step === 'manifest') {
     checkMacApp(version, JSON.parse(read('desktop-latest.json')));
     process.stdout.write(stableManifest(read('release.json')));

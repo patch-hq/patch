@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
@@ -20,6 +20,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { throwawaySigner } from './lib/release-fixture.mjs';
 import { sshSign } from './sign-release.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -79,12 +80,23 @@ test('a job that holds a key or a write token puts no value into its shell but t
   const checked = [];
   for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url)))
     for (const [name, job] of Object.entries(jobsOf(read(`.github/workflows/${file}`)))) {
-      if (!/\bsecrets\.|contents: write/.test(job)) continue;
+      if (!/\bsecrets\.|\n      [a-z-]+: write/.test(job)) continue;
       checked.push(name);
       for (const [run] of job.matchAll(/^( +)(?:- )?run: .*(?:\n(?:\1 .*)?)*/gm))
         assert.doesNotMatch(run, /\$\{\{/, `${file} ${name}`);
     }
-  for (const name of ['sign', 'publish', 'tag']) assert.ok(checked.includes(name), name);
+  for (const name of ['sign', 'publish', 'tag', 'verify']) assert.ok(checked.includes(name), name);
+});
+
+test('a job that installs packages keeps no token that can write where they could read it', () => {
+  const checked = [];
+  for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url)))
+    for (const [name, job] of Object.entries(jobsOf(read(`.github/workflows/${file}`)))) {
+      if (!/\n      [a-z-]+: write/.test(job) || !/pnpm|ci-setup/.test(job)) continue;
+      checked.push(name);
+      assert.match(job, /\n          persist-credentials: false\n/, `${file} ${name}`);
+    }
+  assert.deepEqual(checked, ['verify']);
 });
 
 test('the relay is built with no secret, and deployed by a job that installs nothing', () => {
@@ -554,7 +566,7 @@ const scriptOf = (job, name) =>
   job
     .split(`- name: ${name}\n`)[1]
     .split(/\n {6}- /)[0]
-    .split(/\n {8}run: \|\n/)[1]
+    .split(/(?:^|\n) {8}run: \|\n/)[1]
     .replace(/^ {10}/gm, '');
 
 test('the job that holds the stable key runs nothing from the repository, and can do nothing else', () => {
@@ -612,42 +624,143 @@ test(
   },
 );
 
-test("a build is offered for approval only when its v tag is on the build's own commit", () => {
+test('a build is promoted only onto its own commit, and only past the release new installs get', () => {
   const built = 'a'.repeat(40);
-  const offered = (tagged) => {
-    const dir = mkdtempSync(join(tmpdir(), 'patch-offered-'));
-    mkdirSync(join(dir, 'scripts'));
-    mkdirSync(join(dir, 'assets'));
-    writeFileSync(join(dir, 'assets/release.json'), JSON.stringify({ gitSha: built }));
+  const allowed = ({ tagged = built, latest = 'v1.1.9' }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-promotable-'));
+    writeFileSync(join(dir, 'release.json'), JSON.stringify({ gitSha: built }));
+    const script = join(dir, 'check-promotion.sh');
+    copyFileSync(new URL('check-promotion.sh', import.meta.url), script);
     writeFileSync(
-      join(dir, 'scripts/gh-retry.sh'),
-      `case "$1 $2" in "release list") echo dev-1.1.1 ;; api*tags/v1.1.1) echo ${tagged} ;; esac\n`,
+      join(dir, 'gh-retry.sh'),
+      `case "$2" in */tags/v1.1.10) echo ${tagged} ;; */releases/latest) echo ${latest} ;; esac\n`,
     );
-    writeFileSync(join(dir, 'scripts/check-release.sh'), '');
-    writeFileSync(join(dir, 'scripts/promote.mjs'), "process.stdout.write('stable')\n");
+    const { status } = spawnSync('bash', [script, dir, '1.1.10'], {
+      env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r' },
+    });
+    rmSync(dir, { recursive: true });
+    return status === 0;
+  };
+  assert.equal(allowed({}), true);
+  assert.equal(allowed({ tagged: 'b'.repeat(40) }), false);
+  assert.equal(allowed({ latest: 'v1.1.10' }), false);
+  assert.equal(allowed({ latest: 'v1.1.11' }), false);
+  // Asked before the approval, and again once it is given.
+  const asks = 'check-promotion.sh assets "$VERSION"';
+  assert.ok(promotion.check.includes(asks));
+  const at = promotion.publish.indexOf(asks);
+  assert.ok(at > 0 && at < promotion.publish.indexOf('gh release create'));
+});
+
+test('a build that has lost one of the files it was signed over is not promoted', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'patch-lost-'));
+  const files = {};
+  for (const name of ['install.sh', 'patch-1.1.1.apk', 'mobile-update.json'])
+    files[name] = { bytes: 1, sha256: 'x' };
+  writeFileSync(join(dir, 'release.json'), JSON.stringify({ files }));
+  for (const name of Object.keys(files).slice(0, 2)) writeFileSync(join(dir, name), '');
+  const script = new URL('promote.mjs', import.meta.url).pathname;
+  for (const step of ['manifest', 'downloads']) {
+    const { stderr } = spawnSync('node', [script, step, dir, '1.1.1'], { encoding: 'utf8' });
+    assert.match(stderr, /the release has lost mobile-update\.json/);
+  }
+  rmSync(dir, { recursive: true });
+});
+
+test('the approval shows every change to the promotion since the last one the stable key signed', () => {
+  const root = mkdtempSync(join(tmpdir(), 'patch-since-'));
+  const signer = throwawaySigner(root);
+  const repo = join(root, 'repo');
+  const git = (...args) =>
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
+      cwd: repo,
+      encoding: 'utf8',
+    }).stdout.trim();
+  mkdirSync(join(repo, 'scripts'));
+  copyFileSync(
+    new URL('check-release.sh', import.meta.url),
+    join(repo, 'scripts/check-release.sh'),
+  );
+  const commit = (line) => {
+    writeFileSync(join(repo, 'scripts/promote.mjs'), `${line}\n`);
+    git('add', 'release', 'scripts/promote.mjs');
+    git('commit', '-qm', line);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q');
+  git('remote', 'add', 'origin', '.');
+  const promoted = commit('as it was promoted');
+  commit('changed since');
+
+  const latest = join(root, 'latest');
+  mkdirSync(latest);
+  const names = 'patch-server.tar.gz install.sh install-host.sh web-bundle.json mobile-update.json';
+  const files = names.split(' ').map((n) => `    "${n}": {"bytes":1,"sha256":"x"}`);
+  const manifest = `{\n  "version": "1.1.1",\n  "gitSha": "${promoted}",\n  "files": {\n${files.join(',\n')}\n  }\n}\n`;
+  const page = (release) => {
+    rmSync(latest, { recursive: true });
+    mkdirSync(latest);
+    if (release) {
+      writeFileSync(join(latest, 'release.json'), manifest);
+      const key = createPrivateKey(readFileSync(join(root, 'release.key')));
+      writeFileSync(join(latest, 'release.json.sig'), sshSign(Buffer.from(manifest), key));
+      if (release === 'stable') signer.promote(latest);
+    }
+    // A run made to succeed on another branch says that nothing has changed.
+    writeFileSync(
+      join(repo, 'scripts/gh-retry.sh'),
+      `case "$1 $2" in "run list") git rev-parse HEAD ;; api*/latest) echo v1.1.1; ls "${latest}" ;;\n` +
+        `"release download") rm -rf last; cp -R "${latest}" last ;; esac\n`,
+    );
+    writeFileSync(join(repo, 'stable.json'), manifest);
     const { status } = spawnSync(
       'bash',
-      ['-c', scriptOf(promotion.check, 'The development build, checked against its signature')],
+      ['-c', scriptOf(promotion.check, 'Show what the approval is for')],
       {
-        cwd: dir,
+        cwd: repo,
         env: {
           PATH: process.env.PATH,
-          VERSION: '1.1.1',
+          VERSION: '1.1.2',
           GITHUB_REPOSITORY: 'o/r',
-          GITHUB_OUTPUT: join(dir, 'out'),
+          GITHUB_STEP_SUMMARY: join(root, 'page'),
         },
       },
     );
-    const out = status === 0 ? readFileSync(join(dir, 'out'), 'utf8') : null;
-    rmSync(dir, { recursive: true });
-    return out;
+    const text = status === 0 ? readFileSync(join(root, 'page'), 'utf8') : null;
+    rmSync(join(root, 'page'), { force: true });
+    return text;
   };
-  assert.equal(offered(built), 'tag=dev-1.1.1\nmanifest=c3RhYmxl\n');
-  assert.equal(offered('b'.repeat(40)), null);
+  const since = page('stable');
+  const [first, dev] = [page(null), page('dev')];
+  rmSync(root, { recursive: true });
+  assert.match(since, /\n {4}-as it was promoted\n {4}\+changed since\n/);
+  // Before the first promotion the whole of it is new.
+  assert.match(first, /\n {4}\+changed since\n/);
+  assert.doesNotMatch(first, /as it was promoted/);
+  assert.equal(dev, null);
 });
 
 test('settings on GitHub that would give away a key fail the check, and one that cannot be read is named', () => {
+  const names = ['release', 'relay', 'ios', 'stable'];
+  const limited = { custom_branch_policies: true };
+  const ruleset = (id, target, include, types) => ({
+    id,
+    target,
+    enforcement: 'active',
+    bypass_actors: [],
+    conditions: { ref_name: { exclude: [], include } },
+    rules: types.map((type) => ({ type })),
+  });
+  const tags = ruleset(2, 'tag', ['refs/tags/dev-*', 'refs/tags/v*'], ['deletion', 'update']);
   const kept = {
+    environments: {
+      environments: names.map((name) => ({ name, deployment_branch_policy: limited })),
+    },
+    rulesets: [{ id: 1 }, { id: 2 }],
+    'rulesets/1': ruleset(1, 'branch', ['~DEFAULT_BRANCH'], ['deletion']),
+    'rulesets/2': tags,
+    'immutable-releases': { enabled: true },
+    'releases/latest': { tag_name: 'v1.1.1', immutable: true },
     'environments/release/deployment-branch-policies': {
       branch_policies: [{ type: 'branch', name: 'main' }],
     },
@@ -660,6 +773,9 @@ test('settings on GitHub that would give away a key fail the check, and one that
         type: 'required_status_checks',
         parameters: { required_status_checks: [{ context: 'tests', integration_id: 15368 }] },
       },
+      { type: 'deletion' },
+      { type: 'non_fast_forward' },
+      { type: 'pull_request' },
     ],
     releases: [
       { draft: true, published_at: null, immutable: false },
@@ -668,22 +784,23 @@ test('settings on GitHub that would give away a key fail the check, and one that
     ],
     'actions/secrets': { secrets: [] },
     'actions/organization-secrets': { secrets: [] },
+    'dependabot/secrets': { secrets: [] },
   };
   for (const name of ['relay', 'ios', 'stable'])
     kept[`environments/${name}/deployment-branch-policies`] =
       kept['environments/release/deployment-branch-policies'];
-  const check = (changed) => {
+  const check = (changed, ...args) => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-settings-'));
     for (const [path, answer] of Object.entries({ ...kept, ...changed }))
       if (answer) writeFileSync(join(dir, path.replaceAll('/', '_')), JSON.stringify(answer));
     writeFileSync(
       join(dir, 'gh'),
       '#!/bin/bash\npath=${2#repos/o/r/}; path=${path%%\\?*}; file="$ANSWERS/${path//\\//_}"\n' +
-        '[ -e "$file" ] || { echo "gh: no (HTTP 403)" >&2; exit 1; }\njq -r "$4" "$file"\n',
+        '[ -e "$file" ] || { echo "gh: no (HTTP 403)" >&2; exit 1; }\njq -r "${4:-.}" "$file"\n',
     );
     chmodSync(join(dir, 'gh'), 0o755);
     const script = new URL('check-github.sh', import.meta.url).pathname;
-    const { status, stdout, stderr } = spawnSync('bash', [script], {
+    const { status, stdout, stderr } = spawnSync('bash', [script, ...args], {
       encoding: 'utf8',
       env: { PATH: `${dir}:${process.env.PATH}`, ANSWERS: dir, GITHUB_REPOSITORY: 'o/r' },
     });
@@ -697,13 +814,32 @@ test('settings on GitHub that would give away a key fail the check, and one that
     ['environments/stable', { ...kept['environments/stable'], protection_rules: [] }],
     ['environments/stable', { ...kept['environments/stable'], can_admins_bypass: true }],
     ['rules/branches/main', []],
+    ['rules/branches/main', kept['rules/branches/main'].slice(0, 1)],
+    ['environments', { environments: [{ name: 'release', deployment_branch_policy: null }] }],
+    ['rulesets', [{ id: 1 }]],
+    ['rulesets/2', { ...tags, enforcement: 'disabled' }],
+    ['rulesets/1', { ...kept['rulesets/1'], bypass_actors: [{ actor_id: 5 }] }],
+    ['immutable-releases', { enabled: false }],
+    ['releases/latest', { tag_name: 'v1.1.1', immutable: false }],
+    ['dependabot/secrets', { secrets: [{ name: 'X' }] }],
     ['releases', [{ draft: false, immutable: false }]],
     ['actions/secrets', { secrets: [{ name: 'PATCH_STABLE_SIGNING_KEY' }] }],
   ])
     assert.equal(check({ [path]: answer })[0], 1, path);
-  const [status, said] = check({ 'actions/secrets': null });
+  const { bypass_actors: _, ...unsaid } = tags;
+  const [status, said] = check({
+    'actions/secrets': null,
+    'immutable-releases': null,
+    'rulesets/2': unsaid,
+  });
   assert.equal(status, 0);
-  assert.match(said, /not checked, this sign-in may not list them: secrets/);
+  for (const what of [/\(actions\/secrets\)/, /releases can no longer/, /pass over the rules/])
+    assert.match(said, new RegExp(`not checked, this sign-in may not read it: .*${what.source}`));
+  // A promotion replaces the release new installs get, so it is told of it and not stopped by it.
+  const open = { 'releases/latest': { tag_name: 'v1.1.1', immutable: false } };
+  const [promoting, told] = check(open, '--replacing-latest');
+  assert.equal(promoting, 0);
+  assert.match(told, /v1\.1\.1, which every new install downloads, can still be changed/);
   // One that ought to be readable is never passed over.
   assert.notEqual(check({ 'rules/branches/main': null })[0], 0);
 });
