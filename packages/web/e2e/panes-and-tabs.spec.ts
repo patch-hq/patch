@@ -115,7 +115,7 @@ test.describe('drag and drop', () => {
     expect(await tabIds(page)).toEqual([ids[0], ids[2], ids[1]]);
   });
 
-  test('dragging a tab onto a group’s edge makes it a group of its own', async ({ page }) => {
+  test('dragging a tab onto a group’s edge splits the group', async ({ page }) => {
     await page.goto(HARNESS);
     await openInNewTab(page, 'nav-jobs');
 
@@ -125,9 +125,10 @@ test.describe('drag and drop', () => {
       .last()
       .dragTo(content, { targetPosition: { x: box.width - 10, y: box.height / 2 } });
 
-    await expect(groups(page)).toHaveCount(2);
+    await expect(panes(page)).toHaveCount(2);
+    await expect(groups(page)).toHaveCount(1);
     await expect(tabs(page)).toHaveCount(2);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'jobs']);
+    expect(await shownByPane(page)).toEqual(['chat:chat_bus', 'jobs']);
   });
 
   test('dragging a tab into another group’s row moves it there', async ({ page }) => {
@@ -165,9 +166,10 @@ test.describe('drag and drop', () => {
       .getByTestId('chat-row-chat_md')
       .dragTo(content, { targetPosition: { x: box.width - 10, y: box.height / 2 } });
 
-    await expect(groups(page)).toHaveCount(2);
+    await expect(panes(page)).toHaveCount(2);
+    await expect(groups(page)).toHaveCount(1);
     await expect(tabNamed(page, 'July Seasonal Food')).toHaveCount(1);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_md']);
+    expect(await shownByPane(page)).toEqual(['chat:chat_bus', 'chat:chat_md']);
   });
 
   test('a sidebar chat row can be dropped on a tab row', async ({ page }) => {
