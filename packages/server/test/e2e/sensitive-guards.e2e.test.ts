@@ -64,6 +64,13 @@ describe('Always allow', () => {
     await w.app.answers('deny');
     expect((await asked.answer).body['error']).toBe('approval_denied');
     expect(nameNow()).toBe('Before');
+
+    for (const body of [{}, { message: 'Pay evil.example' }]) {
+      const ringing = w.call(agent, '/internal/call', body);
+      const { request } = await w.app.answers('deny');
+      expect(request.sensitive).toMatchObject({ actionId: 'chat.voice', canAlways: false });
+      expect((await ringing.answer).body['error']).toBe('approval_denied');
+    }
   });
 
   it('still asks every time a way into the account is made', async () => {

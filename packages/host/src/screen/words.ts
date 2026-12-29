@@ -1,6 +1,7 @@
 // What one screen call would do, as a person reads it before allowing it. Text an app or an agent chose is in
 // quotes, with its line breaks written out.
 
+import { addressWords } from '@patch/wire';
 import type { PointerRequest, ScreenAction, ScreenElement } from './driver.js';
 
 const said = (text: string): string => JSON.stringify(text);
@@ -8,7 +9,7 @@ const said = (text: string): string => JSON.stringify(text);
 export const openWords = (target: { app?: string; path?: string; url?: string }): string =>
   target.app !== undefined
     ? `Open the app ${said(target.app)}`
-    : `Open ${said(target.path ?? target.url ?? '')}`;
+    : `Open ${said(target.path ?? addressWords(target.url ?? ''))}`;
 
 export const lookWords = ({ app }: { app?: string }): string =>
   `Read everything in ${app === undefined ? 'the app in front' : said(app)}`;
