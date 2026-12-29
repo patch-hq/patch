@@ -191,6 +191,7 @@ export const platformBase: PlatformAdapter = {
     load: () => null,
     renew: async () => ({ kind: 'renewed' }),
     ensureDeviceKey: async () => true,
+    sign: () => null,
     refused: () => undefined,
   },
   rest: {

@@ -4,8 +4,10 @@ import {
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   CLOSE_MALFORMED_FRAME,
+  encode,
   type WireEvent,
 } from '@patch/wire';
+import type { Prove } from '../caller/device-proof.js';
 import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import {
@@ -55,6 +57,7 @@ export interface ConnectionDeps {
     socket: WebSocket,
     hello: Extract<WireEvent, { type: 'hello' }>,
     log: Logger,
+    prove: Prove,
   ) => Promise<ConnectedSurface | typeof HOST_CONN | null>;
   surfaceFrames: Pick<SurfaceFrames, 'handle'>;
   tooOld: TooOldLog;
@@ -148,6 +151,21 @@ export function onConnect(
   let unseeAddress: (() => void) | null = null;
   const pending: WireEvent[] = [];
 
+  /** Takes the app's answer to the challenge it was sent. */
+  let proofGiven: ((signature: string | undefined) => void) | null = null;
+  const prove: Prove = (challenge) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('no answer to auth.challenge')),
+        HANDSHAKE_DEADLINE_MS,
+      );
+      proofGiven = (signature) => {
+        clearTimeout(timer);
+        resolve(signature);
+      };
+      socket.send(encode({ type: 'auth.challenge', challenge }));
+    });
+
   const helloTimer = setTimeout(() => {
     /* v8 ignore next */
     if (state !== 'awaiting-hello') return;
@@ -213,7 +231,7 @@ export function onConnect(
       clearTimeout(helloTimer);
       state = 'authenticating';
       void deps
-        .authenticate(socket, event, log)
+        .authenticate(socket, event, log, prove)
         .then((conn) => {
           if (state !== 'authenticating') {
             // The socket closed first, so the close handler missed a surface this hello
@@ -269,6 +287,7 @@ export function onConnect(
     }
 
     if (state === 'authenticating') {
+      if (event.type === 'auth.proof' && proofGiven) return proofGiven(event.signature);
       if (pending.length >= PRE_SIGN_IN_FRAMES) {
         log.warn({ limit: PRE_SIGN_IN_FRAMES }, 'ws auth-buffer overflow');
         pending.length = 0;

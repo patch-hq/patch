@@ -6,7 +6,12 @@
 // `exp`, and a revoked surface is refused here as everywhere else.
 
 import * as ed from '@noble/ed25519';
-import { deviceKeyProofMessage, renewalProofMessage } from '@patch/wire';
+import {
+  connectionProofMessage,
+  deviceKeyProofMessage,
+  renewalProofMessage,
+  requestProofMessage,
+} from '@patch/wire';
 import { base64UrlToBytes, bytesToBase64Url } from './base64url.js';
 import {
   mintSurfaceCredential,
@@ -119,6 +124,29 @@ export function hostProofHolds(
   return (
     Math.abs(opts.now - proof.at) <= RENEWAL_PROOF_WINDOW_SECONDS &&
     signedBy(opts.publicKey, renewalProofMessage(opts.credential, proof.at), proof.signature)
+  );
+}
+
+/** Whether `signature` is `publicKey`'s device answering the challenge its connection was given. */
+export const provesConnection = (
+  publicKey: string,
+  credential: string,
+  challenge: string,
+  signature: string,
+): boolean => signedBy(publicKey, connectionProofMessage(credential, challenge), signature);
+
+/** Whether `proof` (`<at>.<signature>`) shows that a call with `credential` is from `publicKey`'s device. */
+export function provesRequest(
+  publicKey: string,
+  credential: string,
+  proof: string,
+  now: number,
+): boolean {
+  const [at = '', signature = ''] = proof.split('.');
+  return (
+    /^\d+$/.test(at) &&
+    Math.abs(now - Number(at)) <= RENEWAL_PROOF_WINDOW_SECONDS &&
+    signedBy(publicKey, requestProofMessage(credential, Number(at)), signature)
   );
 }
 

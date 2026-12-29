@@ -16,6 +16,7 @@ const credential: CredentialPlatform = {
   load: () => 'c',
   renew: async () => ({ kind: 'renewed' }),
   ensureDeviceKey: async () => true,
+  sign: () => null,
   refused: vi.fn(),
 };
 const spawn = { chatId: 'n1', hostId: 'h1', folder: '/f' };

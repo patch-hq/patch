@@ -176,6 +176,27 @@ export function renewalProofMessage(credential: string, at: number): string {
 export function deviceKeyProofMessage(credential: string, publicKey: string, at: number): string {
   return `patch-device-key\n${credential}\n${publicKey}\n${at}`;
 }
+
+/**
+ * What an app signs with its device key to answer the server's challenge as it connects
+ * (`auth.challenge`, spec/10 § Proof of the device key).
+ */
+export function connectionProofMessage(credential: string, challenge: string): string {
+  return `patch-connection\n${credential}\n${challenge}`;
+}
+
+/**
+ * What an app signs with its device key to vouch for its REST calls, sent on them as
+ * `<at>.<signature>` in `DEVICE_PROOF_HEADER`: the credential it calls with, and the time in unix
+ * seconds, which the server allows a few minutes either way of its own.
+ */
+export function requestProofMessage(credential: string, at: number): string {
+  return `patch-request\n${credential}\n${at}`;
+}
+export const DEVICE_PROOF_HEADER = 'x-patch-device-proof';
+/** The 403 of a call that needs a person's app, from a sign-in that proves its key, with no good proof on it. */
+export const NEEDS_PROOF_ERROR = 'needs_device_proof';
+
 /**
  * The hello this surface sent does not meet the current protocol: it is too old
  * (a bundle or app that predates a required field). Every hello schema refusal
@@ -11788,6 +11809,29 @@ export const AuthExpiredEvent = z
 export type AuthExpiredEvent = z.infer<typeof AuthExpiredEvent>;
 
 /**
+ * Server -> surface, before `auth.ok`: prove you hold the device key your credential is bound to
+ * (spec/10 § Proof of the device key). Sent to a person's app from `DEVICE_PROOF_PROTOCOL` on.
+ */
+export const AuthChallengeEvent = z
+  .object({
+    type: z.literal('auth.challenge'),
+    /** Random, and good for this socket alone. */
+    challenge: z.string().min(1),
+  })
+  .strict();
+export type AuthChallengeEvent = z.infer<typeof AuthChallengeEvent>;
+
+/** Surface -> server: the answer to `auth.challenge`. */
+export const AuthProofEvent = z
+  .object({
+    type: z.literal('auth.proof'),
+    /** Ed25519 signature of `connectionProofMessage`, base64url; absent when the app has no key to sign with. */
+    signature: z.string().min(1).optional(),
+  })
+  .strict();
+export type AuthProofEvent = z.infer<typeof AuthProofEvent>;
+
+/**
  * One registered host as the server knows it at greeting time: its presence,
  * plus the server's CACHED last `host.host` / `host.account` reports.
  *
@@ -12286,6 +12330,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PairingSignedCredentialEvent,
   AuthRevokedEvent,
   AuthExpiredEvent,
+  AuthChallengeEvent,
+  AuthProofEvent,
   AuthOkEvent,
 ]);
 export type WireEvent = z.infer<typeof WireEvent>;
@@ -12649,6 +12695,8 @@ export const EVENT_SCHEMAS = {
   'pairing.signed_credential': PairingSignedCredentialEvent,
   'auth.revoked': AuthRevokedEvent,
   'auth.expired': AuthExpiredEvent,
+  'auth.challenge': AuthChallengeEvent,
+  'auth.proof': AuthProofEvent,
   'auth.ok': AuthOkEvent,
 } as const satisfies Record<WireEventType, z.ZodTypeAny>;
 
@@ -13047,6 +13095,8 @@ export const EVENT_DIRECTIONS = {
   'pairing.signed_credential': UNSENT,
   'auth.revoked': SERVER_TO_SURFACES,
   'auth.expired': SERVER_TO_SURFACES,
+  'auth.challenge': SERVER_TO_SURFACES,
+  'auth.proof': SURFACE_TO_SERVER,
   'auth.ok': SERVER_TO_SURFACES,
 } as const satisfies Record<WireEventType, WireDirection>;
 

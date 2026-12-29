@@ -42,6 +42,8 @@ export interface WireTestClientOptions {
   clientNativeVersion?: string;
   /** The protocol the hello states; the current one when not given. */
   protocol?: number;
+  /** Signs the server's challenge with a device key, as an app does. Without it the client says it has none. */
+  prove?: (challenge: string) => string;
   // Connection timeout for the initial handshake; default 5s.
   connectTimeoutMs?: number;
   /**
@@ -64,6 +66,7 @@ export class WireTestClient {
   private readonly hello: HelloEvent;
   private readonly connectTimeoutMs: number;
   private readonly compat: boolean;
+  private readonly prove: WireTestClientOptions['prove'];
   private ws: WebSocket | null = null;
   private readonly handlers = new Map<WireEventType, Set<Handler<WireEventType>>>();
   // Highest seq seen per chatId — used so callers can ask for what is new since it.
@@ -76,6 +79,7 @@ export class WireTestClient {
     this.headers = opts.headers ?? {};
     this.connectTimeoutMs = opts.connectTimeoutMs ?? 5000;
     this.compat = opts.compat ?? false;
+    this.prove = opts.prove;
     this.hello = {
       type: 'hello',
       clientType: opts.clientType ?? 'surface-cli',
@@ -162,6 +166,10 @@ export class WireTestClient {
           this.recordSeq(entry);
           this.dispatch(entry);
         }
+      }
+      if (event.type === 'auth.challenge') {
+        const signature = this.prove?.(event.challenge);
+        ws.send(encode({ type: 'auth.proof', ...(signature ? { signature } : {}) }));
       }
       // A stand-in host takes its inbox as a real host does: each position is
       // acknowledged, and the message inside is what its handlers see.
