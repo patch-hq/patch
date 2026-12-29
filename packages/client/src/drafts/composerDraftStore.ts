@@ -191,6 +191,11 @@ export function getComposerDraft(chatId: string): string {
   return useComposerDraftStore.getState().get(chatId);
 }
 
+/** Whether the user has words in the chat's composer, as the deck asks before it lets a card leave with them. */
+export function composerHasWords(chatId: string): boolean {
+  return getComposerDraft(chatId).trim() !== '';
+}
+
 export function setComposerDraft(chatId: string, text: string): void {
   useComposerDraftStore.getState().setDraft(chatId, text);
 }

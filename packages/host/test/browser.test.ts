@@ -220,7 +220,9 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     async () => {
       const manager = newManager();
       for (const profile of ['logged-in', 'logged-out'] as const) {
-        const { tabId } = await manager.open({ url: 'chrome://sandbox', profile });
+        const { tabId } = await manager.open({ url: 'about:blank', profile });
+        // The manager itself opens only web pages.
+        await manager.requireTab(tabId).page.goto('chrome://sandbox');
         const { value } = await manager.evaluate(tabId, 'document.body.innerText');
         expect(value).toContain('You are adequately sandboxed.');
       }

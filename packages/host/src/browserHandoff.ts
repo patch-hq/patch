@@ -19,7 +19,8 @@ import type {
   BrowserViewInput,
   WireEvent,
 } from '@patch/wire';
-import { addressToUrl, type BrowserManager, type Screencast } from './browser.js';
+import type { BrowserManager, Screencast } from './browser.js';
+import { addressToUrl } from './browserAddress.js';
 import type { Blocker } from './turnControl.js';
 
 /** Input that means the user is working the page, not just looking: it takes the tab over. */

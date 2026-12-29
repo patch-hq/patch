@@ -253,15 +253,13 @@ const LegacyGoalSet = z.object({
   endedAt: z.number().int().optional(),
 });
 
-export type GoalChipTone = 'wait' | 'you' | 'bad' | 'ok';
+export type GoalChipTone = 'wait' | 'bad' | 'ok';
 
-/** The state chip on a goal row: only for a goal that is waiting, needs the user, failed its check or is complete. Working has none. */
+/** The state chip on a goal row: only for a goal that is waiting, failed its check or is complete. Working has none. */
 export function goalStateChip(
   set: Pick<GoalSetView, 'phase'>,
-  needsYou: boolean,
 ): { label: string; tone: GoalChipTone } | null {
   if (set.phase === 'complete') return { label: 'Complete', tone: 'ok' };
-  if (needsYou) return { label: 'Needs you', tone: 'you' };
   if (set.phase === 'check_failed') return { label: 'Check failed', tone: 'bad' };
   if (set.phase === 'waiting') return { label: 'Waiting', tone: 'wait' };
   return null;

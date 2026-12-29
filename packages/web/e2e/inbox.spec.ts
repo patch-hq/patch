@@ -287,3 +287,37 @@ test('says it is off without the experimental switch', async ({ page }) => {
   await page.goto(`${HARNESS}&inbox=off`);
   await expect(page.getByTestId('inbox-off')).toBeVisible();
 });
+
+test.describe('inbox — answering a card', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('its own field answers through the same send path as the composer', async ({ page }) => {
+    await page.route('**/api/hooks/check', (r) =>
+      r.fulfill({ json: { decision: 'allow', results: [] } }),
+    );
+    await openAll(page, DEMO);
+    const card = page
+      .getByTestId('decision-card')
+      .filter({ has: page.getByTestId('decision-yes') })
+      .first();
+    await card.getByTestId('decision-note').fill('ask for Friday');
+    await expect(card.getByTestId('decision-note')).toHaveAttribute(
+      'placeholder',
+      'Type another answer',
+    );
+    await card.getByTestId('decision-yes').click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as unknown as {
+              __outbox: { turns(): { text: string; answers?: unknown }[] };
+            }
+          ).__outbox
+            .turns()
+            .map((t) => ({ text: t.text, answers: t.answers })),
+        ),
+      )
+      .toEqual([{ text: 'ask for Friday', answers: { decisionId: 'd-yesno', picks: ['Yes'] } }]);
+  });
+});

@@ -43,6 +43,11 @@ vi.mock('../src/components/Composer', () => ({
   },
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ requestHistory: () => {} }) }));
+const answered = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => 'm1'));
+vi.mock('@patch/client', async (orig) => ({
+  ...(await orig<typeof import('@patch/client')>()),
+  sendDecisionAnswer: answered,
+}));
 
 const row = (chatId: string, name: string, over: Partial<ChatRow> = {}): ChatRow =>
   ({
@@ -157,6 +162,38 @@ describe('Inbox screen', () => {
     );
     expect(hasText(get(r, 'inbox-message'), 'Message from c1')).toBe(true);
     expect(get(r, 'inbox-next').props['disabled']).toBe(true);
+  });
+
+  it('a card answers with its own field, through the one answer path, and Dismiss settles it', async () => {
+    seedMixed();
+    let t = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => (t += 1000));
+    const r = await open();
+    await press(r, get(r, 'inbox-next'));
+    act(() => get(r, 'decision-text').props['onChangeText']('only the plain ones'));
+    await press(r, get(r, 'decision-yes'));
+    expect(answered).toHaveBeenCalledWith(
+      'c3',
+      expect.objectContaining({ id: 'd1' }),
+      expect.objectContaining({ text: 'only the plain ones', picks: ['Yes'] }),
+    );
+    await press(r, get(r, 'decision-dismiss'));
+    expect(api.settleDecision).toHaveBeenCalledWith('c3', 'd1', { action: 'dismiss' });
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it('Nothing to add is off while its own field holds words', async () => {
+    seedMixed();
+    const r = await open();
+    await press(r, get(r, 'inbox-next'));
+    await actAsync(() =>
+      useChatStore.getState().patchRow('c3', {
+        decisions: [{ id: 'd1', kind: 'text', title: 'Anything else?', createdAt: 20 }],
+      } as Partial<ChatRow>),
+    );
+    expect(get(r, 'decision-nothing').props['disabled']).toBe(false);
+    act(() => get(r, 'decision-text').props['onChangeText']('one more thing'));
+    expect(get(r, 'decision-nothing').props['disabled']).toBe(true);
   });
 
   it('hears of a question put, and of one settled elsewhere, while it is open', async () => {

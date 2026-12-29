@@ -51,6 +51,7 @@ import {
   textScript,
 } from './browserScripts.js';
 import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
+import { addressToUrl, goTo } from './browserAddress.js';
 import { Sites, type SomeState } from './browserSites.js';
 import {
   placeOf,
@@ -501,21 +502,6 @@ export interface Screencast {
   stop(): Promise<void>;
   /** Send a picture now, as after the view's size changed on a page that is not moving. */
   refresh(): Promise<void>;
-}
-
-/**
- * What the user typed into the address bar, as an address: a URL as it is, a
- * bare domain over https, anything else a web search. `javascript:` is a
- * search, as it is in Chrome's own address bar.
- */
-export function addressToUrl(text: string): string {
-  const t = text.trim();
-  if (/^(https?|file|about|data|chrome):/i.test(t)) return t;
-  if (/^localhost(:\d+)?(\/.*)?$/i.test(t) || /^127\.0\.0\.1(:\d+)?(\/.*)?$/.test(t)) {
-    return `http://${t}`;
-  }
-  if (!/\s/.test(t) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(t)) return `https://${t}`;
-  return `https://www.google.com/search?q=${encodeURIComponent(t)}`;
 }
 
 /**
@@ -1161,7 +1147,7 @@ export class BrowserManager {
         this.attachPage(tab, page);
         try {
           if (saved.url && saved.url !== 'about:blank') {
-            await page.goto(saved.url, { waitUntil: 'domcontentloaded' });
+            await goTo(page, saved.url, { waitUntil: 'domcontentloaded' });
           }
         } catch (err) {
           await page.close().catch(() => undefined);
@@ -1245,7 +1231,7 @@ export class BrowserManager {
     this.attachPage(tab, page);
     try {
       if (tab.lastUrl && tab.lastUrl !== 'about:blank') {
-        await page.goto(tab.lastUrl, { waitUntil: 'domcontentloaded' });
+        await goTo(page, tab.lastUrl, { waitUntil: 'domcontentloaded' });
       }
     } catch (err) {
       await page.close().catch(() => undefined);
@@ -1560,7 +1546,7 @@ export class BrowserManager {
     this.attachPage(tab, page);
     let loading = false;
     try {
-      await page.goto(opts.url, { waitUntil: 'domcontentloaded' });
+      await goTo(page, opts.url, { waitUntil: 'domcontentloaded' });
     } catch (err) {
       if ((err as Error).name === 'TimeoutError') {
         // Not a failure: a bot check ("verify you are human") never reaches
@@ -1749,7 +1735,7 @@ export class BrowserManager {
         const opts = { waitUntil: 'domcontentloaded' } as const;
         if (action === 'goto') {
           if (!url) throw new Error('goto needs a url');
-          status = (await tab.page.goto(url, opts))?.status();
+          status = (await goTo(tab.page, url, opts))?.status();
         } else if (action === 'reload') {
           status = (await tab.page.reload(opts))?.status();
         } else {
@@ -2062,7 +2048,7 @@ export class BrowserManager {
       await page.route(`${origin}/**`, (route) =>
         route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
       );
-      await page.goto(`${origin}/__patch_storage`);
+      await goTo(page, `${origin}/__patch_storage`);
       await page.evaluate(
         setLocalStorageExpr(items.map((i) => [i.name, i.value] as [string, string])),
       );
@@ -2875,7 +2861,7 @@ export class BrowserManager {
         else if (input.action === 'reload') await page.reload({ waitUntil: 'commit' });
         else {
           if (!input.url) throw new Error('goto needs an address');
-          await page.goto(addressToUrl(input.url), { waitUntil: 'commit' });
+          await goTo(page, addressToUrl(input.url), { waitUntil: 'commit' });
         }
         return undefined;
       case 'copy':

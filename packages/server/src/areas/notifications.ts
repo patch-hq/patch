@@ -140,7 +140,12 @@ export function buildNotificationsArea(
     router,
     openRequests: (chatId, row) => pendingRequests(core.store.records, chatId, row),
     bell: (event) =>
-      notificationLog.add({ chatId: event.chatId, message: event.message, importance: 'normal' }),
+      notificationLog.add({
+        chatId: event.chatId,
+        message: event.message,
+        importance: 'normal',
+        ...(event.cardId ? { cardId: event.cardId } : {}),
+      }),
     isSnoozed: (row) => core.store.roster.isSnoozed(row),
     reminderMinutes: () => settings.current().needsYouReminderMinutes,
     logger: log.child({ component: 'needs-you' }),

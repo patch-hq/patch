@@ -1362,6 +1362,7 @@ function showNativeNotification(opts: {
   title: string;
   body: string;
   chatId?: string;
+  cardId?: string;
   hostId?: string;
   priority?: NotifyPriority;
   kind?: 'message' | 'call' | 'batch' | 'ask' | 'sign-in' | 'host-health' | 'signin-request';
@@ -1402,7 +1403,7 @@ function showNativeNotification(opts: {
     mainWindow.focus();
     // spec/09 § Batch check-in — lands on the batch view, never a chat; the
     // renderer's `useDesktopNavigation` special-cases this path.
-    const path = notificationClickPath(opts.kind, opts.chatId, opts.hostId);
+    const path = notificationClickPath(opts.kind, opts.chatId, opts.hostId, opts.cardId);
     if (path) sendWhenReady(mainWindow, 'patch:navigate', { path });
   });
   if (opts.actions) {
@@ -1632,6 +1633,7 @@ function registerIpc(): void {
         title: string;
         body: string;
         chatId?: string;
+        cardId?: string;
         hostId?: string;
         priority?: NotifyPriority;
         kind?: 'message' | 'call' | 'batch' | 'ask' | 'sign-in' | 'host-health' | 'signin-request';
@@ -1644,6 +1646,7 @@ function registerIpc(): void {
           body: payload.body,
         };
         if (payload.chatId !== undefined) args.chatId = payload.chatId;
+        if (typeof payload.cardId === 'string') args.cardId = payload.cardId;
         if (typeof payload.hostId === 'string') args.hostId = payload.hostId;
         if (
           payload.priority === 'silent' ||

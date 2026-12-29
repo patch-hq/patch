@@ -109,7 +109,6 @@ describe('the goal on the status strip', () => {
     [{ phase: 'waiting' }, {}, 'Waiting'],
     [{ phase: 'check_failed' }, {}, 'Check failed'],
     [{ phase: 'complete' }, {}, 'Complete'],
-    [{ phase: 'working' }, { chatStatus: { state: 'waiting_for_user', since: 0 } }, 'Needs you'],
   ])('says %j on the chip and to a screen reader', (set, rowExtra, label) => {
     seed({ goalSet: goalSetFixture(set), ...rowExtra });
     const r = renderRN(<Harness />);

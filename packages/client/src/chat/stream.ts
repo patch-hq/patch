@@ -3,6 +3,8 @@ import { permissionEndOf } from '@patch/wire/rows';
 import type { Connection } from '../connection/connection.js';
 import { createSignal } from '../connection/signal.js';
 import { connectionPlatform } from '../platform.js';
+import { shownCards } from '../decisions/answer.js';
+import { useDeckStore } from '../decisions/deck.js';
 import { chatPlatform, keepTranscripts } from './persistence.js';
 import { isResident, useChatStore } from './store.js';
 import { CHAT_STREAM_TYPES } from './streamTypes.js';
@@ -21,6 +23,8 @@ export interface ChatStreamSurface {
   answered?(event: PermissionResponse, decision: 'approve' | 'deny'): void;
   /** A batch was committed to the store, and took `ms`. */
   committed?(batch: readonly WireEvent[], ms: number): void;
+  /** Whether the user has typed words in this chat's composer, which this surface keeps where only it can look. */
+  composerHasWords(chatId: string): boolean;
 }
 
 /** The chats a surface follows, beyond those whose transcript it holds. */
@@ -45,7 +49,7 @@ function surfaceHostRefusal(event: Extract<WireEvent, { type: 'chat.error' }>): 
 }
 
 /** Owns a chat's transcript and status on the wire: the stream that commits to the chat store, the history exchange, and the answers to questions. */
-export function registerChatStream(conn: Connection, surface: ChatStreamSurface = {}): void {
+export function registerChatStream(conn: Connection, surface: ChatStreamSurface): void {
   let cuts: ReadonlyMap<string, number> = new Map();
 
   conn.ownStream(CHAT_STREAM_TYPES, {
@@ -67,6 +71,13 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface 
     },
     afterApply(batch) {
       for (const [chatId, droppedBelow] of cuts) conn.history.trimmed(chatId, droppedBelow);
+      // The cards that stand are the host's word: the deck moves on from a card that has left.
+      for (const chatId of new Set(
+        batch.flatMap((e) => (e.type === 'chat.state' ? [e.chatId] : [])),
+      ))
+        useDeckStore
+          .getState()
+          .received(chatId, shownCards(chatId), surface.composerHasWords(chatId));
       keepTranscripts(batch, (chatId) => conn.history.span(chatId));
     },
   });

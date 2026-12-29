@@ -154,9 +154,12 @@ if (typeof globalThis.IntersectionObserver === 'undefined') {
   globalThis.IntersectionObserver =
     FakeIntersectionObserver as unknown as typeof IntersectionObserver;
 }
-/** Test helper: report `el` as on screen (true) or scrolled out of view (false). */
+/** Test helper: report `el` as on screen (true) or scrolled out of view above it (false). */
 export function intersect(el: Element, isIntersecting: boolean): void {
-  for (const cb of observed.get(el) ?? []) cb([{ target: el, isIntersecting }]);
+  const boundingClientRect = new DOMRect(0, isIntersecting ? 0 : -100, 10, 10);
+  const rootBounds = new DOMRect(0, 0, 100, 100);
+  for (const cb of observed.get(el) ?? [])
+    cb([{ target: el, isIntersecting, boundingClientRect, rootBounds }]);
 }
 
 // jsdom ships no `Element.scrollIntoView` either. The sidebar calls it to bring

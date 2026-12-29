@@ -27,7 +27,7 @@ export class Admission {
    */
   answerQuestions(req: SendInputOptions): number | undefined {
     const { host } = this;
-    if (req.own === true) return undefined;
+    if (req.own === true || req.answersCard === true) return undefined;
     const { chatId } = req;
     if (host.delegates.isDelegate(chatId)) return undefined;
     const activeBranchId = host.events.branchIdFor(chatId);

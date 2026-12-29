@@ -7,6 +7,7 @@ import '../src/lib/outbox';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
+  renderRNWithNodeMock,
   actSync,
   actAsync,
   flush,
@@ -53,6 +54,8 @@ function seedBranches(chatId: string, extra: Array<Record<string, unknown>> = []
 }
 
 beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.clearAllMocks();
   useChatStore.getState()._reset();
   for (const e of outbox.list()) outbox.discard(laneOf(e), e.localId);
@@ -308,6 +311,49 @@ describe('SideThreadsScreen', () => {
     expect(lines()).toEqual(['Sends when you’re back online']);
     expect(findHost(r.root, byTestId('side-threads-draft-send')).props.disabled).toBe(true);
     expect(wsMock.send).not.toHaveBeenCalled();
+  });
+
+  it('stays at the newest message, leaves a reader who scrolled up alone, and shows what was just sent', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting', hasInternet: false });
+    seedBranches('c1', [
+      {
+        branchId: 'c1-b1',
+        parentBranchId: 'c1-b0',
+        forkFromSeq: 4,
+        label: 'side 1',
+        createdAt: 1,
+        sideThread: true,
+      },
+    ]);
+    openExistingSideThread('c1', 'c1-b1');
+    const scrollToEnd = vi.fn();
+    const r = renderRNWithNodeMock(<SideThreadsScreen chatId="c1" />, () => ({ scrollToEnd }));
+    await actAsync(flush);
+    const transcript = () => findHost(r.root, byTestId('side-threads-transcript')).props;
+
+    scrollToEnd.mockClear();
+    transcript().onContentSizeChange();
+    expect(scrollToEnd).toHaveBeenCalled();
+
+    transcript().onScrollBeginDrag();
+    transcript().onScrollEndDrag({
+      nativeEvent: {
+        contentOffset: { y: 0 },
+        layoutMeasurement: { height: 500 },
+        contentSize: { height: 2000 },
+      },
+    });
+    await actAsync(flush);
+    scrollToEnd.mockClear();
+    transcript().onContentSizeChange();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+
+    actSync(() =>
+      findHost(r.root, byTestId('side-threads-composer-c1-b1')).props.onChangeText('offline'),
+    );
+    actSync(() => findHost(r.root, byTestId('side-threads-send-c1-b1')).props.onPress());
+    await actAsync(flush);
+    expect(scrollToEnd).toHaveBeenCalled();
   });
 
   it('"Send back to chat" is disabled once sentBack is true', async () => {

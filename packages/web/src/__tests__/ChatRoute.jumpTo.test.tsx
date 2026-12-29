@@ -11,6 +11,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
+import { intersect } from './setup.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -162,7 +163,12 @@ describe('ChatRoute — jump to a message (?seq=)', () => {
       vi.advanceTimersByTime(2100);
     });
     expect(waiting()).not.toHaveClass('msg-jump-target');
-    act(() => screen.getByTestId('waiting-on-you').click());
+    act(() => intersect(waiting()!, true));
+    expect(screen.queryByTestId('scroll-down-request')).toBeNull();
+    act(() => intersect(waiting()!, false));
+    const button = screen.getByTestId('scroll-to-bottom');
+    expect(button).toHaveTextContent('Needs your approval');
+    act(() => button.click());
     expect(waiting()).toHaveClass('msg-jump-target');
   });
 

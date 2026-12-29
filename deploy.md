@@ -9,7 +9,9 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    affect (`scripts/affected-tests.mjs` follows the imports; a change to what
    every test runs on, such as the lockfile, runs them all) and the browser tests it adds or
    changes, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
-   Kotlin and runs its JVM tests when the diff can reach them, and is merged,
+   Kotlin and runs its JVM tests and the release lint when the diff can reach them, builds the
+   Linux desktop app and checks that it starts and is within its size when the diff changes how
+   that app is packaged, and is merged,
    rebased onto main, as soon as that is green: no
    other run is needed. Pull requests, and the browser runs below, share 14 of the account's 20 runners and
    take turns on them (`PR_LANES`), each job joining the shortest queue, so a release never waits behind them all.

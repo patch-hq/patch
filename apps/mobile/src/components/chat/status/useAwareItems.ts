@@ -2,27 +2,10 @@
 // (spec/15 § Chat detail → Status). One hook per kind of line, merged by `useAwareItems`.
 
 import { useRouter } from 'expo-router';
-import { CircleAlert, Hand, KeyRound, type LucideIcon } from 'lucide-react-native';
-import { headerPill, modelAccountConnected, providerLabelForModel } from '@patch/wire';
+import { CircleAlert, KeyRound } from 'lucide-react-native';
+import { modelAccountConnected, providerLabelForModel } from '@patch/wire';
 import { type ChatRow, usePreferencesStore } from '@patch/client';
 import type { StatusItem } from './types';
-
-function usePermissionItem(row: ChatRow | undefined, onReview: () => void): StatusItem | null {
-  // What the chat is parked on, from the server's status alone (spec/15 § Chat status).
-  const pill = headerPill(row?.chatStatus);
-  if (!pill) return null;
-  const icon: LucideIcon = Hand;
-  return {
-    id: 'permission',
-    tier: 'aware',
-    tone: 'waiting',
-    icon,
-    summary: pill.text,
-    actions: [{ id: 'review', label: 'Review', onPress: onReview }],
-    onPress: onReview,
-    testID: 'status-permission',
-  };
-}
 
 export function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -57,9 +40,6 @@ export function errorItem(id: string, summary: string): StatusItem {
   return { id, tier: 'aware', tone: 'broken', icon: CircleAlert, summary, testID: `status-${id}` };
 }
 
-export function useAwareItems(
-  row: ChatRow | undefined,
-  onReviewPending: () => void,
-): Array<StatusItem | null> {
-  return [usePermissionItem(row, onReviewPending), useSignedOutItem(row)];
+export function useAwareItems(row: ChatRow | undefined): Array<StatusItem | null> {
+  return [useSignedOutItem(row)];
 }

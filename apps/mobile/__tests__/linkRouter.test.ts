@@ -18,6 +18,9 @@ describe('routeLink — the screens a link can open', () => {
     ['patch://chats?view=unread', '/(tabs)/chats?view=unread'],
     ['patch://chats/c1?view=unread', '/chats/c1'],
     ['patch://settings/updates', '/settings/updates'],
+    // A link that names a card opens the chat on that card.
+    ['patch://chats/c1?card=d%201', '/chats/c1?card=d%201'],
+    ['patch:///chats/c1?card=d1', '/chats/c1?card=d1'],
   ])('%s → %s', (url, route) => {
     expect(routeLink(url)).toEqual(screen(route));
   });

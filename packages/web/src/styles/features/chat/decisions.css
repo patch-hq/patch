@@ -1,73 +1,98 @@
-/* Decision cards (spec/14 § Decision cards): pinned on the composer, one at a time. */
+/* The decision dock (spec/14 § Decision cards). It is the last thing in the transcript and sticks to the foot of the
+   scroller, so the chat's last message always ends above it and the wheel over it reaches the chat natively.
+   `.chat-stream` is a size container: `cqh` is the room between the chat bar and the composer. */
 
-.decision-wrap {
-  display: flex;
-  justify-content: center;
-  padding: 0 20px;
-  margin: var(--space-sm) 0;
-  position: relative;
-  z-index: 1;
+.dc-dock {
+  position: sticky;
+  /* Measured from the scroller's content edge, which is the stream's 54px bottom padding above its foot. */
+  bottom: -16px;
+  z-index: 2;
+  margin-top: var(--space-md);
 }
-.decision {
+.dc-card,
+.dc-fold {
   width: 100%;
-  max-width: 780px;
   box-sizing: border-box;
   background: var(--bg-elevated);
   border: 1px solid var(--line-soft);
   border-radius: 14px;
   box-shadow: var(--shadow);
-  overflow: hidden;
+}
+.dc-card {
   display: flex;
   flex-direction: column;
-  max-height: 62vh;
+  /* Half the stream: `cqh` leaves out the stream's own padding, so half of that is added back. */
+  --dc-cap: calc(50cqh + 36px);
+  max-height: var(--dc-cap);
+  overflow: hidden;
+}
+@media (max-width: 600px) {
+  .dc-card {
+    --dc-cap: 100cqh;
+  }
 }
 
-/* Head: what it is, where you are in the stack, step, dismiss. */
+/* Folded: one line. */
+.dc-fold {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.dc-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 4px;
+  background: var(--permission);
+}
+.dc-fold-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Open: head, text that scrolls, answers that stay. */
 .dc-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 10px 0 var(--space-lg);
-  color: var(--permission);
-  font-size: var(--text-min);
-  font-weight: 600;
-}
-.dc-head .dc-pos {
+  padding: 6px 8px 0;
   color: var(--ink-3);
-  font-weight: 400;
+  font-size: var(--text-min);
+}
+.dc-pos {
   font-variant-numeric: tabular-nums;
-  margin-right: auto;
+}
+.dc-spacer {
+  flex: 1;
 }
 .dc-icon {
   --icon-btn-size: 32px;
-}
-
-.dc-dismiss {
-  margin-right: var(--space-xs);
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--danger);
-  font: inherit;
-  font-size: var(--text-min);
-  font-weight: 400;
-  cursor: pointer;
-}
-.dc-dismiss:hover {
-  background: var(--danger-tint);
-  color: var(--danger);
 }
 .dc-icon[disabled] {
   opacity: 0.35;
   cursor: default;
   background: transparent;
 }
-
+/* `overscroll-behavior` stays `auto` so a wheel that reaches either end of the text goes on to the chat. */
 .dc-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--space-xs) var(--space-lg) 0;
+  overscroll-behavior-y: auto;
+  padding: var(--space-xs) var(--space-lg) var(--space-md);
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -80,7 +105,6 @@
   line-height: 1.35;
 }
 .dc-context {
-  margin: 0;
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--ink-2);
@@ -88,22 +112,28 @@
 .dc-context p {
   margin: 0 0 var(--space-sm);
 }
-.dc-context p:last-child {
-  margin: 0;
+.dc-context .md > :first-child,
+.dc-context > :first-child {
+  margin-top: 0;
 }
-
-.dc-images {
+.dc-context .md > :last-child,
+.dc-context > :last-child,
+.dc-context p:last-child {
+  margin-bottom: 0;
+}
+.dc-images,
+.dc-refs {
   display: flex;
-  gap: var(--space-sm);
   flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 .dc-thumb {
   width: 220px;
   height: 136px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  overflow: hidden;
   padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
   background: var(--bg-soft);
   cursor: zoom-in;
 }
@@ -113,12 +143,7 @@
   object-fit: cover;
   object-position: top;
   display: block;
-}
-
-.dc-refs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  pointer-events: none;
 }
 .dc-ref {
   max-width: 100%;
@@ -132,11 +157,49 @@
 .dc-ref-problem {
   color: var(--danger);
 }
+.dc-pad {
+  align-self: flex-start;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 320px;
+  max-width: 100%;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+}
+.dc-pad img {
+  display: block;
+  width: 100%;
+  height: 180px;
+  object-fit: cover;
+  object-position: top;
+}
+.dc-pad-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px var(--space-sm);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+}
+.dc-ref .dc-pad-name {
+  padding: 0;
+}
 
 .dc-draft {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-panel);
+}
+.dc-draft.editing {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--bg-elevated);
 }
 .dc-draft-head {
   display: flex;
@@ -153,164 +216,27 @@
   color: var(--accent);
   padding: 6px var(--space-sm);
 }
-.dc-draft-text {
+.dc-draft-text,
+.dc-draft-input {
   padding: 2px var(--space-md) var(--space-md);
   color: var(--ink);
   font-size: var(--text-sm);
   line-height: 1.5;
+}
+.dc-draft-text {
   white-space: pre-wrap;
 }
 .dc-draft-input {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 2px var(--space-md) var(--space-md);
   border: 0;
   background: transparent;
-  color: var(--ink);
   font: inherit;
   font-size: var(--text-sm);
-  line-height: 1.5;
   resize: none;
   field-sizing: content;
   outline: none;
-}
-.dc-draft.editing {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--bg-elevated);
-}
-
-.dc-foot {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg) 14px;
-  border-top: 1px solid var(--line-soft);
-  margin-top: var(--space-md);
-}
-.dc-foot.stacked {
-  flex-direction: column;
-  align-items: stretch;
-}
-.dc-note {
-  flex: 1;
-  min-height: 40px;
-  max-height: 140px;
-  box-sizing: border-box;
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  resize: none;
-  field-sizing: content;
-}
-.dc-note::placeholder {
-  color: var(--ink-faint);
-}
-
-.dc-verdict {
-  display: flex;
-  gap: var(--space-sm);
-}
-.dc-verdict button,
-.dc-option {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-.dc-verdict .yes {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.dc-verdict .yes:hover,
-.dc-verdict .yes.hover {
-  background: var(--accent-strong);
-}
-.dc-verdict .no:hover,
-.dc-verdict .no.hover {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.dc-options {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.dc-option {
-  justify-content: flex-start;
-  padding: 0 var(--space-md);
-  text-align: left;
-}
-.dc-option:hover,
-.dc-option.hover {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--accent-tint);
-}
-
-.dc-send {
-  align-self: flex-end;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-.dc-send[disabled] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.dc-send .btn-chord {
-  opacity: 0.75;
-  font-size: var(--text-min);
-}
-
-.dc-option.multi {
-  gap: 10px;
-}
-.dc-tick {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border: 1.5px solid var(--ink-3);
-  border-radius: 3px;
-  display: grid;
-  place-items: center;
-  color: var(--on-accent);
-}
-.dc-option.multi.on {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--accent-tint);
-}
-.dc-option.multi.on .dc-tick {
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 /* A to-do card: each item ticks on its own. */
@@ -361,185 +287,170 @@
   line-height: 1;
 }
 
-.decision-wrap .decision {
-  max-height: 62vh;
+/* Answers, divided off at the bottom. When the room is short they scroll in their own band; they are never cut off. */
+.dc-foot {
+  /* The text gives way first; the answers scroll only when they alone would push out the head and the title. */
+  flex: none;
+  max-height: calc(var(--dc-cap) - 90px);
+  overflow-y: auto;
+  overscroll-behavior-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-md) var(--space-lg) 14px;
+  border-top: 1px solid var(--line-soft);
 }
 .dc-error {
   margin: 0;
   color: var(--danger);
   font-size: var(--text-min);
 }
-.dc-context .md > :first-child,
-.dc-context > :first-child {
-  margin-top: 0;
-}
-.dc-context .md > :last-child,
-.dc-context > :last-child {
-  margin-bottom: 0;
-}
-.dc-thumb img {
-  pointer-events: none;
-}
-
-@media (max-width: 640px) {
-  .decision-wrap {
-    padding: 0 var(--space-md);
-  }
-  .decision {
-    max-height: 70vh;
-  }
-  .dc-thumb {
-    width: 150px;
-    height: 96px;
-  }
-}
-
-/* An answer turn, drawn as a decision record in the transcript. */
-.dc-record {
-  margin: var(--space-md) 0;
-  padding: 10px var(--space-md);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-.dc-record .r-head {
+.dc-verdict {
   display: flex;
   gap: var(--space-sm);
-  align-items: baseline;
 }
-.dc-record .r-kind {
-  color: var(--permission);
-  font-weight: 600;
-  font-size: var(--text-min);
-}
-.dc-record .r-title {
-  color: var(--ink);
-  font-weight: 600;
-}
-.dc-record .r-answer {
-  color: var(--ink);
-}
-.dc-record .r-note {
-  color: var(--ink-2);
-  white-space: pre-wrap;
-}
-.dc-record.dismissed {
-  opacity: 0.7;
-}
-.dc-record.dismissed .r-answer {
-  color: var(--ink-3);
-}
-
-/* The deck's wrapper only keeps focus on the deck; it takes no part in the layout. */
-.dc-deck {
-  display: contents;
-}
-/* The note row: the note and the button that sends it, alone or with the picks. */
-.dc-note-row {
-  flex: 1;
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-sm);
-}
-.dc-skip {
+.dc-verdict button,
+.dc-option,
+.dc-skip,
+.dc-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 40px;
-  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   color: var(--ink);
   font: inherit;
   font-size: var(--text-sm);
-  white-space: nowrap;
+  font-weight: 500;
   cursor: pointer;
 }
+.dc-verdict button {
+  position: relative;
+  flex: 1;
+  justify-content: center;
+}
+.dc-verdict .yes {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.dc-verdict .yes:hover {
+  background: var(--accent-strong);
+}
+.dc-verdict .no:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.dc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dc-option {
+  flex: none;
+  justify-content: flex-start;
+  padding: 0 var(--space-md);
+  text-align: left;
+}
+.dc-option:hover,
 .dc-skip:hover {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.dc-option.multi {
+  gap: 10px;
+}
+.dc-option.multi.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-tint);
+}
+.dc-tick {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 3px;
+  display: grid;
+  place-items: center;
+  color: var(--on-accent);
+}
+.dc-option.multi.on .dc-tick {
+  background: var(--accent);
   border-color: var(--accent);
 }
 .dc-send {
+  align-self: flex-end;
+  padding: 0 14px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
   white-space: nowrap;
 }
+.dc-skip {
+  align-self: flex-start;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.dc-send[disabled],
+.dc-skip[disabled],
+.dc-verdict button[disabled],
+.dc-option[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 /* The number key that picks an answer, quiet at the button's far edge. */
-.dc-verdict button {
-  position: relative;
+.btn-chord {
+  opacity: 0.55;
+  font-size: var(--text-min);
+  font-weight: 400;
 }
 .dc-verdict button .btn-chord {
   position: absolute;
   right: 14px;
-  opacity: 0.55;
-  font-size: var(--text-min);
-  font-weight: 400;
 }
 .dc-option .btn-chord {
   margin-left: auto;
   padding-left: 10px;
-  opacity: 0.55;
-  font-size: var(--text-min);
-  font-weight: 400;
 }
-/* A Pad named on the card: its preview, opening in a tab. */
-.dc-pad {
-  align-self: flex-start;
-  flex-shrink: 0;
+
+/* The Inbox's own text field, where there is no composer. */
+.dc-note-row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 320px;
-  max-width: 100%;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-  overflow: hidden;
-  color: inherit;
-  text-decoration: none;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  padding: 0 var(--space-lg) 14px;
 }
-.dc-pad img {
-  display: block;
-  width: 100%;
-  height: 180px;
-  object-fit: cover;
-  object-position: top;
+.dc-note {
+  flex: 1;
+  min-height: 40px;
+  max-height: 140px;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  resize: none;
+  field-sizing: content;
 }
-.dc-pad-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px var(--space-sm);
-  color: var(--ink-2);
+.dc-note::placeholder {
+  color: var(--ink-faint);
+}
+.composer-answer-why {
+  padding: 0 var(--space-md) var(--space-xs);
+  color: var(--danger);
   font-size: var(--text-min);
 }
-.dc-ref .dc-pad-name {
-  padding: 0;
-}
+
 @media (max-width: 640px) {
-  .dc-note-row {
-    flex-wrap: wrap;
+  .dc-thumb {
+    width: 150px;
+    height: 96px;
   }
-  .dc-note-row .dc-note {
-    flex-basis: 100%;
-  }
-  .dc-note-row .dc-send,
-  .dc-note-row .dc-skip {
-    flex: 1;
-    justify-content: center;
-  }
-}
-.dc-record-wrap .dc-record {
-  margin-bottom: 0;
-}
-.dc-record-wrap .system-context-group {
-  margin: 2px 0 var(--space-md);
-}
-.dc-record.queued {
-  border-style: dashed;
-}
-.dc-record .r-queued {
-  margin-left: auto;
-  color: var(--ink-3);
-  font-size: var(--text-min);
 }

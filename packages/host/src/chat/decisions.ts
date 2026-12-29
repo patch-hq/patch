@@ -3,18 +3,21 @@ import { z } from 'zod';
 import {
   DECISION_STATUSES,
   DecisionView,
+  decisionAnswer,
   decisionAnswerProblem,
   decisionNoticeText,
   decisionSendsTurn,
   formatDecisionTurn,
   formatTickTurn,
   formatTodoReplyTurn,
+  type ChatInputEvent,
   type DecisionAction,
   type DecisionCardInput,
   type DecisionImage,
   type DecisionStatus,
 } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
+import { chatInputToSendOptions } from '../sendOptions.js';
 import type { ChatPart } from './context.js';
 
 /** A card as the host keeps it: the view surfaces get, plus how it was settled. */
@@ -35,6 +38,8 @@ export const StoredDecision = DecisionView.omit({ items: true }).extend({
   answer: z.string().optional(),
   /** A restricted chat or turn raised it, so its answer starts restricted work. */
   restricted: z.literal(true).optional(),
+  /** The `localId` of the message that answered it, so a redelivery of that message is acknowledged, not refused as an answer to a settled card. */
+  answeredBy: z.string().optional(),
 });
 export type StoredDecision = z.infer<typeof StoredDecision>;
 
@@ -71,16 +76,24 @@ export function openCardsText(s: Pick<ChatState, 'decisions'>): string {
 /** What surfaces get on `chat.state`: the open cards, without host bookkeeping. */
 export function decisionViews(s: Pick<ChatState, 'decisions'>): DecisionView[] {
   return openDecisions(s).map(
-    ({ status: _s, settledAt: _t, answer: _a, restricted: _r, items, ...view }) => ({
+    ({
+      status: _s,
+      settledAt: _t,
+      answer: _a,
+      restricted: _r,
+      answeredBy: _b,
+      items,
+      ...view
+    }) => ({
       ...view,
       ...(items ? { items: viewItems(items) } : {}),
     }),
   );
 }
 
-function answerable(card: StoredDecision): Parameters<typeof decisionAnswerProblem>[0] {
-  const { items, ...rest } = card;
-  return { ...rest, ...(items ? { items: viewItems(items) } : {}) };
+function answerable(card: StoredDecision): DecisionView {
+  const [view] = decisionViews({ decisions: [card] });
+  return view!;
 }
 
 function viewItems(
@@ -91,7 +104,9 @@ function viewItems(
     .map((i) => ({ id: i.id, text: i.text, done: i.state === 'ticked' }));
 }
 
-export type ChatDecisionsHost = ChatPart<'intake' | 'lifecycle' | 'hostFacts' | 'permissionMode'>;
+export type ChatDecisionsHost = ChatPart<
+  'admission' | 'lifecycle' | 'hostFacts' | 'permissionMode'
+>;
 
 /** A chat's decision cards (spec/09 § `patch_decide`): posted by the agent, settled by the user. */
 export class ChatDecisions {
@@ -153,42 +168,102 @@ export class ChatDecisions {
     return added.map((d) => d.id);
   }
 
+  /**
+   * A message from a person that answers a card (`chat.input.answers`): checked against the card by the
+   * rules every surface asks, then settled. When the message that settled the card comes again, what the agent is owed
+   * is the turn stored on the card: the session delivers it, or acknowledges it when the chat holds it already.
+   */
+  async answer(event: ChatInputEvent): Promise<void> {
+    const { chatId, localId, answers } = event;
+    if (answers === undefined) throw new Error('answer needs a message that answers a card');
+    if (chatInputToSendOptions(event).fromUser !== true) {
+      throw new DecisionError('decision_answer_invalid', 'only a person can answer a card');
+    }
+    const state = this.host.chatState.require(chatId);
+    const settled = state.decisions.find((d) => d.id === answers.decisionId);
+    if (settled?.answeredBy === localId) {
+      if (settled.answer === undefined) this.host.admission.redelivered(chatId, localId);
+      else await this.deliverSettled(chatId, settled, settled.answer, event);
+      return;
+    }
+    const card = this.openCard(state, answers.decisionId);
+    const attachments = event.attachments ?? [];
+    const result = decisionAnswer(answerable(card), {
+      text: event.message,
+      ...(answers.picks ? { picks: answers.picks } : {}),
+      ...(answers.draft !== undefined ? { draft: answers.draft } : {}),
+      attached: attachments.length > 0,
+    });
+    if (!result.ok) throw new DecisionError('decision_answer_invalid', result.problem);
+    await this.settle(chatId, card.id, result.action, event);
+  }
+
   /** The user settled a card from a surface. */
-  async settle(chatId: string, decisionId: string, action: DecisionAction): Promise<void> {
+  async settle(
+    chatId: string,
+    decisionId: string,
+    action: DecisionAction,
+    via?: ChatInputEvent,
+  ): Promise<void> {
     const state = this.host.chatState.require(chatId);
     const card = this.openCard(state, decisionId);
+    const attached = (via?.attachments?.length ?? 0) > 0;
     const problem =
       action.draft !== undefined && card.draft === undefined
         ? 'this card has no draft to edit'
-        : decisionAnswerProblem(answerable(card), action);
+        : decisionAnswerProblem(answerable(card), action, attached);
     if (problem !== null) throw new DecisionError('decision_answer_invalid', problem);
     if (card.kind === 'todo' && action.action !== 'dismiss') {
-      return this.todo(chatId, state, card, action);
+      return this.todo(chatId, state, card, action, via);
     }
-    const sends = decisionSendsTurn(card, action);
+    const sends = decisionSendsTurn(card, action, attached);
     const status: DecisionStatus =
       action.action === 'dismiss' ? 'dismissed' : sends ? 'answered' : 'acknowledged';
     const turn = sends ? formatDecisionTurn(card, action) : undefined;
     // Marked before the turn is queued, so a second settle of the same card is refused at once.
-    this.mark(chatId, state, decisionId, status, turn);
+    this.mark(chatId, state, decisionId, status, turn, via?.localId);
     if (turn === undefined) {
       this.notice(chatId, status as 'dismissed' | 'acknowledged', card.title);
       return;
     }
+    await this.deliverSettled(chatId, card, turn, via);
+  }
+
+  private async deliverSettled(
+    chatId: string,
+    card: StoredDecision,
+    turn: string,
+    via: ChatInputEvent | undefined,
+  ): Promise<void> {
     try {
-      // The user's own reply: a person turn, queued behind a running one like any message.
-      await this.host.intake.sendInput({
-        chatId,
-        message: turn,
-        localId: randomUUID(),
-        fromUser: true,
-        restricted: card.restricted === true,
-      });
+      await this.deliver(chatId, card, turn, via);
     } catch (err) {
       // The agent never heard it: the card goes back up rather than reading as answered.
-      this.reopen(chatId, decisionId);
+      this.reopen(chatId, card.id);
       throw err;
     }
+  }
+
+  /**
+   * The user's own reply: a person turn, queued behind a running one like any message, and never an answer to a question
+   * the turn is parked on. Handed back to the queue it is the message as it arrived, so it is settled again as it was.
+   */
+  private deliver(
+    chatId: string,
+    card: StoredDecision,
+    turn: string,
+    via: ChatInputEvent | undefined,
+  ): Promise<void> {
+    return this.host.admission.submitInput({
+      chatId,
+      message: turn,
+      localId: via?.localId ?? randomUUID(),
+      fromUser: true,
+      restricted: card.restricted === true,
+      answersCard: true,
+      ...(via ? { asReceived: via } : {}),
+      ...(via?.attachments?.length ? { attachments: via.attachments } : {}),
+    });
   }
 
   /** A tick settles one item and tells the agent at once; a note tells it too and leaves the card open. */
@@ -197,6 +272,7 @@ export class ChatDecisions {
     state: ChatState,
     card: StoredDecision,
     action: DecisionAction,
+    via: ChatInputEvent | undefined,
   ): Promise<void> {
     const before = state.decisions;
     const left = (items: NonNullable<StoredDecision['items']>) =>
@@ -211,13 +287,7 @@ export class ChatDecisions {
       turn = formatTodoReplyTurn(card, action.note!);
     }
     try {
-      await this.host.intake.sendInput({
-        chatId,
-        message: turn,
-        localId: randomUUID(),
-        fromUser: true,
-        restricted: card.restricted === true,
-      });
+      await this.deliver(chatId, card, turn, via);
     } catch (err) {
       this.commit(chatId, state, before);
       throw err;
@@ -264,7 +334,7 @@ export class ChatDecisions {
       state,
       state.decisions.map((d) => {
         if (d.id !== id) return d;
-        const { settledAt: _t, answer: _a, ...open } = d;
+        const { settledAt: _t, answer: _a, answeredBy: _b, ...open } = d;
         return { ...open, status: 'open' as const };
       }),
     );
@@ -317,13 +387,22 @@ export class ChatDecisions {
     id: string,
     status: DecisionStatus,
     answer?: string,
+    answeredBy?: string,
   ): void {
     const settledAt = this.host.now();
     this.commit(
       chatId,
       state,
       state.decisions.map((d) =>
-        d.id === id ? { ...d, status, settledAt, ...(answer !== undefined ? { answer } : {}) } : d,
+        d.id === id
+          ? {
+              ...d,
+              status,
+              settledAt,
+              ...(answer !== undefined ? { answer } : {}),
+              ...(answeredBy !== undefined ? { answeredBy } : {}),
+            }
+          : d,
       ),
     );
   }

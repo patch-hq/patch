@@ -103,9 +103,30 @@ export function useTranscriptScroll({
   // ANY scroll (ours or the user's) — for `onLayout`'s hold-the-top-edge rule.
   const listHeightRef = React.useRef<number | null>(null);
   const offsetRef = React.useRef(0);
+  // Where the waiting card is from what is on screen; null with no `waitingSeq`.
+  const [waitingAt, setWaitingAt] = React.useState<'above' | 'inView' | 'below' | null>(null);
+  // The rows on screen, by index: the list is inverted, so an older row has a higher one.
+  const viewableRef = React.useRef({ newest: 0, oldest: 0 });
+  const placeWaitingRef = React.useRef((): void => {});
+  placeWaitingRef.current = () => {
+    if (waitingSeq === null) {
+      setWaitingAt(null);
+      return;
+    }
+    const at = rowIndexForSeq(invertedRowsRef.current, waitingSeq);
+    const { newest, oldest } = viewableRef.current;
+    if (at === -1 || at > oldest) setWaitingAt('above');
+    else setWaitingAt(at < newest ? 'below' : 'inView');
+  };
+  React.useEffect(() => placeWaitingRef.current(), [waitingSeq, invertedRows]);
   const onViewableItemsChanged = React.useRef(
     ({ viewableItems }: { viewableItems: Array<{ index?: number | null | undefined }> }): void => {
       if (viewableItems.length === 0) return;
+      const shown = viewableItems.flatMap((v) => (typeof v.index === 'number' ? [v.index] : []));
+      if (shown.length > 0) {
+        viewableRef.current = { newest: Math.min(...shown), oldest: Math.max(...shown) };
+        placeWaitingRef.current();
+      }
       const mid = viewableItems[Math.floor((viewableItems.length - 1) / 2)];
       const index = mid?.index;
       if (index === null || index === undefined) return;
@@ -462,6 +483,7 @@ export function useTranscriptScroll({
     settled,
     highlightKey,
     showScrollToBottom,
+    waitingAt,
     showToBeginning,
     callOn,
     goToNewest,

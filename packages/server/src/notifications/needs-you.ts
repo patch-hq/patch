@@ -137,6 +137,7 @@ export class NeedsYouNotifier {
       needsYou: true,
       message: `${name}${first ? '' : ' still'} needs you: ${lead.line}${more}`,
       ...(lead.actions ? { actions: lead.actions } : {}),
+      ...(lead.cardId ? { cardId: lead.cardId } : {}),
     };
     if (first) this.deps.bell(event);
     this.deps.router.route(event).catch((err: unknown) => {
