@@ -7,6 +7,7 @@ import { errorCopy, STEP_LABEL } from '@patch/wire';
 import { openFile } from '../../../files/openFile.js';
 import { useAskAgain } from '../../../lib/useQueryView.js';
 import { Select } from '../../../components/Select.js';
+import { useAskAgain } from '../../../lib/useQueryView.js';
 import { Row } from './Field.js';
 
 interface SkillFieldProps {
