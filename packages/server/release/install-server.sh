@@ -1,8 +1,8 @@
 #!/bin/sh
 # Your own Patch server, on a fresh Linux box, in one command, with HTTPS.
 #
-#   curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh
-#   curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh -s -- --domain patch.example.com
+#   curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh
+#   curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh -s -- --domain patch.example.com
 #
 # What it does, and nothing you have to answer:
 #   1. Makes a `patch` user and installs the server release into

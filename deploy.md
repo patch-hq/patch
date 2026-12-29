@@ -165,6 +165,17 @@ Never store it as a repository secret: any branch's workflow could read it.
 
 ### First installs
 
+A new server's command names `packages/server/release/get-server.sh` on the release `install-1`,
+published once:
+
+```sh
+gh release create install-1 packages/server/release/get-server.sh -R patch-hq/patch \
+  --target main --latest=false --title "Server installer" --notes "Starts a new Patch server."
+```
+
+It cannot be changed afterwards. If either signer ever is, publish the new script as `install-2`
+and change the command where it is given: README.md, the website and the desktop app's setup.
+
 When a stable release closes a security hole, set `OLDEST_RELEASE` in
 `packages/server/release/install-server.sh` to its version in the next PR. A first
 install has no installed version to compare with, so that is what stops an older
