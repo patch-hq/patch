@@ -1,17 +1,19 @@
 import React from 'react';
-import { Pressable, Text, TextInput, View, type TextInputInstance } from 'react-native';
-import { Mic } from 'lucide-react-native';
-import { useExperimental } from '@patch/client';
-import { appendWords, registerWordSink } from '../../lib/dictationWords';
+import { TextInput, View, useWindowDimensions, type TextInputInstance } from 'react-native';
+import { insertDictation, useExperimental } from '@patch/client';
 import { beginDictation } from '../../lib/beginDictation';
+import { COMPOSER_MIN_HEIGHT, dictationMaxHeight } from '../../lib/composerHeight';
 import { dictationSession, useDictationSessionStore } from '../../lib/dictationSession';
-import { radii, space, typography, useTheme } from '../../lib/theme';
-import { ListeningRing } from '../composer/ListeningRing';
-import { FIELD_BUTTON_SIZE, ICON_SIZE, ICON_STROKE } from '../composer/metrics';
+import { appendWords, registerWordSink } from '../../lib/dictationWords';
+import { radii, space, useTheme } from '../../lib/theme';
+import { DictationMirror } from '../composer/DictationMirror';
+import { FieldMic } from '../composer/FieldMic';
+import { FIELD_PAD_SIDE, FIELD_TEXT } from '../composer/metrics';
 
 /**
- * The free-text answer to a question: a box with the composer's mic in its corner. Dictating writes into this
- * box, never the composer, under a key of its own so the two never share a recording.
+ * The free-text answer to a question. It dictates under a key of its own, so
+ * the words land here and never in the composer; like a message being edited,
+ * they have nowhere to go once the box has gone, so closing it releases the mic.
  */
 export function OtherAnswerField({
   dictationKey,
@@ -19,54 +21,56 @@ export function OtherAnswerField({
   question,
   value,
   onChangeText,
+  onSubmit,
   onFocusChange,
 }: {
-  /** Unique to this box: the app's one microphone session is addressed by it. */
   dictationKey: string;
   chatId: string;
   question: string;
   value: string;
   onChangeText(text: string): void;
+  /** Send was pressed mid-dictation and the words have landed: `text` is the whole answer. */
+  onSubmit(text: string): void;
   onFocusChange?(focused: boolean): void;
 }): React.JSX.Element {
   const colors = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const dictationOn = useExperimental('experimentalDictation');
   const inputRef = React.useRef<TextInputInstance>(null);
   const session = useDictationSessionStore((s) =>
     s.session?.target.key === dictationKey ? s.session : null,
   );
-  const valueRef = React.useRef(value);
-  valueRef.current = value;
-  const changeRef = React.useRef(onChangeText);
-  changeRef.current = onChangeText;
+  const [caret, setCaret] = React.useState(value.length);
+  const latest = React.useRef({ value, caret, onChangeText, onSubmit });
+  latest.current = { value, caret, onChangeText, onSubmit };
 
   React.useEffect(() => {
     const unregister = registerWordSink(dictationKey, {
-      take: (words) => changeRef.current(appendWords(valueRef.current, words)),
+      take(words, where) {
+        const cur = latest.current;
+        const text =
+          where === 'end'
+            ? appendWords(cur.value, words)
+            : insertDictation(cur.value, cur.caret, words).text;
+        cur.value = text;
+        cur.onChangeText(text);
+      },
+      submit() {
+        const { value: text, onSubmit: send } = latest.current;
+        if (text.trim() !== '') send(text);
+      },
     });
-    const unshow = dictationSession.composerShown(dictationKey);
+    const hide = dictationSession.composerShown(dictationKey);
     return () => {
       unregister();
-      unshow();
+      hide();
       dictationSession.release(dictationKey);
     };
   }, [dictationKey]);
 
   const listening = session?.phase === 'listening';
-  const transcribing = session?.phase === 'transcribing';
-  const partial = listening ? (session?.partial ?? '') : '';
-  const toggle = (): void => {
-    if (transcribing) return;
-    if (session) void dictationSession.stop();
-    else
-      beginDictation({
-        target: { key: dictationKey, draft: false, label: 'Question' },
-        chatId,
-        editor: true,
-        inputRef,
-      });
-  };
-
+  const micState = listening ? 'recording' : session ? 'transcribing' : 'idle';
+  const at = Math.min(caret, value.length);
   return (
     <View
       style={{
@@ -85,54 +89,45 @@ export function OtherAnswerField({
         onBlur={() => onFocusChange?.(false)}
         value={value}
         onChangeText={onChangeText}
+        onSelectionChange={(e) => setCaret(e.nativeEvent.selection.start)}
         style={{
-          ...typography.body,
+          ...(session
+            ? { position: 'absolute' as const, left: 0, right: 0, top: 0, bottom: 0, opacity: 0 }
+            : { minHeight: COMPOSER_MIN_HEIGHT }),
+          ...FIELD_TEXT,
           color: colors.ink,
-          padding: space.sm,
-          paddingRight: FIELD_BUTTON_SIZE + space.md,
-          minHeight: 40,
+          paddingLeft: space.md,
+          paddingRight: FIELD_PAD_SIDE,
+          paddingVertical: space.sm,
         }}
       />
-      {partial !== '' ? (
-        <Text
-          testID="question-other-partial"
-          style={{
-            ...typography.body,
-            color: colors.ink3,
-            fontStyle: 'italic',
-            paddingHorizontal: space.sm,
-            paddingBottom: space.sm,
-            paddingRight: FIELD_BUTTON_SIZE + space.md,
-          }}
-        >
-          {partial}
-        </Text>
+      {session ? (
+        <DictationMirror
+          before={value.slice(0, at)}
+          after={value.slice(at)}
+          partial={session.partial}
+          maxHeight={dictationMaxHeight(windowHeight)}
+          padLeft={space.md}
+          padRight={FIELD_PAD_SIDE}
+        />
       ) : null}
       {dictationOn ? (
-        <Pressable
+        <FieldMic
+          state={micState}
+          listening={listening}
+          label="Dictate answer"
           testID="question-other-mic"
-          onPress={toggle}
-          accessibilityRole="button"
-          accessibilityLabel={transcribing ? 'Transcribing…' : 'Dictate answer'}
-          accessibilityState={{ disabled: transcribing }}
-          // Never `disabled`: a disabled Pressable lets the tap fall through to the text field and raises the keyboard.
-          style={{
-            position: 'absolute',
-            right: space.xs,
-            bottom: space.xs,
-            width: FIELD_BUTTON_SIZE,
-            height: FIELD_BUTTON_SIZE,
-            alignItems: 'center',
-            justifyContent: 'center',
+          onPress={() => {
+            if (listening) void dictationSession.stop();
+            else if (!session)
+              beginDictation({
+                target: { key: dictationKey, draft: false, label: 'Question' },
+                chatId,
+                editor: true,
+                inputRef,
+              });
           }}
-        >
-          <ListeningRing active={listening} color={colors.red} />
-          <Mic
-            size={ICON_SIZE}
-            strokeWidth={ICON_STROKE}
-            color={transcribing ? colors.inkFaint : listening ? colors.red : colors.ink3}
-          />
-        </Pressable>
+        />
       ) : null}
     </View>
   );
