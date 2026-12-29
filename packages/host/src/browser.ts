@@ -417,6 +417,7 @@ export interface BrowserManagerOptions {
 export interface AppBrowserLink {
   /** Whether the app has ever run on this host (its endpoint file exists). */
   present(): boolean;
+  /** Throws `AppBrowserUnavailableError`, saying why, when the app has no browser to give. */
   endpoint(): Promise<string>;
 }
 
@@ -979,12 +980,7 @@ export class BrowserManager {
     if (this.appConnecting) return this.appConnecting;
     const link = this.opts.appBrowser!;
     this.appConnecting = (async () => {
-      let endpoint: string;
-      try {
-        endpoint = await link.endpoint();
-      } catch (err) {
-        throw new AppBrowserUnavailableError(err instanceof Error ? err.message : String(err));
-      }
+      const endpoint = await link.endpoint();
       const { chromium } = await this.playwright();
       const browser = await chromium.connectOverCDP(endpoint).catch((err: unknown) => {
         throw new AppBrowserUnavailableError(

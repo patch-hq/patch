@@ -1130,7 +1130,9 @@ copy and paste are the browser's own — rather than a picture of it.
   system finds and starts it in the background by its bundle id
   (`open -g -j -b`), and the host waits up to 30 s; nothing in the endpoint file
   is ever run. Linux keeps no record of an AppImage, so there the call fails
-  asking for the app to be opened. NO FALLBACK:
+  asking for the app to be opened. An app that is open but could not start
+  writes why, with its pid, to the endpoint file, and the call fails at once
+  with that reason. NO FALLBACK:
   an app that does not come up fails the browser call
   (`app_browser_unavailable`, 503) rather than reverting to a separate Chromium.
   The host's disconnecting closes what it opened; the app keeps running.
