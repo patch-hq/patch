@@ -158,8 +158,8 @@ describe('model catalogues', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(await silent).toMatchObject({ models: [model('a')], fetchedAt: 'T1' });
     expect(logger.warn).toHaveBeenCalledWith(
-      { hostId: 'h1' },
-      'host did not answer its model list',
+      { type: 'patch.models.request', requestId: expect.any(String), peerId: 'h1' },
+      'ask: timeout',
     );
   });
 

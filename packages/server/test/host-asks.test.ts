@@ -140,6 +140,36 @@ describe('asking a host', () => {
     }
   });
 
+  it('matches an answer given inside the send itself', async () => {
+    const { link, asks, skills, answer } = setup();
+    const sendTo = link.sendTo.bind(link);
+    vi.spyOn(link, 'sendTo').mockImplementation((hostId, surfaceId, event) => {
+      const went = sendTo(hostId, surfaceId, event);
+      link.injectHostEvent(answer('r1', 'd1'));
+      return went;
+    });
+    expect(await skills('d1')).toMatchObject({ kind: 'answer', peerId: 'd1' });
+    expect(asks.inFlight()).toBe(0);
+  });
+
+  it('says once, at warn, what it was and who, when an ask ends offline or in timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, skills, logger } = setup();
+      const late = skills('h2', 5_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await late;
+      link.reachable = false;
+      await skills();
+      expect(logger.warn.mock.calls).toEqual([
+        [{ type: 'patch.skills.request', requestId: 'r1', peerId: 'h2' }, 'ask: timeout'],
+        [{ type: 'patch.skills.request', requestId: 'r2', peerId: null }, 'ask: offline'],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lets a send that throws reach the caller and leaves nothing waiting', async () => {
     const { link, asks, skills } = setup();
     vi.spyOn(link, 'sendTo').mockImplementation(() => {

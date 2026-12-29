@@ -504,9 +504,12 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       );
       if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
       const { transcript, costUsd } = out.answer;
-      return reply
-        .code(200)
-        .send({ ok: true, transcript: transcript ?? '', costUsd: costUsd ?? null });
+      if (transcript === undefined) {
+        return reply
+          .code(DIRECT_FAILED_STATUS)
+          .send({ error: 'internal', message: 'transcription failed' });
+      }
+      return reply.code(200).send({ ok: true, transcript, costUsd: costUsd ?? null });
     }),
   );
 

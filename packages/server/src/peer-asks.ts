@@ -39,9 +39,11 @@ export interface Refusing {
 }
 
 interface Waiting {
-  peerId: string | undefined;
+  /** Who was asked; null while an unaddressed ask is still being routed. */
+  peerId: string | null;
   expects: string;
-  timer: NodeJS.Timeout;
+  /** Armed once the frame has gone. */
+  timer?: NodeJS.Timeout;
   settle: (result: AskResult<unknown>) => void;
 }
 
@@ -65,7 +67,7 @@ export function createAsks<
     if (!w) return undefined;
     clearTimeout(w.timer);
     waiting.delete(requestId);
-    if (w.peerId !== undefined) {
+    if (w.peerId !== null) {
       const ids = byPeer.get(w.peerId);
       ids?.delete(requestId);
       if (ids?.size === 0) byPeer.delete(w.peerId);
@@ -74,16 +76,19 @@ export function createAsks<
   };
 
   peers.onFrame((frame, from) => {
-    const w = frame.requestId === undefined ? undefined : waiting.get(frame.requestId);
+    const { requestId } = frame;
+    if (requestId === undefined) return;
+    const w = waiting.get(requestId);
     if (!w || frame.type !== w.expects) return;
     if (from === null || from !== w.peerId) {
       deps.logger.warn(
-        { requestId: frame.requestId, asked: w.peerId, from },
+        { requestId, asked: w.peerId, from },
         'ask: answer from a peer that was not asked; ignoring',
       );
       return;
     }
-    drop(frame.requestId!)?.settle({ kind: 'answer', answer: frame, peerId: from });
+    drop(requestId);
+    w.settle({ kind: 'answer', answer: frame, peerId: from });
   });
 
   peers.onGone((peerId) => {
@@ -102,21 +107,27 @@ export function createAsks<
     }): Promise<AskResult<Extract<F, { type: A[Q['type']] }>>> {
       const requestId = deps.idGenerator();
       const frame = a.frame(requestId);
+      const expects = answers[frame.type];
+      if (expects === undefined) throw new Error(`no answer is paired with ${frame.type}`);
       return new Promise((resolve, reject) => {
         // The listener only settles an answer of the type `answers` pairs with this request's.
-        const finish = (result: AskResult<unknown>): void =>
+        const finish = (result: AskResult<unknown>): void => {
+          if (result.kind !== 'answer') {
+            deps.logger.warn(
+              { type: frame.type, requestId, peerId: result.peerId },
+              `ask: ${result.kind}`,
+            );
+          }
           resolve(result as AskResult<Extract<F, { type: A[Q['type']] }>>);
+        };
+        // Waiting before the frame goes, so an answer given inside `route` is still matched.
         const w: Waiting = {
-          peerId: a.peerId,
-          expects: answers[frame.type]!,
-          timer: setTimeout(() => {
-            drop(requestId);
-            finish({ kind: 'timeout', peerId: w.peerId! });
-          }, a.timeoutMs),
+          peerId: a.peerId ?? null,
+          expects,
           settle: finish,
         };
         waiting.set(requestId, w);
-        if (a.peerId !== undefined) index(a.peerId, requestId);
+        if (w.peerId !== null) index(w.peerId, requestId);
         let went: string | null;
         try {
           went = peers.route(a.surfaceId, frame, a.peerId);
@@ -127,13 +138,16 @@ export function createAsks<
         }
         if (went === null) {
           drop(requestId);
-          finish({ kind: 'offline', peerId: a.peerId ?? null });
+          finish({ kind: 'offline', peerId: w.peerId });
           return;
         }
-        if (w.peerId === undefined && waiting.get(requestId) === w) {
-          w.peerId = went;
-          index(went, requestId);
-        }
+        if (waiting.get(requestId) !== w) return;
+        w.peerId = went;
+        index(went, requestId);
+        w.timer = setTimeout(() => {
+          drop(requestId);
+          finish({ kind: 'timeout', peerId: went });
+        }, a.timeoutMs);
       });
     },
 

@@ -144,8 +144,7 @@ export class InProcessHostLink implements HostLink {
   }
 
   sendRouted(surfaceId: string, event: WireEvent): string | null {
-    // A test that stands in for `send` and says nothing of whether it went is read as it going.
-    return this.send(surfaceId, event) === false ? null : this.routedTo(event);
+    return this.send(surfaceId, event) ? this.routedTo(event) : null;
   }
 
   /** Test helper: push an event from the host to the server. */
