@@ -18,6 +18,7 @@ symlinkSync(beneath, join(root, 'way-in'));
 const chat = (over: Partial<StartingChat> = {}): StartingChat => ({
   chatId: 'parent',
   folder: own,
+  model: undefined,
   permissionMode: 'acceptEdits',
   disabledTools: undefined,
   ...over,

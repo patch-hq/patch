@@ -15,7 +15,7 @@
 // per-provider notes below say exactly that rather than overstating it.
 
 import { PROVIDERS } from './providers.js';
-import { PermissionMode } from './events.js';
+import { PermissionMode } from './permission-mode.js';
 
 export interface PermissionModeCopy {
   /** The full name, in a list or a select. */
