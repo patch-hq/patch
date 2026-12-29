@@ -8,6 +8,7 @@
 // inputs (`chat.input`) carry `localId` for server-side dedup on (chatId, localId).
 
 import { AccountRefusal, AccountState } from './accountState.js';
+import { CHECK_OUTCOMES, CheckKind, CheckProof } from './check.js';
 import { ScreenMode, ScreenSessionView, ScreenUseStatus } from './screen-control.js';
 import {
   CallAckEvent,
@@ -4590,6 +4591,8 @@ export const HostInfoEvent = z
     compat: CompatVerdict.optional(),
     /** This host can take a call from another host and let one go (spec/07 § Switching a call's chat). */
     callMoves: z.boolean().optional(),
+    /** Screen control's mode on this host. Absent from a host before protocol 33, which counts as on (spec/10 § Device check). */
+    screenMode: ScreenMode.optional(),
     /** The PATH chats run with: resolving, resolved, or why it could not be read. */
     userEnv: UserEnvState.optional(),
     /** Whether the agent sandbox works on this host. */
@@ -5367,6 +5370,8 @@ export const ChatPermissionResponseEvent = z
      * Beside `by` and not a value of it, which an older reader would refuse the whole frame over.
      */
     withdrawn: z.literal(true).optional(),
+    /** Surface → server ONLY: the device's check, which the server takes off before the host is told (spec/10 § Device check). */
+    check: CheckProof.optional(),
   })
   .strict();
 export type ChatPermissionResponseEvent = z.infer<typeof ChatPermissionResponseEvent>;
@@ -7363,6 +7368,31 @@ export const SigninResolvedEvent = z
   })
   .strict();
 export type SigninResolvedEvent = z.infer<typeof SigninResolvedEvent>;
+
+/**
+ * Server → every app a person drives: a device that is not yet set up to check asks to be allowed to approve
+ * (spec/10 § Device check). Allowing it is a checked call.
+ */
+export const CheckDeviceRequestedEvent = z
+  .object({
+    type: z.literal('check.device_requested'),
+    id: z.string().min(1),
+    label: z.string(),
+    kind: CheckKind,
+    expiresAt: z.number(),
+  })
+  .strict();
+export type CheckDeviceRequestedEvent = z.infer<typeof CheckDeviceRequestedEvent>;
+
+/** Server → every app a person drives: the request was answered or lapsed, so its prompt goes. */
+export const CheckDeviceResolvedEvent = z
+  .object({
+    type: z.literal('check.device_resolved'),
+    id: z.string().min(1),
+    outcome: z.enum(CHECK_OUTCOMES),
+  })
+  .strict();
+export type CheckDeviceResolvedEvent = z.infer<typeof CheckDeviceResolvedEvent>;
 
 /** Surface → host: the settings that stay with one host (spec/01 § Settings). */
 export const HostSettingsEvent = z
@@ -12078,6 +12108,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostRemovedEvent,
   SigninRequestedEvent,
   SigninResolvedEvent,
+  CheckDeviceRequestedEvent,
+  CheckDeviceResolvedEvent,
   HostSettingsEvent,
   HostMemorySyncEvent,
   HostMemoryUpEvent,
@@ -12458,6 +12490,8 @@ export const EVENT_SCHEMAS = {
   'host.removed': HostRemovedEvent,
   'signin.requested': SigninRequestedEvent,
   'signin.resolved': SigninResolvedEvent,
+  'check.device_requested': CheckDeviceRequestedEvent,
+  'check.device_resolved': CheckDeviceResolvedEvent,
   'host.settings': HostSettingsEvent,
   'host.memory_sync': HostMemorySyncEvent,
   'host.memory_up': HostMemoryUpEvent,
@@ -12858,6 +12892,8 @@ export const EVENT_DIRECTIONS = {
   'host.removed': SERVER_TO_SURFACES,
   'signin.requested': SERVER_TO_SURFACES,
   'signin.resolved': SERVER_TO_SURFACES,
+  'check.device_requested': SERVER_TO_SURFACES,
+  'check.device_resolved': SERVER_TO_SURFACES,
   'host.settings': SURFACE_TO_HOST,
   'host.memory_sync': HOST_TO_SERVER,
   'host.memory_up': HOST_TO_SERVER,

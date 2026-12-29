@@ -348,6 +348,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
       updatedAt: 2,
     },
   },
+  'check.device_requested': {
+    type: 'check.device_requested',
+    id: 'req-1',
+    label: 'Laptop',
+    kind: 'ed25519',
+    expiresAt: 1_700_000_300_000,
+  },
+  'check.device_resolved': { type: 'check.device_resolved', id: 'req-1', outcome: 'allowed' },
   'host.host': {
     type: 'host.host',
     hostId: 'host-a',
@@ -2411,6 +2419,26 @@ describe('codec', () => {
       decision: 'maybe',
     });
     expect(() => decode(bad)).toThrow(WireDecodeError);
+  });
+
+  test('chat.permission_response carries a device check of each kind, and refuses one of another', () => {
+    const proofs = [
+      { id: 'c1', kind: 'p256', signature: 'sig', publicKey: 'key' },
+      { id: 'c1', kind: 'ed25519', signature: 'sig' },
+      { id: 'c1', kind: 'webauthn', assertion: { id: 'x' } },
+      { id: 'c1', kind: 'webauthn', registration: { id: 'x' } },
+    ];
+    for (const check of proofs) {
+      const event = { type: 'chat.permission_response', requestId: 'r', approve: true, check };
+      expect(decode(JSON.stringify(event))).toMatchObject({ check });
+    }
+    const bad = {
+      type: 'chat.permission_response',
+      requestId: 'r',
+      approve: true,
+      check: { id: 'c1', kind: 'rsa', signature: 's' },
+    };
+    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
   test('chat.permission_response round-trips with decision + editedNewString', () => {
