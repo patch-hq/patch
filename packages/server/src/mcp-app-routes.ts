@@ -8,59 +8,22 @@
 // `patch.mcp_app.request` to that host. NO FALLBACK: an offline host is a 503,
 // a timeout a 504, and every host refusal keeps its own status.
 
-import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
-import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
-import type { HostLink } from './host-link.js';
+import type { HostAsks } from './host-asks.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { authed } from './http/authed.js';
 import { senderOf } from './caller/caller.js';
 
 export interface McpAppRoutesDeps {
-  refuseAway: RefuseAway;
-  logger: Logger;
   registry: Registry;
-  hostLink: HostLink;
-  idGenerator: () => string;
+  hostAsks: HostAsks;
 }
 
 /** A tool can be slow (it may start a server first); still bounded. */
 export const MCP_APP_TIMEOUT_MS = 130_000;
 
-type Response = Extract<WireEvent, { type: 'patch.mcp_app.response' }>;
-type ErrorCode = NonNullable<Response['error']>['code'];
-
-const STATUS_BY_CODE: Record<ErrorCode, number> = {
-  server_not_found: 404,
-  tool_not_found: 404,
-  not_app_visible: 403,
-  bad_resource: 502,
-  server_failed: 502,
-};
-
 export function registerMcpAppRoutes(app: FastifyInstance, deps: McpAppRoutesDeps): void {
-  const pending = new Map<
-    string,
-    { resolve: (ev: Response) => void; timeout: NodeJS.Timeout; hostId: string }
-  >();
-  deps.hostLink.onEvent((event: WireEvent, from) => {
-    if (event.type !== 'patch.mcp_app.response') return;
-    const w = pending.get(event.requestId);
-    if (!w) return;
-    if (event.hostId !== w.hostId || (from !== null && from !== w.hostId)) {
-      deps.logger.warn(
-        { requestId: event.requestId, asked: w.hostId, answered: event.hostId, from },
-        'mcp app: response from a host that was not asked; ignoring',
-      );
-      return;
-    }
-    pending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
-
   app.post(
     '/api/hosts/:hostId/mcp-app',
     // A tool's arguments can carry form data; the default 1 MiB is enough, stated so.
@@ -71,9 +34,6 @@ export function registerMcpAppRoutes(app: FastifyInstance, deps: McpAppRoutesDep
         const hostId = req.params.hostId;
         const unknownHost = checkRegisteredHost(deps.registry, hostId);
         if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
-        if (!deps.hostLink.isOnline(hostId)) {
-          return reply.code(503).send(deps.refuseAway(hostId));
-        }
         const b = req.body ?? {};
         const args = b.arguments;
         const valid =
@@ -91,31 +51,36 @@ export function registerMcpAppRoutes(app: FastifyInstance, deps: McpAppRoutesDep
             .code(400)
             .send({ error: 'bad_request', message: 'body needs chatId, op, server, tool' });
         }
-        const requestId = deps.idGenerator();
-        const result = await new Promise<Response | 'timeout'>((resolve) => {
-          const timeout = setTimeout(() => {
-            pending.delete(requestId);
-            resolve('timeout');
-          }, MCP_APP_TIMEOUT_MS);
-          pending.set(requestId, { resolve, timeout, hostId });
-          deps.hostLink.sendTo(hostId, senderOf(auth), {
-            type: 'patch.mcp_app.request',
-            requestId,
-            hostId,
-            chatId: b.chatId as string,
-            op: b.op as 'resource' | 'call',
-            server: b.server as string,
-            tool: b.tool as string,
-            ...(args !== undefined ? { arguments: args as Record<string, unknown> } : {}),
-          });
-        });
-        if (result === 'timeout') return reply.code(504).send({ error: 'daemon_timeout' });
-        if (!result.ok) {
-          const code = result.error?.code ?? 'server_failed';
-          return reply
-            .code(STATUS_BY_CODE[code])
-            .send({ error: code, message: result.error?.message ?? 'mcp app error' });
-        }
+        const out = deps.hostAsks.unwrap(
+          await deps.hostAsks.ask({
+            peerId: hostId,
+            surfaceId: senderOf(auth),
+            timeoutMs: MCP_APP_TIMEOUT_MS,
+            frame: (requestId) => ({
+              type: 'patch.mcp_app.request',
+              requestId,
+              hostId,
+              chatId: b.chatId as string,
+              op: b.op as 'resource' | 'call',
+              server: b.server as string,
+              tool: b.tool as string,
+              ...(args !== undefined ? { arguments: args as Record<string, unknown> } : {}),
+            }),
+          }),
+          {
+            what: 'mcp app error',
+            statuses: {
+              server_not_found: 404,
+              tool_not_found: 404,
+              not_app_visible: 403,
+              bad_resource: 502,
+              server_failed: 502,
+            },
+            otherStatus: 502,
+          },
+        );
+        if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+        const result = out.answer;
         return reply.code(200).send({
           hasUi: result.hasUi,
           html: result.html,

@@ -279,13 +279,7 @@ export function buildHostsArea(
     permissions: deps.permissions,
   });
   app.addHook('onClose', async () => detachHostLog());
-  registerMcpAppRoutes(app, {
-    refuseAway,
-    logger: log.child({ component: 'mcp-app-routes' }),
-    registry,
-    hostLink,
-    idGenerator,
-  });
+  registerMcpAppRoutes(app, { registry, hostAsks: core.hostAsks });
 
   return { folderRegistry, hostFiles, removeHost };
 }
