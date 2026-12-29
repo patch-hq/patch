@@ -2757,7 +2757,8 @@ useChatStore.setState((s) => ({
         toolArgs: {
           channel: 'push',
           message: 'Route to the venue is ready',
-          deepLink: 'citymapper://directions?startcoord=51.4536,-2.5892&endcoord=51.4816,-2.5952',
+          deepLink:
+            'https://citymapper.com/directions?startcoord=51.4536,-2.5892&endcoord=51.4816,-2.5952',
         },
         callId: 'call-notify-1',
         at: 0,

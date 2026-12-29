@@ -172,7 +172,7 @@ describe('UDS /internal/notify', () => {
         payload: {
           channel: 'push',
           message: 'Route ready',
-          deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+          deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
         },
       });
       expect(res.statusCode).toBe(200);
@@ -182,8 +182,18 @@ describe('UDS /internal/notify', () => {
         chatId,
         channel: 'push',
         message: 'Route ready',
-        deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+        deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
       });
+      const sent = upstream.length;
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/internal/notify',
+        headers: chatAuth(chatId),
+        payload: { message: 'Call your bank', deepLink: 'tel:+441234567890' },
+      });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.body).toContain('deepLink must be');
+      expect(upstream).toHaveLength(sent);
     } finally {
       await app.close();
     }

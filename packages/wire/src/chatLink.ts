@@ -8,6 +8,12 @@ export function chatLink(chatId: string, cardId?: string): string {
   return cardId === undefined ? link : `${link}?card=${encodeURIComponent(cardId)}`;
 }
 
+/**
+ * Whether a link an agent wrote may open at all: a web page (which an installed app may answer for)
+ * or a place in Patch. Any other scheme hands the agent's text to whatever app claims it.
+ */
+export const isOpenableLink = (href: string): boolean => /^(https?|patch):\/\//i.test(href);
+
 /** The decision card a link names (`?card=`), or null when it names none. */
 export function linkedCardId(href: string): string | null {
   const id = /[?&]card=([^&#]+)/.exec(href)?.[1];
