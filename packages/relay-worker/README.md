@@ -9,8 +9,12 @@ tags and serialized attachment, so a quiet channel costs nothing and the object
 can be evicted between any two events. The hello timeout is an alarm.
 
 It runs on the Workers free plan: Durable Objects there must be SQLite-backed
-(`new_sqlite_classes` in `wrangler.jsonc`), and nothing here writes storage
-except the alarm.
+(`new_sqlite_classes` in `wrangler.json`), and nothing here writes storage
+except the alarm. How often one address may connect, look up a slot or claim one is
+in `ratelimits` there, counted by Cloudflare at each of its locations without
+reaching a Durable Object. Over it, the answer is 429. The limits hold one address,
+not many: a refused request is still a Worker request on the plan's allowance, which
+only a rate-limiting rule on the zone stops.
 
 | Command                                     | What                                                           |
 | ------------------------------------------- | -------------------------------------------------------------- |
@@ -19,7 +23,9 @@ except the alarm.
 | `pnpm run deploy`                           | deploy (needs `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) |
 
 The release workflow deploys it from `main` when `packages/relay-worker` or
-`packages/relay/src` changes, then checks `/healthz` repeatedly. A deploy
+`packages/relay/src` changes, then checks `/healthz` repeatedly. The job with the
+Cloudflare token installs nothing: `scripts/deploy-relay.mjs` uploads the bundle
+another job built, with the bindings in `wrangler.json`. A deploy
 restarts every channel's object, which drops every relayed connection once;
 both ends redial on their own.
 

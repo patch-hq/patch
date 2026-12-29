@@ -9,6 +9,7 @@
 //   GET /v1/connect?channel=<id>&role=server|client      (WebSocket)
 //   GET /healthz
 //
+// An address that asks too often is answered 429, before any WebSocket is opened.
 // Close codes are the Node relay's: 4400 bad request, 4401 server not proven,
 // 4404 server offline, 4408 no hello in time, 4409 replaced, 4410 closed by the
 // server, 4429 channel full, 4503 server went away, 1009 message too large.
@@ -32,10 +33,10 @@ export interface Env {
   CHANNEL: DurableObjectNamespace<Channel>;
   /** One object per pairing-code slot (spec/10 § Surface linking). */
   SLOTS: DurableObjectNamespace<PairSlots>;
-  /** Pairing-code lookups one address may make a minute. */
-  SLOT_LOOKUPS_PER_MINUTE?: string;
-  /** Pairing-code slot claims one address may make a minute. */
-  SLOT_CLAIMS_PER_MINUTE?: string;
+  /** What one address may ask in a minute, at one Cloudflare location (wrangler.json). */
+  CONNECTS: RateLimit;
+  LOOKUPS: RateLimit;
+  CLAIMS: RateLimit;
   /** Devices allowed on one channel at once. */
   MAX_CLIENTS_PER_CHANNEL?: string;
   /** Largest message the relay forwards. */
@@ -74,18 +75,14 @@ function refuse(code: number, reason: string): Response {
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
-/** One more `kind` of request from this address: the refusal past `max` a minute, else null. */
-async function refused(
-  req: Request,
-  env: Env,
-  kind: string,
-  max: string,
-): Promise<Response | null> {
+/**
+ * One more request from this address: the refusal when it is over `limit`, else
+ * null. Asked before any Durable Object is, so a refused request reaches none.
+ */
+async function refused(req: Request, limit: RateLimit, role = ''): Promise<Response | null> {
   const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
-  // An object of the slots' class, under a name no slot has.
-  const counter = env.SLOTS.get(env.SLOTS.idFromName(`${kind}:${from}`));
-  const counted = await counter.fetch(new Request(`https://slot/count/${max}`));
-  return counted.status === 204 ? null : counted;
+  const { success } = await limit.limit({ key: `${role}|${from}` });
+  return success ? null : Response.json({ error: 'slow down' }, { status: 429 });
 }
 
 export default {
@@ -108,7 +105,7 @@ export default {
       }
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
-      const over = await refused(req, env, 'claims', env.SLOT_CLAIMS_PER_MINUTE || '30');
+      const over = await refused(req, env.CLAIMS);
       if (over) return over;
       return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
         new Request('https://slot/claim', { method: 'PUT', body: text }),
@@ -118,7 +115,7 @@ export default {
     if (asked && req.method === 'GET') {
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return Response.json({ error: 'bad slot' }, { status: 400 });
-      const over = await refused(req, env, 'lookups', env.SLOT_LOOKUPS_PER_MINUTE || '60');
+      const over = await refused(req, env.LOOKUPS);
       if (over) return over;
       return env.SLOTS.get(env.SLOTS.idFromName(slot)).fetch(new Request('https://slot/lookup'));
     }
@@ -131,6 +128,8 @@ export default {
     if (!CHANNEL_RE.test(channel) || (role !== 'server' && role !== 'client')) {
       return refuse(4400, 'bad request');
     }
+    const over = await refused(req, env.CONNECTS, role);
+    if (over) return over;
     return env.CHANNEL.get(env.CHANNEL.idFromName(channel)).fetch(req);
   },
 } satisfies ExportedHandler<Env>;
@@ -394,28 +393,8 @@ export class Channel extends DurableObject<Env> {
  * secret half of a code and the pairing nonce never reach the relay.
  */
 export class PairSlots extends DurableObject<Env> {
-  private windowStart = 0;
-  private count = 0;
-
-  /** One more request this minute: whether it is still within `max`. */
-  private counted(now: number, max: number): boolean {
-    if (now - this.windowStart >= 60_000) {
-      this.windowStart = now;
-      this.count = 0;
-    }
-    this.count += 1;
-    return this.count <= max;
-  }
-
   override async fetch(req: Request): Promise<Response> {
-    const now = Date.now();
-    const max = /^\/count\/(\d+)$/.exec(new URL(req.url).pathname)?.[1];
-    if (max) {
-      return this.counted(now, Number(max))
-        ? new Response(null, { status: 204 })
-        : Response.json({ error: 'slow down' }, { status: 429 });
-    }
-    const held = await this.live(now);
+    const held = await this.live(Date.now());
     if (req.method === 'PUT') {
       const claim = (await req.json()) as PairSlotClaim;
       const channel = channelFor(fromBase64Url(claim.publicKey));

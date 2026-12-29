@@ -69,6 +69,8 @@ export interface TunnelLimits {
   bodyBytes: number;
   /** Bytes from one device, across its streams, that have arrived and the target has not yet taken. */
   deviceBufferedBytes: number;
+  /** The same for a device that has not signed in. Only with `deviceHeader`, as `signInMs`. */
+  preSignInBufferedBytes: number;
   /** How long an unfinished request body or socket message may go without another byte. */
   streamIdleMs: number;
 }
@@ -81,6 +83,7 @@ export const TUNNEL_LIMITS: TunnelLimits = {
   streamsPerDevice: 64,
   bodyBytes: 80 * MiB,
   deviceBufferedBytes: 80 * MiB,
+  preSignInBufferedBytes: 4 * MiB,
   streamIdleMs: 60_000,
 };
 
@@ -155,6 +158,8 @@ interface ClientState {
   id: string;
   /** The target has checked this device's credential. */
   proven: boolean;
+  /** Bytes it may have waiting: more once it is proven. */
+  mayBuffer: number;
   /** Runs out on a device that has not completed the handshake, then on one that has not signed in. */
   deadline: Timer;
 }
@@ -337,7 +342,7 @@ export class RelayHost {
         const cid = msg.cid;
         if (typeof cid !== 'number') return;
         this.dropClient(cid);
-        const { devices, handshakeMs } = this.limits;
+        const { devices, handshakeMs, preSignInBufferedBytes, deviceBufferedBytes } = this.limits;
         if (this.clients.size >= devices && !this.evictUnproven()) {
           this.closeDevice(cid, `the server already has ${devices} devices connected`);
           return;
@@ -347,6 +352,7 @@ export class RelayHost {
           streams: new Map(),
           id: toBase64Url(randomBytes(16)),
           proven: false,
+          mayBuffer: this.opts.deviceHeader ? preSignInBufferedBytes : deviceBufferedBytes,
           deadline: this.deadline(cid, handshakeMs, `no handshake within ${handshakeMs} ms`),
         });
         // The relay refuses a device past its own cap before this host hears of
@@ -472,9 +478,9 @@ export class RelayHost {
       delete stream.request;
     };
     const room = (bytes: number): boolean => {
-      if (buffered(client) + bytes <= limits.deviceBufferedBytes) return true;
+      if (buffered(client) + bytes <= client.mayBuffer) return true;
       refuse(
-        `the server is not taking this device’s data as fast as it arrives: more than ${limits.deviceBufferedBytes} bytes are waiting`,
+        `the server is not taking this device’s data as fast as it arrives: more than ${client.mayBuffer} bytes are waiting`,
       );
       return false;
     };
@@ -656,6 +662,7 @@ export class RelayHost {
     for (const c of this.clients.values()) {
       if (c.id !== deviceId) continue;
       c.proven = true;
+      c.mayBuffer = this.limits.deviceBufferedBytes;
       clearTimeout(c.deadline);
     }
   }

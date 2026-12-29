@@ -65,6 +65,15 @@ test('every job that reads a secret names an environment only main may use', () 
     assert.match(condition(job), /github\.ref == 'refs\/heads\/main'/);
 });
 
+test('the relay is built with no secret, and deployed by a job that installs nothing', () => {
+  for (const [name, text] of Object.entries(jobs))
+    assert.equal(/secrets\.CLOUDFLARE_/.test(text), name === 'relay', name);
+  assert.doesNotMatch(jobs.relay, /pnpm|npm |npx |corepack|setup-node|wrangler deploy/);
+  assert.deepEqual(jobs.relay.match(/node .*/g), ['node scripts/deploy-relay.mjs bundle/index.js']);
+  for (const uses of jobs.relay.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+  assert.doesNotMatch(read('scripts/deploy-relay.mjs'), /from '(?!node:|[.])/);
+});
+
 test('only the sign job holds the project keys, and only it and the draft upload a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
@@ -289,7 +298,7 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
 
 test('the relay is deployed when it changed since the last release, and only then', () => {
   const script = /id: changed\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n      - if:/.exec(
-    jobs.relay,
+    jobs['relay-build'],
   )[1];
   const dir = mkdtempSync(join(tmpdir(), 'patch-relay-'));
   const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
@@ -555,7 +564,7 @@ test('the update proof gates signing, and what is signed is what it ran', () => 
   assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
   assert.doesNotMatch(jobs.proof, /secrets/);
   assert.match(jobs.sign, /needs\.proof\.outputs\.tarball_sha256/);
-  assert.match(jobs.relay, /\n    needs: \[tests, proof\]\n/);
+  assert.match(jobs.relay, /\n    needs: \[tests, proof, relay-build\]\n/);
 });
 
 test("the builds start with the commit's tests, and only the Mac host is signed before they pass", () => {
