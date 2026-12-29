@@ -118,6 +118,8 @@ export interface HostLink {
   watchSent?(seen: (event: WireEvent) => void): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
+  /** Told when a host is removed from the account (`forget`): whatever waited on it will never hear from it again. Returns unsub. */
+  onHostForgotten?(handler: (hostId: string) => void): () => void;
   /**
    * Send an event from a surface up to the host that owns it: the host the
    * frame names, else the host the frame's chat lives on, else the host
@@ -281,6 +283,7 @@ export class InboundHostLink implements HostLink {
   private readonly hostStatusHandlers = new Set<
     (hostId: string, s: 'online' | 'offline') => void
   >();
+  private readonly forgottenHandlers = new Set<(hostId: string) => void>();
   private eventGate: HostEventGate | null = null;
   /** Last host to attach — the account default when nothing else names one. */
   private lastAttachedHostId: string | null = null;
@@ -713,6 +716,13 @@ export class InboundHostLink implements HostLink {
     };
   }
 
+  onHostForgotten(handler: (hostId: string) => void): () => void {
+    this.forgottenHandlers.add(handler);
+    return () => {
+      this.forgottenHandlers.delete(handler);
+    };
+  }
+
   /** Account-wide: online while ANY host is linked. */
   status(): 'online' | 'offline' {
     return this.onlineHostIds().length > 0 ? 'online' : 'offline';
@@ -776,6 +786,7 @@ export class InboundHostLink implements HostLink {
     this.hosts.delete(hostId);
     this.opts.inbox.forget(hostId);
     if (this.lastAttachedHostId === hostId) this.lastAttachedHostId = null;
+    for (const h of this.forgottenHandlers) h(hostId);
     return closed;
   }
 

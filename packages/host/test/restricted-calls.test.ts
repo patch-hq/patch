@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
-import type { ScreenMode, SensitiveCard } from '@patch/wire';
+import { patchToolId, type ScreenMode, type SensitiveCard } from '@patch/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
@@ -335,6 +335,26 @@ describe('screens, timers and the phone', () => {
     expect(t.asked.map((a) => a.uses)).toEqual([[{ action: 'account.interface', subject }]]);
     expect(t.sent.filter((s) => s === ran)).toHaveLength(2);
   });
+
+  it.each([
+    ['patch_list_screens', '/internal/screens', { action: 'list' }],
+    ['patch_list_timers', '/internal/timers', { action: 'list' }],
+    ['patch_phone', '/internal/phone', { command: { kind: 'media', action: 'pause' } }],
+    ...INPUTS.map(([path, body]) => [`patch_screen_${path}`, `/internal/screen/${path}`, body]),
+  ] as Array<[tool: string, url: string, body: object]>)(
+    '%s switched off is refused before anyone is asked, restricted or not',
+    async (tool, url, body) => {
+      const t = await setup();
+      t.d.chatState.require(t.chatId).disabledTools = [patchToolId(tool)];
+      const refusals = [await t.call(url, body), await t.call(url, body, t.left)];
+      t.restrict(true);
+      refusals.push(await t.call(url, body));
+      expect(refusals.map((r) => [r.status, r.body.error])).toEqual(
+        Array(3).fill([403, 'forbidden']),
+      );
+      expect([t.asked, t.did, t.sent]).toEqual([[], [], []]);
+    },
+  );
 
   it.each(TOOLS)('%s does nothing when the person says no', async (url, body, ran) => {
     const t = await setup({ person: 'deny' });

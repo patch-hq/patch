@@ -176,8 +176,16 @@ export class InProcessHostLink implements HostLink {
   forgetSpawn(): void {
     /* nothing held */
   }
+  private readonly forgottenHandlers = new Set<(hostId: string) => void>();
+  onHostForgotten(handler: (hostId: string) => void): () => void {
+    this.forgottenHandlers.add(handler);
+    return () => {
+      this.forgottenHandlers.delete(handler);
+    };
+  }
   forget(hostId: string): boolean {
     this.forgotten.push(hostId);
+    for (const h of this.forgottenHandlers) h(hostId);
     const wasOnline = this.isOnline(hostId);
     this.extraOnline.delete(hostId);
     if (wasOnline) for (const h of this.hostStatusHandlers) h(hostId, 'offline');

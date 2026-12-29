@@ -84,7 +84,10 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
       ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
+      generateChatId: () => 'caller-1',
     });
+    // The upload is judged against the chat's own folder, so the caller must be a chat that has one.
+    await daemon.spawner.spawn({ folder, permissionMode: 'default' });
     const socketPath = join(home, 'host.sock');
     app = await buildControl(
       testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),

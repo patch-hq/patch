@@ -422,11 +422,11 @@ export class Daemon implements ChatContext {
    * switch more off, never a tool of an off group back on.
    */
   disabledTools(chatId: string): string[] | undefined {
-    const chat = this.chatState.require(chatId);
+    const chat = this.chatState.get(chatId);
     const off = new Set([
-      ...(chat.disabledTools ?? []),
+      ...(chat?.disabledTools ?? []),
       ...agentDisabledToolIds(this.harnessConfig.agentToolGroupsOff ?? []),
-      ...(chat.subagent ? DISALLOWED_PATCH_TOOLS : []),
+      ...(chat?.subagent ? DISALLOWED_PATCH_TOOLS : []),
     ]);
     return off.size > 0 ? [...off] : undefined;
   }

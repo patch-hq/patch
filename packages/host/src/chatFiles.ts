@@ -147,6 +147,12 @@ export function readPinned(file: PinnedFile, max = Infinity): Buffer {
   });
 }
 
+/** Where a pinned file is, for what opens it by name itself, or a refusal when another file has taken its place. */
+export function pathOfPinned(file: PinnedFile): string {
+  readPinned(file, 0);
+  return file.realPath;
+}
+
 /** Where a new file at `path` would really be written, which must be in one of the chat's own folders. */
 export function placeForNewFile(
   roots: ChatFileRoots,

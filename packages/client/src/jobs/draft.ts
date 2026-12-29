@@ -45,7 +45,6 @@ export interface JobDraft {
   gate: JobGate | null;
   window: RunWindow | null;
   concurrency: number | null;
-  timeoutMinutes: number | null;
   queueing: Queueing | null;
   /** Disable after the first successful fire. */
   oneOff: boolean;
@@ -72,7 +71,6 @@ export function draftFromJob(job: Job): JobDraft {
     gate: job.gate ?? null,
     window: job.window ?? null,
     concurrency: job.concurrency ?? null,
-    timeoutMinutes: job.timeoutMinutes ?? null,
     queueing: job.queueing ?? null,
     oneOff: job.oneOff ?? false,
     carry: {},
@@ -96,7 +94,6 @@ export function newDraft(
     gate: null,
     window: null,
     concurrency: null,
-    timeoutMinutes: null,
     queueing: null,
     oneOff: false,
     carry: {},

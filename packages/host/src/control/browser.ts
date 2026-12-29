@@ -16,12 +16,14 @@ import {
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
 import { placeOf, TabMovedError } from '../browserHold.js';
+import { pathOfPinned, pinFile, type PinnedFile } from '../chatFiles.js';
 import { isRelated } from '../permission/reach.js';
 import { turnFor, worksFor } from '../permission/turn.js';
 import { chatChange, onChat } from '../permission/uses.js';
 import { saidWords } from '../permission/words.js';
 import { callerChat, callerOf } from './caller.js';
 import { refuse, Refusal } from './errors.js';
+import { handingOut, reading } from './handOut.js';
 import {
   browserClick,
   browserClose,
@@ -108,6 +110,7 @@ const siteUse = (daemon: Daemon, chatId: string, site: string): SensitiveUse => 
 
 export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: BrowserDeps): void {
   const { daemon } = deps;
+  const { fileRoots, toShow } = handingOut(daemon);
 
   const browser = (): BrowserService => daemon.browser;
   const manager = (): BrowserManager => browser().manager;
@@ -159,6 +162,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   /**
    * One JSON in, one JSON out. The manager's answer is passed through, so it is asserted to be the route's
    * result. `how` a call uses its tab matters to a restricted run, which a person is asked about site by site.
+   * `run` is given the files a call `sends`, as they were judged.
    */
   const browserRoute = <D extends RouteDef & { body: object }>(
     entry: D,
@@ -166,8 +170,10 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       body: RouteParts<D>['body'],
       req: FastifyRequest,
       reply: FastifyReply,
+      files: PinnedFile[],
     ) => Promise<unknown> | unknown,
     how: (body: RouteParts<D>['body']) => Use = () => 'stays',
+    sends: (body: RouteParts<D>['body'], req: FastifyRequest) => PinnedFile[] = () => [],
   ): void => {
     kit.route(
       app,
@@ -177,7 +183,9 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         const target = body as Target;
         const use = how(body);
         const place = signedInUse(req, use, target);
-        const call = () => run(body, req, reply);
+        const files = sends(body, req);
+        const sent = files.map(toShow);
+        const call = () => run(body, req, reply, files);
         const held = async (at: string): Promise<unknown> => {
           if (use === 'stays') return manager().heldTo(target.tabId!, at, call);
           if (use === 'hands over') {
@@ -188,10 +196,14 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
           return { ...went, ...(await manager().arrivedAt(went.tabId ?? target.tabId!, at)) };
         };
         const asked = place ? [siteUse(daemon, callerChat(req), place)] : [];
+        const uses = [...tab.uses, ...sent.flatMap((s) => s.uses)];
         return {
-          uses: [...tab.uses, ...asked],
+          uses: [...uses, ...asked],
           // For the site alone one approval covers every call, so nothing of this one is in it.
-          value: asked.length > 0 && tab.uses.length === 0 ? null : tab.value,
+          value:
+            asked.length > 0 && uses.length === 0
+              ? null
+              : { ...tab.value, files: sent.map((s) => s.file) },
           run: async () => {
             const result = await answered(() => (place === undefined ? call() : held(place)));
             return {
@@ -257,7 +269,22 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   );
   browserRoute(browserFillForm, (b) => manager().fillForm(b.tabId, b.fields));
   browserRoute(browserSelect, (b) => manager().select(b.tabId, b.ref, b.value));
-  browserRoute(browserUpload, (b) => manager().upload(b.tabId, b.filePaths, b.ref));
+  browserRoute(
+    browserUpload,
+    ({ tabId, filePaths, ref }, req, _reply, files) =>
+      manager().upload(
+        tabId,
+        callerOf(req).kind === 'host' ? filePaths : files.map(pathOfPinned),
+        ref,
+      ),
+    () => 'stays',
+    ({ filePaths }, req) => {
+      const caller = callerOf(req);
+      if (caller.kind === 'host') return [];
+      const roots = fileRoots(caller.chatId);
+      return reading('upload_file_not_found', () => filePaths.map((path) => pinFile(roots, path)));
+    },
+  );
   browserRoute(browserScreenshot, ({ tabId, ...shotOpts }) =>
     manager().screenshot(tabId, shotOpts),
   );

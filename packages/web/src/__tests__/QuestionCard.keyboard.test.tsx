@@ -60,9 +60,9 @@ function entry(questions: unknown[], resolved?: 'approve' | 'deny'): ChatEventEn
 }
 
 function renderCard(questions: unknown[], resolved?: 'approve' | 'deny') {
-  return render(
-    <QuestionCard entry={entry(questions, resolved)} onAnswer={vi.fn()} onCancel={vi.fn()} />,
-  );
+  render(<QuestionCard entry={entry(questions, resolved)} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+  // Where Tab lands: a waiting card's first option.
+  document.querySelector<HTMLElement>('.question-option[tabindex="0"]')?.focus();
 }
 
 /** Every focusable answer of one question, in render order: its options then `Other`. */
@@ -99,15 +99,6 @@ describe('answering a question card from the keyboard', () => {
       expect(answers.filter((b) => b.getAttribute('tabindex') === '-1')).toHaveLength(2);
       expect(tabStop(q)).toBe(0);
     }
-  });
-
-  it('puts the cursor on the first option when the card appears', () => {
-    renderCard([libraryQuestion, scopeQuestion]);
-
-    expect(document.activeElement).toBe(answersOf(LIB_Q)[0]);
-    // Not the card: landing on the group would need a Tab before the arrows do
-    // anything at all.
-    expect(document.activeElement).not.toBe(screen.getByTestId('question-card'));
   });
 
   it("↓ moves to the next answer and hands it the question's Tab stop", () => {

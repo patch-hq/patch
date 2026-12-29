@@ -44,8 +44,6 @@ export type {
 } from './dispatch-types.js';
 
 const PENDING_CAP_PER_JOB = 100;
-/** The bound on a slot held by a chat that never reports itself finished: it stops a dead chat wedging the queue, and does not police how long a chat takes. */
-const SLOT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 const SURFACE = 'jobs-dispatcher';
 /** How long the host has to answer before the fire is a dispatch-error. It does not run while the host is away. */
 const ACK_TIMEOUT_MS = 20_000;
@@ -74,8 +72,6 @@ export class JobDispatcher {
   /** What waits on the roster, one thing at a time, so what it decides is decided in order. */
   private chain: Promise<unknown> = Promise.resolve();
   private resuming = false;
-  /** Chats whose slot timed out while their host was away, with that host. */
-  private readonly stopsOwed = new Map<string, string | null>();
   private closed = false;
 
   constructor(private readonly o: DispatcherOptions) {
@@ -160,7 +156,6 @@ export class JobDispatcher {
     for (const f of this.store.takeRestored()) {
       if (f.state === 'unanswered')
         this.deadlines.set(`exec:${f.id}`, f.createdAt + SCRIPT_LISTEN_MS);
-      else this.deadlines.set(`slot:${f.id}`, this.slotDueAt(f));
     }
     this.store.settleUnconfirmed((f) =>
       this.outcomes.unconfirmed(
@@ -174,6 +169,7 @@ export class JobDispatcher {
     this.unsubscribe.push(
       hostLink.onStatus((s) => s === 'online' && this.resume()),
       hostLink.onHostStatus((hostId, status) => this.hostChanged(hostId, status)),
+      hostLink.onHostForgotten?.((hostId) => this.hostForgotten(hostId)) ?? (() => undefined),
       hostLink.onEvent((event, fromHostId) => this.onHostEvent(event, fromHostId)),
     );
     this.unsubscribe.push(
@@ -202,8 +198,7 @@ export class JobDispatcher {
     const [kind = '', ...rest] = key.split(':');
     const id = rest.join(':');
     try {
-      if (kind === 'slot') this.slotDue(id);
-      else if (kind === 'ack') this.ackDue(id);
+      if (kind === 'ack') this.ackDue(id);
       else if (kind === 'exec') this.execExpired(id);
       else if (kind === 'gate') this.gate.timedOut(id);
       else if (kind === 'late') this.outage.settle(id === '' ? null : id);
@@ -216,53 +211,15 @@ export class JobDispatcher {
     }
   }
 
-  private slotDueAt(f: LiveFire): number {
-    return (f.sentAt ?? f.createdAt) + this.slotBound(f);
-  }
-
-  private slotBound(f: LiveFire): number {
-    return f.timeoutMs ?? this.o.slotTimeoutMs ?? SLOT_TIMEOUT_MS;
-  }
-
   private ackBound(f: LiveFire): number {
     const ack = this.o.ackTimeoutMs ?? ACK_TIMEOUT_MS;
     return f.delivery.kind === 'exec' ? f.delivery.timeoutMs + ack : ack;
   }
 
   /**
-   * A chat that dies without ever reporting itself finished must not hold its slot forever. The bound runs
-   * from when the slot was taken, so a restarted server does not hand a wedged slot a fresh one.
-   */
-  private slotDue(id: string): void {
-    const f = this.store.get(id);
-    if (!f || f.state === 'held' || !f.slot) return;
-    const stopNow = f.delivery.kind === 'chat' && this.hostOnline(f.delivery.hostId);
-    this.outcomes.slotTimedOut(f, this.slotBound(f), f.delivery.kind === 'chat' && !stopNow);
-    if (f.delivery.kind === 'exec') return this.listenForResult(f);
-    // Stop the run itself: a chat left working would carry on beside the next fire the released slot starts.
-    // A stop is for now or not at all, so one for a host that is away waits for it to be back.
-    if (stopNow) this.stop(f.delivery.chatId);
-    else this.stopsOwed.set(f.delivery.chatId, f.delivery.hostId);
-    this.releaseSlot(f);
-  }
-
-  private stop(chatId: string): void {
-    this.o.hostLink.send(SURFACE, { type: 'chat.stop_request', chatId });
-  }
-
-  /** The stops a host that was away is owed go out as it is back. */
-  private sendOwedStops(): void {
-    for (const [chatId, hostId] of this.stopsOwed) {
-      if (!this.hostOnline(hostId)) continue;
-      this.stopsOwed.delete(chatId);
-      this.stop(chatId);
-    }
-  }
-
-  /**
    * The host has not answered. It may have been frozen rather than gone, but its inbox keeps delivering what
    * it was sent, so the fire is not sent again: it is recorded as unconfirmed. A script keeps listening. A chat
-   * keeps its slot, as one that landed does, until it reports itself finished or the slot's bound: the host
+   * keeps its slot, as one that landed does, until it reports itself finished: the host
    * may yet start it, and the next one sent beside it would break the limit.
    */
   private ackDue(id: string): void {
@@ -317,7 +274,6 @@ export class JobDispatcher {
 
   /** The ack window is not counted while the host is away; it starts again when the host is back. */
   private hostChanged(hostId: string, status: 'online' | 'offline'): void {
-    if (status === 'online') this.sendOwedStops();
     for (const [id] of this.store.sent.take(hostId)) {
       const f = this.store.get(id);
       if (f?.state !== 'sent') continue;
@@ -327,7 +283,7 @@ export class JobDispatcher {
   }
 
   private clearDeadlines(id: string): void {
-    for (const kind of ['ack', 'slot', 'exec']) this.deadlines.clear(`${kind}:${id}`);
+    for (const kind of ['ack', 'exec']) this.deadlines.clear(`${kind}:${id}`);
   }
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): void {
@@ -428,7 +384,6 @@ export class JobDispatcher {
   }
 
   private releaseSlot(f: LiveFire): void {
-    this.deadlines.clear(`slot:${f.id}`);
     if (f.state === 'running') this.store.remove(f);
     else this.store.update(f, { slot: false });
     this.drain(scopeOf(f));
@@ -436,9 +391,26 @@ export class JobDispatcher {
 
   /** A held slot lasts until a status says its chat has finished. */
   private chatChanged(chatId: string, status: ChatStatusInfo | undefined): void {
-    if (!isFinished(status)) return;
+    if (isFinished(status)) this.releaseChat(chatId);
+  }
+
+  private releaseChat(chatId: string): void {
     const f = this.store.get(this.store.slots.take(chatId, 1)[0]?.[0] ?? '');
     if (f && f.state !== 'held') this.releaseSlot(f);
+  }
+
+  /** A host was removed from the account: its chats will never report again, so every slot they held is released. */
+  private hostForgotten(hostId: string): void {
+    for (const id of this.store.slotsOnHost(hostId)) {
+      const f = this.store.get(id);
+      if (!f || f.state === 'held') continue;
+      this.o.logger.warn(
+        { jobId: f.jobId, fireId: id, hostId },
+        'jobs: host removed, its slot released',
+      );
+      if (f.state === 'sent') this.finish(f);
+      else this.releaseSlot(f);
+    }
   }
 
   /** A host's chats are known again after a restart: each slot it held across the restart is decided once, on the status the chat has now. */
@@ -474,7 +446,6 @@ export class JobDispatcher {
 
   /** A host is back or has answered: what waited on a host, and what waited on a slot, is looked at again. */
   private resume(): void {
-    this.sendOwedStops();
     if (this.resuming) return;
     this.resuming = true;
     this.enqueue(async () => {
@@ -662,7 +633,6 @@ export class JobDispatcher {
     if (opts.fresh) this.store.add(sent);
     else this.store.update(f, sent);
     this.deadlines.set(`ack:${f.id}`, now + this.ackBound(sent));
-    if (slot) this.deadlines.set(`slot:${f.id}`, this.slotDueAt(sent));
     return event;
   }
 

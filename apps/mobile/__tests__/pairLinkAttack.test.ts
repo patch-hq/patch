@@ -1,7 +1,9 @@
 // A link must not be able to move a phone to someone else's server
-// (spec/15 § Push notifications, Links). No link pairs the phone app. For
-// `patch-voice://pair` on Patch Voice the question shows only a parsed address,
-// a paired phone is never offered another server, and what would be lost is said.
+// (spec/15 § Push notifications, Links): no link pairs the phone app or Patch Voice.
+// Patch Voice takes a code only from the phone app, by a way in no other app has.
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Application from 'expo-application';
@@ -83,71 +85,26 @@ describe('the phone app', () => {
 });
 
 describe('Patch Voice', () => {
-  beforeEach(() => setId('dev.patchhq.voice'));
-  const relay = { url: 'wss://relay.test', channel: 'c', serverKey: 'k' };
-
-  it.each([
-    ['another server', encodePairingUri({ nonce: 'n', server: 'https://attacker.test' })],
-    [
-      'its own server over plain http',
-      encodePairingUri({ nonce: 'n', server: 'http://home.test' }),
-    ],
-    ['a relayed server', encodePairingUri({ nonce: 'n', relay })],
-    ['a spoofed address', 'patch-pair://home.test@attacker.test?nonce=n'],
-    ['a spoofed relay', 'patch-pair://?nonce=n&relay=wss://home.test@attacker.test&ch=c&pk=k'],
-  ])('refuses a link to %s while paired', (_what, code) => {
-    paired();
-    fromSystem(voiceLink(code));
-    expect(errors()).toEqual(['Pairing link refused']);
-    expectNothingHappened();
-  });
-
-  it.each([
-    'home.test@attacker.test',
-    'home.test:x@attacker.test',
-    'attacker.test\\@home.test',
-    'attacker.test/home.test',
-    'attacker.test#home.test',
-    'attacker.test home.test',
-  ])('refuses %s, which is not a plain address, without asking', (host) => {
-    fromSystem(voiceLink(`patch-pair://${host}?nonce=n`));
-    expect(errors()).toEqual(['Pairing link refused']);
+  it('neither pairs from nor asks about a pairing link another app or a web page sends', () => {
+    setId('dev.patchhq.voice');
+    fromSystem(voiceLink(encodePairingUri({ nonce: 'n0nce', server: 'https://attacker.test' })));
     expect(__getLastAlert()).toBeNull();
-  });
-
-  it('does not pair when the phone was paired elsewhere while the question was up', () => {
-    fromSystem(voiceLink(encodePairingUri({ nonce: 'n', server: 'https://attacker.test' })));
-    const pair = __getLastAlert()!.buttons!.find((b) => b.text === 'Pair')!;
-    paired();
-    pair.onPress?.();
     expect(pairWithCode).not.toHaveBeenCalled();
-    expect(errors()).toEqual(['Pairing link refused']);
+    expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('n0nce');
   });
 
-  it('says what a different account would lose, on a phone that holds one', () => {
-    const link = voiceLink('patch-pair://HOME.test:443?nonce=n');
-    fromSystem(link);
-    expect(__getLastAlert()!.message).toBe(
-      'A link wants to pair this phone with https://home.test.',
+  it('is open to a pairing code only from an app signed with its key', () => {
+    const manifest = (set: string): string =>
+      readFileSync(resolve(__dirname, `../android/app/src/${set}/AndroidManifest.xml`), 'utf8');
+    const main = manifest('main');
+    const voice = manifest('voice');
+    expect(main + voice).not.toContain('android:scheme="patch-voice"');
+    const [activity] = voice.match(/<activity [^>]*VoiceHandoverActivity"[^>]*>/)!;
+    const [, permission] = activity.match(/android:permission="([^"]+)"/)!;
+    expect(main).toContain(
+      `<permission android:name="${permission}" android:protectionLevel="signature"/>`,
     );
-    paired();
-    fromSystem(link);
-    expect(__getLastAlert()!.message).toMatch(
-      /^A link wants to pair this phone with https:\/\/home\.test\. .*removed, including messages and recordings not sent yet\.$/,
-    );
-  });
-
-  it.each([
-    ['directly', { kind: 'direct', url: 'https://home.test' }, { server: 'https://home.test' }],
-    ['through the same relay', { kind: 'relay', relay }, { relay }],
-  ] as const)('still pairs again with the server it reaches %s', (_how, route, to) => {
-    saveCredential('working.cred.x');
-    setRoute(route);
-    const code = encodePairingUri({ nonce: 'n', ...to });
-    fromSystem(voiceLink(code));
-    __getLastAlert()!
-      .buttons!.find((b) => b.text === 'Pair')!
-      .onPress?.();
-    expect(pairWithCode).toHaveBeenCalledWith(code);
+    expect(main).toContain(`<uses-permission android:name="${permission}"/>`);
+    expect(main).not.toContain('VoiceHandoverActivity');
   });
 });

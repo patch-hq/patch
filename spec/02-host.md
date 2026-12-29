@@ -988,7 +988,10 @@ recorded for the agent to read. A download is saved under
 `<patchHome>/browser/downloads/` and listed by `patch_browser_downloads` as a file
 on the host. A file chooser is never opened natively: it is held until
 `patch_browser_upload` fills it (`patch_browser_read` reports `fileChooserOpen`),
-and uploading through the element that opens one does both steps.
+and uploading through the element that opens one does both steps. An upload hands a
+file to a website, so it follows `view_file`'s rule (`14-design-web.md` § Viewing files):
+one that really lies outside the chat's own folders is asked about, on a card with its
+real path. Only files are sent, not folders.
 
 Waiting. `patch_browser_wait` waits for text to appear or vanish, a selector
 or ref to reach a state, the address to contain a string, the network to go idle,
@@ -1809,6 +1812,10 @@ A job a chat creates or edits keeps the chat's list with it (`disabledTools` on 
 
 A chat whose shell tool (`Bash`) is off cannot start a command another way: the host refuses it a watch, a `script` job action and a job gate (`403 start_exceeds_parent`). A watch already running when the tool is switched off carries on, but a reboot does not run it again. Jobs already written, and any a person writes, are unaffected.
 
+A tool of Patch's own that a chat does not have is off for its shell too. The host refuses the chat's token every request that only such tools make (`403 forbidden`): on the tool's own control route, on another route of the socket that does the same, and through the relay to the server. This covers the chat's list, a group off for every agent, and the tools a subagent is not given. One table (`control/toolRoutes.ts`) says which requests each tool makes; tools that share a route are told apart by what they send it. A person's own terminal is not held to it.
+
+The limit of this: it stops an agent asking Patch, not doing the work itself. With a shell it can still run a command, wait, fetch a page or start another program by hand. Jobs are no tool, so `patch jobs` still works, within what `10-auth.md` § Callers asks a person, and a job can message or start a chat. To stop those, switch the shell off.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
@@ -1877,7 +1884,7 @@ Every request carries a `Bearer`, and the bearer says who is calling. There are 
 - **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
 - **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
 
-A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of four things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; it is a tool a person switched on, asked about only for a restricted caller (`08-triggers-and-jobs.md` § Outside content); or it says what a person must allow, and the host checks with the server before it runs (`10-auth.md` § Callers, `03-wire-protocol.md` § Sensitive actions). A route that asks first settles exactly what it would do, and that is what runs. What the host runs itself for a chat in the caller's lineage (change model, turn off, resume, a subagent's stop, another chat's tab, its call) follows the server's rule for a restricted caller (`10-auth.md` § Sensitive actions): the host remembers which chats such a turn started, and after a restart asks. A chat's own browser tabs, and for a subagent those of the chat it works for, are not held to it: a restricted turn is asked about the site instead (§ Browser). A subagent is refused the routes behind the tools it is not given (`403 forbidden`) before anything is asked, so no approval lifts that. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of four things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; it is a tool a person switched on, asked about only for a restricted caller (`08-triggers-and-jobs.md` § Outside content); or it says what a person must allow, and the host checks with the server before it runs (`10-auth.md` § Callers, `03-wire-protocol.md` § Sensitive actions). A route that asks first settles exactly what it would do, and that is what runs. What the host runs itself for a chat in the caller's lineage (change model, turn off, resume, a subagent's stop, another chat's tab, its call) follows the server's rule for a restricted caller (`10-auth.md` § Sensitive actions): the host remembers which chats such a turn started, and after a restart asks. A chat's own browser tabs, and for a subagent those of the chat it works for, are not held to it: a restricted turn is asked about the site instead (§ Browser). A chat is refused what its switched-off tools ask for (`403 forbidden`, § Tools switched off) before anything is asked, so no approval lifts that. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
 The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
 

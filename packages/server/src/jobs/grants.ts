@@ -21,6 +21,7 @@ const KEEPS_GRANT: ReadonlySet<string> = new Set([
   'group',
   'archived',
   'concurrency',
+  // Retired; a job saved with it keeps its grant.
   'timeoutMinutes',
   'fireBudget',
   'window',

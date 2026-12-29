@@ -2,12 +2,13 @@
 // listings are scoped to; a person's own terminal is held to neither (spec/02 § Control IPC).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ActionId } from '@patch/wire';
+import { artifactTemplate } from '@patch/wire/control';
 import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
@@ -193,6 +194,16 @@ const THIS_COMPUTER: Array<
   ['POST', '/clean', {}, 'computer.clean'],
   ['GET', '/chats/unreadable', undefined, 'computer.diagnostics'],
 ];
+
+it('a template is saved as the chat that asks, not as this computer', async () => {
+  const t = await setup();
+  writeFileSync(join(t.folder, 'page.html'), '<p>hi</p>');
+  const body = { op: 'save', path: 'page.html', name: 'Report' };
+  const res = await t.call(chatAuth(t.me), artifactTemplate.method, artifactTemplate.path, body);
+  expect(res.statusCode, res.body).toBe(200);
+  expect(t.done).toEqual(['/api/artifact-templates']);
+  expect(t.askedAs).toEqual([t.me]);
+});
 
 describe('a route that changes this computer', () => {
   it.each(THIS_COMPUTER)(

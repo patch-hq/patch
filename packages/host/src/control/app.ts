@@ -14,7 +14,6 @@ import { registerArtifacts } from './artifacts.js';
 import { registerBackground } from './background.js';
 import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
-import { isParentsOnly } from '../chat/delegates.js';
 import { callerFromBearer } from './caller.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
@@ -25,7 +24,7 @@ import { registerExperimental } from './experimental.js';
 import { registerMeetingNotes } from './meetingNotes.js';
 import { registerManager } from './manager.js';
 import { registerDecisions } from './decisions.js';
-import { installErrorHandlers, refuse } from './errors.js';
+import { installErrorHandlers } from './errors.js';
 import { installAccessLog } from '../accessLog.js';
 import { registerDelegates } from './delegates.js';
 import { registerGoals } from './goals.js';
@@ -34,6 +33,7 @@ import { registerHostSettings } from './hostSettings.js';
 import { registerJobs } from './jobs.js';
 import { registerWebhooks } from './webhooks.js';
 import { createRouteKit, open, requireStances } from './kit.js';
+import { refuseSwitchedOff } from './toolRoutes.js';
 import { registerVoice } from './voice.js';
 
 export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> {
@@ -98,13 +98,12 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
       return reply.code(401).send({ error: reason });
     }
     req.controlCaller = caller;
-    if (
-      caller.kind === 'chat' &&
-      isParentsOnly(req.method, req.routeOptions.url) &&
-      deps.daemon.delegates.isDelegate(caller.chatId)
-    ) {
-      throw refuse(403, 'forbidden', 'An agent cannot do this; only the chat that started it can.');
-    }
+  });
+  // Once the body is read: tools that share a route are told apart by what they send it.
+  app.addHook('preValidation', async (req) => {
+    if (req.controlCaller?.kind !== 'chat') return;
+    const off = deps.daemon.disabledTools(req.controlCaller.chatId);
+    if (off) refuseSwitchedOff(req, off);
   });
 
   registerChats(app, kit, deps);

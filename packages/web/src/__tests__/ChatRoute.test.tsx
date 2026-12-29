@@ -1601,25 +1601,6 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('permission-approve-all')).toBeNull();
   });
 
-  it('auto-focuses the permission card so 1/2/3 chords fire without a click (spec/14 § Keyboard shortcuts, "Permission shown")', async () => {
-    seedChat('c-perm-focus', [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Edit',
-        requestId: 'req-focus',
-        permissionDescription: 'edit src/a.ts',
-      },
-    ]);
-    const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws'];
-    renderChat('c-perm-focus', ws);
-    const card = screen.getByTestId('permission');
-    // The card grabs focus on mount so the documented shortcuts work immediately.
-    await waitFor(() => expect(document.activeElement).toBe(card));
-  });
-
   it('resolves a permission via the 1 (approve) keyboard chord on the focused card (spec/14)', () => {
     seedChat('c-perm-key-approve', [
       {

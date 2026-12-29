@@ -50,7 +50,7 @@ export function registerArtifacts(ctx: ToolCtx): void {
     {
       _meta: { blurb: "Copies a template's page and example data into the chat's folder." },
       description:
-        "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it with the same templateId.",
+        "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it: with the same templateId if this chat saved the template, otherwise as a new one.",
       inputSchema: { templateId: z.string().min(1), path: z.string().min(1) },
     },
     async (args) => run(contract.artifactTemplate, { body: { op: 'use' as const, ...args } }),
@@ -61,7 +61,7 @@ export function registerArtifacts(ctx: ToolCtx): void {
     {
       _meta: { blurb: 'Keeps a page as a template any chat can use.' },
       description:
-        'Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace that template; without it a new one is made. Save one when the user asks for it.',
+        'Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace a template this chat saved; without it a new one is made. Save one when the user asks for it.',
       inputSchema: {
         path: z.string().min(1),
         name: z.string().min(1).max(120),

@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.31',
+  version: '0.3.32',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -274,7 +274,8 @@ const config: ExpoConfig = {
   // (PatchShareModule.kt).
   // 0.3.30: expo-secure-store, which holds the key of the app's encrypted storage.
   // 0.3.31: a share and a paste come in through one class (IncomingFile.kt); native only.
-  runtimeVersion: '0.3.31',
+  // 0.3.32: PatchVoiceHandover gives Patch Voice its pairing code; the JS throws without it.
+  runtimeVersion: '0.3.32',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
