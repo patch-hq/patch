@@ -36,9 +36,10 @@ Restart=on-failure
 ```
 
 `PATCH_TRUSTED_PROXY` names the header your proxy writes the caller's address in,
-`x-forwarded-for` or `cf-connecting-ip`, so each caller is limited on its own. Set
-it only when nothing but the proxy can reach the port. A server is never told the
-address, only a keyed hash of it.
+`x-forwarded-for` or `cf-connecting-ip`, so each caller is limited on its own. It is
+believed only from a proxy on the same machine; anyone else is limited by the
+address they connect from. A server is never told the address, only a keyed hash
+of it.
 
 A server uses it with `PATCH_RELAY_URL=wss://relay.example.com`.
 

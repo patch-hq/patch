@@ -38,8 +38,8 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { isHostSide, isPerson, readsForAgent, type KnownCaller } from './caller/caller.js';
-import { settingsSentTo } from './caller/sent.js';
+import { isHostSide, isPerson, type KnownCaller } from './caller/caller.js';
+import { settingsReadBy, settingsSentTo } from './caller/sent.js';
 import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -176,8 +176,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         }
         throw e;
       }
-      const event = readsForAgent(caller) ? shared.heldView() : shared.changedEvent();
-      const { type: _type, ...state } = event;
+      const { type: _type, ...state } = settingsReadBy(caller, shared);
       const cut = settingsSentTo(caller);
       return reply
         .code(200)
@@ -412,9 +411,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     exchange: exchangeChatGPTDeviceCode,
   };
   /** A finished sign-in carries the committed state, so a surface needs no second read. */
-  const settledBody = (settled: NonNullable<ChatGPTSignIn['settled']>) => {
+  const settledBody = (settled: NonNullable<ChatGPTSignIn['settled']>, caller: KnownCaller) => {
     if (settled.status !== 'complete') return settled;
-    const { type: _type, ...state } = shared.changedEvent();
+    const { type: _type, ...state } = settingsReadBy(caller, shared);
     return { status: 'complete' as const, state };
   };
   app.post(
@@ -456,7 +455,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
 
   app.get(
     '/api/accounts/codex/signin/:signInId',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, caller) => {
       const id = (req.params as { signInId: string }).signInId;
       const s = chatgpt.get(id);
       if (!s) {
@@ -464,7 +463,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
           .code(410)
           .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
       }
-      if (s.settled) return reply.code(200).send(settledBody(s.settled));
+      if (s.settled) return reply.code(200).send(settledBody(s.settled, caller));
       if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) {
         chatgpt.delete(id);
         return reply
@@ -500,7 +499,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         if (!failure) throw e;
         s.settled = { status: 'failed', ...failure };
       }
-      return reply.code(200).send(settledBody(s.settled));
+      return reply.code(200).send(settledBody(s.settled, caller));
     }),
   );
 

@@ -5,6 +5,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { isIP } from 'node:net';
+import { countedAddress, isLoopbackAddress } from '@patch/relay';
 
 /** The one forwarding header a local proxy is believed on (`PATCH_TRUSTED_PROXY`). */
 export const TRUSTED_PROXIES = ['none', 'x-forwarded-for', 'cf-connecting-ip'] as const;
@@ -55,11 +56,6 @@ const FORWARDING_HEADERS = [
   'x-real-ip',
   'via',
 ] as const;
-
-export function isLoopbackAddress(ip: string): boolean {
-  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1] ?? ip;
-  return isIP(v4) === 4 ? v4.startsWith('127.') : v4 === '::1';
-}
 
 function sameSecret(given: string, secret: string): boolean {
   const a = Buffer.from(given);
@@ -115,14 +111,14 @@ export function peerOf(
 }
 
 /**
- * What a peer's limits are counted under. The kind is part of it, so a program
- * on this machine is never counted with the callers a proxy or the tunnel
+ * What a peer's limits are counted under, an IPv6 address as its /64. The kind is
+ * part of it, so a program on this machine is never counted with the callers a proxy or the tunnel
  * speaks for, whose address can be the same loopback one. A relayed device is
  * counted by what stands for its address. A relay that does not say leaves only
  * its id, new each time it connects, so the edge also limits those as a whole.
  */
 export function callerKey(peer: Peer): string {
-  const key = `${peer.kind}|${peer.address}`;
+  const key = `${peer.kind}|${countedAddress(peer.address)}`;
   const device = peer.from ?? peer.device;
   return device === undefined ? key : `${key}|${device}`;
 }

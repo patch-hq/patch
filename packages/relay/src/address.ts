@@ -35,3 +35,7 @@ export function countedAddress(ip: string, bits: 48 | 64 = 64): string {
     .map((g) => parseInt(g, 16).toString(16))
     .join(':')}::/${bits}`;
 }
+
+/** Whether an address is this machine's own: whoever connects from it is a program here. */
+export const isLoopbackAddress = (ip: string): boolean =>
+  /^(::1|(::ffff:)?127(\.\d+){3})$/i.test(ip);

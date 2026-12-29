@@ -17,7 +17,9 @@ export type Verdict =
   | { ok: true }
   | { ok: false; rejection: WebhookRejection; signature?: WebhookSignatureDetail };
 
-const refuse = (code: WebhookRejection['code'], field?: string): Verdict => ({
+export type Refusal = Extract<Verdict, { ok: false }>;
+
+const refuse = (code: WebhookRejection['code'], field?: string): Refusal => ({
   ok: false,
   rejection: field === undefined ? { code } : { code, field },
 });
@@ -78,12 +80,11 @@ function sameDigest(candidate: string, expected: Buffer, encoding: 'hex' | 'base
   return got.length === expected.length && timingSafeEqual(got, expected);
 }
 
-function checkSignature(
+/** The signatures a request's header offers, or why there is none to check. */
+function signaturesIn(
   check: Extract<WebhookCheck, { type: 'signature' }>,
-  secret: string,
   req: WebhookRequest,
-  nowMs: number,
-): Verdict {
+): string[] | Refusal {
   const header = req.headers[check.header.toLowerCase()];
   if (header === undefined || header.trim() === '') return refuse('missing', check.header);
   const prefix = check.prefix ?? '';
@@ -91,7 +92,17 @@ function checkSignature(
     .map((e) => e.trim())
     .filter((e) => e.startsWith(prefix))
     .map((e) => e.slice(prefix.length));
-  if (candidates.length === 0) return refuse('malformed', check.header);
+  return candidates.length === 0 ? refuse('malformed', check.header) : candidates;
+}
+
+function checkSignature(
+  check: Extract<WebhookCheck, { type: 'signature' }>,
+  secret: string,
+  req: WebhookRequest,
+  nowMs: number,
+): Verdict {
+  const candidates = signaturesIn(check, req);
+  if (!Array.isArray(candidates)) return candidates;
 
   const values: Record<string, Buffer | string> = {
     body: req.raw,
@@ -147,6 +158,25 @@ export function verifyCheck(
   return check.type === 'token'
     ? checkToken(check, secret, req)
     : checkSignature(check, secret, req, nowMs);
+}
+
+/**
+ * Why a request is refused before its body is read: it offers no signature, or a token outside the body that
+ * is none of `secrets`. Undefined when only the body can tell.
+ */
+export function refusedUnread(
+  check: WebhookCheck,
+  secrets: string[],
+  req: WebhookRequest,
+): Refusal | undefined {
+  if (check.type === 'none' || secrets.length === 0) return undefined;
+  if (check.type === 'signature') {
+    const offered = signaturesIn(check, req);
+    return Array.isArray(offered) ? undefined : offered;
+  }
+  if (check.from.in === 'body') return undefined;
+  const verdicts = secrets.map((secret) => checkToken(check, secret, req));
+  return verdicts.some((v) => v.ok) ? undefined : verdicts.find((v) => !v.ok);
 }
 
 /** The header names a check reads its proof from; never shown, stored or passed on. */

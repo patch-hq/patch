@@ -107,7 +107,7 @@ describe('moving the server', () => {
         hostId: 'target',
         label: 'target',
       });
-      for (const path of ['freeze', 'commit', 'release', `keys?moveId=${moveId}`]) {
+      for (const path of ['freeze', 'commit', 'release', 'abort', `keys?moveId=${moveId}`]) {
         const res = await fetch(`${world.old.base}/api/server-move/${path}`, {
           method: path.startsWith('keys') ? 'GET' : 'POST',
           headers: { authorization: `Bearer ${copied}` },

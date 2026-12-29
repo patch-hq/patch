@@ -16,7 +16,13 @@
 import { join } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import { defaultServerHome } from '../config.js';
-import { pairNewSurface, recoverPairing } from '../pair-admin.js';
+import {
+  leftToReview,
+  pairNewSurface,
+  recoverPairing,
+  type PairAdminResult,
+  type Recovered,
+} from '../pair-admin.js';
 
 function fail(message: string): never {
   process.stderr.write(`patch-server pair: ${message}\n`);
@@ -40,7 +46,9 @@ async function main(): Promise<void> {
       'Taking every device and computer off this account and changing its keys, then pairing one app. Each one has to be added again; chats, jobs and settings stay. This needs the administrator of this machine, so it may ask for your password.\n\n',
     );
   }
-  const out = await (recover ? recoverPairing : pairNewSurface)({
+  const out: PairAdminResult & Partial<Recovered> = await (
+    recover ? recoverPairing : pairNewSurface
+  )({
     baseUrl: process.env['PATCH_SOCKET']
       ? `unix:${process.env['PATCH_SOCKET']}`
       : `http://127.0.0.1:${port}`,
@@ -52,9 +60,9 @@ async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return;
   }
-  if ('signedOut' in out && 'hostsRemoved' in out) {
+  if (out.left) {
     process.stdout.write(
-      `Devices signed out: ${out.signedOut}. Computers removed: ${out.hostsRemoved}.\n\n`,
+      `Devices signed out: ${out.signedOut}. Computers removed: ${out.hostsRemoved}.\n\n${leftToReview(out.left)}\n`,
     );
   }
   if (out.createdAccount) process.stdout.write('Made this server’s account.\n\n');

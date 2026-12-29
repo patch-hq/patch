@@ -221,9 +221,20 @@ export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
 export const isAgents = (caller: KnownCaller): boolean =>
   caller.kind === 'agent' || caller.kind === 'allowed-agent';
 
-/** Whether the answer goes to a host or an agent, one a person allowed included: it is never handed a stored secret. */
-export const readsForAgent = (caller: KnownCaller): boolean =>
-  caller.kind === 'host' || isAgents(caller);
+/**
+ * Whether a caller let in as its request began still is. It may have been put off the account since: while its
+ * body came in, or while a person decided what its agent asked.
+ */
+export const stillIn = (
+  caller: KnownCaller,
+  registry: Pick<Registry, 'isHostRevoked' | 'surfaceCredentialRefusal'>,
+): boolean =>
+  'hostId' in caller
+    ? !registry.isHostRevoked(caller.hostId)
+    : registry.surfaceCredentialRefusal({
+        surface_id: caller.surfaceId,
+        iat: caller.issuedAt,
+      }) === null;
 
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */
 export function senderOf(caller: KnownCaller): string {

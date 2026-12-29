@@ -40,32 +40,21 @@ import {
 import { openTypedCode, sealTypedCode } from '@patch/auth/typed-code';
 import { PAIR_SLOT_RE } from '@patch/relay';
 import { join } from 'node:path';
-import {
-  askerName,
-  SignInRequestStore,
-  signInCaller,
-  TooManySignInRequestsError,
-} from './signin-requests.js';
+import { askerName, SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import type { DeviceNetworks } from './device-networks.js';
 import { signInPrompt, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
 import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
 import { administratorVouches, type AdministratorsFolder } from './administrator.js';
+import type { LeftByRecovery } from './left-by-recovery.js';
 import { localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
 import { replyForbidden } from './caller/authority.js';
-import {
-  isAgents,
-  isPerson,
-  isPersonsApp,
-  readsForAgent,
-  senderOf,
-  type AuthedCaller,
-} from './caller/caller.js';
+import { isAgents, isPerson, isPersonsApp, senderOf, type AuthedCaller } from './caller/caller.js';
 import { proofOf, requestUnproved } from './caller/device-proof.js';
-import { keysHeld, settingsSentTo } from './caller/sent.js';
+import { keysHeld, settingsReadBy, settingsSentTo } from './caller/sent.js';
 import { authed, called, surfaceAuthed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
@@ -383,6 +372,8 @@ export interface AuthRoutesDeps {
   removeHost: (hostId: string, by: string) => boolean;
   /** Where the machine's administrator vouches for a recovery (tests, which are not run by root). */
   administrator?: AdministratorsFolder;
+  /** What a recovery leaves that the next computer added would run (`left-by-recovery.ts`). */
+  leftByRecovery: () => LeftByRecovery;
   /**
    * This server's reachability through a relay (`relay-service.ts`), when it has
    * one. With no public URL, a pairing code names the relay instead.
@@ -570,7 +561,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!asked.success) {
         return reply.code(400).send({ error: 'invalid body', issues: asked.error.issues });
       }
+      const { clientType } = asked.data;
       const created = createPairingNonce({ nowMs: now() });
+      // Before anything is waited for: a recovery meanwhile ends every way in that is recorded.
+      const opened = openPairing(
+        created,
+        clientType ? [CLIENT_TYPE_TO_SURFACE_KIND[clientType]!] : [...PERSONS_APPS, 'voice-app'],
+      );
       // A short code (spec/10 § Surface linking) is for a device that types it, and
       // reaches this server through the relay: with no relay there is nothing for it to resolve through.
       let shortCode: string | undefined;
@@ -608,14 +605,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           }
         }
       }
-      const { clientType } = asked.data;
-      return reply.code(200).send({
-        ...openPairing(
-          created,
-          clientType ? [CLIENT_TYPE_TO_SURFACE_KIND[clientType]!] : [...PERSONS_APPS, 'voice-app'],
-        ),
-        ...(shortCode ? { code: shortCode } : {}),
-      });
+      return reply.code(200).send({ ...opened, ...(shortCode ? { code: shortCode } : {}) });
     }),
   );
 
@@ -649,7 +639,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     async (req, reply) => {
       if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
       const body = RecoverBody.safeParse(req.body);
-      if (!body.success || !administratorVouches(body.data.code, deps.administrator)) {
+      const vouched =
+        body.success &&
+        administratorVouches(body.data.code, deps.registry.keysReplacedAt(), deps.administrator);
+      if (!vouched) {
         return reply.code(403).send({
           error: 'needs_administrator',
           message:
@@ -666,9 +659,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       for (const hostId of hostIds) deps.removeHost(hostId, 'recovery');
       const ended = { signedOut: surfaces.length, hostsRemoved: hostIds.length };
       deps.logger.warn(ended, 'every device and host put off the account from the server itself');
-      return reply
-        .code(200)
-        .send({ ...openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS), ...ended });
+      return reply.code(200).send({
+        ...openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS),
+        ...ended,
+        left: deps.leftByRecovery(),
+      });
     },
   );
 
@@ -977,7 +972,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           parsed.data.deviceId,
           CLIENT_TYPE_TO_SURFACE_KIND[parsed.data.clientType]!,
           context,
-          signInCaller(callerKey(req.peer)),
+          callerKey(req.peer),
           now(),
         ));
       } catch (e) {
@@ -1263,7 +1258,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   );
 
   const settingsFor = (caller: AuthedCaller) =>
-    readsForAgent(caller) ? deps.accountSettings?.heldView() : deps.accountSettings?.changedEvent();
+    deps.accountSettings && settingsReadBy(caller, deps.accountSettings);
 
   // ---- GET /api/settings ----
   // Aggregates the read-only state the Settings page renders (spec/14 ##
@@ -1493,6 +1488,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           message: 'no host build has been published yet, so there is no install command to give',
         });
       }
+      const created = createPairingNonce({ nowMs: now() });
+      const expiresAt = now() + HOST_JOIN_CODE_TTL_MS;
+      // Before anything is waited for, as in `pair/start`.
+      hostRegisterStore.putPending(created.nonce, expiresAt, now());
+      joinProgress.open(created.nonce, expiresAt);
       // The relay-only command names the release the server itself serves host
       // builds from, whatever its channel: dev and stable are treated alike.
       const installer = publicUrl ? null : ((await deps.joinHost?.installer()) ?? null);
@@ -1502,10 +1502,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           message: 'this server does not know which release it serves host builds from',
         });
       }
-      const created = createPairingNonce({ nowMs: now() });
-      const expiresAt = now() + HOST_JOIN_CODE_TTL_MS;
-      hostRegisterStore.putPending(created.nonce, expiresAt, now());
-      joinProgress.open(created.nonce, expiresAt);
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'host join code issued');
       return reply.code(200).send({
         code: created.nonce,

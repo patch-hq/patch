@@ -21,7 +21,12 @@ import { z } from 'zod';
 import { writeJsonDurable } from './account-data.js';
 import { isLocalSurfaceId, newLocalAdminToken } from './local-admin.js';
 import type { SealedStore } from './sealed-store.js';
-import { ACCOUNT_SIGNING_KEY, LOCAL_ADMIN_TOKEN, openServerSecrets } from './server-secrets.js';
+import {
+  ACCOUNT_SIGNING_KEY,
+  KEYS_REPLACED_AT,
+  LOCAL_ADMIN_TOKEN,
+  openServerSecrets,
+} from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
@@ -386,8 +391,13 @@ export class Registry {
         ...(account.userPrivateKey === undefined ? {} : { userPrivateKey: privateKey }),
       },
       privateKey,
-      { [LOCAL_ADMIN_TOKEN]: newLocalAdminToken() },
+      { [LOCAL_ADMIN_TOKEN]: newLocalAdminToken(), [KEYS_REPLACED_AT]: String(Date.now()) },
     );
+  }
+
+  /** When `replaceKeys` last ran, in ms; 0 when it never has. */
+  keysReplacedAt(): number {
+    return Number(this.secrets.get(KEYS_REPLACED_AT) ?? 0);
   }
 
   private useAccountKey(

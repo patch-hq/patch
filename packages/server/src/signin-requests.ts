@@ -15,7 +15,6 @@
 
 import { createHash, randomBytes, randomInt, scryptSync } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import type { Logger } from 'pino';
 import { SURFACE_KINDS, type SurfaceKind } from '@patch/auth';
 import { SignInContext } from '@patch/wire';
@@ -45,7 +44,7 @@ export interface SignInRequest {
   deviceId: string;
   /** What the asking device is, and so what its credential lets it do. */
   surfaceKind: SurfaceKind;
-  /** Who asked, as limits count them (`signInCaller`). */
+  /** Who asked, as limits count them (`callerKey`). */
   caller: string;
   createdAt: number;
   expiresAt: number;
@@ -81,20 +80,6 @@ const hashOf = (secret: string): string => createHash('sha256').update(secret).d
 /** Slow, so that trying every code outlasts the request; salted with the request's id. */
 const hashOfCode = (id: string, code: string): string =>
   scryptSync(code, id, 32).toString('base64url');
-
-/**
- * Who a sign-in request counts against: the peer's caller key, with an IPv6
- * address cut to its /64, which one machine has the whole of.
- */
-export function signInCaller(peerKey: string): string {
-  const [kind, address = ''] = peerKey.split('|');
-  if (isIP(address) !== 6 || address.includes('.')) return peerKey;
-  const [head = '', tail] = address.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const zeros = tail === undefined ? [] : Array<string>(8 - left.length - right.length).fill('0');
-  return `${kind}|${[...left, ...zeros, ...right].slice(0, 4).join(':')}::/64`;
-}
 
 export class SignInRequestStore {
   private readonly entries = new Map<string, SignInRequest>();

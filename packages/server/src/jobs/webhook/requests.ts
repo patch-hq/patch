@@ -9,7 +9,9 @@
 // Lists cut bodies to 2 KB.
 //
 // Each address's log is bounded in bytes when it is written: past the bound,
-// the oldest requests go.
+// the oldest requests go. Rejected requests are in files of their own
+// (`<YYYY-MM-DD>.rejected.jsonl`) with a smaller bound, so whoever has only the
+// address cannot push out what it accepted.
 
 import {
   appendFileSync,
@@ -42,11 +44,15 @@ export const REQUEST_HEADER_KEEP = 2 * 1024;
 export const REQUEST_HEADERS_KEEP = 100;
 /** Largest one address's log grows; past it the oldest requests go until half is left. */
 export const REQUEST_LOG_ADDRESS_BYTES = 32 * 1024 * 1024;
+/** What its rejected requests may take, as a part of that and beside it. */
+const REJECTED_SHARE = 1 / 8;
 /** Longest body a list shows. */
 export const REQUEST_LIST_BODY = 2 * 1024;
 export const MASK = '••••';
 export const REQUEST_ID_REGEX = /^r_[0-9A-HJKMNP-TV-Z]{26}$/;
-const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
+const DAY_FILE = /^(\d{4}-\d{2}-\d{2})(\.rejected)?\.jsonl$/;
+/** The files a day's requests are in. */
+const filesOf = (day: string): string[] => [`${day}.jsonl`, `${day}.rejected.jsonl`];
 const DAY_MS = 86_400_000;
 
 export class RequestQueryError extends Error {
@@ -123,7 +129,8 @@ export class RequestLog {
 
   append(input: NewRequest): WebhookRequest {
     if (!ADDRESS_ID_REGEX.test(input.addressId)) throw new Error('invalid address id');
-    const text = input.outcome === 'rejected' ? '' : input.raw.toString('utf8');
+    const rejected = input.outcome === 'rejected';
+    const text = rejected ? '' : input.raw.toString('utf8');
     const entry: WebhookRequest = {
       id: `r_${this.nextUlid(input.at)}`,
       addressId: input.addressId,
@@ -146,20 +153,22 @@ export class RequestLog {
     };
     const dir = join(this.dir, input.addressId);
     mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, `${dayOf(input.at)}.jsonl`), `${JSON.stringify(entry)}\n`, 'utf8');
-    this.dropOldest(dir);
+    const file = filesOf(dayOf(input.at))[rejected ? 1 : 0] as string;
+    appendFileSync(join(dir, file), `${JSON.stringify(entry)}\n`, 'utf8');
+    this.dropOldest(dir, rejected);
     return entry;
   }
 
-  /** Hold one address's log to its bound: whole days first, then the oldest lines of the day that straddles it. */
-  private dropOldest(dir: string): void {
+  /** Hold an address's rejected requests, or its others, to their bound: whole days first, then the oldest lines of the day that straddles it. */
+  private dropOldest(dir: string, rejected: boolean): void {
+    const bound = rejected ? this.addressBytes * REJECTED_SHARE : this.addressBytes;
     const files = readdirSync(dir)
-      .filter((name) => DAY_FILE.test(name))
+      .filter((name) => DAY_FILE.test(name) && name.endsWith('.rejected.jsonl') === rejected)
       .sort()
       .map((name) => ({ path: join(dir, name), bytes: statSync(join(dir, name)).size }));
     let total = files.reduce((sum, f) => sum + f.bytes, 0);
-    if (total <= this.addressBytes) return;
-    const keep = Math.floor(this.addressBytes / 2);
+    if (total <= bound) return;
+    const keep = Math.floor(bound / 2);
     let dropped = 0;
     for (const file of files) {
       if (total <= keep) break;
@@ -187,7 +196,7 @@ export class RequestLog {
       total += keptBytes;
     }
     this.logger.warn(
-      { dir, droppedBytes: dropped, boundBytes: this.addressBytes },
+      { dir, droppedBytes: dropped, boundBytes: bound },
       'webhook-requests: an address reached its log bound, its oldest requests were dropped',
     );
   }
@@ -276,10 +285,10 @@ export class RequestLog {
 
   /** How many requests an address has taken since `since` (a UTC day start). */
   countSince(addressId: string, since: number): number {
-    const file = join(this.dir, addressId, `${dayOf(since)}.jsonl`);
-    if (!existsSync(file)) return 0;
-    return readFileSync(file, 'utf8')
-      .split('\n')
+    return filesOf(dayOf(since))
+      .map((name) => join(this.dir, addressId, name))
+      .filter((file) => existsSync(file))
+      .flatMap((file) => readFileSync(file, 'utf8').split('\n'))
       .filter((l) => l !== '').length;
   }
 
@@ -289,10 +298,11 @@ export class RequestLog {
     const day = dayOf(decodeTime(id.slice(2)));
     if (!existsSync(this.dir)) return null;
     for (const addressId of readdirSync(this.dir)) {
-      const file = join(this.dir, addressId, `${day}.jsonl`);
-      if (!existsSync(file)) continue;
-      const found = this.readFile(file).find((r) => r.id === id);
-      if (found) return found;
+      for (const name of filesOf(day)) {
+        const file = join(this.dir, addressId, name);
+        const found = existsSync(file) ? this.readFile(file).find((r) => r.id === id) : undefined;
+        if (found) return found;
+      }
     }
     return null;
   }

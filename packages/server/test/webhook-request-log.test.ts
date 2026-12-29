@@ -95,7 +95,7 @@ describe('request log', () => {
     expect(verdict.signature.received).toHaveLength(SIGNATURE_DETAIL_KEEP);
   });
 
-  it('a flood of rejected requests leaves an address under its bound, newest kept, no bodies', async () => {
+  it('a flood of rejected requests leaves an address under its bound, newest kept with every accepted one', async () => {
     const bound = 64 * 1024;
     const log = new RequestLog(dir, logger, () => 0, 30, bound);
     const bytes = (): number => {
@@ -104,6 +104,7 @@ describe('request log', () => {
     };
     const start = Date.UTC(2026, 5, 1, 23, 59, 0);
     let last = '';
+    const accepted = add(log, start).id;
     const raw = Buffer.from('x'.repeat(100_000));
     // Across midnight, so both whole days and the lines of one day are dropped.
     for (let i = 0; i < 1200; i++) {
@@ -121,9 +122,11 @@ describe('request log', () => {
     }
     const page = await log.read([{ id: 'a1', name: 'A' }], { last: 100 });
     expect(page.requests[0]?.id).toBe(last);
-    expect(page.total).toBeGreaterThan(50);
+    expect(page.total).toBeGreaterThan(10);
     expect(page.total).toBeLessThan(1200);
-    expect(page.requests.every((r) => r.body === '')).toBe(true);
+    // Whoever has only the address pushes out nothing it accepted.
+    expect(page.requests.at(-1)?.id).toBe(accepted);
+    expect(page.requests.slice(0, -1).every((r) => r.body === '')).toBe(true);
   });
 
   it('sweeps what is older than the retention and keeps the rest, by line', async () => {

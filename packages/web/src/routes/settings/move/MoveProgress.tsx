@@ -53,6 +53,12 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
             Chats are unavailable until this finishes
           </div>
         ) : null}
+        {move.state === 'done' ? (
+          <div className="srv-state" data-testid="move-old-copy">
+            The old computer still has a copy of this server’s data and keys. Delete its data folder
+            once you no longer need it.
+          </div>
+        ) : null}
         {move.reason && (move.state === 'failed' || move.state === 'cancelled') ? (
           <div className="srv-state" role="alert" data-testid="move-reason">
             {move.reason}

@@ -269,19 +269,21 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostFiles: hosts.hostFiles,
     hub,
   });
+  const scheduling = buildJobsArea(app, opts, core, {
+    jobs,
+    settings,
+    permissions,
+  });
   const { signInLabel } = buildAuthArea(app, opts, core, {
     removeHost: hosts.removeHost,
     settings,
     devices,
     voice,
     notifications,
+    jobs,
+    hooks: scheduling.hooks,
     downloadsDir: downloads.dir,
     rehome,
-  });
-  const scheduling = buildJobsArea(app, opts, core, {
-    jobs,
-    settings,
-    permissions,
   });
   openToAgents(core, permissions, {
     settings,

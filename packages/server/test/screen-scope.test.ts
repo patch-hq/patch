@@ -148,6 +148,45 @@ it('is given the settings its page uses, and the default for every other, by soc
   expect(JSON.stringify(wall.seen)).not.toContain(SECRET);
 });
 
+it('gives a terminal, whose credential an agent can read, no secret in the settings, and lets it change them without losing one', async () => {
+  const terminal = await rig.surface('terminal');
+  const cli = await open(terminal);
+  type Headers = typeof web;
+  const patch = (headers: Headers, payload: object) =>
+    rig.app.inject({ method: 'PATCH', url: '/api/settings/shared', headers, payload });
+  const read = async (headers: Headers) =>
+    (await rig.app.inject({ url: '/api/settings/shared', headers })).json().settings;
+  const claude = { env: { K: 'claude-env-value' }, cleanupPeriodDays: 7 };
+  expect((await patch(web, { claudeSettingsJson: JSON.stringify(claude) })).statusCode).toBe(200);
+  await expect.poll(() => JSON.stringify(cli.seen)).toContain('cleanupPeriodDays');
+  for (const url of ['/api/settings', '/api/settings/shared']) {
+    const theirs = await rig.app.inject({ url, headers: terminal });
+    expect(theirs.body, url).toContain('cleanupPeriodDays');
+    for (const secret of [SECRET, 'claude-env-value']) {
+      expect(theirs.body, url).not.toContain(secret);
+      expect(JSON.stringify(cli.seen)).not.toContain(secret);
+    }
+  }
+
+  // What it was given, written back with one thing changed in each.
+  const { harnessMcpServers: servers } = await read(terminal);
+  const wrote = await patch(terminal, {
+    harnessMcpServers: [{ ...servers[0], enabled: false }],
+    claudeSettingsJson: '{"cleanupPeriodDays":9}',
+  });
+  expect(wrote.statusCode, wrote.body).toBe(200);
+  const kept = await read(web);
+  expect(kept.harnessMcpServers).toMatchObject([
+    { name: 'notes', enabled: false, command: 'notes', env: { T: SECRET } },
+  ]);
+  expect(JSON.parse(kept.claudeSettingsJson)).toEqual({ ...claude, cleanupPeriodDays: 9 });
+  const renamed = await patch(terminal, { harnessMcpServers: [{ ...servers[0], name: 'other' }] });
+  expect(renamed.statusCode).toBe(400);
+  // A person at an app is shown the env, so leaving it out takes it away.
+  await patch(web, { claudeSettingsJson: '{}' });
+  expect((await read(web)).claudeSettingsJson).toBe('{}');
+});
+
 /** A computer's report, with a field that no list of what a surface is given knows. */
 const REPORT = {
   type: 'host.host',

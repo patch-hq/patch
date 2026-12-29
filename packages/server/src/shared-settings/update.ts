@@ -12,6 +12,7 @@ import {
   BACKGROUND_ACCOUNT_AUTO,
   isJsonObjectText,
 } from '@patch/wire';
+import { withHeldBack } from './held.js';
 import { SettingsError } from './types.js';
 import { type SettingsStore } from './store.js';
 import { catalogue } from './prompts.js';
@@ -111,6 +112,7 @@ export function update(
   store.settings = {
     ...store.settings,
     ...rest,
+    ...withHeldBack(rest, store.settings, { shownAll: by.person }),
     promptOverrides: mergePromptOverrides(
       store.settings.promptOverrides,
       promptPatch,

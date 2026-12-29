@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { encodePairingUri } from '@patch/wire';
 import { askAdministrator, type AdministratorsFolder } from './administrator.js';
+import type { LeftByRecovery } from './left-by-recovery.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from './local-admin.js';
 
 export interface PairAdminOptions {
@@ -37,10 +38,11 @@ export interface PairAdminResult {
   createdAccount: boolean;
 }
 
-/** How many devices and computers recovery took off the account. */
-interface Recovered {
+/** How many devices and computers recovery took off the account, and what it left there. */
+export interface Recovered {
   signedOut: number;
   hostsRemoved: number;
+  left: LeftByRecovery;
 }
 
 interface Opened {
@@ -154,8 +156,20 @@ export async function recoverPairing(
     createdAccount: false,
     signedOut: started.json.signedOut,
     hostsRemoved: started.json.hostsRemoved,
+    left: started.json.left,
   };
 }
+
+/** What recovery left, for the terminal. Whoever held the account chose the names, so each is quoted and escaped. */
+export function leftToReview(left: LeftByRecovery): string {
+  const kinds = Object.entries(left).filter(([, names]) => names.length > 0);
+  if (kinds.length === 0) return '';
+  const lines = kinds.map(([kind, names]) => `  ${kind}: ${names.map(quoted).join(', ')}`);
+  return `These stay, and run on or are used by any computer you add. Whoever had the account may have set them up, so remove any you do not know before adding one:\n${lines.join('\n')}\n`;
+}
+
+const quoted = (name: string): string =>
+  JSON.stringify(name).replace(/\p{C}/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 
 /** The code to show for a window the server opened. */
 function codeFrom(

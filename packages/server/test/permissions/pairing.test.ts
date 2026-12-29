@@ -1,7 +1,11 @@
 // Who may let another app in: a person on an app. What an agent can read on disk, a terminal's credential or
 // one issued for the server's own machine, lets no other in. The machine's own pairs the first app (spec/10 § Surface linking).
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, utimesSync } from 'node:fs';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -11,6 +15,7 @@ import { personsApp } from '../../src/caller/caller.js';
 import { RELAY_MARKER } from '../../src/edge/index.js';
 import { LOCAL_ADMIN_HEADER } from '../../src/local-admin.js';
 import { LOCAL_ADMIN_TOKEN, openServerSecrets } from '../../src/server-secrets.js';
+import type { RelayService } from '../../src/relay-service.js';
 import { callerRig } from '../helpers/caller-rig.js';
 
 type Headers = { authorization: string };
@@ -163,6 +168,82 @@ describe('letting another app in', () => {
     });
     expect(await me({ authorization: `Bearer ${minted}` })).toBe(401);
     expect(await me(await rig.host('host-a'))).toBe(401);
+  });
+
+  it('the administrator vouches for one recovery, soon after', async () => {
+    rig = await callerRig({ administrator });
+    const recover = async (code: string) =>
+      (await post(secret(), '/api/auth/local/recover', { code })).statusCode;
+    const code = askAdministrator(administrator);
+    expect(await recover(code)).toBe(200);
+    // The new secret is as readable as the old one was, and the file is still there.
+    expect(await recover(code)).toBe(403);
+    const old = askAdministrator(administrator);
+    const file = `patch-recover-${createHash('sha256').update(old).digest('hex')}`;
+    const tenMinutesAgo = Date.now() / 1000 - 600;
+    utimesSync(join(administrator.dir, file), tenMinutesAgo, tenMinutesAgo);
+    expect(await recover(old)).toBe(403);
+  });
+
+  it('recovery ends a way in being opened as it runs, and a request whose body has not all come', async () => {
+    let claiming = (): void => {};
+    let claimed = (): void => {};
+    const waiting = new Promise<void>((r) => (claiming = r));
+    rig = await callerRig({
+      administrator,
+      relay: {
+        info: () => ({ url: 'wss://relay.test', channel: 'c'.repeat(22), serverKey: 'k' }),
+        claimSlot: () => {
+          claiming();
+          return new Promise<void>((r) => (claimed = r));
+        },
+      } as unknown as RelayService,
+    });
+    await rig.app.listen({ port: 0, host: '127.0.0.1' });
+    const phone = await rig.surface('mobile');
+    const held = secret();
+    const opening = post(phone, '/api/auth/pair/start', { short: true });
+    await waiting;
+    /** Sends all of a request but the end of its body, and returns what sends that. */
+    const begin = async (headers: Record<string, string>, path: string) => {
+      const { port } = rig.app.server.address() as AddressInfo;
+      const body = '{"label":"x"}';
+      const req = request({
+        port,
+        host: '127.0.0.1',
+        method: 'POST',
+        path,
+        headers: { ...headers, 'content-type': 'application/json', 'content-length': body.length },
+      });
+      const status = new Promise<number>((done, fail) => {
+        req.on('response', (res) => done(res.resume().statusCode!)).on('error', fail);
+      });
+      const reached = once(rig.app.server, 'request');
+      req.write(body.slice(0, 5));
+      await reached;
+      // The same caller let in again, so the first has been.
+      await post(headers, path, { label: 'y' });
+      return () => {
+        req.end(body.slice(5));
+        return status;
+      };
+    };
+    const parked = [
+      await begin(phone, '/api/auth/pair/start'),
+      await begin(held, '/api/auth/local/credential'),
+    ];
+
+    const code = askAdministrator(administrator);
+    expect((await post(held, '/api/auth/local/recover', { code })).statusCode).toBe(200);
+    claimed();
+    const paired = await post({}, '/api/auth/pair/complete', {
+      nonce: (await opening).json().nonce,
+      devicePublicKey: generateUserKeypair().publicKey,
+      clientType: 'surface-mobile',
+      deviceId: 'device-1',
+    });
+    expect(paired.statusCode).toBe(400);
+    for (const finish of parked) expect(await finish()).toBe(401);
   });
 
   it('a sign-in is approved from an app, not from a terminal or a local credential', async () => {
