@@ -130,7 +130,9 @@ After every change the server sends every connected surface `reports.state {open
 
 Every route that returns bytes an agent, a host or an uploader authored ends in one function, `serveContent` (`packages/server/src/http/content.ts`): artifact pages and raw artifacts, Pads, chat and new-chat draft attachments, blobs, context blobs, read-aloud clips and the host files raw route. No route chooses its own response headers. Who may read is decided by the route before it calls the function.
 
-Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, the route's `Cache-Control`, and `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` (`CONTENT_CSP` in `@patch/wire`; `CONTENT_SANDBOX` is the same policy as an iframe attribute). The sandbox puts the document in an opaque origin on the server's hostname: its script runs, but cannot read the app's stored credential or call the API as the user. Popups are allowed and escape the sandbox, so a `target=_blank` link opens a working page.
+A page the server writes itself (the MCP sign-in callback, `/agent`) is on the app's origin. An HTML response that states no `Content-Security-Policy` is sent with one that runs no script and loads nothing (`packages/server/src/http/page-policy.ts`); a page that needs more states its own.
+
+Every response from `serveContent` carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, the route's `Cache-Control`, and `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` (`CONTENT_CSP` in `@patch/wire`; `CONTENT_SANDBOX` is the same policy as an iframe attribute). The sandbox puts the document in an opaque origin on the server's hostname: its script runs, but cannot read the app's stored credential or call the API as the user. Popups are allowed and escape the sandbox, so a `target=_blank` link opens a working page.
 
 The type a route passes is the declared type. One table in that file decides what is sent:
 
