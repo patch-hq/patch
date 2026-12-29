@@ -15,6 +15,9 @@
 //   - patch.localHost.status()/install()    → the host on this Mac
 //   - patch.localStt.*                      → Parakeet dictation run in this app
 //   - patch.localTts.*                      → Kokoro speech run in this app
+//   - patch.check                             → the device check: its key kind, whether it
+//                                               can run, and a signature after the system's
+//                                               own window (spec/10 § Device check)
 //   - patch.overlayTitleBar                   → this platform's windows have no
 //                                               native title bar (spec/05
 //                                               § Window chrome)
@@ -107,6 +110,25 @@ contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
   shellVersion,
   ...(serverOrigin ? { serverOrigin, serverAddress, signIn: signIn() } : {}),
+  // The device check (spec/10 § Device check). `status` never asks the person; `sign` shows the
+  // system's own window, resolves 'cancelled' if it was closed, and rejects on a real error.
+  check: {
+    // Which key signs: the platform's own, as main's check module has it.
+    kind: process.platform === 'darwin' ? 'p256' : 'ed25519',
+    status(): Promise<'ready' | 'locked' | 'unsupported' | 'no-policy'> {
+      return ipcRenderer.invoke('patch:check:status') as Promise<
+        'ready' | 'locked' | 'unsupported' | 'no-policy'
+      >;
+    },
+    sign(
+      message: string,
+      what: string,
+    ): Promise<{ signature: string; publicKey: string } | 'cancelled'> {
+      return ipcRenderer.invoke('patch:check:sign', message, what) as Promise<
+        { signature: string; publicKey: string } | 'cancelled'
+      >;
+    },
+  },
   // The server refused this page's screens as too old: fetch the server's, run them and reload.
   // Resolves 'applied' (the window is reloading) or 'current' (there is nothing newer to run).
   async updateWebBundle(): Promise<'applied' | 'current'> {

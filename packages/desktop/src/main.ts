@@ -160,6 +160,7 @@ import { APP_URL } from './web-bundle/app-scheme';
 import { createIpcRegistry } from './ipc-registry';
 import { settleSignIn } from './web-bundle/origin-carry-electron';
 import { deviceKeyFile, pageStorageFile, readDeviceKey } from './device-key';
+import { checkBackend, serveCheck } from './check';
 import { osKeyStore } from './key-store';
 import { servePageSignIn } from './page-sign-in';
 import { WebBundleSync } from './web-bundle/sync';
@@ -2265,13 +2266,29 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       log: (m) => console.log(`[patch] ${m}`),
     });
     SERVER_URL = APP_URL;
+    const deviceKey = readDeviceKey(keyFile, keyStore);
     servePageSignIn(ipc, {
       credential: launched.credential,
-      deviceKey: readDeviceKey(keyFile, keyStore),
+      deviceKey,
       maySign: firstRun.isProofForNow,
       save: (credential) => firstRun.updateCredential(userData, keyStore, credential),
       pages: () => BrowserWindow.getAllWindows().map((w) => w.webContents),
     });
+    serveCheck(
+      ipc,
+      checkBackend({
+        platform: process.platform,
+        userData,
+        helper: () =>
+          helperPath({
+            packaged: app.isPackaged,
+            resourcesPath: process.resourcesPath,
+            devDir: __dirname,
+            name: 'patch-check',
+          }),
+        deviceKey: () => deviceKey,
+      }),
+    );
     // A first run goes on to the welcome steps: AI sign-in, defaults, phone. `local`: this computer
     // runs the server and a host. `joined`: it joined an existing Patch and runs a host.
     if (launched.firstRun) {
