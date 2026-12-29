@@ -215,7 +215,7 @@ export const ROUTES = {
   'POST /api/chats/:id/goal': agent(['account'], tells(parentsOnly(changeChat('Set its goal')))),
   'POST /api/chats/:id/todos': agent(['account'], tells(parentsOnly(changeChat('Set its tasks')))),
   'POST /api/chats/:id/rename': agent(['account', 'host'], changeChat('Rename it')),
-  'POST /api/chats/:id/trust-folder': agent(['account'], trustFolder),
+  'POST /api/chats/:id/trust-folder': agent(['person'], trustFolder),
   'POST /api/chats/:id/untrust-folder': agent(['account'], changeChat('Stop trusting its folder')),
   'POST /api/chats/:id/reminder': agent(
     ['account'],
@@ -372,11 +372,11 @@ export const ROUTES = {
     changeScreen('Stop the agent using it'),
   ),
   'PUT /api/browser-use/:hostId/screen-mode': agent(
-    ['account'],
+    ['person'],
     changeScreen('Set what agents may do'),
   ),
   'POST /api/browser-use/:hostId/open-permission': agent(
-    ['account'],
+    ['person'],
     changeScreen('Open its permission settings'),
   ),
   'GET /api/activity': agent(['account', 'host'], listChats('activity')),

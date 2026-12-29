@@ -20,6 +20,7 @@ import {
   ownFile,
   pinFile,
   placeForNewFile,
+  placeOf,
   readPinned,
   type PinnedFile,
 } from '../chatFiles.js';
@@ -416,7 +417,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   );
 
   // link_file points the USER at a file on this host's disk, which the desktop app opens from
-  // the absolute path. Its preview is published, so one of a file beyond the chat's folders is asked about.
+  // the absolute path. The answer says what is there, so a path beyond the chat's folders is asked about first.
   kit.route(
     app,
     linkFile,
@@ -434,51 +435,52 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
           `link_file needs an absolute path (or one starting with ~/): ${filePath}`,
         );
       }
+      const roots = fileRoots(callerChatId);
       const absPath = resolve(expanded);
-      let stat: Stats;
-      try {
-        stat = statSync(absPath);
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        throw code === 'ENOENT' || code === 'ENOTDIR'
-          ? refuse(404, 'link_file_not_found', `nothing at ${absPath}`)
-          : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
-      }
       const name = basename(absPath);
       // Only a preview reads the file. One that cannot be opened leaves the card, which says why.
       let shown: PinnedFile | undefined;
       let unread: { previewError?: string } = {};
-      if (stat.isFile() && previewable(extname(name).toLowerCase())) {
+      if (previewable(extname(name).toLowerCase())) {
         try {
-          shown = pinFile(fileRoots(callerChatId), absPath);
+          shown = pinFile(roots, absPath);
         } catch (err) {
           unread = { previewError: errorMessage(err) };
         }
       }
-      const { uses, file } = shown ? toShow(shown) : { uses: [], file: undefined };
+      const { uses, file } = toShow(shown ?? placeOf(roots, absPath));
       return {
         uses,
         value: { link: absPath, file },
-        run: async () => ({
-          ok: true,
-          linked: true,
-          kind: 'link',
-          name,
-          absPath,
-          isDirectory: stat.isDirectory(),
-          ...(stat.isFile() ? { size: stat.size } : {}),
-          ...unread,
-          ...(shown
-            ? await publishPreview(
-                callerChatId,
-                (bytes) => readPinned(shown, bytes),
-                name,
-                name,
-                'link_file_preview',
-                absPath,
-              )
-            : {}),
-        }),
+        run: async () => {
+          let stat: Stats;
+          try {
+            stat = statSync(absPath);
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException).code;
+            throw code === 'ENOENT' || code === 'ENOTDIR'
+              ? refuse(404, 'link_file_not_found', `nothing at ${absPath}`)
+              : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
+          }
+          const linked = { ok: true, linked: true, kind: 'link', name, absPath } as const;
+          if (!stat.isFile()) return { ...linked, isDirectory: stat.isDirectory() };
+          return {
+            ...linked,
+            isDirectory: false,
+            size: stat.size,
+            ...unread,
+            ...(shown
+              ? await publishPreview(
+                  callerChatId,
+                  (bytes) => readPinned(shown, bytes),
+                  name,
+                  name,
+                  'link_file_preview',
+                  absPath,
+                )
+              : {}),
+          };
+        },
       };
     }),
   );

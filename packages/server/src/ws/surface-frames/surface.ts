@@ -1,6 +1,7 @@
 import { CLOSE_MALFORMED_FRAME, encode } from '@patch/wire';
 import type { Logger } from 'pino';
 import { serverClose } from '../../areas/connections.js';
+import { isPersonsApp } from '../../caller/caller.js';
 import type { ActivityLog } from '../../activity-log.js';
 import type { PresenceTracker } from '../../presence.js';
 import type { Registry } from '../../registry.js';
@@ -33,15 +34,15 @@ export function surfaceFrames(deps: SurfaceFrameDeps): FrameTable {
       }
     },
     'surface.input': (event, conn) => {
-      // A voice-only app is no host's machine and reports no away state (spec/07 § What its
-      // credential can do): the host-sleep report and `away` are ignored, the idle time is kept.
-      const voiceApp = conn.surfaceKind === 'voice-app';
-      if (!voiceApp && event.machineHostId !== undefined) {
+      // Only a person's own app says its machine is asleep or locked (spec/07 § What its
+      // credential can do); of anything else the idle time is kept.
+      const personsApp = isPersonsApp(conn);
+      if (personsApp && event.machineHostId !== undefined) {
         deps.onHostSleep?.(event.machineHostId, event.away === 'asleep');
       }
       deps.presence.input(conn.accountId, conn.surfaceId, event.idleMs, Date.now(), {
         scope: event.scope,
-        ...(!voiceApp && event.away ? { away: event.away } : {}),
+        ...(personsApp && event.away ? { away: event.away } : {}),
       });
     },
     'surface.speech_engines': (event, conn) => {

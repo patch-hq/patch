@@ -51,7 +51,7 @@ export interface LiveSide {
   data: unknown;
   /** The page's own address, which its `live` stream hangs off. */
   base: string;
-  /** Whether what is done here is kept and may be sent: false for whoever only holds a share link. */
+  /** Whether what is done here is kept and may be sent: false for whoever holds a link that only reads. */
   acts: boolean;
 }
 
@@ -101,7 +101,7 @@ es.addEventListener('data',function(e){var d=JSON.parse(e.data);if(d.rev===side.
 es.addEventListener('saved',function(){window.dispatchEvent(new CustomEvent('patch-look'))});
 es.onerror=function(){close();dial=setTimeout(open,3000)}}
 function close(){clearTimeout(dial);if(es)es.close();es=null}
-function renew(){if(!side.acts||document.hidden||!navigator.onLine||typing()||!(ends-Date.now()<60000))return;ends=Date.now()+90000;if(surface())surface()({type:'patch:artifact-relink'});else location.replace(side.base)}
+function renew(){if(!side.acts&&!surface()||document.hidden||!navigator.onLine||typing()||!(ends-Date.now()<60000))return;ends=Date.now()+90000;if(surface())surface()({type:'patch:artifact-relink'});else location.replace(side.base)}
 document.addEventListener('visibilitychange',function(){if(document.hidden)close();else{open();renew()}});
 setInterval(renew,30000);
 addEventListener('online',function(){close();open()});

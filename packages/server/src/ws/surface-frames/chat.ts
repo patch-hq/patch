@@ -4,7 +4,7 @@ import { type WireEvent } from '@patch/wire';
 import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
-import { speaksForOwner } from '../../caller/caller.js';
+import { isPersonsApp, speaksForOwner } from '../../caller/caller.js';
 import type { ActivityLog } from '../../activity-log.js';
 import type { ChatState } from '../../chat-state.js';
 import type { RecordStore } from '../../record-store.js';
@@ -192,10 +192,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
       // Heard by a screen's open microphone, not sent by a press (spec/16 § Who is speaking).
       const overheard = event.spoken === true && conn.surfaceKind === 'screen';
-      // A card is answered by a person: not by an app's words, nor by what a screen's open microphone heard.
+      // A card is answered by a person in their app: not by an app's words, nor by what a microphone heard.
       if (
         event.answers !== undefined &&
-        (event.fromApp !== undefined || event.spoken === true || conn.surfaceKind === 'screen')
+        (event.fromApp !== undefined || event.spoken === true || !isPersonsApp(conn))
       ) {
         refuseInput(conn, event, 'forbidden', 'Only a person can answer a card.');
         return;

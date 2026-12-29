@@ -683,8 +683,8 @@ describe('POST /internal/link_file (link_file)', () => {
   const post = (app: Awaited<ReturnType<typeof setup>>['app'], caller: string, payload: object) =>
     app.inject({ method: 'POST', url: '/internal/link_file', headers: chatAuth(caller), payload });
 
-  it('acks a file outside the chat folder with its absolute path, publishing nothing', async () => {
-    const { app, chatId, published } = await setup();
+  it('acks a file outside the chat folder with its absolute path once a person allows it, publishing nothing', async () => {
+    const { app, chatId, published } = await setup({ person: 'approve' });
     try {
       const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-elsewhere-'));
       writeFileSync(join(elsewhere, 'plan.xlsx'), 'abc');

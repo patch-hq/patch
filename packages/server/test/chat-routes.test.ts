@@ -1473,7 +1473,7 @@ describe('chat REST routes', () => {
   });
 
   it('POST /api/chats/:id/trust-folder forwards the request, and the row mirrors the host', async () => {
-    const { registry, jwt } = await bootstrap();
+    const { registry, jwt } = await bootstrap('web');
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     const headers = { authorization: `Bearer ${jwt}` };

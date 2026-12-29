@@ -313,6 +313,13 @@ describe('a file to load', () => {
       expect((await t.state({ action: 'load', path: file })).status).toBe(403);
       expect(t.asked()).toEqual([{ action: 'computer.files', op: 'read', path: file }]);
       expect(t.added).toEqual([]);
+      // One that is not there, or holds something else, is asked about and refused the same.
+      writeFileSync(join(elsewhere, 'other.json'), 'not a state');
+      for (const name of ['none.json', 'other.json']) {
+        const path = join(elsewhere, name);
+        expect((await t.state({ action: 'load', path })).status).toBe(403);
+        expect(t.asked().at(-1)).toEqual({ action: 'computer.files', op: 'read', path });
+      }
     } finally {
       rmSync(elsewhere, { recursive: true });
     }

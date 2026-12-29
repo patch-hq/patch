@@ -36,6 +36,8 @@ export interface PinnedFile {
   size: number;
   dev: number;
   ino: number;
+  /** Why it cannot be read, for `readPinned` to say: of what lies beyond the chat's folders, nothing is told without a person's leave. */
+  trouble?: Error;
 }
 
 export interface SizeLimit {
@@ -63,6 +65,21 @@ function realPathOf(path: string): string | undefined {
   } catch (err) {
     if (absent(err)) return undefined;
     throw err;
+  }
+}
+
+/** Where `absPath` really is, as far as it exists. */
+function realPlaceOf(absPath: string): string {
+  let above = absPath;
+  let rest = '';
+  for (;;) {
+    try {
+      return join(realpathSync.native(above), rest);
+    } catch (err) {
+      if (above === dirname(above)) throw err;
+      rest = join(basename(above), rest);
+      above = dirname(above);
+    }
   }
 }
 
@@ -101,6 +118,21 @@ const outside = ({ folder, extraRoots }: ChatFileRoots, path: string): ArtifactI
   return new ArtifactInputError(`path must resolve inside ${roots.join(' or ')} (got ${path})`);
 };
 
+const unlessBarred = (roots: ChatFileRoots, realPath: string): void => {
+  if (roots.barred(realPath)) throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
+};
+
+/** Where `path` really is and whether that is the chat's own, whether or not anything is there. */
+export function placeOf(
+  roots: ChatFileRoots,
+  path: string,
+): Pick<PinnedFile, 'absPath' | 'relPath' | 'realPath' | 'own'> {
+  const name = named(roots.folder, path);
+  const realPath = realPlaceOf(name.absPath);
+  unlessBarred(roots, realPath);
+  return { ...name, realPath, own: isOwn(roots, realPath) };
+}
+
 /** Judges the file at `path`, absolute or relative to the chat's folder. */
 export function pinFile(
   roots: ChatFileRoots,
@@ -108,15 +140,21 @@ export function pinFile(
   { label, max }: SizeLimit = { label: 'file', max: Infinity },
 ): PinnedFile {
   const name = named(roots.folder, path);
-  return withOpened(name.absPath, (_fd, realPath, stat) => {
-    if (roots.barred(realPath)) throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
-    if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${name.absPath}`);
-    if (stat.size > max) {
-      throw new ArtifactInputError(`${label} is ${stat.size} bytes — the limit is ${max}`);
-    }
-    const { size, dev, ino } = stat;
-    return { ...name, realPath, own: isOwn(roots, realPath), size, dev, ino };
-  });
+  try {
+    return withOpened(name.absPath, (_fd, realPath, stat) => {
+      unlessBarred(roots, realPath);
+      if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${name.absPath}`);
+      if (stat.size > max) {
+        throw new ArtifactInputError(`${label} is ${stat.size} bytes — the limit is ${max}`);
+      }
+      const { size, dev, ino } = stat;
+      return { ...name, realPath, own: isOwn(roots, realPath), size, dev, ino };
+    });
+  } catch (err) {
+    const place = placeOf(roots, path);
+    if (place.own) throw err;
+    return { ...place, size: 0, dev: 0, ino: 0, trouble: err as Error };
+  }
 }
 
 /** `file`, or an error when it is not the chat's own: for what no single yes from a person would cover. */
@@ -127,6 +165,7 @@ export function ownFile<F extends PinnedFile>(roots: ChatFileRoots, file: F): F 
 
 /** The first `max` bytes of a pinned file, or a refusal when another file has taken its place. */
 export function readPinned(file: PinnedFile, max = Infinity): Buffer {
+  if (file.trouble) throw file.trouble;
   return withOpened(file.realPath, (fd, realPath, stat) => {
     if (realPath !== file.realPath || !same(stat, file)) throw changed(file.realPath);
     const bytes = Buffer.alloc(Math.min(file.size, max));
@@ -152,14 +191,7 @@ export function placeForNewFile(
   path: string,
 ): { absPath: string; relPath: string; realPath: string } {
   const name = named(roots.folder, path);
-  let above = dirname(name.absPath);
-  let rest = basename(name.absPath);
-  let real = realPathOf(above);
-  while (real === undefined) {
-    rest = join(basename(above), rest);
-    above = dirname(above);
-    real = realPathOf(above);
-  }
-  if (!isOwn(roots, real)) throw outside(roots, path);
-  return { ...name, realPath: join(real, rest) };
+  const above = realPlaceOf(dirname(name.absPath));
+  if (!isOwn(roots, above)) throw outside(roots, path);
+  return { ...name, realPath: join(above, basename(name.absPath)) };
 }

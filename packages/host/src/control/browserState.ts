@@ -6,7 +6,7 @@ import type { browserState, RouteParts } from '@patch/wire/control';
 import { readFileSync } from 'node:fs';
 import { parseState } from '../browser.js';
 import { placeOf } from '../browserHold.js';
-import { namesBySite, siteOf, Sites } from '../browserSites.js';
+import { namesBySite, siteOf, Sites, type SomeState } from '../browserSites.js';
 import { pinFile, readPinned } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import type { Work } from '../permission/work.js';
@@ -26,6 +26,13 @@ interface Chat {
   signedIn: boolean;
   own: Sites;
   restricted: boolean;
+}
+
+interface Given {
+  uses: SensitiveUse[];
+  state: SomeState | Extract<Puts, { action: 'set' }>;
+  /** Why a file beyond the chat's folders cannot be loaded: said only once a person has let it be read. */
+  trouble?: unknown;
 }
 
 const COVERS =
@@ -77,17 +84,27 @@ export async function stateWork(
     local && chat ? manager.heldTo(tabId, placeOf(chat.page), call) : call();
 
   /** The state in a file, and what reading it needs: as `handingOut` says, for its sites get what it holds. */
-  const saved = (path: string) => {
+  const saved = (path: string): Given => {
     if (caller.kind === 'host') return { uses: [], state: parseState(readFileSync(path), path) };
     const { fileRoots, toShow } = handingOut(daemon);
     const pinned = reading('state_file_not_found', () => pinFile(fileRoots(caller.chatId), path));
-    return { uses: toShow(pinned).uses, state: parseState(readPinned(pinned), path) };
+    const { uses } = toShow(pinned);
+    try {
+      const state = reading('state_file_not_found', () => parseState(readPinned(pinned), path));
+      return { uses, state };
+    } catch (trouble) {
+      if (pinned.own) throw trouble;
+      return { uses, state: {}, trouble };
+    }
   };
 
   const put = (given: Puts): Work<object> => {
     const file = given.action === 'load' ? given.path : undefined;
-    const { uses: reads, state } =
-      given.action === 'load' ? saved(given.path) : { uses: [], state: given };
+    const {
+      uses: reads,
+      state,
+      trouble,
+    }: Given = given.action === 'load' ? saved(given.path) : { uses: [], state: given };
     const local = given.action === 'set' ? given.localStorage : undefined;
     const all = {
       cookies: state.cookies ?? [],
@@ -111,7 +128,10 @@ export async function stateWork(
         ...uses((own) => own.cover(all), [...bySite.keys()], { names, ...(file && { file }) }),
       ],
       value: { tabId, all, file },
-      run: () => onPage(local, () => manager.stateSet(tabId, state)),
+      run: () => {
+        if (trouble) throw trouble;
+        return onPage(local, () => manager.stateSet(tabId, state));
+      },
     };
   };
 
