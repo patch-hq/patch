@@ -3,10 +3,18 @@
 
 import React from 'react';
 import { formatBytes, type ServerInfo } from '@patch/wire';
-import { SERVER_LACKS_IT, useRetryView, type LoadView } from '@patch/client';
+import {
+  SERVER_LACKS_IT,
+  serverMoveTitle,
+  useRetryView,
+  useServerMoveStore,
+  type LoadView,
+} from '@patch/client';
+import { useRouter, type Href } from 'expo-router';
 import { ApiError, api } from '../../api/rest';
 import { loadCachedServerInfo, saveCachedServerInfo } from '../../lib/serverInfoCache';
-import { ErrorLine, LoadLine, ValueRow } from './ui';
+import { Row } from '../ui/Row';
+import { Chevron, ErrorLine, LoadLine, ValueRow } from './ui';
 
 function useServerInfo(): {
   info: ServerInfo | undefined;
@@ -79,5 +87,19 @@ export function ServerInfoRows(): React.ReactElement | null {
         </>
       )}
     </>
+  );
+}
+
+/** Opens the Move the server page, and says how a move stands while there is one. */
+export function ServerMoveRow(): React.ReactElement {
+  const router = useRouter();
+  const move = useServerMoveStore((s) => s.move);
+  return (
+    <Row
+      title={move ? serverMoveTitle(move) : 'Move the server'}
+      testID="server-move-open"
+      onPress={() => router.push('/settings/move-server' as Href)}
+      right={<Chevron />}
+    />
   );
 }

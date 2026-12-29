@@ -6,6 +6,14 @@ export function refKey(ref: Ref): string {
   return JSON.stringify([ref.kind, ...values]);
 }
 
+/** The subject a ref belongs to: what the sidebar lights and where an Open of it lands. */
+export function homeOf(ref: Ref): Ref {
+  const home = KINDS[ref.kind].home;
+  if (home === 'self') return ref;
+  if (home === 'chat') return { kind: 'chat', chatId: (ref as { chatId: string }).chatId };
+  return { kind: home };
+}
+
 /** Same page and same data. */
 export const sameRef = (a: Ref, b: Ref): boolean =>
   a.kind === b.kind &&

@@ -1,0 +1,54 @@
+{
+ "screens": [
+  {
+   "id": "one-away",
+   "name": "One host offline",
+   "path": "index.html"
+  },
+  {
+   "id": "all-away",
+   "name": "Every host offline",
+   "path": "all-away.html"
+  },
+  {
+   "id": "card-away",
+   "name": "A chat on an offline host",
+   "path": "card-away.html"
+  },
+  {
+   "id": "link-down",
+   "name": "This device offline",
+   "path": "link-down.html"
+  },
+  {
+   "id": "all-online",
+   "name": "Every host online",
+   "path": "all-online.html"
+  },
+  {
+   "id": "phone-one-away",
+   "name": "Phone: One host offline",
+   "path": "phone-one-away.html"
+  },
+  {
+   "id": "phone-all-away",
+   "name": "Phone: Every host offline",
+   "path": "phone-all-away.html"
+  },
+  {
+   "id": "phone-card-away",
+   "name": "Phone: A chat on an offline host",
+   "path": "phone-card-away.html"
+  },
+  {
+   "id": "phone-link-down",
+   "name": "Phone: This device offline",
+   "path": "phone-link-down.html"
+  },
+  {
+   "id": "phone-all-online",
+   "name": "Phone: Every host online",
+   "path": "phone-all-online.html"
+  }
+ ]
+}

@@ -3,20 +3,30 @@
 // oldest first, so a new one lands at the bottom and nothing moves under the cursor.
 
 import {
+  badgeAtRest,
   deriveBadge,
+  isHostAway,
   isReservedSpecialThread,
   type DecisionView,
   type ReportView,
 } from '@patch/wire';
 import type { ChatEventEntry } from '../chat/index.js';
-import { isListed, type ChatRow } from '../chat/row.js';
+import { isListed, statusOf, type ChatRow } from '../chat/row.js';
 
 /** A chat the user can answer with a reply: finished-unread, or left on a question / report. */
 export function awaitsReply(row: ChatRow): boolean {
   if (!listable(row)) return false;
+  if (row.statusKind === 'report') return true;
+  if (isHostAway(row.chatStatus))
+    return !running(row) && (badgeAtRest(row) === 'done' || leftOnQuestion(row));
   // Waiting on the user with no approval pending is the agent's own question:
   // a reply answers it. An approval is not something a reply can grant.
-  return deriveBadge(row) === 'done' || asking(row) || row.statusKind === 'report';
+  return deriveBadge(row) === 'done' || asking(row);
+}
+
+/** A question the agent declared: it stands on the row whatever its host is doing. */
+function leftOnQuestion(row: ChatRow): boolean {
+  return row.statusKind === 'question' && row.statusDeclared === true;
 }
 
 function asking(row: ChatRow): boolean {
@@ -107,8 +117,11 @@ export function inboxIndex(
   return found !== -1 ? found : Math.max(0, Math.min(lastIndex, items.length - 1));
 }
 
+/** Working or owed a turn. An away host's chat is if a turn was running when it went, or a message is held for it. */
 function running(row: ChatRow): boolean {
-  const state = row.chatStatus?.state;
+  const state = statusOf(row);
+  if (isHostAway(row.chatStatus))
+    return state === 'queued_offline' || typeof row.runningSince === 'number';
   return state !== undefined && state !== 'idle' && state !== 'waiting_for_user';
 }
 

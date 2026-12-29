@@ -1,7 +1,7 @@
 // Tab content is mounted once per tab, into a detached host element the tab owns;
 // a group's content slot only adopts that element. Moving a tab to another group or
-// splitting it out therefore moves a DOM node instead of remounting its content, so
-// a chat, terminal or editor keeps its state. Only each group's active tab is mounted.
+// splitting the group therefore moves a DOM node instead of remounting its content, so
+// a chat, terminal or editor keeps its state. Only the tabs on screen are mounted.
 import {
   memo,
   Suspense,
@@ -14,7 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { Connection } from '@patch/client';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
-import { activeTab } from '../model/select.js';
+import { shownTabs } from '../model/splits.js';
 import { refKey } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
 import type { Ref, Tab } from '../model/types.js';
@@ -90,22 +90,29 @@ function pageInstanceKey(ref: Ref): string {
   return ref.kind === 'newChat' ? JSON.stringify(['newChat']) : refKey(ref);
 }
 
-/** Every group's active tab, mounted. One flat list keyed by tab, so a move never remounts. */
+/** Every tab on screen, mounted. One flat list keyed by tab, so a move never remounts. */
 export function TabHosts({ ws }: { ws: Connection | null }): JSX.Element {
   const root = useLayoutStore((s) => s.root);
   const workspaces = useLayoutStore((s) => s.workspaces);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
   return (
     <>
-      {groupsOf(root).map((g) => {
-        const tab = activeTab(workspaces[g.workspaceId]!);
-        return <HostedTab key={tab.id} tab={tab} focused={g.id === focusedGroupId} ws={ws} />;
+      {groupsOf(root).flatMap((g) => {
+        const workspace = workspaces[g.workspaceId]!;
+        return shownTabs(workspace).map((tab) => (
+          <HostedTab
+            key={tab.id}
+            tab={tab}
+            focused={g.id === focusedGroupId && tab.id === workspace.activeId}
+            ws={ws}
+          />
+        ));
       })}
     </>
   );
 }
 
-/** Where a group shows its active tab: adopts the tab's host element. */
+/** Where a pane shows its tab: adopts the tab's host element. */
 export function TabSlot({ tabId }: { tabId: string }): JSX.Element {
   const slot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

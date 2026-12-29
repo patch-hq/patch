@@ -1,41 +1,17 @@
 // The main area: the layout tree drawn as nested rows and columns of groups, and the
 // mounted tabs those groups show. Zen draws only the focused group.
-import { Fragment, memo, type JSX } from 'react';
+import type { JSX } from 'react';
 import type { Connection } from '@patch/client';
-import type { Node } from '../model/types.js';
+import { MIN_GROUP_WIDTH_PX } from '../lib/responsiveShell.js';
+import { shownPanes } from '../model/splits.js';
+import { columnsOf } from '../model/tree.js';
+import type { Group } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { MIN_GROUP_WIDTH_PX } from '../lib/responsiveShell.js';
 import { GroupView } from './GroupView.js';
-import { PaneDivider } from './PaneDivider.js';
+import { SplitView } from './SplitView.js';
 import { TabHosts } from './TabHost.js';
 import { NavButtons } from './NavButtons.js';
-
-const NodeView = memo(function NodeView({ node }: { node: Node }): JSX.Element {
-  const resize = useLayoutStore((s) => s.resize);
-  if (node.type === 'group') return <GroupView groupId={node.id} />;
-  return (
-    <div className={`pane-split pane-split-${node.dir}`} data-testid={`pane-split-${node.id}`}>
-      {node.children.map((child, i) => (
-        <Fragment key={child.node.id}>
-          {i > 0 ? (
-            <PaneDivider direction={node.dir} onResize={(delta) => resize(node.id, i - 1, delta)} />
-          ) : null}
-          <div
-            className="pane-split-child"
-            style={{
-              flexGrow: child.size,
-              flexBasis: 0,
-              minWidth: node.dir === 'row' ? MIN_GROUP_WIDTH_PX : 0,
-            }}
-          >
-            <NodeView node={child.node} />
-          </div>
-        </Fragment>
-      ))}
-    </div>
-  );
-});
 
 /** `navSlot`: no full sidebar shows Back and Forward, so this area does. */
 export function PaneTree({
@@ -46,11 +22,26 @@ export function PaneTree({
   navSlot: boolean;
 }): JSX.Element {
   const root = useLayoutStore((s) => s.root);
+  const resize = useLayoutStore((s) => s.resize);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
+  const workspaces = useLayoutStore((s) => s.workspaces);
   const zen = useUiStore((s) => s.zenMode);
+  /** A split group needs room for each of its sides. */
+  const sides = (group: Group): number =>
+    columnsOf(shownPanes(workspaces[group.workspaceId]!), () => 1);
   return (
     <div className={`pane-area${navSlot ? ' nav-slot' : ''}`} data-testid="pane-area">
-      {zen ? <GroupView groupId={focusedGroupId} /> : <NodeView node={root} />}
+      {zen ? (
+        <GroupView groupId={focusedGroupId} />
+      ) : (
+        <SplitView
+          node={root}
+          leaf={(g) => <GroupView groupId={g.id} />}
+          across={sides}
+          columnWidth={MIN_GROUP_WIDTH_PX}
+          onResize={resize}
+        />
+      )}
       {zen || !navSlot ? null : (
         <div className="nav-fixed">
           <NavButtons />

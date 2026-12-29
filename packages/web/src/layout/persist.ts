@@ -8,8 +8,10 @@ import {
   type History,
   type Layout,
   type Node,
+  type Pane,
   type Ref,
   type Selection,
+  type Split,
   type Tab,
   type Workspace,
 } from '../model/types.js';
@@ -36,6 +38,12 @@ function decodeTab(v: unknown, path: string): Tab {
   };
 }
 
+function decodeSplit(v: unknown, path: string): Split<Pane> {
+  const tree = readTree<Pane>(v, path, 'pane', (_, id) => ({ type: 'pane', id }));
+  return tree.type === 'split' ? tree : corrupt(path, v, 'expected a split');
+}
+
+/** A layout saved before groups could be split has no `splits`. */
 function decodeWorkspace(v: unknown, path: string): Workspace {
   const w = rec(v, path);
   return {
@@ -43,11 +51,14 @@ function decodeWorkspace(v: unknown, path: string): Workspace {
     subject: readRef(w['subject'], `${path}.subject`),
     tabs: arr(w['tabs'], `${path}.tabs`).map((t, i) => decodeTab(t, `${path}.tabs[${i}]`)),
     activeId: str(w['activeId'], `${path}.activeId`),
+    splits: arr(w['splits'] ?? [], `${path}.splits`).map((s, i) =>
+      decodeSplit(s, `${path}.splits[${i}]`),
+    ),
   };
 }
 
 const decodeNode = (v: unknown, path: string): Node =>
-  readTree<Group>(v, path, (n, id, at) => ({
+  readTree<Group>(v, path, 'group', (n, id, at) => ({
     type: 'group',
     id,
     workspaceId: str(n['workspaceId'], `${at}.workspaceId`),

@@ -222,6 +222,40 @@ describe('Jobs tab — filters', () => {
     expect(visibleRowIds(r)).toEqual(['off']);
   });
 
+  const MODEL_JOBS = [
+    { ...JOBS[0], id: 'opus', name: 'Opus', action: { type: 'spawn', model: 'claude-opus-5-5' } },
+    { ...JOBS[0], id: 'unset', name: 'Unset', action: { type: 'spawn' } },
+    { ...JOBS[0], id: 'script', name: 'Script', action: { type: 'script' } },
+  ];
+
+  it('narrows by model, naming the choice on the pill', async () => {
+    listJobsSpy.mockResolvedValue({ jobs: MODEL_JOBS });
+    const r = renderRN(<Jobs />);
+    await flush();
+    expect(hasText(findHost(r.root, byTestId('jobs-filter-model')), 'Any model')).toBe(true);
+    pickOption(r, 'jobs-filter-model', 'claude-opus-5-5');
+    expect(visibleRowIds(r)).toEqual(['opus']);
+    expect(hasText(findHost(r.root, byTestId('jobs-filter-model')), 'Opus 5.5')).toBe(true);
+  });
+
+  it('narrows to the jobs with no model set', async () => {
+    listJobsSpy.mockResolvedValue({ jobs: MODEL_JOBS });
+    const r = renderRN(<Jobs />);
+    await flush();
+    pickOption(r, 'jobs-filter-model', '__unset__');
+    expect(visibleRowIds(r)).toEqual(['unset']);
+  });
+
+  it('narrows to the steps of a sequence', async () => {
+    listJobsSpy.mockResolvedValue({
+      jobs: [...JOBS, { id: 'step', name: 'Step', enabled: true, trigger: { type: 'follows' } }],
+    });
+    const r = renderRN(<Jobs />);
+    await flush();
+    pickOption(r, 'jobs-filter-trigger', 'follows');
+    expect(visibleRowIds(r)).toEqual(['step']);
+  });
+
   it('composes with search', async () => {
     listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);

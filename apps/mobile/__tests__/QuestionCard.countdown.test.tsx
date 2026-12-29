@@ -41,7 +41,9 @@ function entry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
 }
 
 function renderCard(over: Partial<ChatEventEntry> = {}) {
-  return renderRN(<QuestionCard entry={entry(over)} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+  return renderRN(
+    <QuestionCard chatId="c1" entry={entry(over)} onAnswer={vi.fn()} onCancel={vi.fn()} />,
+  );
 }
 
 /** The ring's remaining fraction, read back off the dash offset it was drawn with. */

@@ -3,7 +3,13 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SensitiveCard } from '@patch/wire';
-import { answerPermission, useChatStore, type ChatEventEntry } from '@patch/client';
+import {
+  answerPermission,
+  setAnswering,
+  useCheckStore,
+  useChatStore,
+  type ChatEventEntry,
+} from '@patch/client';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
 import { __setWindowDimensions } from './stubs/react-native';
 import {
@@ -54,6 +60,7 @@ const show = (card: SensitiveCard = CARD, over: Partial<ChatEventEntry> = {}) =>
   ).root;
 
 beforeEach(() => {
+  useCheckStore.setState({ answering: {}, join: null, notice: null });
   vi.mocked(answerPermission).mockClear();
   useChatStore.getState()._reset();
 });
@@ -68,7 +75,10 @@ describe('a sensitive action’s card (phone)', () => {
     expect(textOf(row)).toBe(label);
     row.props['onPress']();
     expect(answerPermission).toHaveBeenCalledOnce();
-    expect(answerPermission).toHaveBeenCalledWith({ chatId: 'c1', requestId: 'r1' }, answer);
+    expect(answerPermission).toHaveBeenCalledWith(
+      { chatId: 'c1', requestId: 'r1', what: CARD.title },
+      answer,
+    );
   });
 
   it('has no Always row for a mint', () => {
@@ -148,5 +158,74 @@ describe('a sensitive action’s card (phone)', () => {
     const root = show(CARD, { permissionResolved: 'deny' });
     expect(hasText(root, 'Denied')).toBe(true);
     expect(queryHost(root, byTestId('sensitive-approve'))).toBeNull();
+  });
+});
+
+describe('a sensitive action’s device check (phone)', () => {
+  const rowsHeld = (root: ReturnType<typeof show>) =>
+    ['approve', 'approve_with_session_allow'].map(
+      (a) => findHost(root, byTestId(`sensitive-${a}`)).props['onPress'],
+    );
+
+  it('shows nothing of the check until there is something to say', () => {
+    expect(queryHost(show(), byTestId('sensitive-check'))).toBeNull();
+  });
+
+  it.each(['checking', 'sent'] as const)(
+    'holds the approvals while it is %s, never Deny',
+    (state) => {
+      actSync(() => setAnswering('r1', state));
+      const root = show();
+      expect(rowsHeld(root)).toEqual([undefined, undefined]);
+      expect(typeof findHost(root, byTestId('sensitive-deny')).props['onPress']).toBe('function');
+      expect(queryHost(root, byTestId('sensitive-check'))).toBeNull();
+    },
+  );
+
+  it('says why it stopped, and lets it be pressed again', () => {
+    actSync(() => setAnswering('r1', 'cancelled'));
+    const root = show();
+    expect(textOf(findHost(root, byTestId('sensitive-check')))).toBe(
+      'Not approved: the check was cancelled',
+    );
+    expect(rowsHeld(root).every((f) => typeof f === 'function')).toBe(true);
+  });
+
+  it('says Android removed the key, on the card, with how to recover', () => {
+    actSync(() => setAnswering('r1', 'invalidated'));
+    expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
+      "Android reset this phone's check. Unlink this phone in Linked devices on another device, then pair it again.",
+    );
+  });
+
+  it('says this device is waiting to be allowed, then what became of it', () => {
+    actSync(() => useCheckStore.setState({ join: { phase: 'waiting', id: 'q', expiresAt: 1 } }));
+    expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
+      'Waiting for another device to allow this one',
+    );
+    actSync(() => useCheckStore.setState({ join: null, notice: 'Allowed. Approve again.' }));
+    expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe('Allowed. Approve again.');
+  });
+
+  it('says it as the wait, not as a stop, while this device’s ask is out', () => {
+    actSync(() => {
+      setAnswering('r1', 'unknown-device');
+      useCheckStore.setState({ join: { phase: 'waiting', id: 'q', expiresAt: 1 } });
+    });
+    expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
+      'Waiting for another device to allow this one',
+    );
+  });
+
+  it('shows nothing of the check on a card already answered', () => {
+    actSync(() => useCheckStore.setState({ join: { phase: 'waiting', id: 'q', expiresAt: 1 } }));
+    expect(
+      queryHost(show(CARD, { permissionResolved: 'approve' }), byTestId('sensitive-check')),
+    ).toBeNull();
+  });
+
+  it('shows another card’s check on that card only', () => {
+    actSync(() => setAnswering('other', 'failed'));
+    expect(queryHost(show(), byTestId('sensitive-check'))).toBeNull();
   });
 });

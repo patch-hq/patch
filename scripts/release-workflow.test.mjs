@@ -1099,6 +1099,8 @@ test('the release files are every artifact expected, and none brings a file anot
 
 test('the update proof gates signing, and what is signed is what it ran', () => {
   assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
+  // Taking the newest release of any kind, it once tried to update from one with no server in it.
+  assert.match(read('.github/workflows/update-proof.yml'), /tag=\$\(bash scripts\/newest-release\.sh \|/);
   assert.doesNotMatch(jobs.proof, /secrets/);
   assert.match(jobs.sign, /needs\.proof\.outputs\.tarball_sha256/);
   assert.match(jobs.relay, /\n    needs: \[tests, proof, relay-build\]\n/);

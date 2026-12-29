@@ -58,6 +58,7 @@ async function ready(state: CheckState): Promise<DeviceChecker | CheckStop> {
   if (status === 'unsupported') return 'cannot-check';
   if (status === 'no-lock') return 'no-lock';
   if (status === 'no-policy') return 'no-policy';
+  if (status === 'invalidated') return 'invalidated';
   return checker;
 }
 

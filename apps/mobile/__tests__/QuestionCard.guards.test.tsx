@@ -41,7 +41,9 @@ afterEach(() => {
 describe('one decision per request', () => {
   it('two taps on Send before the card re-renders answer once', () => {
     const onAnswer = vi.fn();
-    const r = renderRN(<QuestionCard entry={entry()} onAnswer={onAnswer} onCancel={vi.fn()} />);
+    const r = renderRN(
+      <QuestionCard chatId="c1" entry={entry()} onAnswer={onAnswer} onCancel={vi.fn()} />,
+    );
     findAllHost(r.root, byTestId('question-option'))
       .find((o) => hasText(o, 'a'))!
       .props.onPress();
@@ -54,7 +56,9 @@ describe('one decision per request', () => {
   it('two taps on Cancel cancel once, and a Cancel after an answer is not a second decision', () => {
     const onCancel = vi.fn();
     const onAnswer = vi.fn();
-    const r = renderRN(<QuestionCard entry={entry()} onAnswer={onAnswer} onCancel={onCancel} />);
+    const r = renderRN(
+      <QuestionCard chatId="c1" entry={entry()} onAnswer={onAnswer} onCancel={onCancel} />,
+    );
     const cancel = findHost(r.root, byTestId('question-cancel')).props.onPress as () => void;
     cancel();
     cancel();
@@ -69,11 +73,18 @@ describe('one decision per request', () => {
 
   it('a different request is a fresh decision', () => {
     const onCancel = vi.fn();
-    const r = renderRN(<QuestionCard entry={entry()} onAnswer={vi.fn()} onCancel={onCancel} />);
+    const r = renderRN(
+      <QuestionCard chatId="c1" entry={entry()} onAnswer={vi.fn()} onCancel={onCancel} />,
+    );
     (findHost(r.root, byTestId('question-cancel')).props.onPress as () => void)();
     update(
       r,
-      <QuestionCard entry={entry({ requestId: 'req-2' })} onAnswer={vi.fn()} onCancel={onCancel} />,
+      <QuestionCard
+        chatId="c1"
+        entry={entry({ requestId: 'req-2' })}
+        onAnswer={vi.fn()}
+        onCancel={onCancel}
+      />,
     );
     (findHost(r.root, byTestId('question-cancel')).props.onPress as () => void)();
     expect(onCancel).toHaveBeenCalledTimes(2);
@@ -84,6 +95,7 @@ describe('the countdown ring', () => {
   it('stays a finite number when the window is zero long', () => {
     const r = renderRN(
       <QuestionCard
+        chatId="c1"
         entry={entry({ permissionExpiry: { at: NOW - 1, windowMs: 0 } })}
         onAnswer={vi.fn()}
         onCancel={vi.fn()}
@@ -98,7 +110,9 @@ describe('the countdown ring', () => {
 
 describe('touch handling', () => {
   it('no text is selectable, so a drag on an option scrolls the list instead of grabbing text', () => {
-    const r = renderRN(<QuestionCard entry={entry()} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+    const r = renderRN(
+      <QuestionCard chatId="c1" entry={entry()} onAnswer={vi.fn()} onCancel={vi.fn()} />,
+    );
     const selectable = findAllHost(r.root, (n) => n.props?.selectable === true);
     expect(selectable).toHaveLength(0);
   });
@@ -108,6 +122,7 @@ describe('an answer the host refused as expired', () => {
   it('is not shown as Answered', () => {
     const r = renderRN(
       <QuestionCard
+        chatId="c1"
         entry={entry({ permissionResolved: 'approve', permissionCancelled: true })}
         onAnswer={vi.fn()}
         onCancel={vi.fn()}
@@ -127,6 +142,7 @@ describe('free-text answer focus', () => {
     const onInputFocusChange = vi.fn();
     const r = renderRN(
       <QuestionCard
+        chatId="c1"
         entry={entry()}
         onAnswer={vi.fn()}
         onCancel={vi.fn()}

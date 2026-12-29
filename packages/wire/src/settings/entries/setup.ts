@@ -13,8 +13,7 @@ export const SETUP_ENTRIES = {
 
   'server-info': custom({ label: 'This server' }),
   'server-connection': custom({ label: 'Connection', platforms: webAndDesktop }),
-  // Moving the server means running a command on the target computer.
-  'server-move': custom({ label: 'Move server', platforms: webAndDesktop }),
+  'server-move': custom({ label: 'Move server' }),
 
   'hosts-list': custom({ label: 'Hosts' }),
   'host-add': custom({ label: 'Add a host' }),

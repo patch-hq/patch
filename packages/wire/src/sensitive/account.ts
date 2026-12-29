@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { action, optStr, quote, str, strict, text } from './define.js';
+import { interfaceTitle } from './interface.js';
 
 const Change = strict({ path: str, value: z.string() });
 /** Every change is on the card, so a write of more than a person would read is refused. */
@@ -140,7 +141,7 @@ export const ACCOUNT_ACTIONS = {
   }),
   'account.interface': action({
     area: 'account',
-    title: 'Use a part of Patch made for a person',
+    title: (s) => interfaceTitle(s.method, s.path),
     subject: strict({ method: str, path: str, body: optStr }),
     details: (s) => [...text('Request', `${s.method} ${s.path}`), ...quote('Sends', s.body)],
   }),

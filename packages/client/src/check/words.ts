@@ -10,6 +10,7 @@ export type CheckStop =
   | 'no-lock'
   | 'no-policy'
   | 'locked'
+  | 'invalidated'
   | 'expired'
   | 'update';
 
@@ -34,6 +35,8 @@ export function stopWords(stop: CheckStop, kind?: CheckKind): string {
       return 'Install Patch from its .deb package to approve here';
     case 'locked':
       return 'Unlock this device, then approve again';
+    case 'invalidated':
+      return "Android reset this phone's check. Revoke this phone in Linked devices on another device, then pair it again.";
     case 'update':
       return 'Update Patch on this device, or approve on another one';
   }

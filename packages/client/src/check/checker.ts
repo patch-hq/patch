@@ -1,7 +1,13 @@
 import type { CheckChallenge, CheckKind, CheckProof } from '@patch/wire';
 
 /** `no-lock`: no screen lock is set. `no-policy`: the Linux app's polkit policy is not installed. */
-export type CheckerStatus = 'ready' | 'locked' | 'unsupported' | 'no-lock' | 'no-policy';
+export type CheckerStatus =
+  | 'ready'
+  | 'locked'
+  | 'unsupported'
+  | 'no-lock'
+  | 'no-policy'
+  | 'invalidated';
 
 /** What a platform supplies: its own way of asking the person to prove it is them. */
 export interface DeviceChecker {

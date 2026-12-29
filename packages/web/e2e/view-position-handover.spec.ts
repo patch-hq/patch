@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { groups, shownByGroup, splitRight } from './support/layout';
+import { groups, newGroup, shownByGroup } from './support/layout';
 
 // spec/05 § Handover × spec/14 § Opening things — what the phone last looked at
 // is what the desktop is on when the user comes back to it, opened as a plain
@@ -49,7 +49,7 @@ test('the phone’s chat opens in the focused group, leaving the other group alo
 }) => {
   await page.goto(HARNESS);
   await setSync(page, true);
-  await splitRight(page);
+  await newGroup(page);
   await page.getByTestId('chat-row-chat_md').click(); // the new group is focused
 
   await phoneReports(page, { page: 'chat', id: 'chat_scroll' });
@@ -62,7 +62,7 @@ test('the phone’s chat opens in the focused group, leaving the other group alo
 test('a chat another group already shows is focused, not duplicated', async ({ page }) => {
   await page.goto(HARNESS);
   await setSync(page, true);
-  await splitRight(page);
+  await newGroup(page);
   await page.getByTestId('chat-row-chat_md').click();
 
   await phoneReports(page, { page: 'chat', id: 'chat_bus' });

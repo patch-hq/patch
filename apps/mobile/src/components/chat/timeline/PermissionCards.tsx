@@ -38,8 +38,11 @@ export function PermissionItem({
     ) : (
       <SensitiveCard
         card={card}
+        requestId={requestId}
         onAnswer={
-          requestId ? (answer) => answerPermission({ chatId, requestId }, answer) : undefined
+          requestId
+            ? (answer, what) => void answerPermission({ chatId, requestId, what }, answer)
+            : undefined
         }
       />
     );
