@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { codexUntrustedConfig } from '../src/codexBackend.js';
+import { agentHooks, reloadPlugins } from '../src/providers/claude/options.js';
 import { FolderTrust, withFolderTrust } from '../src/folderTrust.js';
 import type { SessionEvent } from '../src/providers/session.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
@@ -222,6 +223,28 @@ describe('what an untrusted folder changes', () => {
     trust.trust(app);
     backend.run(opts);
     expect(run).toHaveBeenLastCalledWith({ cwd: app, folderHeld: expect.any(Function) });
+  });
+
+  it('has a running Claude process take in nothing more: no changed settings, no reload', async () => {
+    let held = false;
+    const folderHeld = () => held;
+    const { hooks } = agentHooks(
+      async () => {},
+      undefined,
+      () => 'default',
+      () => [],
+      { folderHeld },
+    );
+    const change = () =>
+      hooks.ConfigChange[0]!.hooks[0]!({} as never, undefined, {
+        signal: new AbortController().signal,
+      });
+    const query = { reloadPlugins: vi.fn(async () => {}) };
+    expect(await change()).toEqual({});
+    held = true;
+    expect(await change()).toEqual({ decision: 'block' });
+    await reloadPlugins({ folderHeld }, query);
+    expect(query.reloadPlugins).not.toHaveBeenCalled();
   });
 
   it('is told to a process already running, by whether its folder is trusted now', () => {
