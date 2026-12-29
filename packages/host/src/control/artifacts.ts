@@ -15,14 +15,7 @@ import {
   toDocument,
   type PublishArtifact,
 } from '../artifacts.js';
-import {
-  ArtifactNotFoundError,
-  ownFile,
-  pinFile,
-  placeForNewFile,
-  readPinned,
-  type PinnedFile,
-} from '../chatFiles.js';
+import { ownFile, pinFile, placeForNewFile, readPinned, type PinnedFile } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import { PadInputError, runPadOp, type PadRequest } from '../pads.js';
 import { buildPreviewHtml, previewBytes, previewable } from '../viewFilePreview.js';
@@ -38,6 +31,7 @@ import {
 } from '@patch/wire/control';
 import { callerChat } from './caller.js';
 import { Refusal, askServer, errorMessage, linkFailure, refuse } from './errors.js';
+import { handingOut, reading } from './handOut.js';
 import { asks, open, serverDecides, type RouteKit } from './kit.js';
 
 export interface ArtifactsDeps {
@@ -52,50 +46,15 @@ export interface ArtifactsDeps {
   serverApi: ServerApiRpc;
 }
 
-/** A missing file is a 404 under the tool's own code, naming the absolute path looked at; any other trouble reading it is the caller's input. */
-const fileFailure = (notFoundCode: string, err: unknown): Refusal => {
-  if (err instanceof Refusal) return err;
-  return err instanceof ArtifactNotFoundError
-    ? new Refusal(404, { error: notFoundCode, message: `no file at ${err.message}` })
-    : refuse(400, 'invalid_input', err);
-};
-
-/** Runs `read`, answering its trouble with `fileFailure`. */
-const reading = <T>(notFoundCode: string, read: () => T): T => {
-  try {
-    return read();
-  } catch (err) {
-    throw fileFailure(notFoundCode, err);
-  }
-};
-
 export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: ArtifactsDeps): void {
   const { daemon, publishArtifact } = deps;
+  const { fileRoots, toShow } = handingOut(daemon);
 
   const knownChat = (chatId: string) => {
     const state = daemon.chatState.get(chatId);
     if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${chatId}`);
     return state;
   };
-
-  const fileRoots = (chatId: string) => {
-    const roots = daemon.chatFileRoots(chatId);
-    if (!roots) throw refuse(404, 'chat_not_found', `chat not found: ${chatId}`);
-    return roots;
-  };
-
-  /** Showing a file publishes what it holds, so one that is not the chat's own needs a person's leave. */
-  const toShow = ({ own, realPath, dev, ino }: PinnedFile) => ({
-    uses: own
-      ? []
-      : [
-          {
-            action: 'computer.files' as const,
-            subject: { computer: daemon.hostId, op: 'read' as const, path: realPath },
-          },
-        ],
-    file: { realPath, dev, ino },
-  });
 
   // The served URL is cached by the client, so an id keyed on the path alone would keep showing
   // the first version of a file rewritten in place. Keying on the content gives each version its

@@ -988,7 +988,10 @@ recorded for the agent to read. A download is saved under
 `<patchHome>/browser/downloads/` and listed by `patch_browser_downloads` as a file
 on the host. A file chooser is never opened natively: it is held until
 `patch_browser_upload` fills it (`patch_browser_read` reports `fileChooserOpen`),
-and uploading through the element that opens one does both steps.
+and uploading through the element that opens one does both steps. An upload hands a
+file to a website, so it follows `view_file`'s rule (`14-design-web.md` § Viewing files):
+one that really lies outside the chat's own folders is asked about, on a card with its
+real path. Only files are sent, not folders.
 
 Waiting. `patch_browser_wait` waits for text to appear or vanish, a selector
 or ref to reach a state, the address to contain a string, the network to go idle,
