@@ -18,15 +18,16 @@ function userMessageText(msg: Record<string, unknown>): string {
   if (typeof message !== 'object' || message === null) return '';
   const content = (message as Record<string, unknown>)['content'];
   if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  let text = '';
-  for (const block of content) {
-    if (typeof block === 'object' && block !== null) {
-      const b = block as Record<string, unknown>;
-      if (b['type'] === 'text' && typeof b['text'] === 'string') text += b['text'];
-    }
-  }
-  return text;
+  return textBlocks(content).join('');
+}
+
+function textBlocks(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block: unknown) => {
+    if (typeof block !== 'object' || block === null) return [];
+    const b = block as Record<string, unknown>;
+    return b['type'] === 'text' && typeof b['text'] === 'string' ? [b['text']] : [];
+  });
 }
 
 // Best-effort translation. The wire layer downstream is permissive about
@@ -51,16 +52,23 @@ function userMessageText(msg: Record<string, unknown>): string {
 /** What the Claude runtime substitutes for a tool result it never received. */
 export const LOST_TOOL_RESULT = '[Tool result missing due to internal error]';
 
-function isLostToolResult(content: unknown): boolean {
-  if (typeof content === 'string') return content.trim() === LOST_TOOL_RESULT;
-  if (!Array.isArray(content)) return false;
-  return content.some(
-    (c) =>
-      typeof c === 'object' &&
-      c !== null &&
-      (c as Record<string, unknown>)['type'] === 'text' &&
-      String((c as Record<string, unknown>)['text']).trim() === LOST_TOOL_RESULT,
-  );
+/** How the runtime tells the model that a call was stopped after it had started. */
+const REJECTED = "The user doesn't want to proceed with this tool use.";
+const STOPPED_WHILE_RUNNING = 'this call was stopped while running, not refused before it ran.';
+
+/** What the chat says in place of a result the runtime wrote for the model, not the tool. */
+function runtimeResult(content: unknown): { text: string; lost: boolean } | undefined {
+  const texts = typeof content === 'string' ? [content] : textBlocks(content);
+  if (texts.some((t) => t.trim() === LOST_TOOL_RESULT)) {
+    return {
+      text: `${LOST_TOOL_RESULT} The call may have run; check its effect before repeating it.`,
+      lost: true,
+    };
+  }
+  if (texts.some((t) => t.startsWith(REJECTED) && t.includes(STOPPED_WHILE_RUNNING))) {
+    return { text: 'Stopped while running. It may have partly finished.', lost: false };
+  }
+  return undefined;
 }
 
 export function translateSdkMessage(
@@ -223,9 +231,9 @@ export function translateSdkMessage(
       // The runtime's stand-in for a result it never received: the call may
       // have run. Say so, and log it so the cause can be traced to a restart,
       // stop or reload.
-      const lost = isLostToolResult(b['content']);
+      const replaced = runtimeResult(b['content']);
       const toolName = toolNames.get(callId) ?? 'tool';
-      if (lost) {
+      if (replaced?.lost) {
         console.warn(`tool result lost by the agent runtime: ${toolName} (${callId})`);
       }
       out.push(
@@ -238,10 +246,8 @@ export function translateSdkMessage(
             // scope (e.g. this run started mid-turn).
             name: toolName,
             callId,
-            result: lost
-              ? `${LOST_TOOL_RESULT} The call may have run; check its effect before repeating it.`
-              : b['content'],
-            ...(b['is_error'] === true || lost ? { isError: true } : {}),
+            result: replaced?.text ?? b['content'],
+            ...(b['is_error'] === true || replaced ? { isError: true } : {}),
           },
           raw: msg,
         }),
