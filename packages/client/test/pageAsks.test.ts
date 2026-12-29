@@ -31,7 +31,10 @@ describe('PageAskGate', () => {
       const asked = pageAskIn(message, reply);
       if (asked) gate.ask(asked);
     };
-    const read = (): void => void vi.advanceTimersByTime(PAGE_ASKS_READ_MS);
+    const read = (): void => {
+      gate.reachedEnd();
+      vi.advanceTimersByTime(PAGE_ASKS_READ_MS);
+    };
     return { gate, say, send, reply, failed, read, shown: () => shown };
   }
 
@@ -74,6 +77,20 @@ describe('PageAskGate', () => {
     expect(t.send).not.toHaveBeenCalled();
     t.read();
     expect(t.shown().ready).toBe(true);
+  });
+
+  it('sends nothing whose end has not been on screen, and asks again when more is added', async () => {
+    const t = setUp();
+    t.say(said('1'));
+    vi.advanceTimersByTime(PAGE_ASKS_READ_MS * 10);
+    expect(t.shown().ready).toBe(false);
+    await t.gate.send();
+    expect(t.send).not.toHaveBeenCalled();
+    t.gate.reachedEnd();
+    expect(t.shown().ready).toBe(true);
+    t.say(said('2'));
+    vi.advanceTimersByTime(PAGE_ASKS_READ_MS * 10);
+    expect(t.shown().ready).toBe(false);
   });
 
   it('does not send what the page added while a send was under way', async () => {

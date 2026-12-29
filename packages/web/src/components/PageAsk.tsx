@@ -2,9 +2,10 @@
 // (spec/14 § Artifacts — Page actions, § MCP Apps). Nothing happens until the user presses its button.
 
 import type { JSX, RefObject } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { errorCopy } from '@patch/wire';
 import { pageAskIn, usePageAsks, type AskGateControls } from '@patch/client';
+import { watchEndShown } from '../lib/endShown.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function PageAsk({
@@ -12,13 +13,19 @@ export function PageAsk({
   action = 'Send',
   asks,
   ready,
+  reachedEnd,
   send,
   discard,
 }: Omit<AskGateControls, 'ask'> & { from?: string; action?: string }): JSX.Element | null {
+  const text = useRef<HTMLDivElement>(null);
+  useEffect(
+    () => (text.current ? watchEndShown(text.current, reachedEnd) : undefined),
+    [asks, reachedEnd],
+  );
   if (asks.length === 0) return null;
   return (
     <div className="page-ask" data-testid="page-ask" role="group" aria-label={action}>
-      <div className="page-ask-text" data-testid="page-ask-text">
+      <div ref={text} className="page-ask-text" data-testid="page-ask-text">
         {from === undefined ? null : <div className="page-ask-from">{from}</div>}
         {asks.map((a) => (
           <div key={a.id}>{a.text}</div>

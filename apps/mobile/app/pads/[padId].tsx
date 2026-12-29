@@ -64,6 +64,10 @@ window.addEventListener('message',function(e){
 });
 })();true;`;
 
+/** Everything the editor loads is under this address: itself, and the design it frames. */
+const PAD_PAGES = '/api/padx/';
+const padPages = (uri: string): string => uri.slice(0, uri.indexOf(PAD_PAGES) + PAD_PAGES.length);
+
 export default function PadScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
@@ -176,6 +180,7 @@ export default function PadScreen(): React.ReactElement {
   }
 
   const badge = padBadge(pad);
+  const uri = apiUrl(frameUrl ?? pad.frameUrl);
   return (
     <KeyboardAvoidingView
       testID="pad-screen"
@@ -274,11 +279,13 @@ export default function PadScreen(): React.ReactElement {
         <WebView
           testID="pad-webview"
           ref={webView}
-          source={{ uri: apiUrl(frameUrl ?? pad.frameUrl) }}
+          source={{ uri }}
           injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey)}
           injectedJavaScriptBeforeContentLoadedForMainFrameOnly
           onMessage={onEditorMessage}
-          originWhitelist={['*']}
+          // Whatever is the main page here is given the bridge's key, so only the server's Pad pages may be.
+          originWhitelist={[/^https?:\/\/[^/]+/.exec(uri)![0]]}
+          onShouldStartLoadWithRequest={(r) => r.url.startsWith(padPages(uri))}
           javaScriptEnabled
           domStorageEnabled
           // A link in a screen asks for a new window; it opens in the browser, not in here.

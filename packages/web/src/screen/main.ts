@@ -636,6 +636,7 @@ function syncArtifact(open: ChatArtifact | null): void {
     const ask = pageAskView(
       () => void gate.send(),
       () => gate.discard(),
+      () => gate.reachedEnd(),
     );
     const gate = new PageAskGate({
       most: MAX_PAGE_ASKS,

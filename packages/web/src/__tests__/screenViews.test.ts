@@ -224,7 +224,7 @@ describe('artifactView', () => {
 describe('pageAskView', () => {
   it('shows what the page asks to send only while its page does, and sends on Send', () => {
     const send = vi.fn();
-    const v = pageAskView(send, vi.fn());
+    const v = pageAskView(send, vi.fn(), vi.fn());
     expect(v.root.hidden).toBe(true);
     const asks = [{ id: '1', text: 'Step done <b>1</b>', answer: vi.fn() }];
     v.show({ asks, ready: false });
