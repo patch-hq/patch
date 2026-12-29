@@ -13,6 +13,10 @@ export function appLinkPath(href: string): string | null {
   return path !== null && APP_ROUTE.test(path) ? path : null;
 }
 
+/** Whether an address an agent gave opens at all: only web links and the app's own pages do. */
+export const canOpenLink = (href: string): boolean =>
+  /^https?:\/\//i.test(href) || appLinkPath(href) !== null;
+
 /** One of the app's own pages opens in place; a modified or middle click, and any other link, is the browser's. */
 export function ContentLink({
   href,

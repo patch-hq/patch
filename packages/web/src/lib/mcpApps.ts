@@ -68,15 +68,15 @@ export function buildSrcdoc(html: string, uiMeta: Record<string, unknown> | unde
 type Json = Record<string, unknown>;
 
 export interface McpAppHostApi {
-  /** Run a tool on the app's own server. Rejects with the host's refusal. */
+  /** Run a tool on the app's own server once the person has allowed it. Rejects when it did not run. */
   callTool(name: string, args: Json | undefined): Promise<Json>;
   /**
    * The app asks to send this into the chat, marked as the app's. Resolves true once the person
    * has clicked to send it, false if it was not sent.
    */
   sendMessage(text: string): Promise<boolean>;
-  /** Open a link outside the frame. */
-  openLink(url: string): void;
+  /** Open a link outside the frame. Resolves true once the person has allowed it, false if they did not. */
+  openLink(url: string): Promise<boolean>;
   /** The frame asked for this height (px). */
   resize(height: number): void;
 }
@@ -203,10 +203,14 @@ export class McpAppBridge {
       }
       case 'ui/open-link': {
         if (!hasId) return;
-        const url = typeof params.url === 'string' ? params.url : '';
-        if (!/^https?:\/\//i.test(url)) return this.fail(m.id, -32602, 'only http(s) links open');
-        this.api.openLink(url);
-        this.reply(m.id, {});
+        const asked = String(params.url);
+        const url = URL.canParse(asked) ? new URL(asked) : undefined;
+        if (url?.protocol !== 'http:' && url?.protocol !== 'https:')
+          return this.fail(m.id, -32602, 'only http(s) links open');
+        this.api.openLink(url.href).then((opened) => {
+          if (opened) this.reply(m.id, {});
+          else this.fail(m.id, -32000, 'the person did not open it');
+        });
         return;
       }
       case 'ui/request-display-mode':

@@ -27,13 +27,12 @@ export function openLink(href: string): void {
 }
 
 /**
- * Open the link a push's own text names (spec/09 § `### push`). One of Patch's
- * own is routed like any other link. Anything else — a web page, a download,
- * another app's URI — was chosen by whoever sent the push, as were the words
- * that let it through, so the person sees the whole link and says yes first.
+ * Open the link a push's own text names (spec/09 § `### push`), routed like any
+ * other. A web page was chosen by whoever sent the push, as were the words that
+ * let it through, so the person sees the whole link and says yes first.
  */
 export function openPushLink(url: string): void {
-  if (/^patch:/i.test(url)) {
+  if (routeLink(url).kind !== 'browser') {
     openLink(url);
     return;
   }

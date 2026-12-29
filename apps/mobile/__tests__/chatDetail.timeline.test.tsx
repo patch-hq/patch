@@ -983,18 +983,17 @@ describe('tool call / tool result', () => {
       args: {
         channel: 'push',
         message: 'Route ready',
-        deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+        deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
       },
       callId: 'call1',
     });
     const r = renderRN(<ChatDetailScreen />);
     const link = findHost(r.root, byTestId('tool-call-deeplink'));
-    expect(hasText(r.root, 'citymapper://directions')).toBe(true);
-    // The row shows what the push carried; tapping it in a chat goes through
-    // the link router, which opens web pages and Patch's own screens only.
+    expect(hasText(r.root, 'https://citymapper.com/directions')).toBe(true);
     link.props.onPress();
-    expect(__getOpenedUrls()).toEqual([]);
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain('Couldn’t open page');
+    expect(__getOpenedUrls()).toEqual([
+      'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+    ]);
   });
 
   it('a patch_ask_human call renders a card with a link that opens and a code that copies (spec/15 § Chat detail)', async () => {

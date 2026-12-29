@@ -464,13 +464,13 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
         'n-deeplink',
         {
           chatId: 'c3',
-          deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+          deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
         },
         { title: 'Patch', body: 'Leave in 6 minutes — the route is in Citymapper.' },
       ),
     );
     renderRN(<RootLayout />);
-    const url = 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58';
+    const url = 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58';
     expect(confirm).toHaveBeenCalledWith('Open this link?', 'Open', url);
     await vi.waitFor(() => expect(__getOpenedUrls()).toEqual([url]));
     expect(routerMock.navigate).not.toHaveBeenCalled();

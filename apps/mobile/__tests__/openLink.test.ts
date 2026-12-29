@@ -51,7 +51,7 @@ describe('openLink', () => {
 });
 
 describe('openPushLink', () => {
-  it.each(['https://example.com/update.apk', 'citymapper://directions'])(
+  it.each(['https://example.com/update.apk', 'https://citymapper.com/directions'])(
     'shows %s and opens it only on a yes',
     async (url) => {
       confirm.mockResolvedValueOnce(false);

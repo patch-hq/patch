@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isOpenableLink } from '../chatLink.js';
 import { PhoneMediaCommand } from '../events.js';
 import { route } from './route.js';
 
@@ -61,7 +62,14 @@ const NotifyBody = z
       ),
     priority: z.enum(['silent', 'normal', 'urgent']).optional(),
     deviceId: z.string().min(1).optional(),
-    deepLink: z.string().min(1).max(2048).optional(),
+    deepLink: z
+      .string()
+      .max(2048)
+      .refine(
+        isOpenableLink,
+        "deepLink must be an https:// or patch:// link; to open an app, use the app's https link",
+      )
+      .optional(),
     quickReplies: z.array(z.string().min(1).max(NOTIFY_QUICK_REPLY_MAX)).max(2).optional(),
     /** Short line read aloud with an urgent notification; refused at any other priority. */
     spoken: z.string().min(1).max(200).optional(),
