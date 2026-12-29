@@ -1,8 +1,8 @@
 // An ACP agent's session end to end (spec/02 § Provider adapters): the real adapter and runner driving a
 // fake ACP agent built on the official ACP library, and a chat on an ACP model run through the host's chat core.
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -110,6 +110,10 @@ async function say(
     await sleep(25);
   }
   throw new Error(`no end to "${text}"`);
+}
+
+async function ended(events: SessionEvent[]) {
+  for (let i = 0; i < 200 && !events.some((e) => e.type === 'exited'); i++) await sleep(25);
 }
 
 const said = (envs: SdkEnvelope[]) =>
@@ -233,12 +237,31 @@ describe('an ACP session', () => {
     await say(first.session, first.events, 'hello');
     const sessionId = first.session.sessionId!;
     first.session.close();
-    for (let i = 0; i < 200 && !first.events.some((e) => e.type === 'exited'); i++) await sleep(25);
+    await ended(first.events);
     const second = await open(t, { resumeSessionId: sessionId });
     expect(second.session.sessionId).toBe(sessionId);
     // The agent remembers; its replay of the conversation is not recorded again.
     expect(said(await say(second.session, second.events, 'echo'))).toEqual(['heard:hello']);
     expect(t.requests().filter((r) => r.method === 'session/load')).toHaveLength(1);
+  }, 30_000);
+
+  it('never runs in the mode that asks nothing when its chat asks', async () => {
+    const t = setup({ FAKE_ACP_LOAD_SAYS_NO_MODES: '1' });
+    const first = await open(t, { permissionMode: 'bypassPermissions' });
+    expect(said(await say(first.session, first.events, 'hello')).at(-1)).toMatch(/:yolo$/);
+    const sessionId = first.session.sessionId!;
+    first.session.close();
+    await ended(first.events);
+    const onPermissionRequest = async () => ({ approve: true });
+    const second = await open(t, { resumeSessionId: sessionId, onPermissionRequest });
+    expect(said(await say(second.session, second.events, 'hello')).at(-1)).toMatch(/:default$/);
+    second.session.close();
+    await ended(second.events);
+
+    t.registry.setConfigured([fakeAgent({ modes: { bypassPermissions: 'yolo' } })]);
+    await expect(open(t)).rejects.toThrow(/runs only with bypass permissions/);
+    const left = () => existsSync(join(t.config.turnsDir, 'c1'));
+    await vi.waitUntil(() => !left(), 5000);
   }, 30_000);
 
   it('cannot continue a session on an agent that cannot reopen one, and says so', async () => {
@@ -247,7 +270,7 @@ describe('an ACP session', () => {
     await say(first.session, first.events, 'hello');
     const sessionId = first.session.sessionId!;
     first.session.close();
-    for (let i = 0; i < 200 && !first.events.some((e) => e.type === 'exited'); i++) await sleep(25);
+    await ended(first.events);
     await expect(open(t, { resumeSessionId: sessionId })).rejects.toThrow(
       /cannot reopen a saved session/,
     );

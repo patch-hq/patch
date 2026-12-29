@@ -22,7 +22,16 @@ import {
   jobRuns,
   type RouteInput,
 } from '@patch/wire/control';
-import { emitJson, emitText, fail, getTransport, parseLimit, run, secretFrom } from './_common.js';
+import {
+  confirmed,
+  emitJson,
+  emitText,
+  fail,
+  getTransport,
+  parseLimit,
+  run,
+  secretFrom,
+} from './_common.js';
 import { findJob, jobWebhookRows, listJobs } from './jobsApi.js';
 import { RestError } from '../transport/rest.js';
 
@@ -453,9 +462,11 @@ export function registerJobsCommands(program: Command): void {
   jobs
     .command('delete <id>')
     .description('Delete a job')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (id: string, opts: CommonOpts) => {
+    .action(async (id: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Delete job ${id}?`);
         const t = getTransport(opts);
         const res =
           t.kind === 'uds'

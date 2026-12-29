@@ -7,7 +7,7 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, run } from './_common.js';
 
 function readJsonFile(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8')) as unknown;
@@ -94,9 +94,11 @@ export function registerMessageHooksCommands(program: Command): void {
   hooks
     .command('delete <id>')
     .description('Delete a message hook')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (id: string, opts: CommonOpts) => {
+    .action(async (id: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Delete message hook ${id}?`);
         const t = getTransport({ ...opts, remote: true });
         await t.delete<void>(`/api/hooks/${id}`);
         if (opts.json) emitJson({ ok: true });

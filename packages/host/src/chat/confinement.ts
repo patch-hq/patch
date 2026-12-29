@@ -44,6 +44,8 @@ export interface StartRequest {
   model?: string | undefined;
   /** The id of the signed-in account it is locked to. */
   preferredAccountId?: string | undefined;
+  /** Outside content started the turn that asks. */
+  restricted?: boolean | undefined;
   /** A watch's own terms. */
   watch?: { timeoutSec: number; wakeOnMatch?: string; rerunOnReboot: boolean } | undefined;
   /** Another computer's id: `folder` is a directory there. */
@@ -109,7 +111,9 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     needs.push({ action, subject: { ...about, ...extra } });
   };
   // Only a chat the person is in starts work unasked: what a sub-agent starts is out of their sight.
-  if (parent.subagent !== undefined && (kind === 'chat' || kind === 'subagent')) {
+  const outOfSight = parent.subagent !== undefined && (kind === 'chat' || kind === 'subagent');
+  // Outside content does not choose who is sent the work, or whose credit it spends.
+  if (outOfSight || (request.restricted && request.preferredAccountId !== undefined)) {
     need('start.chat');
   }
   if (computer !== undefined) need('start.other-computer');

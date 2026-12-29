@@ -29,6 +29,7 @@ import {
   wordsOf,
   type Need,
 } from '../../permissions/stance.js';
+import { askedByHost } from '../outside-access.js';
 import type { AddressBook } from './addresses.js';
 import { hideSecrets } from './redact.js';
 import {
@@ -287,13 +288,14 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'create': {
         const groups = (body['groups'] ?? []).map((g: string) => service.resolveGroup(g).id);
-        const made = service.createAddress({
+        const input = {
           name: body['name'],
           ...service.senderToCheck(body['sender'], body['check']),
           ...(body['secret'] !== undefined ? { secret: body['secret'] } : {}),
           ...(body['handshake'] !== undefined ? { handshake: body['handshake'] } : {}),
           ...(groups.length > 0 ? { groups } : {}),
-        });
+        };
+        const made = service.createAddress(input, askedByHost);
         return {
           webhook: info(made.address, true),
           path: `/api/webhooks/${made.address.id}`,

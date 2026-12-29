@@ -74,8 +74,8 @@ class Prefs(context: Context) {
 
     /** Kept, so starting the app or the TV again gives no fresh tries. */
     var pinTries: PinTries
-        get() = PinTries(p.getInt("wrongPins", 0), p.getLong("lastWrongPin", 0))
-        set(v) = p.edit().putInt("wrongPins", v.wrong).putLong("lastWrongPin", v.lastMs).apply()
+        get() = PinTries(p.getInt("wrongPins", 0), p.getLong("lastWrongPin", 0), p.getInt("wrongPinBoot", 0))
+        set(v) = p.edit().putInt("wrongPins", v.wrong).putLong("lastWrongPin", v.lastMs).putInt("wrongPinBoot", v.boot).apply()
 
     /** The last thing the updater did, in words; shown on the TV and nothing else. */
     var updateStatus: String

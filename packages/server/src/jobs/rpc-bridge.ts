@@ -26,6 +26,7 @@ import {
 import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from '../host-link.js';
 import type { JobDispatcher } from './dispatcher.js';
 import type { JobLogs } from './logs.js';
+import { askedByHost } from './outside-access.js';
 import { JobValidationError } from './validate.js';
 import type { JobsInterface } from './types.js';
 
@@ -116,13 +117,13 @@ async function handle(
       case 'create': {
         const parsed = HostJobCreateBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        return reply(await jobs.create(parsed.data));
+        return reply(await jobs.create(parsed.data, askedByHost));
       }
       case 'patch': {
         if (!event.jobId) return refuse('invalid_input', 'missing jobId');
         const parsed = JobPatchBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        return await changeStored((id) => jobs.patch(id, parsed.data));
+        return await changeStored((id) => jobs.patch(id, parsed.data, askedByHost));
       }
       case 'delete':
         return await changeStored((id) => jobs.delete(id));

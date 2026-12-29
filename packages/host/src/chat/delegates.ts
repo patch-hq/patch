@@ -301,6 +301,7 @@ export class Delegates {
       name: label,
       model,
       preferredAccountId: opts.preferredAccountId,
+      restricted: this.host.permissionMode.restrictedNow(opts.parentChatId),
     });
     // A lock is only ever a person's choice for that chat: an agent does not inherit its parent's.
     const { preferredAccountId } = opts;

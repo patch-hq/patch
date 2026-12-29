@@ -40,8 +40,11 @@ export const startsRestricted = (event: WireEvent): boolean =>
 /** A caller as the one changing a job or a webhook. An agent's call counts as asked once its card was allowed. */
 export const changedBy = (auth: AuthedCaller): ChangedBy => ({
   person: isPerson(auth),
-  unasked: !isPerson(auth) && auth.kind !== 'allowed-agent',
+  asked: auth.kind === 'allowed-agent',
 });
+
+/** A call a host passes on for a chat, which it asked about first where that was needed. */
+export const askedByHost: ChangedBy = { person: false, asked: true };
 
 /** A webhook as this caller may see it: its existing secrets are a person's only, since holding one sends as the sender. */
 export function shownTo(address: WebhookAddressView, auth: AuthedCaller): WebhookAddressView {

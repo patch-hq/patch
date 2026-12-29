@@ -146,6 +146,8 @@ The type a route passes is the declared type. One table in that file decides wha
 
 Video, audio and PDF are the only exceptions, and they live only in the table: none can run script, Chrome blocks a directly opened media page's own fetch under an opaque origin, and the browser's PDF viewer does not start under the sandbox. A declared type that is not a well-formed MIME type is sent as `application/octet-stream`. A filename sets `Content-Disposition` with an ASCII `filename` and an RFC 5987 `filename*`.
 
+None of it is a script of the app's own pages, whose policy runs any script of this origin: a request a browser marks as same-origin and for a script or a worker (`Sec-Fetch-Site`, `Sec-Fetch-Dest`) is refused with 403. A sandboxed page's own request is cross-site, so it loads its scripts.
+
 A route reached purely by an unguessable URL may ask for `Access-Control-Allow-Origin: *`, so a sandboxed page can fetch its own files. A route that accepts a cookie or bearer credential never does. `packages/server/test/content-headers.test.ts` walks every content route and holds each to the table.
 
 ## Endpoints

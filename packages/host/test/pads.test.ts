@@ -6,7 +6,7 @@
 // refusal) is a loud error and stamps nothing.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -86,6 +86,9 @@ describe('bundleDir', () => {
     expect(() => bundleDir(rootsOf(folder), 'empty')).toThrow(/no files/);
     mkdirSync(join(folder, 'loose'));
     writeFileSync(join(folder, 'loose', 'a.html'), 'x');
+    expect(() => bundleDir(rootsOf(folder), 'loose')).toThrow('no index.html or pad.json in loose');
+    // A link says nothing of whether what it leads to is there.
+    symlinkSync('/etc/hosts', join(folder, 'loose', 'index.html'));
     expect(() => bundleDir(rootsOf(folder), 'loose')).toThrow('no index.html or pad.json in loose');
   });
 });

@@ -52,7 +52,7 @@ const inFolder = (id: string): boolean => id.length > 0 && !/[/\\]|\.\./.test(id
 export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesDeps): void {
   const { library, links } = deps;
   const drawer = new ThumbDrawer();
-  app.addHook('onClose', () => drawer.close());
+  app.addHook('onClose', () => drawer.queue.close());
 
   const thumbUrl = (chatId: string, artifactId: string): string => {
     // The end of the window after this one, so the browser's copy stays usable.

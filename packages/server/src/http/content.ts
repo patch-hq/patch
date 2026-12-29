@@ -81,7 +81,15 @@ const STILL_IMAGE = /^image\/(jpeg|png|webp)\s*(;|$)/i;
 const fileOf = (body: Content['body']): string | undefined =>
   typeof body === 'object' && 'file' in body ? body.file : undefined;
 
+/** What a browser says it wants a file for when a page is to run it. */
+const TO_RUN = /^(script|((shared|service)?worker)|(audio|paint)worklet)$/;
+
 export async function serveContent(reply: FastifyReply, content: Content): Promise<FastifyReply> {
+  const { 'sec-fetch-site': site, 'sec-fetch-dest': dest } = reply.request.headers;
+  // Only the app's own pages are of the server's origin: a page served here runs in an opaque one.
+  if (site === 'same-origin' && TO_RUN.test(String(dest))) {
+    return reply.code(403).send({ error: 'not_the_apps_own_script' });
+  }
   const policy = contentPolicy(content.type);
   let body = content.body;
   if (content.width !== undefined) {

@@ -151,8 +151,8 @@ describe('artifact sign-in page: where the credential goes', () => {
 describe('sign-in page script', () => {
   /** Runs the page's script as a signed-in browser whose server answers `url`. */
   async function run(url: unknown) {
-    const html = signInPage('/api/chats/c1/artifact/ab', '/app/chats/c1/artifacts/ab');
-    const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
+    const html = signInPage('/api/chats/c1/artifact/ab', '/app/chats/c1/artifacts/ab', 'n1');
+    const script = /<script nonce="n1">([\s\S]*)<\/script>/.exec(html)![1]!;
     const posted: string[] = [];
     const went: string[] = [];
     const title = { textContent: '' };
@@ -191,8 +191,8 @@ describe('sign-in page script', () => {
   });
 
   it('cannot have its script closed by the address it is given', () => {
-    const html = signInPage('/x</script><script>alert(1)</script>', '/app');
-    expect(html.match(/<script>/g)).toHaveLength(1);
+    const html = signInPage('/x</script><script>alert(1)</script>', '/app', 'n1');
+    expect(html.match(/<script/g)).toHaveLength(1);
     expect(html.match(/<\/script>/g)).toHaveLength(1);
   });
 });

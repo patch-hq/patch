@@ -118,7 +118,8 @@ test('what is not easily undone needs a yes, and with no terminal to ask on that
   await withSetup(
     (req) => {
       if (req.method !== 'GET') wrote.push(req.url);
-      return { status: 200, body: { hosts: [{ hostId: 'd1', hostName: 'mac', online: true }] } };
+      const hosts = [{ hostId: 'd1', hostName: 'mac', online: true }];
+      return { status: 200, body: { hosts, secrets: {} } };
     },
     async (env) => {
       const commands = [
@@ -126,11 +127,16 @@ test('what is not easily undone needs a yes, and with no terminal to ask on that
         ['surfaces', 'revoke', 's1'],
         ['keys', 'revoke', 'groq'],
         ['accounts', 'disconnect', 'claude-code', 'a1'],
+        ['accounts', 'remove', 'claude-code', 'a1'],
+        ['accounts', 'acp', 'remove', 'gemini', 'a1', '--json'],
+        ['jobs', 'delete', 'j1'],
+        ['message-hooks', 'delete', 'h1'],
+        ['memories', 'remove', 'm1'],
       ];
       for (const command of commands) {
         const refused = await runCli(command, env);
         assert.equal(refused.code, 1, command.join(' '));
-        assert.match(refused.stderr, /--yes/);
+        assert.match(refused.stderr + refused.stdout, /--yes/);
       }
       assert.deepEqual(wrote, []);
       for (const command of commands)
