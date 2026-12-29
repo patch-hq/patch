@@ -20,6 +20,9 @@ import { usePopupPlacement } from '../lib/popupPlacement.js';
 const GAP = 4;
 const EDGE = 8;
 
+const sameRect = (a: DOMRect, b: DOMRect): boolean =>
+  a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
+
 export function Popover({
   anchorRef,
   onClose,
@@ -54,10 +57,11 @@ export function Popover({
   // Read while rendering: a child with autoFocus has taken focus by the time an effect runs.
   const [openedFrom] = useState(() => document.activeElement);
 
+  // After every render, not only the first: what redraws the panel can also move its anchor.
   useLayoutEffect(() => {
     function measure(): void {
-      const el = anchorRef.current;
-      if (el) setRect(el.getBoundingClientRect());
+      const next = anchorRef.current?.getBoundingClientRect();
+      if (next) setRect((prev) => (prev !== null && sameRect(prev, next) ? prev : next));
     }
     measure();
     window.addEventListener('resize', measure);
@@ -66,7 +70,7 @@ export function Popover({
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
-  }, [anchorRef]);
+  });
 
   // A list is as wide as its longest row: pull it back inside the window when the anchor sits near the right edge.
   useLayoutEffect(() => {

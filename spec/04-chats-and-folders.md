@@ -518,7 +518,7 @@ One search is a chat query with `text` (§ Chat query) and covers every chat on 
 
 Every search covers every chat; the Manager is never a hit. A search can leave out whole groups — `active` (pinned and folder chats), `snoozed`, `archived`, `hidden` — and says how many matches each group holds, counted before any are left out.
 
-Each chat is one hit. Hits are ordered name matches first, then the most recently active chat. A hit carries where the chat lives (its host, and the section it is listed under), how many of its messages matched, and a snippet: a window of the most recent matching message with every term occurrence marked, plus that message's `seq` and the time it was written (`createdAt`, from the entry itself). Opening a hit opens the chat scrolled to that message.
+Each chat is one hit. Hits are ordered name matches first, then the most recently active chat, unless another sort key is asked for. A hit carries where the chat lives (its host, and the section it is listed under), how many of its messages matched, and a snippet: a window of the most recent matching message with every term occurrence marked, plus that message's `seq` and the time it was written (`createdAt`, from the entry itself). Opening a hit opens the chat scrolled to that message.
 
 The server answers from its own records (`01-server.md`), so every chat is searched whether or not its host is online, and no host is asked. A page is at most 200 hits. The wire shapes are in `03-wire-protocol.md` § Chat search.
 

@@ -67,7 +67,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "DELETE /api/chats/x",
   "POST /api/chats/x/restore",
   "GET /api/chats",
-  "GET /api/chats/search?q=q&limit=200",
+  "GET /api/chats/search?q=q&limit=200&sort=relevance&dir=desc",
   "GET /api/chats/x",
   "GET /api/chats/folders",
   "GET /api/chats/counts",
@@ -235,7 +235,7 @@ exports[`the options an endpoint takes > shape what is sent 1`] = `
 [
   "GET /api/chats",
   "GET /api/chats?snoozed=include",
-  "GET /api/chats/search?q=q&limit=200&exclude=archived",
+  "GET /api/chats/search?q=q&limit=200&sort=name&dir=asc&exclude=archived",
   "POST /api/chats/query {}",
   "POST /api/chats/query {}",
   "POST /api/accounts/claude-code {"apiKey":"k","label":"L"}",

@@ -6,7 +6,12 @@
 
 import React from 'react';
 import { FlatList, View } from 'react-native';
-import { CHAT_SEARCH_DEFAULT_EXCLUDE, type ChatSearchFilter } from '@patch/wire';
+import {
+  CHAT_SEARCH_DEFAULT_EXCLUDE,
+  SEARCH_DEFAULT_SORT,
+  type ChatSearchFilter,
+  type SortOrder,
+} from '@patch/wire';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { AppUpdateBanner } from '../../src/components/AppUpdateBanner';
 import { BatchView } from '../../src/components/BatchView';
@@ -59,6 +64,7 @@ export default function ChatsScreen(): React.ReactElement {
   const [exclude, setExclude] = React.useState<readonly ChatSearchFilter[]>(
     CHAT_SEARCH_DEFAULT_EXCLUDE,
   );
+  const [sort, setSort] = React.useState<SortOrder>(SEARCH_DEFAULT_SORT);
   const toggleGroup = React.useCallback(
     (g: ChatSearchFilter) =>
       setExclude((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g])),
@@ -118,6 +124,7 @@ export default function ChatsScreen(): React.ReactElement {
   const closeSearch = React.useCallback((): void => {
     setQuery('');
     setExclude(CHAT_SEARCH_DEFAULT_EXCLUDE);
+    setSort(SEARCH_DEFAULT_SORT);
     setSearching(false);
   }, []);
 
@@ -155,7 +162,13 @@ export default function ChatsScreen(): React.ReactElement {
       {batchMode ? (
         <BatchView />
       ) : serverQuery !== null ? (
-        <SearchResults query={serverQuery} exclude={exclude} onToggle={toggleGroup} />
+        <SearchResults
+          query={serverQuery}
+          exclude={exclude}
+          onToggle={toggleGroup}
+          sort={sort}
+          onSort={setSort}
+        />
       ) : (
         dragLayer.wrap(
           <FlatList

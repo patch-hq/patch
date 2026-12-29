@@ -5,7 +5,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { usePreferencesStore, usePresenceStore } from '@patch/client';
-import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, SEARCH_DEFAULT_SORT } from '@patch/wire';
 import { actAsync, byTestId, findHost, queryHost, renderRN, textOf } from './testUtils/render';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { api } from '../src/api/rest';
@@ -208,7 +208,15 @@ describe('a request that never answers', () => {
   it('chat search: Retry sends a new search and is seen to start again', async () => {
     const ask = vi.mocked(api.searchChats as () => Promise<unknown>);
     ask.mockImplementation(never);
-    const r = await render(<SearchResults query="quokka" exclude={[]} onToggle={() => {}} />);
+    const r = await render(
+      <SearchResults
+        query="quokka"
+        exclude={[]}
+        onToggle={() => {}}
+        sort={SEARCH_DEFAULT_SORT}
+        onSort={() => {}}
+      />,
+    );
     await pass(10_000);
     expect(text(r)).toContain('Still loading');
     await actAsync(() => retryOf(r)!.props.onPress());
