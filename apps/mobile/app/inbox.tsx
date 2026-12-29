@@ -21,6 +21,7 @@ import {
   useChatRows,
   useChatStore,
   useExperimental,
+  useHoldLine,
   useReportsStore,
   visibleReports,
 } from '@patch/client';
@@ -36,6 +37,7 @@ import { Composer } from '../src/components/Composer';
 import { CardIcon, InboxCardHead } from '../src/components/InboxCardHead';
 import { InboxDecisionCard } from '../src/components/chat/decisions/InboxDecisionCard';
 import { chatRoute } from '../src/lib/linkRouter';
+import { InboxEmpty } from '../src/components/InboxEmpty';
 import { Seg } from '../src/components/webhooks/Seg';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
 
@@ -45,6 +47,25 @@ const MODES: readonly { id: InboxMode; label: string }[] = [
 ];
 
 const nameOf = (row: ChatRow | undefined): string => (row ? deriveChatTitle(row) : 'Unknown chat');
+
+/** The chat's composer cut down to its input, under what a reply sent now would wait for. */
+function Reply({ row, onSent }: { row: ChatRow; onSent(): void }): React.ReactElement {
+  const colors = useTheme();
+  const holds = useHoldLine(row);
+  return (
+    <>
+      {holds !== null ? (
+        <Text
+          testID="inbox-holds"
+          style={{ color: colors.ink3, fontSize: textMin, paddingHorizontal: space.lg }}
+        >
+          {holds}
+        </Text>
+      ) : null}
+      <Composer chatId={row.chatId} folder={row.folder} minimal onSent={onSent} />
+    </>
+  );
+}
 
 function ChatCard({
   item,
@@ -125,9 +146,7 @@ function ChatCard({
           <ChatMarkdown content={message} color={colors.ink} />
         )}
       </View>
-      {row ? (
-        <Composer chatId={chatId} folder={row.folder} minimal onSent={() => onHandled(chatId)} />
-      ) : null}
+      {row ? <Reply row={row} onSent={() => onHandled(chatId)} /> : null}
     </View>
   );
 }
@@ -218,14 +237,7 @@ function Inbox({
           paddingBottom: space.xl,
           gap: space.md,
         }}
-        ListEmptyComponent={
-          <Text
-            testID="inbox-empty"
-            style={{ color: colors.ink3, textAlign: 'center', padding: space.xl }}
-          >
-            Nothing waiting.
-          </Text>
-        }
+        ListEmptyComponent={InboxEmpty}
         renderItem={({ item }) => {
           const row = chats[item.chatId];
           const cardId = item.kind === 'decision' ? item.card.id : undefined;

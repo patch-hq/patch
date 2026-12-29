@@ -38,7 +38,13 @@ describe('question card activity (mobile)', () => {
   it('keeps a 5s window alive under continuous typing, with no ping on mount', () => {
     const onActivity = vi.fn();
     const r = renderRN(
-      <QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} onActivity={onActivity} />,
+      <QuestionCard
+        chatId="c1"
+        entry={entry}
+        onAnswer={vi.fn()}
+        onCancel={vi.fn()}
+        onActivity={onActivity}
+      />,
     );
     expect(onActivity).not.toHaveBeenCalled();
 

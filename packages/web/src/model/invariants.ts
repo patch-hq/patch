@@ -1,6 +1,6 @@
 // The facts every layout must hold (docs/plans/tabs-workspaces.md §3). Pure ops keep
 // them; decode and the property test check them.
-import { groupsOf } from './tree.js';
+import { groupsOf, leavesOf } from './tree.js';
 import { reachable } from './select.js';
 import { refKey } from './tab.js';
 import type { Layout } from './types.js';
@@ -28,6 +28,10 @@ export function violation(layout: Layout): string | undefined {
       if (tabIds.has(t.id)) return `tab ${t.id} is in two places`;
       tabIds.add(t.id);
     }
+    const panes = w.splits.flatMap((s) => leavesOf(s).map((p) => p.id));
+    if (new Set(panes).size !== panes.length) return `workspace ${w.id} splits a tab twice`;
+    if (panes.some((id) => !w.tabs.some((t) => t.id === id)))
+      return `workspace ${w.id} splits a missing tab`;
   }
   const { entries, at } = layout.history;
   if (entries.length === 0 || !Number.isInteger(at) || at < 0 || at >= entries.length)

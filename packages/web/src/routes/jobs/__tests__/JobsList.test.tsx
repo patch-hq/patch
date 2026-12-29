@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { Job } from '@patch/wire/jobs';
 import { clearDeviceCopies, jobsCopy } from '@patch/client';
-import { NO_JOB_FILTER } from '../../../lib/jobFilter.js';
+import { NO_JOB_FILTER } from '@patch/wire';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { api } from '../../../api/rest.js';

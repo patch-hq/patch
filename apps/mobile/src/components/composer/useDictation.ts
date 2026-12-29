@@ -1,18 +1,15 @@
 import React from 'react';
-import { Dimensions, Keyboard, type TextInputInstance, type ViewInstance } from 'react-native';
+import { Dimensions, type TextInputInstance, type ViewInstance } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { errorCopy } from '@patch/wire';
-import { dictationEngineFor } from '../../lib/dictationEngine';
+import { beginDictation as beginDictationSession } from '../../lib/beginDictation';
 import { appendWords, registerReveal, registerWordSink } from '../../lib/dictationWords';
 import { dictationSession, useDictationSessionStore } from '../../lib/dictationSession';
 import { startDictation, warmDictation } from '../../lib/dictation';
 import type { startDictationMode } from '../../lib/dictationMode';
 import { joinQuotes, splitQuotes } from '../../lib/composerQuotes';
-import { ensureDictationReady } from '../../lib/voiceReadiness';
-import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
-import { useDictationMode, withSettings } from './useDictationMode';
+import { useDictationMode } from './useDictationMode';
 import { insertDictation, useUnreadReads } from '@patch/client';
 import { usePaneActive } from '../../lib/workspace';
 
@@ -116,35 +113,12 @@ export function useDictation({
   }, [partial]);
 
   function beginDictation(): void {
-    // spec/07 § Dictation engines: the engine is an account setting. It is
-    // loaded at launch; a press that beats it waits for it.
-    withSettings((settings) => {
-      let picked: ReturnType<typeof dictationEngineFor>;
-      try {
-        picked = dictationEngineFor(settings.preferences.voiceConfig.dictation, {
-          surfaceId: settings.devices.find((dev) => dev.isCurrent)?.surfaceId,
-          deviceDictation: settings.preferences.deviceDictation,
-        });
-      } catch (e) {
-        useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: e as Error });
-        return;
-      }
-      // Dictation on a backend this chat's host has no key for is refused at the
-      // press, not after the user has spoken (the host refuses it too). The
-      // phone's recogniser needs no key.
-      if (picked.engine !== 'phone' && !ensureDictationReady(chatId)) return;
-      // Dictating is talking, not typing: put the keyboard away so the listening
-      // strip and the live words have the room (spec/07 § Dictation into the
-      // composer). The input is not locked — tapping it brings the keyboard back.
-      Keyboard.dismiss();
-      inputRef.current?.blur();
-      dictationSession.start({
-        target: { key, draft: isNewChatDraft, label },
-        chatId: dictationChatId ?? chatId,
-        ...picked,
-        editor: editing,
-        factory: dictationFactory,
-      });
+    beginDictationSession({
+      target: { key, draft: isNewChatDraft, label },
+      chatId: dictationChatId ?? chatId,
+      editor: editing,
+      inputRef,
+      factory: dictationFactory,
     });
   }
 
@@ -154,12 +128,16 @@ export function useDictation({
       : session?.phase === 'transcribing'
         ? 'transcribing'
         : 'idle';
-  const livePartial = micState !== 'idle' ? (session?.partial ?? '') : mode.partial;
+  /** Once Send is pressed the transcript's row has the dictation: its words and how it is going. */
+  const inInput = micState !== 'idle' && session?.row === null;
+  const livePartial = inInput ? session.partial : mode.partial;
   return {
     micState,
     livePartial,
+    /** This composer says how the dictation is going. */
+    lineOn: mode.on || inInput,
     /** The mic is recording, or dictation mode is hearing words: the input is painted over by the mirror. */
-    livePreviewOn: micState !== 'idle' || livePartial !== '',
+    livePreviewOn: inInput || livePartial !== '',
     /** When the recording began, so the wave counts from then even if this composer came later. */
     since: micState !== 'idle' ? session?.startedAt : undefined,
     dictModeOn: mode.on,

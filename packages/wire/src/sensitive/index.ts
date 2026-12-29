@@ -15,6 +15,7 @@ import { ACTIONS, type ActionId, type SensitiveUse } from './use.js';
 export * from './address.js';
 export * from './card.js';
 export * from './check.js';
+export * from './interface.js';
 export * from './setting.js';
 export * from './use.js';
 export type { Names } from './define.js';
@@ -34,6 +35,12 @@ export function checkedSubject(use: SensitiveUse): unknown {
   const parsed = ACTIONS[use.action].subject.safeParse(use.subject);
   if (!parsed.success) throw new Error(`${use.action}: ${parsed.error.message}`);
   return parsed.data;
+}
+
+/** The title of a use: fixed wording, or wording the action picks from its subject. */
+export function titleOf(use: SensitiveUse): string {
+  const { title } = ACTIONS[use.action];
+  return typeof title === 'string' ? title : title(checkedSubject(use) as never);
 }
 
 /** The chats `use` reaches, for the lineage rule. */
@@ -57,8 +64,8 @@ export function cardOf(
 ): SensitiveCard {
   const [first, ...rest] = uses;
   const area = areaOf(first.action);
-  const { title } = ACTIONS[first.action];
-  const others = rest.map((u) => ACTIONS[u.action].title).filter((t) => t !== title);
+  const title = titleOf(first);
+  const others = rest.map(titleOf).filter((t) => t !== title);
   const listed = [
     ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
     ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),

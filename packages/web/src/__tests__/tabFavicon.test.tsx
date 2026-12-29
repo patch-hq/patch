@@ -9,7 +9,15 @@ import type { Tab } from '../model/types.js';
 function renderTab(tab: Tab): HTMLElement {
   const { container } = render(
     <QueryClientProvider client={new QueryClient()}>
-      <TabButton tab={tab} groupId="g1" active subject={false} onContextMenu={() => {}} />
+      <TabButton
+        tab={tab}
+        groupId="g1"
+        active
+        shown
+        subject={false}
+        closesGroup={false}
+        onContextMenu={() => {}}
+      />
     </QueryClientProvider>,
   );
   return container;

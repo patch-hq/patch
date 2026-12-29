@@ -10,6 +10,7 @@ import {
   closeTabs,
   closeWhere,
   moveTab,
+  moveToNewGroup,
   type MoveTarget,
 } from '../model/close.js';
 import { commit, go, target } from '../model/commit.js';
@@ -24,7 +25,7 @@ import {
 } from '../model/select.js';
 import { refKey, sameRef, setDirty, setPage } from '../model/tab.js';
 import { resize } from '../model/tree.js';
-import type { Layout, Ref, Tab } from '../model/types.js';
+import type { Edge, Layout, Pane, Ref, Split, Tab } from '../model/types.js';
 import {
   activate,
   aim,
@@ -67,14 +68,18 @@ export interface LayoutState extends Layout {
   closeWhere(gone: (ref: Ref) => boolean): Promise<void>;
   /** A file or folder was renamed: the tabs on it, or on files inside it, show the new path. A tab left on something that used to have that path closes. */
   moveFiles(hostId: string, from: string, to: string): Promise<void>;
-  /** Reorder, move to another group's workspace, or split into a group of its own. */
+  /** Reorder, move to another group's row, or share a group with the pane it is put beside. */
   moveTab(tabId: string, target: MoveTarget): void;
-  /** Split the active tab into a group of its own (⌘\\); on the subject tab, a new group. */
-  split(): void;
+  /** Give the tab a group of its own. */
+  moveToNewGroup(tabId: string): void;
+  /** Show the tab beside what its group is showing; the active tab gets a new chat beside it (⌘\\). */
+  splitTab(tabId: string, edge: Edge): void;
   cycleTab(delta: number): void;
   /** Activate the focused workspace's tab at `index`; negative counts from the end. Nothing if there is none. */
   selectTab(index: number): void;
   resize(splitId: string, index: number, delta: number): void;
+  /** The same, for a split inside a group. */
+  resizePanes(workspaceId: string, splitId: string, index: number, delta: number): void;
   setDirty(tabId: string, dirty: boolean): void;
   setPage(tabId: string, page: NonNullable<Tab['page']>): void;
   clearSeq(tabId: string): void;
@@ -179,10 +184,12 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       );
     },
     moveTab: (tabId, to) => write(moveTab(snapshot(), tabId, to)),
-    split: () => {
-      const { activeId, tabs } = focusedWorkspace(get());
-      if (activeId === tabs[0]!.id) get().newGroup();
-      else get().moveTab(activeId, { groupId: get().focusedGroupId, edge: 'right' });
+    moveToNewGroup: (tabId) => write(moveToNewGroup(snapshot(), tabId)),
+    splitTab: (tabId, edge) => {
+      const activeId = workspaceOfTab(get(), tabId)?.activeId;
+      if (activeId === undefined) throw new Error(`Tab ${tabId} is not in the layout`);
+      if (activeId === tabId) get().place(newDraft(), { type: 'split', tabId, edge });
+      else get().moveTab(tabId, { tabId: activeId, edge });
     },
     cycleTab: (delta) => {
       const workspace = focusedWorkspace(get());
@@ -195,6 +202,14 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       if (tab) get().setActive(get().focusedGroupId, tab.id);
     },
     resize: (splitId, index, delta) => set({ root: resize(get().root, splitId, index, delta) }),
+    resizePanes: (workspaceId, splitId, index, delta) => {
+      const workspace = get().workspaces[workspaceId];
+      if (!workspace) throw new Error(`Workspace ${workspaceId} is not in the layout`);
+      const splits = workspace.splits.map(
+        (s) => resize<Pane>(s, splitId, index, delta) as Split<Pane>,
+      );
+      set(put(snapshot(), { ...workspace, splits }));
+    },
     setDirty: (tabId, dirty) => editTab(tabId, (t) => setDirty(t, dirty)),
     setPage: (tabId, page) => editTab(tabId, (t) => setPage(t, page)),
     clearSeq: (tabId) => editTab(tabId, ({ pendingSeq: _, ...t }) => t),

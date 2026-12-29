@@ -5,7 +5,6 @@ export const ignoredByPhone: Readonly<Record<string, string>> = {
   'patch.terminal.command-exit': 'the phone terminal runs a PTY, which reports its own exit',
   'patch.browser_view.clipboard': 'no phone screen has the browser clipboard bridge',
   'meeting.state': 'the phone has no meetings screen',
-  'server.move.progress': 'no phone screen shows a server move live',
   notify: 'the desktop channel is for the desktop app; push reaches the phone another way',
   'device.session': 'no phone screen shows physical voice devices',
 };

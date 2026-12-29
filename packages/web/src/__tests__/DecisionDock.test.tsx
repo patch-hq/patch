@@ -1,9 +1,10 @@
 // The decision dock (spec/14 § Decision cards): folded to a line, open as one card, answers pressed through the composer.
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import type { DecisionView } from '@patch/wire';
 import { useChatStore, useComposerDraftStore, useDeckStore } from '@patch/client';
+import { useUiStore } from '../stores/uiStore.js';
 import { DecisionDock } from '../components/decisions/DecisionDock.js';
 import type { Answerer } from '../components/decisions/deckView.js';
 
@@ -149,7 +150,7 @@ describe('requests of their own', () => {
   it('Dismiss from the menu settles only this card', async () => {
     show([yesno, choice]);
     fireEvent.click(screen.getByTestId('decision-more'));
-    fireEvent.click(await screen.findByText(/^Dismiss/));
+    fireEvent.click(await screen.findByText(/^Dismiss \(/));
     await waitFor(() =>
       expect(settleDecision).toHaveBeenCalledWith('c1', 'd1', { action: 'dismiss' }),
     );
@@ -174,9 +175,55 @@ describe('stepping', () => {
     expect(screen.getByTestId('decision-next')).toBeDisabled();
   });
 
+  it('the position lists every card and jumps to the one picked', () => {
+    show([yesno, choice]);
+    fireEvent.click(screen.getByTestId('decision-position'));
+    const options = screen.getAllByTestId('decision-jump-option');
+    expect(options.map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+    fireEvent.click(options[1]!);
+    expect(screen.queryByTestId('decision-jump')).toBeNull();
+    expect(screen.getByTestId('decision-title')).toHaveTextContent('Colour?');
+    expect(screen.getByTestId('decision-position')).toHaveTextContent('2 of 2');
+  });
+
   it('shows no position for a single card', () => {
     show([yesno]);
     expect(screen.queryByTestId('decision-position')).toBeNull();
+  });
+});
+
+describe('Dismiss all', () => {
+  const menu = (): void => {
+    fireEvent.click(screen.getByTestId('decision-more'));
+  };
+
+  it('is not offered for a single card', () => {
+    show([yesno]);
+    menu();
+    expect(screen.queryByText('Dismiss all')).toBeNull();
+  });
+
+  it('dismisses the cards it counted that are still open, and says why one failed', async () => {
+    useUiStore.getState().clearToasts();
+    settleDecision.mockImplementation((_chat: string, id: string) =>
+      id === 'd3' ? Promise.reject(new Error('no such card')) : Promise.resolve(),
+    );
+    show([yesno, choice, multi]);
+    menu();
+    fireEvent.click(screen.getByText('Dismiss all'));
+    expect(useUiStore.getState().confirmDialog?.title).toBe('Dismiss all 3?');
+    expect(settleDecision).not.toHaveBeenCalled();
+    act(() =>
+      useChatStore.setState((s) => ({
+        chats: { ...s.chats, c1: { ...s.chats['c1'], decisions: [choice, multi, text] } as never },
+      })),
+    );
+    await act(async () => useUiStore.getState().resolveConfirm(true));
+    expect(settleDecision.mock.calls).toEqual([
+      ['c1', 'd2', { action: 'dismiss' }],
+      ['c1', 'd3', { action: 'dismiss' }],
+    ]);
+    expect(useUiStore.getState().errors).toHaveLength(1);
   });
 });
 

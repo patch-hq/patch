@@ -71,7 +71,7 @@ import { newChatPath } from './lib/newChat.js';
 import { openPath, openRef, toggleRef } from './lib/open.js';
 import { startCallSwitchFollow } from './lib/callSwitchFollow.js';
 import { toggleArchive } from './components/chatActions.js';
-import { focusedChatId, focusedRef, focusedWorkspace } from './model/select.js';
+import { focusedChatId, focusedRef, focusedTab, focusedWorkspace } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { captureScreenForAgents } from './lib/captureScreen.js';
 import { useLinkClick } from './lib/linkClick.js';
@@ -565,7 +565,10 @@ export function AppShell(): JSX.Element {
       onPrevTab: () => useLayoutStore.getState().cycleTab(-1),
       onNextTab: () => useLayoutStore.getState().cycleTab(1),
       onSelectTab: (index) => useLayoutStore.getState().selectTab(index),
-      onSplitPane: () => useLayoutStore.getState().split(),
+      onSplitPane: () => {
+        const layout = useLayoutStore.getState();
+        layout.splitTab(focusedTab(layout).id, 'right');
+      },
       onBack: () => useLayoutStore.getState().go(-1),
       onForward: () => useLayoutStore.getState().go(1),
     },

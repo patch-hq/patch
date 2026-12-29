@@ -53,6 +53,7 @@ import { useDictationSessionStore } from './stores/dictationSessionStore.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
+import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { OfflineLine } from './components/OfflineLine.js';
@@ -81,6 +82,7 @@ import {
   requirePreferences,
   useBatchWatcher,
   useSignInStore,
+  useServerMoveStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -93,7 +95,6 @@ import { callSurface } from './lib/callSurface.js';
 import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
-import { useServerMoveStore } from './stores/serverMoveStore.js';
 import {
   EXPERIMENTAL_FEATURES,
   applyMeetingNotesOp,
@@ -4615,29 +4616,30 @@ if (meetingParam === 'live' || meetingParam === 'paused' || meetingParam === 'en
 // `?inbox=demo` seeds open reports (spec/01 § Reports), as
 // `reports.state` would: one on `chat_artifact` (so its Inbox card shows the
 // report) and one on `chat_md`. Without it no report is open.
-if (params.get('inbox') === 'demo') {
-  (window as unknown as { __reports?: typeof useReportsStore }).__reports = useReportsStore;
-  const now = Date.now();
-  useReportsStore.getState().apply({
-    type: 'reports.state',
-    open: [
-      {
-        id: 'r-email',
-        chatId: 'chat_artifact',
-        title: '3 emails need a reply today',
-        body: '- **Ruth**: Saturday plans, wants an answer tonight\n- **Plumber**: boiler service quote, £340\n- **Council**: parking permit renews 3 January\n\nFiled 14 newsletters and 6 receipts.',
-        createdAt: now - 2 * 3_600_000,
-      },
-      {
-        id: 'r-bugs',
-        chatId: 'chat_md',
-        title: '2 new bugs filed',
-        body: '- Jobs page: Run now does nothing on an expired job\n- Phone: the Pads list never finishes loading offline',
-        createdAt: now - 5 * 3_600_000,
-      },
-    ],
-  });
-}
+(window as unknown as { __reports?: typeof useReportsStore }).__reports = useReportsStore;
+const seededAt = Date.now();
+useReportsStore.getState().apply({
+  type: 'reports.state',
+  open:
+    params.get('inbox') === 'demo'
+      ? [
+          {
+            id: 'r-email',
+            chatId: 'chat_artifact',
+            title: '3 emails need a reply today',
+            body: '- **Ruth**: Saturday plans, wants an answer tonight\n- **Plumber**: boiler service quote, £340\n- **Council**: parking permit renews 3 January\n\nFiled 14 newsletters and 6 receipts.',
+            createdAt: seededAt - 2 * 3_600_000,
+          },
+          {
+            id: 'r-bugs',
+            chatId: 'chat_md',
+            title: '2 new bugs filed',
+            body: '- Jobs page: Run now does nothing on an expired job\n- Phone: the Pads list never finishes loading offline',
+            createdAt: seededAt - 5 * 3_600_000,
+          },
+        ]
+      : [],
+});
 
 const initialRoute = params.get('route') ?? `/chats/${chatId}`;
 
@@ -4739,7 +4741,8 @@ function recordingHandlers(): ShortcutHandlers {
     },
     onSplitPane: () => {
       record('splitPane')();
-      useLayoutStore.getState().split();
+      const layout = useLayoutStore.getState();
+      layout.splitTab(focusedTab(layout).id, 'right');
     },
     onBack: record('back'),
     onForward: record('forward'),
@@ -4949,6 +4952,7 @@ function Harness(): JSX.Element {
   const withChrome = (
     <>
       <OfflineLine chatId={chatId} />
+      <HostNotRespondingBanner />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

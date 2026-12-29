@@ -6,6 +6,7 @@ import {
   chatMenuItems,
   errorCopy,
   goalSetOpen,
+  sharedChatLink,
   type ChatMenuItemId,
 } from '@patch/wire';
 import {
@@ -15,6 +16,7 @@ import {
   Eraser,
   EyeOff,
   GitFork,
+  Link,
   ListPlus,
   Pencil,
   Pin,
@@ -27,6 +29,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { pinChat, setArchived, unsnoozeChat } from '../lib/chatChanges.js';
+import { serverOrigin } from '../lib/serverOrigin.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -55,6 +58,13 @@ export const isSpecialThread = (chatId: string): boolean => SPECIAL_IDS.has(chat
 
 const fail = (verb: Parameters<typeof errorCopy.failed>[0], err: unknown): void =>
   useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
+
+const copy = (text: string): void => {
+  navigator.clipboard.writeText(text).then(
+    () => useUiStore.getState().pushOk('Copied'),
+    (err: unknown) => fail('copy', err),
+  );
+};
 
 /** Ask for a new name and apply it. The stored name seeds the field, not the derived title. */
 export async function renameChat(chatId: string): Promise<void> {
@@ -141,12 +151,11 @@ export function useChatMenu(row: ChatRow): {
       run: () => useReadAloud.getState().setReadAll(!readAll),
     },
     zen: { icon: <YinYangIcon size={ICON} />, run: () => ui.setZenMode(true) },
-    'copy-id': {
-      icon: <Copy size={ICON} aria-hidden />,
-      run: () => {
-        navigator.clipboard.writeText(chatId).catch((err: unknown) => fail('copy', err));
-      },
+    'copy-link': {
+      icon: <Link size={ICON} aria-hidden />,
+      run: () => copy(sharedChatLink(chatId, serverOrigin())),
     },
+    'copy-id': { icon: <Copy size={ICON} aria-hidden />, run: () => copy(chatId) },
     disable: {
       icon: <Power size={ICON} aria-hidden />,
       run: () => {

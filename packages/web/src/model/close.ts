@@ -1,15 +1,16 @@
-// Closing and moving. The subject tab is permanent: closing it closes the group and
-// discards the workspace, and it never moves.
-import { newWorkspace, withTab, withoutTab } from '@patch/client';
+// Closing and moving. The subject tab leads its row and never leaves it; closing it closes the
+// group and discards the workspace, unless the other side of its split can take over.
 import { forget } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
+import { joinedTabs, newWorkspace, splitTab, withTab, withoutTab } from './splits.js';
 import { refKey } from './tab.js';
 import { group } from './place.js';
-import { findGroup, groupsOf, newGroup, removeGroup } from './tree.js';
-import type { Edge, Layout, Ref } from './types.js';
-import { newDraft, put } from './workspace.js';
+import { findGroup, groupsOf, newGroup, removeLeaf } from './tree.js';
+import type { Edge, Layout, Ref, Tab, Workspace } from './types.js';
+import { findSubject, newDraft, put, showing } from './workspace.js';
 
-export type MoveTarget = { groupId: string; index: number } | { groupId: string; edge: Edge };
+/** A place in a group's row, or a side of the pane showing a tab. */
+export type MoveTarget = { groupId: string; index: number } | { tabId: string; edge: Edge };
 
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
@@ -20,7 +21,7 @@ export function closeGroup(layout: Layout, groupId: string): Layout {
   if (!group) throw new Error(`Group ${groupId} is not in the layout`);
   const workspaces = without(layout.workspaces, group.workspaceId);
   const at = groupsOf(layout.root).findIndex((g) => g.id === groupId);
-  const root = removeGroup(layout.root, groupId);
+  const root = removeLeaf(layout.root, groupId);
   if (root === null) {
     const draft = newWorkspace(newDraft());
     const fresh = newGroup(draft.id);
@@ -39,10 +40,35 @@ export function closeGroup(layout: Layout, groupId: string): Layout {
   return { ...layout, root, focusedGroupId, workspaces };
 }
 
+/** The tab that becomes the subject when the subject tab closes: another side of its split, unless a group already stands for it. */
+export function heirOf(layout: Layout, workspace: Workspace): Tab | undefined {
+  const subject = workspace.tabs[0]!;
+  return joinedTabs(workspace, subject.id).find((t) => t !== subject && !showing(layout, t.ref));
+}
+
+/** Close the subject tab and make `heir` the subject. A parked workspace it already had joins this one. */
+function succeed(layout: Layout, workspace: Workspace, heir: Tab): Layout {
+  const rest = withoutTab(workspace, workspace.tabs[0]!.id);
+  const parked = findSubject(layout, heir.ref);
+  const held = new Set(rest.tabs.map((t) => refKey(t.ref)));
+  const joining = (parked?.tabs ?? []).filter((t) => !held.has(refKey(t.ref)));
+  const workspaces = parked ? without(layout.workspaces, parked.id) : layout.workspaces;
+  return put(
+    { ...layout, workspaces },
+    {
+      ...rest,
+      subject: heir.ref,
+      tabs: [heir, ...rest.tabs.filter((t) => t !== heir), ...joining],
+    },
+  );
+}
+
 function closeTab(layout: Layout, tabId: string): Layout {
   const workspace = workspaceOfTab(layout, tabId);
   if (!workspace) return layout;
   if (workspace.tabs[0]!.id !== tabId) return put(layout, withoutTab(workspace, tabId));
+  const heir = heirOf(layout, workspace);
+  if (heir) return succeed(layout, workspace, heir);
   const group = groupShowing(layout, workspace.id);
   return group
     ? closeGroup(layout, group.id)
@@ -58,11 +84,9 @@ export function closeOthers(layout: Layout, tabId: string): Layout {
   const workspace = workspaceOfTab(layout, tabId);
   if (!workspace) throw new Error(`Tab ${tabId} is not in the layout`);
   const keep = new Set([workspace.tabs[0]!.id, tabId]);
-  const next = put(layout, {
-    ...workspace,
-    tabs: workspace.tabs.filter((t) => keep.has(t.id)),
-    activeId: tabId,
-  });
+  const others = workspace.tabs.filter((t) => !keep.has(t.id));
+  const kept = others.reduce((w, t) => withoutTab(w, t.id), workspace);
+  const next = put(layout, { ...kept, activeId: tabId });
   const group = groupShowing(layout, workspace.id);
   return group ? { ...next, focusedGroupId: group.id } : next;
 }
@@ -76,19 +100,45 @@ export function closeWhere(layout: Layout, gone: (ref: Ref) => boolean): Layout 
   return { ...closed, history: forget(closed.history, (e) => !gone(e.ref)) };
 }
 
-/** Reorder in a workspace, move to another group's workspace, or split into a new group whose subject is the tab. */
+const tabIn = (layout: Layout, tabId: string): { workspace: Workspace; tab: Tab } => {
+  const workspace = workspaceOfTab(layout, tabId);
+  const tab = workspace?.tabs.find((t) => t.id === tabId);
+  if (!workspace || !tab) throw new Error(`Tab ${tabId} is not in the layout`);
+  return { workspace, tab };
+};
+
+/** Take the tab out of its workspace, so it can be put somewhere else. */
+function detach(layout: Layout, tabId: string): { rest: Layout; tab: Tab } {
+  const { workspace, tab } = tabIn(layout, tabId);
+  if (tab === workspace.tabs[0]) throw new Error('The subject tab cannot move');
+  return { rest: put(layout, withoutTab(workspace, tabId)), tab };
+}
+
+/** Move a tab to a place in a row, where it stands alone, or to a side of a pane, which it then shares the group with. */
 export function moveTab(layout: Layout, tabId: string, target: MoveTarget): Layout {
-  const from = workspaceOfTab(layout, tabId);
-  const tab = from?.tabs.find((t) => t.id === tabId);
-  if (!from || !tab) throw new Error(`Cannot move tab ${tabId}: it is not in the layout`);
-  if (tab.id === from.tabs[0]!.id) throw new Error('The subject tab cannot move');
-  if ('edge' in target)
-    return group(put(layout, withoutTab(from, tabId)), tab, target.groupId, target.edge);
-  const to = workspaceOf(layout, findGroup(layout.root, target.groupId)!);
-  const shift = from.id === to.id && from.tabs.indexOf(tab) < target.index ? 1 : 0;
-  const rest = withoutTab(from, tabId);
-  const dest = from.id === to.id ? rest : to;
-  const twin = dest.tabs.find((t) => refKey(t.ref) === refKey(tab.ref));
-  const placed = twin ? { ...dest, activeId: twin.id } : withTab(dest, tab, target.index - shift);
-  return { ...put(put(layout, rest), placed), focusedGroupId: target.groupId };
+  const from = tabIn(layout, tabId);
+  const dest =
+    'edge' in target
+      ? tabIn(layout, target.tabId).workspace
+      : workspaceOf(layout, findGroup(layout.root, target.groupId)!);
+  const focused = { ...layout, focusedGroupId: groupShowing(layout, dest.id)!.id };
+  const staying = from.workspace === dest;
+  if ('edge' in target && staying)
+    return put(focused, splitTab(dest, from.tab, target.tabId, target.edge));
+  const { rest, tab } = detach(focused, tabId);
+  const into = rest.workspaces[dest.id]!;
+  const twin = into.tabs.find((t) => refKey(t.ref) === refKey(tab.ref));
+  if ('edge' in target) return put(rest, splitTab(into, twin ?? tab, target.tabId, target.edge));
+  const shift = staying && dest.tabs.indexOf(tab) < target.index ? 1 : 0;
+  return put(
+    rest,
+    twin ? { ...into, activeId: twin.id } : withTab(into, tab, target.index - shift),
+  );
+}
+
+/** Give a tab a group of its own, right of the one it was in. */
+export function moveToNewGroup(layout: Layout, tabId: string): Layout {
+  const from = groupShowing(layout, tabIn(layout, tabId).workspace.id)!;
+  const { rest, tab } = detach(layout, tabId);
+  return group(rest, tab, from.id);
 }
