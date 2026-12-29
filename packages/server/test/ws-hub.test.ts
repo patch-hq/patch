@@ -2322,6 +2322,7 @@ type Input = Extract<WireEvent, { type: 'chat.input' }>;
 function frame(enqueued: boolean, extra: Partial<Input> = {}) {
   const send = vi.fn<(surfaceId: string, event: WireEvent) => boolean>(() => true);
   const deps = {
+    voiceTrustedDevices: () => [],
     hostLink: { send, hostId: () => 'h1' },
     serverQueue: { enqueue: () => enqueued, ack: () => {} },
   } as unknown as ChatFrameDeps;
