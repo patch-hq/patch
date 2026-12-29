@@ -11,11 +11,12 @@
 // a restart (every release) does not lose one a person is part-way through
 // approving. The file is derived state: unreadable, it is logged and ignored.
 
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import type { Logger } from 'pino';
 import { SignInContext } from '@patch/wire';
+import { sameSecret } from './same-secret.js';
 import { writeAtomic } from './shared-settings/index.js';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
@@ -54,12 +55,6 @@ export type RedeemResult =
       ok: false;
       reason: 'unknown' | 'expired' | 'not_approved' | 'denied' | 'wrong_code' | 'locked';
     };
-
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
 
 /**
  * Who a sign-in request counts against: the peer's caller key, with an IPv6
@@ -181,7 +176,7 @@ export class SignInRequestStore {
   /** The asking device's view: needs the secret, reveals only the state. */
   stateFor(id: string, secret: string, nowMs: number): SignInState | undefined {
     const r = this.get(id, nowMs);
-    if (!r || !safeEqual(r.secret, secret)) return undefined;
+    if (!r || !sameSecret(r.secret, secret)) return undefined;
     if (r.expiresAt <= nowMs) return 'expired';
     return r.state;
   }
@@ -206,7 +201,7 @@ export class SignInRequestStore {
   /** The asking device gives up (needs its secret): the request goes, whatever its state. */
   withdraw(id: string, secret: string, nowMs: number): boolean {
     const r = this.get(id, nowMs);
-    if (!r || !safeEqual(r.secret, secret)) return false;
+    if (!r || !sameSecret(r.secret, secret)) return false;
     this.entries.delete(id);
     this.persist();
     return true;
@@ -218,12 +213,12 @@ export class SignInRequestStore {
    */
   redeem(id: string, secret: string, code: string, nowMs: number): RedeemResult {
     const r = this.get(id, nowMs);
-    if (!r || !safeEqual(r.secret, secret)) return { ok: false, reason: 'unknown' };
+    if (!r || !sameSecret(r.secret, secret)) return { ok: false, reason: 'unknown' };
     if (r.expiresAt <= nowMs) return { ok: false, reason: 'expired' };
     if (r.state === 'denied') return { ok: false, reason: 'denied' };
     if (r.state !== 'approved') return { ok: false, reason: 'not_approved' };
     if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) return { ok: false, reason: 'locked' };
-    if (!safeEqual(r.code, code.trim())) {
+    if (!sameSecret(r.code, code.trim())) {
       r.attempts += 1;
       if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) r.state = 'denied';
       this.persist();
@@ -235,6 +230,12 @@ export class SignInRequestStore {
     this.entries.delete(id);
     this.persist();
     return { ok: true };
+  }
+
+  /** Forget every request, an approved one included: its code then signs nobody in. */
+  clear(): void {
+    this.entries.clear();
+    this.persist();
   }
 
   private sweep(nowMs: number): void {

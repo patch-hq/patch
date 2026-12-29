@@ -46,7 +46,8 @@ import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire'
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
 import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
-import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
+import { LOCAL_ADMIN_HEADER, localSurfaceId } from './local-admin.js';
+import { sameSecret } from './same-secret.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
 import { replyForbidden } from './caller/authority.js';
@@ -54,7 +55,6 @@ import {
   hasPersonsWord,
   isHostSide,
   isPerson,
-  isApp,
   isPersonsApp,
   isVoiceOnly,
   readsForAgent,
@@ -272,6 +272,11 @@ class HostRegisterStore {
     return this.entries.get(nonce);
   }
 
+  /** Forget every slot, so no code issued before now registers a host. */
+  clear(): void {
+    this.entries.clear();
+  }
+
   /** Forget slots that expired over an hour ago. */
   private sweep(nowMs: number): void {
     for (const [nonce, entry] of this.entries) {
@@ -360,11 +365,8 @@ export interface AuthRoutesDeps {
   endDeviceSessions?: (surfaceId: string) => void;
   /** Close a surface's open sockets without signing it out: it dials again with the credential it holds now. */
   disconnectSurface?: (surfaceId: string) => void;
-  /**
-   * spec/10 ## Revocation — sever the live host WS when the host is
-   * revoked. Production wires `InboundHostLink.terminateHostSocket`.
-   */
-  terminateHost?: (hostId: string) => boolean;
+  /** Revoke a host and forget it everywhere (`areas/hosts.ts`). Says whether its link was open. */
+  removeHost: (hostId: string, by: string) => boolean;
   /**
    * This server's reachability through a relay (`relay-service.ts`), when it has
    * one. With no public URL, a pairing code names the relay instead.
@@ -459,7 +461,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     async (req, reply) => {
       if (
         !deps.localAdminToken ||
-        !localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])
+        !sameSecret(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])
       ) {
         deps.logger.warn('account creation refused: local secret missing or wrong');
         return reply.code(401).send({
@@ -627,25 +629,31 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // ---- POST /api/auth/local/recover ----
   // For a person who can use none of their apps, from the server's own machine
-  // (spec/10 § Local credentials). Every app is signed out and one is paired, so
-  // whoever still had one is bound to notice.
+  // (spec/10 § Local credentials). Whoever holds the account is put off it, with
+  // every way in that was opened and not yet used, and one app is paired.
   app.post(
     '/api/auth/local/recover',
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
     async (req, reply) => {
       if (!deps.localAdminToken) return reply.code(404).send({ error: 'not available' });
-      if (!localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
+      if (!sameSecret(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
         return reply.code(401).send({ error: 'local-admin secret missing or wrong' });
       }
       if (!deps.registry.getAccount()) {
         return reply.code(409).send({ error: 'this server has no account yet' });
       }
-      const apps = deps.registry.listSurfaces().filter((s) => s.revoked !== true && isApp(s));
-      for (const { surfaceId } of apps) signOut(surfaceId);
-      deps.logger.warn({ signedOut: apps.length }, 'every app signed out from the server itself');
+      const surfaces = deps.registry.listSurfaces().filter((s) => s.revoked !== true);
+      const hostIds = deps.registry.registeredHostIds();
+      nonceStore.clear();
+      hostRegisterStore.clear();
+      signInStore.clear();
+      for (const { surfaceId } of surfaces) signOut(surfaceId);
+      for (const hostId of hostIds) deps.removeHost(hostId, 'recovery');
+      const ended = { signedOut: surfaces.length, hostsRemoved: hostIds.length };
+      deps.logger.warn(ended, 'every device and host put off the account from the server itself');
       return reply
         .code(200)
-        .send({ ...openPairing(createPairingNonce({ nowMs: now() })), signedOut: apps.length });
+        .send({ ...openPairing(createPairingNonce({ nowMs: now() })), ...ended });
     },
   );
 
@@ -1087,7 +1095,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req, reply) => {
       if (!deps.localAdminToken) return reply.code(404).send({ error: 'not available' });
-      if (!localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
+      if (!sameSecret(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
         return reply.code(401).send({ error: 'local-admin secret missing or wrong' });
       }
       const parsed = LocalCredentialBody.safeParse(req.body);
@@ -1203,8 +1211,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       const { id } = parsed.data;
       const revokeHost = () =>
-        deps.registry.revokeHost(id)
-          ? { terminated: deps.terminateHost?.(id) ?? false }
+        deps.registry.getDaemonKey(id)
+          ? {
+              terminated: deps.registry.isRegisteredHost(id) && deps.removeHost(id, auth.surfaceId),
+            }
           : undefined;
       const ended = isSurface ? signOut(id) : revokeHost();
       if (!ended) {

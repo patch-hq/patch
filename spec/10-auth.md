@@ -189,7 +189,7 @@ A request lasts five minutes. One caller may have five waiting (a caller is a ne
 
 Something running on the server's own machine (a scheduled check, an agent driving the web app headlessly) gets a surface credential without another device approving it: `patch-server credential --label <name> [--out <file>]`. The server keeps a random secret in its sealed store (spec/01 § Starting with no settings), and `POST /api/auth/local/credential` issues a web credential to whoever presents it. `POST /api/auth/account` asks for the same secret (§ Host registration). Opening that store takes the data folder and the server user's key store, which is what signing for the account takes, so the secret asks for no more trust than the server itself holds. One device per label: issuing again renews it, and a label removed from Linked devices is refused rather than restored.
 
-`patch-server pair --recover` asks for the same secret, for a person who can use none of their apps. It signs out every app and Patch Voice and then pairs one, so whoever still had one notices. Terminals, hosts and jobs carry on.
+`patch-server pair --recover` asks for the same secret, for a person who can use none of their apps. It takes everything off the account and then pairs one app: every app, Patch Voice, terminal, local credential, screen, TV, voice device and host, and every pairing code, join code and sign-in request not yet used, so nothing anyone held before it opens the account. Each is added again as if new; a host added again is the same host, with its chats. Chats, jobs, hooks and settings stay, and so does the secret itself. A local credential is then issued under another label, as for any that was removed.
 
 ## Relay
 

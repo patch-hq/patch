@@ -9,7 +9,7 @@
 // only the person who installed a server can make its account; and
 // `POST /api/auth/local/recover`, for that person when no app is left to them.
 
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { SealedStore } from './sealed-store.js';
 import { LOCAL_ADMIN_TOKEN, openServerSecrets } from './server-secrets.js';
 
@@ -31,14 +31,6 @@ export function readLocalAdminToken(dataDir: string): string {
     throw new Error(`the server on ${dataDir} has made no local-admin secret yet; start it first`);
   }
   return token;
-}
-
-/** Constant-time check of a presented secret against the server's own. */
-export function localAdminTokenMatches(expected: string, presented: unknown): boolean {
-  if (typeof presented !== 'string') return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(presented);
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Whether a surface id is a local credential's (`localSurfaceId`). */

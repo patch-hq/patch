@@ -76,7 +76,7 @@ describe('pairNewSurface', () => {
       (await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${credential}` } }))
         .status;
     await expect(pairNewSurface(opts)).rejects.toThrow(
-      /approve it from an app that is already signed in\. .*--recover: it signs every app out/,
+      /approve it from an app that is already signed in\. .*--recover: it takes every device and computer off/,
     );
     expect(await me()).toBe(200);
 
