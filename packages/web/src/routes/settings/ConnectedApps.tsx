@@ -105,45 +105,47 @@ export function ConnectedAppsGroup(): JSX.Element {
         </Row>
       ))}
       {made ? (
-        <div className="set-field" data-testid="app-key">
-          <label className="set-row-title" htmlFor="app-key-value">
-            Key for {made.name}
-          </label>
-          <div className="set-inline">
-            <input id="app-key-value" className="set-grow" readOnly value={made.key} />
-            <CopyIcon text={made.key} title="Copy key" />
+        <div className="set-row stack set-form" data-testid="app-key">
+          <div className="set-field">
+            <label className="set-row-title" htmlFor="app-key-value">
+              Key for {made.name}
+            </label>
+            <div className="set-inline">
+              <input id="app-key-value" className="set-grow" readOnly value={made.key} />
+              <CopyIcon text={made.key} title="Copy key" />
+            </div>
+            <span className="set-sub">Copy it now: it is not shown again.</span>
           </div>
-          <span className="set-sub">Copy it now: it is not shown again.</span>
         </div>
       ) : null}
       {adding ? (
         <form
-          className="set-field"
+          className="set-row stack set-form"
           data-testid="app-form"
           onSubmit={(e) => {
             e.preventDefault();
             connect.mutate();
           }}
         >
-          <label className="set-row-title" htmlFor="app-name">
-            Name
+          <label className="set-field">
+            <span className="set-row-title">Name</span>
+            <input
+              type="text"
+              maxLength={60}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
-          <input
-            id="app-name"
-            maxLength={60}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <label className="set-row-title" htmlFor="app-update-url">
-            Update address (optional)
+          <label className="set-field">
+            <span className="set-row-title">Update address (optional)</span>
+            <input
+              type="text"
+              inputMode="url"
+              placeholder="https://"
+              value={updateUrl}
+              onChange={(e) => setUpdateUrl(e.target.value)}
+            />
           </label>
-          <input
-            id="app-update-url"
-            type="url"
-            placeholder="https://"
-            value={updateUrl}
-            onChange={(e) => setUpdateUrl(e.target.value)}
-          />
           <div className="set-inline">
             <button type="button" className="btn" onClick={() => setAdding(false)}>
               Cancel
