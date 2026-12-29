@@ -16,7 +16,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
-import { onBehalfOf } from '../caller/caller.js';
+import { senderOf } from '../caller/caller.js';
 import { authed } from '../http/authed.js';
 import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
 import { draftRefused } from '../held-refusal.js';
@@ -202,9 +202,8 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
       }
 
       // And what was switched off in the chat whose agent asks for this one.
-      const asking = onBehalfOf(auth);
-      if (asking !== undefined) {
-        const off = (await deps.roster.get(asking))?.disabledTools ?? [];
+      if (auth.kind === 'allowed-agent') {
+        const off = (await deps.roster.get(auth.chatId))?.disabledTools ?? [];
         toolsOff = [...new Set([...toolsOff, ...off])];
       }
 
@@ -233,7 +232,7 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
 
       if (!deps.hostLink.isOnline(hostId)) {
         // The inbox holds the spawn on disk for the host; the chat exists meanwhile, as a row only the host's return fills in.
-        deps.hostLink.send(auth.surfaceId, frame);
+        deps.hostLink.send(senderOf(auth), frame);
         deps.heldRefusal.spawns.put(chatId, {
           ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
           ...(model !== undefined ? { model } : {}),
@@ -256,8 +255,8 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         waiting.set(chatId, { resolve, timer });
       });
       deps.hostLink.expectSpawn(chatId, hostId);
-      deps.hostLink.send(auth.surfaceId, frame);
-      deps.logger.info({ chatId, folder, surfaceId: auth.surfaceId }, 'spawn forwarded to host');
+      deps.hostLink.send(senderOf(auth), frame);
+      deps.logger.info({ chatId, folder, surfaceId: senderOf(auth) }, 'spawn forwarded to host');
 
       const result = await outcome;
       if (result === 'timeout') {

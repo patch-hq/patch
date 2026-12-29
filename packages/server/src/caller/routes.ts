@@ -103,15 +103,18 @@ const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
 /** Tells a chat what the person marked or pressed Send on, which only the app they did it in can say. */
 const saidByThePerson = agent(['account'], 'never');
 
+/** What an app or a device does as itself: its push token, its key, its log, its own call. No agent is one. */
+const asItsOwnSurface = (scopes: readonly Scope[]): AgentRoute => agent(scopes, 'never');
+
 export const ROUTES = {
   // Signing in, pairing and credentials
-  'POST /api/auth/push/register': ['account'],
-  'DELETE /api/auth/push/register': ['account'],
+  'POST /api/auth/push/register': asItsOwnSurface(['account']),
+  'DELETE /api/auth/push/register': asItsOwnSurface(['account']),
   'POST /api/auth/account': 'public',
   'POST /api/auth/pair/start': agent(['mint'], pairDevice),
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
-  'POST /api/auth/device-key': ['account', 'voice'],
+  'POST /api/auth/device-key': asItsOwnSurface(['account', 'voice']),
   'POST /api/auth/pair/code/start': 'public',
   'POST /api/auth/pair/code/finish': 'public',
   'POST /api/auth/signin/request': 'public',
@@ -322,22 +325,22 @@ export const ROUTES = {
   'POST /api/devices': agent(['mint'], deviceToken),
   'POST /api/devices/:id/diag': agent(['account'], diagnoseDevice),
   'POST /api/devices/log-pull': agent(['account', 'host'], readDeviceLog),
-  'POST /api/devices/log-upload/:requestId': ['account', 'voice'],
+  'POST /api/devices/log-upload/:requestId': asItsOwnSurface(['account', 'voice']),
   'POST /api/speak-test': agent(['account', 'host'], askInterface),
   'GET /audio/:sessionId': 'public',
-  'POST /api/voice/token': ['account', 'voice', 'device'],
+  'POST /api/voice/token': asItsOwnSurface(['account', 'voice', 'device']),
   'POST /api/voice/note': ['account'],
   'POST /api/voice/turn-check': ['account'],
   'POST /api/voice/transcribe': ['account'],
-  'POST /api/voice/direct/transcribe': ['account', 'voice'],
-  'POST /api/voice/direct/flux': ['account', 'voice'],
-  'POST /api/voice/direct/flux/audio': ['account', 'voice'],
-  'POST /api/voice/direct/speak': ['account', 'voice'],
-  'POST /api/voice/direct/start': ['account', 'voice'],
-  'POST /api/voice/direct/reading': ['account', 'voice'],
-  'POST /api/voice/direct/timing': ['account', 'voice'],
-  'POST /api/voice/direct/end': ['account', 'voice'],
-  'POST /api/voice/direct/turn': ['account', 'voice'],
+  'POST /api/voice/direct/transcribe': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/flux': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/flux/audio': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/speak': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/start': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/reading': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/timing': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/end': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/turn': asItsOwnSurface(['account', 'voice']),
   'POST /api/voice/voiceprint': ['account'],
   'GET /api/voice/recent-voices': agent(['account', 'host'], askInterface),
 

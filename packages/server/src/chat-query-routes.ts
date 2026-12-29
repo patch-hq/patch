@@ -20,7 +20,7 @@ import {
 import type { ChatSummary } from '@patch/wire';
 import type { Permissions } from './permissions/permit.js';
 import type { Registry } from './registry.js';
-import { isVoiceOnly } from './caller/caller.js';
+import { senderOf, isVoiceOnly } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
 import { parseListParams } from './chat-list-params.js';
@@ -63,7 +63,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const outcome = await runBulk(deps, auth.surfaceId, parsed.data);
+      const outcome = await runBulk(deps, senderOf(auth), parsed.data);
       return reply.code(outcome.status).send(outcome.body);
     }),
   );

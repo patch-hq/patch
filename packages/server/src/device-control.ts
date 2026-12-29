@@ -572,7 +572,7 @@ export function registerDeviceControlRoute(
   app.post(
     '/api/devices/:id/diag',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (isDeviceSurfaceKind(auth.surfaceKind)) {
+      if (auth.kind === 'device') {
         return reply
           .code(403)
           .send({ error: 'forbidden', message: 'a device cannot run diagnostics' });

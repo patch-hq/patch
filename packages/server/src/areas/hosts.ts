@@ -177,7 +177,7 @@ export function buildHostsArea(
       if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
       const refusal = await removalRefusal(core, hostId);
       if (refusal) return reply.code(409).send({ error: 'manager_home', message: refusal, hostId });
-      removeHost(hostId, auth.surfaceId);
+      removeHost(hostId, senderOf(auth));
       return { ok: true, hosts: hub.hosts() };
     }),
   );

@@ -16,6 +16,7 @@ import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 
 export interface McpAppRoutesDeps {
   refuseAway: RefuseAway;
@@ -97,7 +98,7 @@ export function registerMcpAppRoutes(app: FastifyInstance, deps: McpAppRoutesDep
             resolve('timeout');
           }, MCP_APP_TIMEOUT_MS);
           pending.set(requestId, { resolve, timeout, hostId });
-          deps.hostLink.sendTo(hostId, auth.surfaceId, {
+          deps.hostLink.sendTo(hostId, senderOf(auth), {
             type: 'patch.mcp_app.request',
             requestId,
             hostId,

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { CallCommandEvent, heldMessageExpiredText } from '@patch/wire';
 import { authed } from '../http/authed.js';
+import { senderOf } from '../caller/caller.js';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
 import { registerCrossHostBridge } from '../cross-host.js';
@@ -270,8 +271,8 @@ export function buildHubArea(
       if (!parsed.success) {
         return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'bad command' });
       }
-      const { surfaceId, surfaceKind } = auth;
-      const ack = await hub.commandCall({ surfaceId, surfaceKind }, parsed.data);
+      const surfaceKind = auth.kind === 'allowed-agent' ? 'agent' : auth.surfaceKind;
+      const ack = await hub.commandCall({ surfaceId: senderOf(auth), surfaceKind }, parsed.data);
       // Nothing was handed on: say so, so the caller keeps the command rather than reading it as taken.
       if (ack === 'later') return reply.code(503).send({ error: 'host_offline' });
       return 'refused' in ack ? reply.code(409).send({ error: ack.refused }) : ack;

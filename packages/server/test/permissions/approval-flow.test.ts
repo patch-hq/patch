@@ -206,6 +206,79 @@ describe('a sensitive action, asked about and answered', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
   });
 
+  describe('leaves the agent an agent, and no app', () => {
+    const PHONE = 'srf-mobile';
+    /** Asks for `path` as the agent, with the person's answer where the setting asks them for one. */
+    const asks = async (mode: 'ask' | 'always', method: string, path: string, body?: object) => {
+      const set = await call(web, 'PATCH', '/api/settings', { sensitiveActions: mode });
+      expect(set.statusCode).toBe(200);
+      const first = await rig.bridge('host-a', method, path, body, AGENT);
+      if (mode === 'always') return first;
+      expect(first.body).toMatchObject({ error: 'approval_required' });
+      const { approvalId } = first.body as { approvalId: string };
+      const phone = await answerFrom('mobile', approvalId, 'approve');
+      await vi.waitFor(() => expect(relayed(approvalId)).toBe(true));
+      const res = await rig.bridge('host-a', method, path, body, AGENT, { approvalId });
+      phone.close();
+      return res;
+    };
+
+    it.each(['always', 'ask'] as const)('%s: is told what its host is', async (mode) => {
+      const me = await asks(mode, 'GET', '/api/auth/me');
+      expect(me.status, JSON.stringify(me.body)).toBe(200);
+      const host = await rig.bridge('host-a', 'GET', '/api/auth/me');
+      expect(host.body).toMatchObject({ host: { hostId: 'host-a' } });
+      expect(me.body).toEqual(host.body);
+    });
+
+    it.each(['always', 'ask'] as const)('%s: is no device in the list', async (mode) => {
+      await rig.surface('mobile');
+      const seen = await asks(mode, 'GET', '/api/settings');
+      expect(seen.status).toBe(200);
+      const { devices } = seen.body as { devices: { surfaceId: string; isCurrent: boolean }[] };
+      expect(devices.map((d) => d.surfaceId)).toContain(PHONE);
+      expect(devices.filter((d) => d.isCurrent)).toEqual([]);
+    });
+
+    it.each(['always', 'ask'] as const)(
+      '%s: a chat it marks read is news to every app',
+      async (mode) => {
+        const sent = vi.spyOn(rig.readMarks, 'markRead');
+        const res = await asks(mode, 'POST', '/api/chats/read', { target: { ids: ['chat-b'] } });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(sent.mock.lastCall?.[1]).toBe('host-a');
+        sent.mockRestore();
+      },
+    );
+
+    it.each(['always', 'ask'] as const)(
+      '%s: does nothing a device does as itself',
+      async (mode) => {
+        await rig.surface('mobile');
+        const token = {
+          accountId: rig.registry.getAccount()!.accountId,
+          token: 'ExponentPushToken[a]',
+        };
+        rig.registry.registerPushToken({ surfaceId: PHONE, ...token, registeredAt: 1 });
+        expect(
+          (await call(web, 'PATCH', '/api/settings', { sensitiveActions: mode })).statusCode,
+        ).toBe(200);
+        for (const [method, path, body] of [
+          ['POST', '/api/auth/push/register', { token: 'ExponentPushToken[b]' }],
+          ['DELETE', '/api/auth/push/register', undefined],
+          ['POST', '/api/voice/token', { chatId: AGENT, role: 'voice-note' }],
+          ['POST', '/api/voice/direct/start', { chatId: AGENT, callId: 'c' }],
+          ['POST', '/api/calls/command', { requestId: 'r', op: 'start', chatId: 'chat-b' }],
+          ['POST', '/api/calls/command', { requestId: 'r', op: 'move', callId: 'c' }],
+        ] as const) {
+          const res = await rig.bridge('host-a', method, path, body, AGENT);
+          expect(res.body, `${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+        }
+        expect(rig.registry.listPushTokens(token.accountId)).toEqual([token.token]);
+      },
+    );
+  });
+
   it('is not run on the word of the host', async () => {
     const id = await cardFor();
     await rig.hostLink.emit(

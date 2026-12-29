@@ -18,6 +18,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { CLIENT_CRASH_LIMITS as LIMIT } from '@patch/wire';
 import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 import type { Registry } from './registry.js';
 import type { IssueFiler } from './issue-filer.js';
 
@@ -58,12 +59,16 @@ export function registerClientCrashRoutes(app: FastifyInstance, deps: ClientCras
 
   app.post(
     '/api/client-crashes',
-    authed(deps.registry, async (req, reply, { surfaceId }) => {
+    authed(deps.registry, async (req, reply, auth) => {
       const parsed = ClientCrashBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid crash report', issues: parsed.error.issues });
       }
-      const stored: StoredClientCrash = { ...parsed.data, receivedAt: Date.now(), surfaceId };
+      const stored: StoredClientCrash = {
+        ...parsed.data,
+        receivedAt: Date.now(),
+        surfaceId: senderOf(auth),
+      };
       mkdirSync(dirname(file), { recursive: true });
       appendFileSync(file, `${JSON.stringify(stored)}\n`);
       deps.logger.error({ clientCrash: stored }, 'client crash reported');

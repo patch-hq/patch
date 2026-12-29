@@ -3,6 +3,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { authed } from '../http/authed.js';
+import { senderOf } from '../caller/caller.js';
 import { respond, type HostCalls } from './host-call.js';
 import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
@@ -49,7 +50,7 @@ export function registerRunningRoutes(
           });
         }
         const result = await calls.call(
-          auth.surfaceId,
+          senderOf(auth),
           'patch.background_task_stats.response',
           TIMEOUT_MS,
           (requestId) => ({
@@ -86,7 +87,7 @@ export function registerRunningRoutes(
         }
         if (!(await knownChat(deps, reply, req.params.id))) return reply;
         const result = await calls.call(
-          auth.surfaceId,
+          senderOf(auth),
           'patch.delegate_control.response',
           TIMEOUT_MS,
           (requestId) => ({
@@ -125,7 +126,7 @@ export function registerRunningRoutes(
             .send({ error: 'invalid_input', message: 'tail must be a positive integer' });
         }
         const result = await calls.call(
-          auth.surfaceId,
+          senderOf(auth),
           'patch.watch_output.response',
           TIMEOUT_MS,
           (requestId) => ({
@@ -160,7 +161,7 @@ export function registerRunningRoutes(
             .send({ error: 'invalid_input', message: 'checkInSec must be a positive integer' });
         }
         const result = await calls.call(
-          auth.surfaceId,
+          senderOf(auth),
           'patch.watch_checkin.response',
           TIMEOUT_MS,
           (requestId) => ({
@@ -188,7 +189,7 @@ export function registerRunningRoutes(
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const result = await calls.call(
-        auth.surfaceId,
+        senderOf(auth),
         'patch.goal_draft.response',
         GOAL_DRAFT_TIMEOUT_MS,
         (requestId) => ({

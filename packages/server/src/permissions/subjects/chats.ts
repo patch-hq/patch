@@ -102,6 +102,8 @@ export const changeChats: Subject = async (req, look) => {
 
 /** A call named by its own id may be any chat's, whatever chat is named beside it, so it is never taken as the caller's. */
 export const useCall: Subject = (req, look) => {
+  // These put the call on the device that sends them, and an agent is none: it rings with `patch_call`.
+  if (['start', 'accept', 'move'].includes(String(field(req.body, 'op')))) return 'never';
   if (field(req.body, 'callId') !== undefined) return askInterface(req, look);
   const { op, chatId, ...rest } = (meaningOf(req.body) ?? {}) as Record<string, unknown>;
   const what = typeof op === 'string' ? [op, wordsOf(rest)].filter(Boolean).join(', ') : op;
