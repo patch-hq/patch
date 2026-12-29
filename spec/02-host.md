@@ -176,8 +176,11 @@ wake or job reaching that chat is written to its ledger and given to the process
 once it is reattached; it never starts a second process beside it. The agent runs
 whether or not a host is attached. The host reads what it said from the runner's
 `out.jsonl` by byte offset, the one record of the process; the runner's socket
-carries only what the host says to it and a nudge that there is more to read. A
-runner the host starts says on its stdout when its socket is up, and the host waits
+carries only what the host says to it and a nudge that there is more to read. Any
+process of the user can open that socket, so the runner takes nothing from a
+connection until it gives the key the runner was handed on its stdin, and drops one
+that does not. The key is made from the runner's directory and a secret of the
+host's, so the next host has it too and it is written nowhere. A runner the host starts says on its stdout when its socket is up, and the host waits
 for that however long a busy machine takes: one that exits first never started the
 agent, and one stopped before it is reached is ended by its own process, taking
 what it started with it. A
@@ -196,7 +199,8 @@ the host's finishes the turn it is in and is replaced before its next message. U
 a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
 agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
 In one before contract 5 an ACP agent may have been told to stop asking, by its own auto-edit mode or an
-allow-always answer (§ Provider adapters).
+allow-always answer (§ Provider adapters). One before contract 6 reads its folder's settings again
+though the folder is no longer trusted (`04-chats-and-folders.md` § Folder trust).
 
 `turn.json` also says whether the process was started for restricted turns
 (`08-triggers-and-jobs.md` § Outside content), and a host that takes it over goes by that, not by the
@@ -246,7 +250,7 @@ A runner on disk is live work however idle it is: its chat is loaded at start an
 session takes the runner back; only the directory of a chat that no longer exists is ended.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
-1). The host speaks protocols 1 to 3 and reattaches to any of them; a runner now lives
+1). The host speaks protocols 1 to 4 and reattaches to any of them (one before 4 asks for no key); a runner now lives
 as long as its process, which closes when idle, so a new protocol is taken up by the
 next process the chat starts and the old runner is left to end its own. A host asked
 to reattach to a runner whose protocol it does not speak fails that session loudly
@@ -326,7 +330,9 @@ host is installed the group goes, and the Mac is a row in the host list.
 A macOS service is given the PATH the user's login shell builds, not the
 installer's own: launchd and whatever launched the installer both start from a
 bare PATH, and a chat needs the user's tools. An installer that cannot read that
-PATH stops rather than registering a service with a guessed one.
+PATH stops rather than registering a service with a guessed one. The host reads the
+PATH again at each start and until then goes by what it read last, which it keeps with a
+mark only it can make: one without it is ignored, and the start waits for the read.
 
 ## Local listeners
 
@@ -345,7 +351,8 @@ but that path.
   small forwarder (`mcp-pool-proxy`) as an ordinary stdio server, since no agent
   dials a socket itself. The forwarder holds an id for its server in its environment,
   made with a secret of the host's, and the socket serves nothing without one, so a
-  chat reaches only the servers it was given. A restart of the host is invisible to a running chat.
+  chat reaches only the servers it was given. An id is never read from disk. A server switched off or
+  removed stops, and its id opens nothing, for running chats too. A restart of the host is invisible to a running chat.
 
 A path too long for a socket address, or a file there that is not a socket, stops
 the listener with an error; it never moves to a port.
@@ -1021,7 +1028,9 @@ or a fixed pause, and fails clearly on timeout rather than carrying on.
 State. `patch_browser_state` reads, writes, saves, loads and clears the
 profile's cookies and localStorage, so an agent can use a saved sign-in. Saving
 writes a mode-600 file on the host and returns only counts, keeping secrets out of
-the conversation; getting returns the values. The `'logged-in'` profile is shared,
+the conversation. A relative path is from the chat's folder, a file outside the chat's
+own asks to write there (`computer.files`), and one the host acts on is refused
+(`10-auth.md` § The authority of a turn); getting returns the values. The `'logged-in'` profile is shared,
 so state set in it is visible to every chat on the host. A chat has the part that
 belongs to the sites its own tabs are on: exactly what a tab there would be sent. `get`,
 `save` and `clear` keep to that and say so (`covers`), unless `sites` names others, as
@@ -1992,7 +2001,8 @@ folder on it from a surface.
   not as a child of the host. The runner is detached and owns the shell.
   Everything the shell prints goes first to an output log in
   `<patchHome>/terminals/<runner>/`, and the host talks to the runner over a
-  unix socket in the same directory, so a host that is not there loses nothing
+  unix socket in the same directory, which answers only a connection that first gives
+  the key the runner was started with, so a host that is not there loses nothing
   (§ Surviving a host restart). A pipe session's log keeps stdout and stderr
   apart, so output replayed after a restart keeps its stream. python3 must be
   installed on the host (macOS without the Xcode command line tools only has an

@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -103,6 +112,26 @@ describe('pulling the frozen folder', () => {
     };
     await pull(src, { call });
     expect(existsSync(join(partial, 'pads'))).toBe(true);
+  });
+
+  it.each<[string, Partial<ServerMoveManifestEntry>]>([
+    ['a path out of the copy', { path: '../outside' }],
+    ['an absolute path', { path: '/tmp/patch-pull-outside' }],
+    ['a folder out of the copy', { path: 'a/../../outside', dir: true }],
+    ['a program that runs as its owner', { mode: 0o4755 }],
+  ])('refuses %s, and fetches nothing', async (_what, named) => {
+    const src = new FakeSource();
+    const entry = { path: 'a', size: 0, sha256: 'e'.repeat(64), mode: 0o600, ...named };
+    const call: ServerCall = async (path) =>
+      path.includes('/manifest') ? Response.json({ entries: [entry], next: null }) : src.call(path);
+    await expect(pull(src, { call })).rejects.toThrow();
+    expect(src.chunkRequests).toEqual([]);
+    expect(readdirSync(dir)).toEqual(['data.partial']);
+  });
+
+  it('keeps the copy to its owner, as it holds every account', async () => {
+    await pull(new FakeSource());
+    expect(statSync(partial).mode & 0o777).toBe(0o700);
   });
 
   it('resumes after the link dropped: whole files are kept, and only the rest is asked for again', async () => {

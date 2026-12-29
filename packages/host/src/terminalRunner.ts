@@ -23,7 +23,11 @@
 // length and that many bytes of output; the host decodes them. The host talks
 // to the runner over `<dir>/sock` (a unix socket), one line per message:
 //
-//   host -> runner   A <offset>     attach: send everything from this absolute
+//   host -> runner   H <key>        the key the runner was started with, on its
+//                                   stdin: any process of the user can open the
+//                                   socket, and one that does not say this
+//                                   first is dropped
+//                    A <offset>     attach: send everything from this absolute
 //                                   output offset, then stream live
 //                    I <base64>     input, written to the shell (the PTY master,
 //                                   or the shell's stdin)
@@ -59,6 +63,8 @@ d, cols, rows, shell = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv
 mode = sys.argv[5] if len(sys.argv) > 5 else 'pty'
 ORPHAN_S = float(os.environ.get('PATCH_PTY_ORPHAN_S', '1800'))
 LOG_MAX, LOG_KEEP = 4 * 1024 * 1024, 2 * 1024 * 1024
+
+KEY = sys.stdin.readline().strip().encode()
 
 if shutil.which(shell) is None:
     sys.stderr.write('shell not found: %s\n' % shell)
@@ -191,6 +197,7 @@ server.bind('sock')
 server.listen(1)
 
 client = None
+known = False
 inbuf = b''
 pending_in = b''
 detached_at = time.time()
@@ -207,13 +214,14 @@ def send(line):
         drop_client()
 
 def drop_client():
-    global client, inbuf, detached_at
+    global client, known, inbuf, detached_at
     if client is not None:
         try:
             client.close()
         except OSError:
             pass
     client = None
+    known = False
     inbuf = b''
     detached_at = time.time()
 
@@ -249,9 +257,13 @@ def flush_input():
         pending_in = pending_in[n:]
 
 def handle(line):
-    global pending_in
+    global known, pending_in
     cmd, _, arg = line.partition(b' ')
-    if cmd == b'A':
+    if not known:
+        known = cmd == b'H' and arg == KEY and KEY != b''
+        if not known:
+            drop_client()
+    elif cmd == b'A':
         attach(int(arg))
     elif cmd == b'I':
         pending_in += base64.b64decode(arg)

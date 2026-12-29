@@ -154,16 +154,22 @@ describe('a caller that was not given a server', () => {
     expect(await ask(plain)).toBe(404);
   });
 
-  it('keeps an id from an earlier version until the host next restarts, for the chats running with it', async () => {
+  it('takes no id from the saved list, which an earlier version kept them in', async () => {
     const stateFile = join(home, 'pool.json');
     writeFileSync(stateFile, JSON.stringify({ v: 2, servers: { [plain]: { spec, cwd: null } } }));
     pool = newPool({ stateFile });
     await pool.listen();
-    expect(await ask(plain)).not.toBe(404);
-    await pool.close();
-    pool = newPool({ stateFile });
-    await pool.listen();
     expect(await ask(plain)).toBe(404);
+  });
+
+  it('gets nothing with the id of a server no chat is given now, until one is again', async () => {
+    pool = newPool();
+    await pool.listen();
+    const id = Object.values(pool.entryFor(spec).env)[0]!;
+    await pool.withdraw(() => false);
+    expect(await ask(id)).toBe(404);
+    pool.entryFor(spec);
+    expect(await ask(id)).not.toBe(404);
   });
 });
 

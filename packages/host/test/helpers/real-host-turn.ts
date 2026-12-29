@@ -20,7 +20,7 @@ const a = JSON.parse(raw!) as {
   prompt: string;
   toolName: string;
 };
-const config = { turnsDir: a.turnsDir, runner: a.runner };
+const config = { turnsDir: a.turnsDir, runner: a.runner, secret: Buffer.from('a test secret') };
 const log = { info: () => undefined, warn: () => undefined, error: console.error };
 
 const consumed = mode === 'attach' ? (inspectTurn(config, a.chatId)?.consumed ?? null) : undefined;

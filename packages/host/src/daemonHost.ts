@@ -66,7 +66,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
   const { routedBackend, codexSessions, modelCatalog } = d;
   const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
-  const durableTurns = resolveDurableTurns(config);
+  const durableTurns = resolveDurableTurns(config, d.chatTokenSecret);
   const daemon: Daemon = new Daemon({
     ...(durableTurns ? { durableTurns } : {}),
     hostId: hostId,

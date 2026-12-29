@@ -13,6 +13,7 @@ import { type FrameTable, rows } from './router.js';
 
 export interface SessionsDeps {
   patchHome: string;
+  chatTokenSecret: Buffer;
   logger: Logger;
   lifecycle: HostLifecycle;
   /** Read at use: the registry is built after the link. */
@@ -27,6 +28,7 @@ export function createSessions(d: SessionsDeps) {
 
   const terminals = new TerminalSessions({
     runDir: join(d.patchHome, 'terminals'),
+    secret: d.chatTokenSecret,
     // A session with no folder starts in the first published project root that exists, where a clone is going.
     defaultCwd: () =>
       d

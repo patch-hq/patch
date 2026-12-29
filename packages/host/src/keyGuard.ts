@@ -1,5 +1,5 @@
-// Which tool calls reach the files that hold this host's keys (spec/10 § The authority of a turn). Every
-// provider's hook asks here. It reads a call as it is written: a shell can still build a path this cannot see.
+// Which tool calls reach the files that hold this host's keys, or change what else it acts on (spec/10 § The
+// authority of a turn). Every provider's hook asks here. It reads a call as it is written: a shell can still build a path this cannot see.
 
 import { existsSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -23,6 +23,18 @@ const KEY_FILES = [
 ];
 /** Folders of the Patch home that hold a key file per entry, and that file's name. */
 const KEYED_FOLDERS = { openai: 'auth.json', turns: 'mcp-servers.json' };
+/**
+ * The folders of the Patch home any chat may change, besides its agent's own (`KeyGuard.own`). The host acts on
+ * what the rest says: its settings, how an update went, another chat's log, its own program.
+ */
+const OPEN_FOLDER = /^(attachments|threads|logs|meetings|tmp|browser\/downloads)(\/|$)/i;
+/** The tools that change the file they name; `mcp__files__write_file` is one. */
+const CHANGING_TOOL =
+  /^(.*__)?[a-z_]*(write|edit|replace|create|delete|remove|move|rename|mkdir|save)/i;
+/** The programs that change every file they are given, those that change only the last, and those told to by `-i`. */
+const CHANGES_ALL = /^(.*\/)?(rm|rmdir|unlink|mv|tee|touch|truncate|mkdir|chmod|chown|shred)$/;
+const CHANGES_LAST = /^(.*\/)?(cp|ln|install|rsync|ditto)$/;
+const CHANGES_IN_PLACE = /^(.*\/)?(sed|perl)$/;
 
 /** Windows separates names with the character a Unix shell quotes with. */
 const slashed = (s: string): string => (process.platform === 'win32' ? s.replace(/\\/g, '/') : s);
@@ -54,6 +66,8 @@ export interface KeyGuard {
   cwd: string;
   /** Set for a restricted run: the only folders of the Patch home it may name. A `*` is any one name. */
   only?: string[] | undefined;
+  /** The folder of the Patch home the chat's agent keeps its own files in. */
+  own?: string | undefined;
   /** A command may run in another folder than `cwd` without the call saying so, as Codex's do. */
   cwdUnsure?: boolean;
 }
@@ -144,6 +158,32 @@ class Guard {
       if (rel === undefined) return false;
       return KEY_PATH.test(rel) || ((rel !== '' || this.shut) && this.closed(at));
     });
+  }
+
+  /** Whether changing `path` changes what the host acts on. */
+  change(path: string, base = this.given.cwd): boolean {
+    if (this.shut) return false; // Refused by its name already.
+    const { own } = this.given;
+    return places(base, this.expand(path)).some((at) => {
+      const rel = under(this.home, at);
+      if (rel === undefined || OPEN_FOLDER.test(rel)) return false;
+      return own === undefined || under(real(resolve(own)), at) === undefined;
+    });
+  }
+
+  /** The files one command of a pipeline writes over, moves or removes. */
+  private changedBy(words: string[], segment: string): string[] {
+    const after = (program: RegExp): string[] => {
+      const at = words.findIndex((w) => program.test(w));
+      return at === -1 ? [] : words.slice(at + 1).filter((w) => !w.startsWith('-'));
+    };
+    return [
+      ...[...segment.matchAll(/>\|?\s*([^\s<>]+)/g)].map((m) => m[1]!),
+      ...after(CHANGES_ALL),
+      ...after(CHANGES_LAST).slice(-1),
+      ...(words.some((w) => /^(-[a-z]*i|--in-place)/i.test(w)) ? after(CHANGES_IN_PLACE) : []),
+      ...after(/^of$/).slice(0, 1),
+    ].map((w) => w.replace(/[^/]*[*?[].*$/, '.')); // What a wildcard matches is in the folder before it.
   }
 
   private closed(at: string): boolean {
@@ -237,6 +277,7 @@ class Guard {
         }
       }
       if (this.readsFolder(words, segment, text, base)) return true;
+      if (this.changedBy(words, segment).some((w) => this.change(w, base))) return true;
       const cd = words.findIndex((w) => w === 'cd' || w === 'pushd');
       if (cd !== -1 && words[cd + 1] !== undefined) base = resolve(base, words[cd + 1]!);
     }
@@ -284,7 +325,7 @@ const patchedFiles = (patch: string): string[] =>
   );
 
 /**
- * Whether a tool call reaches the host's key files. Any tool of any server is read the same way: what it
+ * Whether a tool call reaches the host's key files, or changes another file the host acts on. Any tool of any server is read the same way: what it
  * gives as a command is read as one, and every other piece of text as a path it might open.
  */
 export function reachesHostKeys(tool: string, input: unknown, given: KeyGuard): boolean {
@@ -304,7 +345,9 @@ function reaches(tool: string, input: unknown, guard: Guard): boolean {
   const { given } = guard;
   const top = (typeof input === 'object' && input !== null ? input : {}) as Input;
   if (tool === 'apply_patch') {
-    return patchedFiles(String(top['command'] ?? top['input'] ?? '')).some((f) => guard.path(f));
+    return patchedFiles(String(top['command'] ?? top['input'] ?? '')).some(
+      (f) => guard.path(f) || guard.change(f),
+    );
   }
   if (tool === 'Grep' || tool === 'Glob') {
     const root = typeof top['path'] === 'string' ? top['path'] : given.cwd;
@@ -313,6 +356,7 @@ function reaches(tool: string, input: unknown, guard: Guard): boolean {
       ? guard.folder(root)
       : typeof top['pattern'] === 'string' && guard.glob(top['pattern'], root);
   }
+  const changes = CHANGING_TOOL.test(tool);
   const reachedBy = (value: unknown, key: string): boolean => {
     const isCommand = /^(command|cmd|script)$/i.test(key);
     if (Array.isArray(value)) {
@@ -326,7 +370,8 @@ function reaches(tool: string, input: unknown, guard: Guard): boolean {
     }
     if (typeof value !== 'string' || value === '') return false;
     if (isCommand) return guard.command(value);
-    return value.length <= 4096 && !/[\n\0]/.test(value) && guard.path(value);
+    if (value.length > 4096 || /[\n\0]/.test(value)) return false;
+    return guard.path(value) || (changes && guard.change(value));
   };
   return reachedBy(top, '');
 }

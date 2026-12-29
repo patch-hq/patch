@@ -51,6 +51,14 @@ const current = () => readlinkSync(join(home, 'current')).split('/').pop();
 const deadPid = 2 ** 22 + 12345;
 
 describe('a host that starts with an attempt in the record', () => {
+  it('goes on with the build it is, whatever the record says it came from', async () => {
+    mkdirSync(join(home, 'versions', 'planted'));
+    const { attempt: made, ...rest } = attempt('activate', deadPid);
+    await seed({ ...rest, attempt: { ...made!, from: 'planted' } });
+    await reconcile({ patchHome: home, version: '1.0.0', report, now: () => 5000 });
+    expect(current()).toBe('1.0.0');
+  });
+
   it.each(['download', 'activate', 'restart'] as const)(
     'killed during %s with no installer left: the attempt is recorded as interrupted and retried',
     async (phase) => {

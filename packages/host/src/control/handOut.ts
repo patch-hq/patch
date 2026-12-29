@@ -29,19 +29,20 @@ export const handingOut = (daemon: Pick<Daemon, 'chatFileRoots' | 'hostId'>) => 
     return roots;
   },
 
-  /** One that is not the chat's own needs a person's leave. */
+  /** One that is not the chat's own needs a person's leave, to be read or written. */
   toShow: ({
     own,
     realPath,
     dev,
     ino,
-  }: Pick<PinnedFile, 'own' | 'realPath'> & Partial<PinnedFile>) => ({
+    op = 'read',
+  }: Pick<PinnedFile, 'own' | 'realPath'> & Partial<PinnedFile> & { op?: 'read' | 'write' }) => ({
     uses: own
       ? []
       : [
           {
             action: 'computer.files' as const,
-            subject: { computer: daemon.hostId, op: 'read' as const, path: realPath },
+            subject: { computer: daemon.hostId, op, path: realPath },
           },
         ],
     file: { realPath, dev, ino },

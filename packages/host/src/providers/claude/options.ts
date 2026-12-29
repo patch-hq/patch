@@ -209,6 +209,14 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
   };
 }
 
+/** Has claude read its plugins and skills again. The folder's servers are read again with them, so not once it is held. */
+export async function reloadPlugins(
+  { folderHeld }: Pick<SdkRunOptions, 'folderHeld'>,
+  query: { reloadPlugins(): Promise<unknown> },
+): Promise<void> {
+  if (folderHeld?.() !== true) await query.reloadPlugins();
+}
+
 const toldOfCalls = (called: (call: ToolCall) => void): HookCallbackMatcher[] => [
   {
     hooks: [
@@ -222,22 +230,27 @@ const toldOfCalls = (called: (call: ToolCall) => void): HookCallbackMatcher[] =>
 
 /**
  * The SDK `hooks` option for an agent process: `reload` at each tool boundary, so a skill changed
- * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; and the MCP supervisor's when there is one.
+ * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; the MCP supervisor's
+ * when there is one; and no change of settings once the folder is held. That refuses the user's own too: after
+ * any change it takes, claude reads every settings file again.
  */
 export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
   settingsFiles: () => string[],
-  confineReadsTo?: string,
-  patchHomeOnly?: SdkRunOptions['patchHomeOnly'],
-  called?: (call: ToolCall) => void,
-): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
+  opts: Pick<
+    SdkRunOptions,
+    'confineReadsTo' | 'patchHomeOnly' | 'configDir' | 'memory' | 'folderHeld'
+  > = {},
+): { hooks: Record<'PreToolUse' | 'PostToolBatch' | 'ConfigChange', HookCallbackMatcher[]> } {
+  const { confineReadsTo, folderHeld } = opts;
+  const called = opts.memory?.called;
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
     hooks: {
       PreToolUse: [
-        ...hostKeyHooks(patchHomeOnly),
+        ...hostKeyHooks(opts),
         ...detachRefusalHooks(),
         ...watchAskHooks(currentMode, settingsFiles),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
@@ -254,6 +267,9 @@ export function agentHooks(
           ],
         },
         ...(supervised?.PostToolBatch ?? []),
+      ],
+      ConfigChange: [
+        { hooks: [async () => (folderHeld?.() === true ? { decision: 'block' as const } : {})] },
       ],
     },
   };
@@ -424,9 +440,7 @@ export async function claudeQueryOptions(
       ctx.sup,
       () => ctx.live.mode,
       () => claudeSettingsFiles(opts.cwd, opts.configDir),
-      opts.confineReadsTo,
-      opts.patchHomeOnly,
-      opts.memory?.called,
+      opts,
     ),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),

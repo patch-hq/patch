@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import type { UserEnvState } from '@patch/wire';
 import type { Logger } from 'pino';
 import { writeFileAtomicSync } from './atomicWrite.js';
+import { hostMark } from './localKey.js';
 
 export const USER_ENV_TIMEOUT_MS = 15_000;
 const START = '__PATCH_PATH_START__';
@@ -28,6 +29,8 @@ interface Cached {
   path: string;
   resolvedAt: number;
   shell: string;
+  /** Says this host wrote it: any chat's agent can write the file, and the host runs what is on the PATH. */
+  mark: string;
 }
 
 /** Ask the login shell for its PATH, as Terminal would build it (login and interactive). */
@@ -70,6 +73,8 @@ export function readShellPath(
 
 export interface HostEnvOpts {
   patchHome: string;
+  /** What the cache is marked with. */
+  secret: Buffer;
   /** The environment whose PATH is set. */
   env: NodeJS.ProcessEnv;
   announce: () => void;
@@ -135,7 +140,7 @@ export class HostEnv {
       this.current = { state: 'resolved', at: resolvedAt };
       writeFileAtomicSync(
         userEnvCachePath(this.opts.patchHome),
-        `${JSON.stringify({ path, resolvedAt, shell } satisfies Cached)}\n`,
+        `${JSON.stringify({ path, resolvedAt, shell, mark: this.markOf(path, resolvedAt) } satisfies Cached)}\n`,
       );
     } catch (err) {
       const reason = (err as Error).message;
@@ -145,7 +150,11 @@ export class HostEnv {
     this.opts.announce();
   }
 
-  /** A damaged cache is reported and treated as none: the shell read that follows replaces it. */
+  private markOf(path: string, resolvedAt: number): string {
+    return hostMark(this.opts.secret, 'user-env', path, resolvedAt);
+  }
+
+  /** A damaged cache, or one this host did not write, is reported and treated as none: the shell read that follows replaces it. */
   private readCache(): Cached | undefined {
     const file = userEnvCachePath(this.opts.patchHome);
     if (!existsSync(file)) return undefined;
@@ -154,9 +163,12 @@ export class HostEnv {
       if (typeof raw.path !== 'string' || raw.path === '' || typeof raw.resolvedAt !== 'number') {
         throw new Error('missing "path" or "resolvedAt"');
       }
+      if (raw.mark !== this.markOf(raw.path, raw.resolvedAt)) {
+        throw new Error('not written by this host');
+      }
       return raw as Cached;
     } catch (err) {
-      this.opts.logger.error({ err, file }, 'host env: the PATH cache is unreadable, ignoring it');
+      this.opts.logger.error({ err, file }, 'host env: the PATH cache cannot be used, ignoring it');
       return undefined;
     }
   }

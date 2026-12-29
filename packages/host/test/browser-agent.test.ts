@@ -615,19 +615,15 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
       await m.stateClear(t, { cookies: true });
     }, 30_000);
 
-    it('saves state to a file (counts only, mode 600) and loads it into a fresh throwaway profile', async () => {
+    it('loads the state of one profile into a fresh throwaway one', async () => {
       const t = await open('/account');
       await m.stateSet(t, { cookies: [{ name: 'cs', value: 'tok123', url: fx.base }] });
-      const file = join(root, 'state.json');
-      const saved = await m.stateSave(t, file);
-      expect(saved).toMatchObject({ path: file, cookies: 1 });
-      expect(JSON.stringify(saved)).not.toContain('tok123');
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      const saved = Buffer.from(JSON.stringify(await m.stateGet(t)));
       await m.stateClear(t, { cookies: true });
 
       const other = (await m.open({ url: `${fx.base}/account`, profile: 'logged-out' })).tabId;
       expect(await textOf(m, other, '[role=status]')).toBe('signed out');
-      expect(await m.stateSet(other, parseState(readFileSync(file), file))).toMatchObject({
+      expect(await m.stateSet(other, parseState(saved, 'state.json'))).toMatchObject({
         cookies: 1,
       });
       await m.navigate(other, 'reload');

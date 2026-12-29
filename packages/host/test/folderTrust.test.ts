@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -112,6 +113,16 @@ describe('FolderTrust', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  it('trusts nothing, and says so, when the list it once wrote is gone', () => {
+    const app = dir('app');
+    new FolderTrust(home, silent, () => [app]);
+    rmSync(join(home, 'trusted-folders.json'));
+    const logger = pino({ level: 'silent' });
+    const error = vi.spyOn(logger, 'error');
+    expect(new FolderTrust(home, logger, () => [app]).isTrusted(app)).toBe(false);
+    expect(error).toHaveBeenCalledOnce();
+  });
+
   it('calls a missing folder neither trusted nor untrusted, and reports changes', () => {
     const trust = new FolderTrust(home, silent);
     const changed = vi.fn();
@@ -210,7 +221,18 @@ describe('what an untrusted folder changes', () => {
     expect(openChatSession).toHaveBeenLastCalledWith({ cwd: app, settingSources: ['user'] });
     trust.trust(app);
     backend.run(opts);
-    expect(run).toHaveBeenLastCalledWith(opts);
+    expect(run).toHaveBeenLastCalledWith({ cwd: app, folderHeld: expect.any(Function) });
+  });
+
+  it('is told to a process already running, by whether its folder is trusted now', () => {
+    const app = dir('app');
+    const run = vi.fn<(opts: SdkRunOptions) => never>();
+    const trust = new FolderTrust(home, silent, () => [app]);
+    withFolderTrust({ run } as unknown as SdkBackend, trust).run({ cwd: app } as SdkRunOptions);
+    const { folderHeld } = run.mock.lastCall![0];
+    expect(folderHeld!()).toBe(false);
+    trust.untrust(app);
+    expect(folderHeld!()).toBe(true);
   });
 
   it('marks every folder up to the root untrusted to Codex, and drops its docs and skill list', () => {

@@ -2,6 +2,7 @@
 // rules are one table and one test, not a clock scattered across timers.
 
 import { UPDATE_STUCK_AFTER_MS } from '@patch/wire';
+import type { Asked } from './asked.js';
 import type { UpdateCode, UpdateOutcome, UpdateRecord } from './record.js';
 
 /** The wait after the 1st, 2nd, 3rd and 4th failed attempt at one version; the 5th is the last. */
@@ -135,22 +136,17 @@ export function retryDue(rec: UpdateRecord, now: number): boolean {
 }
 
 /** How the update chats asked for ended, once it has. */
-export function askedOutcome(rec: UpdateRecord): UpdateOutcome | undefined {
-  const { asked, attempt, outcome: o } = rec;
+export function askedOutcome(rec: UpdateRecord, asked?: Asked): UpdateOutcome | undefined {
+  const { attempt, outcome: o } = rec;
   if (!asked || attempt || !o || o.at < asked.at) return undefined;
   return o.result === 'held' || o.code === 'artifact-pending' ? undefined : o;
 }
 
 /** An update chats asked for that has neither begun nor ended: it goes when it can, whatever the schedule says. */
-export function askedWaits(rec: UpdateRecord): boolean {
-  return rec.asked !== undefined && !rec.attempt && askedOutcome(rec) === undefined;
-}
-
-/** The record once `chatIds` have their answer. */
-export function withoutAskers(rec: UpdateRecord, chatIds: readonly string[]): UpdateRecord {
-  const { asked, ...rest } = rec;
-  const left = asked?.chatIds.filter((id) => !chatIds.includes(id)) ?? [];
-  return left.length > 0 ? { ...rest, asked: { ...asked!, chatIds: left } } : rest;
+export function askedWaits(rec: UpdateRecord, asked?: Asked): boolean {
+  return (
+    asked !== undefined && !asked.begun && !rec.attempt && askedOutcome(rec, asked) === undefined
+  );
 }
 
 export function isStuck(rec: UpdateRecord, now: number): boolean {

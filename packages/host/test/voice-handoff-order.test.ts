@@ -148,6 +148,7 @@ function midStep() {
   const home = mkdtempSync(join('/tmp', 'vh-'));
   const durableTurns: DurableTurnConfig = {
     turnsDir: join(home, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: [

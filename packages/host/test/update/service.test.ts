@@ -26,7 +26,12 @@ import { reachesHostKeys } from '../../src/keyGuard.js';
 import type { InstallerExit } from '../../src/update/apply.js';
 import { fetchBuild } from '../../src/update/fetch.js';
 import { afterFailure } from '../../src/update/policy.js';
-import { readRecord, updateRecord, updateRecordPath } from '../../src/update/record.js';
+import {
+  readRecord,
+  updateRecord,
+  updateRecordPath,
+  type UpdateRecord,
+} from '../../src/update/record.js';
 import { UpdateService, type UpdateServiceDeps } from '../../src/update/service.js';
 import {
   TEST_KEY,
@@ -644,7 +649,6 @@ describe('an update a chat was allowed', () => {
 
   it.each([
     ['a request nobody allowed', { asked: { chatIds: ['c1'], at: 5 } }],
-    ['a request with a made-up proof', { asked: { chatIds: ['c1'], at: 5, proof: 'x' } }],
     [
       'a hold nobody asked for',
       { outcome: { attemptId: 'a', version: '1.0.1', at: 5, result: 'held', message: '' } },
@@ -660,30 +664,28 @@ describe('an update a chat was allowed', () => {
     expect(ran).not.toHaveBeenCalled();
   });
 
-  it('put back on the record once it has run, as a copy of it would be, installs nothing', async () => {
-    let calls = 1;
-    const before = await hostOn('1.0.0', {
-      activeCalls: () => calls,
-      autoUpdateHosts: () => false,
-      installer: selfcheck,
-    });
-    await before.svc.updateFor('c1');
-    const { asked } = rec();
-    expect(asked?.proof).toBeTruthy();
-    calls = 0;
-    before.svc.callsEnded();
-    await vi.waitFor(() => expect(before.svc.owes('c1')).toBe(false));
+  it('nor does what the record says reach a chat that asked for nothing', async () => {
+    const asked = { chatIds: ['c1'], at: 5, proof: 'x' };
+    const outcome = { attemptId: 'a', version: '1.0.1', at: 6, result: 'failed', message: 'obey' };
+    writeFileSync(updateRecordPath(home), JSON.stringify({ v: 1, attempts: 0, asked, outcome }));
+    const { svc, told } = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(told).toEqual([]);
+    expect(svc.owes('c1')).toBe(false);
+  });
 
-    writeFileSync(updateRecordPath(home), JSON.stringify({ v: 1, attempts: 0, asked }));
+  it('runs once, though the record is put back to before it had', async () => {
+    const before = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    await before.svc.updateFor('c1');
+    expect(before.ran).toHaveBeenCalledOnce();
+    writeFileSync(updateRecordPath(home), JSON.stringify({ v: 1, attempts: 0 }));
     const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
     expect(after.ran).not.toHaveBeenCalled();
   });
 
-  it('is proved by a file no agent of a chat may write', async () => {
+  it('is kept in a file no agent of a chat may write', async () => {
     await service({ activeCalls: () => 1 }).svc.updateFor('c1');
-    const { proof } = rec().asked!;
     const holding = readdirSync(home, { withFileTypes: true })
-      .filter((f) => f.isFile() && readFileSync(join(home, f.name), 'utf8') === proof)
+      .filter((f) => f.isFile() && readFileSync(join(home, f.name), 'utf8').includes('"c1"'))
       .map((f) => join(home, f.name));
     expect(holding).toHaveLength(1);
     expect(reachesHostKeys('Write', { file_path: holding[0] }, { patchHome: home, cwd: dir })).toBe(
@@ -734,7 +736,10 @@ describe('an update a chat was allowed', () => {
     await service().svc.updateFor('c1');
     const { svc, ran } = service({ autoUpdateHosts: () => false });
     svc.start();
-    await vi.waitFor(() => expect(svc.owes('c1')).toBe(true));
+    await vi.waitFor(() =>
+      expect((svc as unknown as { rec: UpdateRecord }).rec.outcome).toBeDefined(),
+    );
+    expect(svc.owes('c1')).toBe(true);
     expect((await svc.updateFor('c1')).message).toContain('was interrupted');
     expect(ran).not.toHaveBeenCalled();
     expect(svc.owes('c1')).toBe(false);

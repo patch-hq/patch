@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { hostMark } from './localKey.js';
 import {
   CLAUDE_STDERR,
   RUNNER_EXIT,
@@ -28,6 +29,8 @@ export interface DurableTurnConfig {
   turnsDir: string;
   /** How to start `bin/turn-runner`; the turn directory is appended. */
   runner: { command: string; args: string[] };
+  /** What a runner's key is made from; the same after a restart, so the next host is known to it too. */
+  secret: Buffer;
 }
 
 /**
@@ -91,6 +94,10 @@ export function turnDirFor(config: DurableTurnConfig, chatId: string, dirName = 
   return join(config.turnsDir, dirName);
 }
 
+/** What the host says to the runner of `dir` to be taken for its host. */
+export const runnerKey = (config: DurableTurnConfig, dir: string): string =>
+  hostMark(config.secret, 'turn-runner', basename(dir));
+
 /**
  * The pid of the agent process running this chat's turn, if its runner has
  * recorded one (under `claudePid` in the runner's info file, the name runners
@@ -129,10 +136,14 @@ export const ATTACH_RUNNER_PROTOCOL = 1;
 /** Runners that serve one turn: claude's stdin closes at its result, which a host sees as an ordinary exit. */
 export const ONE_TURN_RUNNER_PROTOCOL = 2;
 
+/** The first runners that serve a process for its whole life, as every later one does. */
+export const SESSION_RUNNER_PROTOCOL = 3;
+
 /** The runner protocols this host can talk to. */
 export const SUPPORTED_RUNNER_PROTOCOLS: readonly number[] = [
   ATTACH_RUNNER_PROTOCOL,
   ONE_TURN_RUNNER_PROTOCOL,
+  SESSION_RUNNER_PROTOCOL,
   RUNNER_PROTOCOL,
 ];
 

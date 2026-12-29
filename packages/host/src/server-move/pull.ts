@@ -11,8 +11,10 @@ import { dirname, join } from 'node:path';
 import {
   SERVER_MOVE_CHUNK_BYTES,
   SERVER_MOVE_MANIFEST_PAGE,
+  ServerMoveManifestPage,
   type ServerMoveManifestEntry,
 } from '@patch/wire';
+import { privateDir } from '@patch/wire/private-dir';
 import { sha256File } from '@patch/wire/server-move-files';
 import type { ServerCall } from './call.js';
 
@@ -126,7 +128,7 @@ async function pullFile(o: PullOptions, e: ServerMoveManifestEntry, attempt = 1)
 
 /** Bring every file of the frozen folder into `partialDir`, paging the manifest so a huge folder costs a page of memory. */
 export async function pullData(o: PullOptions): Promise<void> {
-  await mkdir(o.partialDir, { recursive: true });
+  privateDir(o.partialDir);
   const workers = o.concurrency ?? 6;
   const done = { files: 0, bytes: 0 };
   const queue: ServerMoveManifestEntry[] = [];
@@ -146,14 +148,11 @@ export async function pullData(o: PullOptions): Promise<void> {
         });
         const res = await o.call(`/api/server-move/manifest?${q}`);
         if (!res.ok) throw new Error(`the server refused the manifest: HTTP ${res.status}`);
-        const page = (await res.json()) as {
-          entries: ServerMoveManifestEntry[];
-          next: number | null;
-        };
+        const page = ServerMoveManifestPage.parse(await res.json());
         for (const e of page.entries) {
           if (failure !== undefined) return;
           if (e.dir) {
-            await mkdir(join(o.partialDir, e.path), { recursive: true });
+            await mkdir(join(o.partialDir, e.path), { recursive: true, mode: e.mode });
             continue;
           }
           while (queue.length >= workers * 4 && failure === undefined) {

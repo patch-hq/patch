@@ -289,7 +289,7 @@ export interface StorageState {
   origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
 }
 
-/** What a storage state file holds, `stateSave`'s or Playwright's own. An error says nothing of what is in it. */
+/** What a storage state file holds, a saved one's or Playwright's own. An error says nothing of what is in it. */
 export function parseState(bytes: Buffer, path: string): SomeState {
   try {
     const { cookies, origins } = JSON.parse(bytes.toString('utf8')) as SomeState;
@@ -2073,17 +2073,6 @@ export class BrowserManager {
     } finally {
       await page.close().catch(() => undefined);
     }
-  }
-
-  /** Save the storage state, or `sites`' part of it, to a file on THIS host (mode 600), returning only counts. */
-  async stateSave(
-    tabId: string,
-    path: string,
-    sites: Sites | 'all' = 'all',
-  ): Promise<{ path: string; cookies: number; origins: number }> {
-    const state = await this.stateGet(tabId, sites);
-    writeFileSync(path, JSON.stringify(state, null, 2), { mode: 0o600 });
-    return { path, cookies: state.cookies.length, origins: state.origins.length };
   }
 
   /** Clear the context's cookies, or `sites`' of them, and/or the current origin's localStorage. */

@@ -16,7 +16,7 @@ import type { LiveSettings, ProviderSession, SessionEvent, SessionMessage } from
 import { PushStream } from '../../session/pushStream.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
 import { createLimitEventMemory, createResultCostDelta, type ProcessExit } from './limits.js';
-import { claudeQueryOptions, skillsMissingFromInit } from './options.js';
+import { claudeQueryOptions, reloadPlugins, skillsMissingFromInit } from './options.js';
 import {
   liveRuns,
   permissionModeMismatch,
@@ -99,10 +99,15 @@ export class ClaudeSession implements ProviderSession {
     const built = buildSdkEnv(opts);
     const settings = sdkFlagSettings(opts);
     const durable = new ClaudeRunner(opts.durableTurn);
-    const sup = built.mcpServers === undefined ? undefined : new McpSupervisor({});
+    const sup =
+      built.mcpServers === undefined
+        ? undefined
+        : new McpSupervisor({ folderHeld: opts.folderHeld });
     const live: LiveRun = { mode: opts.permissionMode ?? 'auto' };
     const session = new ClaudeSession(opts, durable, live, sup);
-    const reloadSkills = skillsReloader(projectFolder(opts), () => session.query.reloadPlugins());
+    const reloadSkills = skillsReloader(projectFolder(opts), () =>
+      reloadPlugins(opts, session.query),
+    );
     const options = await claudeQueryOptions(opts, {
       built: { ...built, env: { ...built.env, [SESSION_STATE_ENV]: '1' } },
       settings,
@@ -252,7 +257,7 @@ export class ClaudeSession implements ProviderSession {
     if (plan.skip === -1) return;
     if (cost !== undefined) this.opts.onResultCost?.(cost);
     if (skillsMissingFromInit(msg, projectFolder(this.opts)).length > 0)
-      void this.query.reloadPlugins();
+      void reloadPlugins(this.opts, this.query);
     const mismatch = permissionModeMismatch(msg, this.live.mode);
     if (mismatch !== undefined)
       envelopes.unshift(permissionModeMismatchEnvelope(this.live.mode, mismatch));

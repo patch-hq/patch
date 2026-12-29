@@ -106,12 +106,11 @@ export function detachRefusalHooks(): HookCallbackMatcher[] {
 }
 
 /**
- * Refuses a call that reaches the host's own keys, from any tool (spec/10 § The authority of a turn). A
- * PreToolUse hook, so it holds under every permission mode. `only` is the folders of the Patch home a
- * restricted run may name, absent when the run is not restricted.
+ * Refuses a call that reaches the host's own keys or changes what it acts on, from any tool (spec/10 § The
+ * authority of a turn). A PreToolUse hook, so it holds under every permission mode.
  */
 export function hostKeyHooks(
-  only?: string[],
+  { patchHomeOnly: only, configDir: own }: Pick<SdkRunOptions, 'patchHomeOnly' | 'configDir'>,
   patchHome = patchHomeFrom(process.env),
 ): HookCallbackMatcher[] {
   return [
@@ -119,7 +118,7 @@ export function hostKeyHooks(
       hooks: [
         async (input) => {
           const call = input as { tool_name: string; tool_input: unknown; cwd: string };
-          const guard = { patchHome, cwd: call.cwd, only };
+          const guard = { patchHome, cwd: call.cwd, only, own };
           return reachesHostKeys(call.tool_name, call.tool_input, guard)
             ? {
                 hookSpecificOutput: {

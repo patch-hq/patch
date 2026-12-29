@@ -29,7 +29,7 @@ export interface HarnessDeps {
   folderTrust: Pick<FolderTrust, 'isTrusted' | 'onChange'>;
   /** Where Claude Code keeps its config; the environment's by default. */
   claudePaths?: ClaudePaths;
-  daemon: () => Pick<Daemon, 'setHarnessConfig'>;
+  daemon: () => Pick<Daemon, 'setHarnessConfig' | 'mcpServersChanged'>;
   /** The host's description changed. */
   announce: () => void;
   /** Where refused MCP credentials are kept across restarts. */
@@ -66,6 +66,7 @@ export function createHarness(deps: HarnessDeps) {
     patchNames: () => new Set(settings.harnessMcpServers.map((s) => s.name)),
     readings: () => mcpTools,
     announce: () => {
+      deps.daemon().mcpServersChanged();
       deps.announce();
       void readOnce(false).then(deps.announce);
     },

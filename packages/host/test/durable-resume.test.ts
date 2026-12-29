@@ -78,6 +78,7 @@ async function interruptedChat(
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
   const cfg: DurableTurnConfig = {
     turnsDir: join(home, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: { command: 'unused', args: [] },
   };
   // The first host: a turn that never finishes.
@@ -133,6 +134,7 @@ async function finishedTurnLeftover(
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
   const cfg: DurableTurnConfig = {
     turnsDir: join(home, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: { command: 'unused', args: [] },
   };
   const done: SdkBackend = withSessions({
@@ -247,6 +249,7 @@ describe('resuming a turn that outlived the host', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: { command: 'unused', args: [] },
     };
     const dir = leaveTurn(cfg, 'ghost-chat', 'L9', 'exited');

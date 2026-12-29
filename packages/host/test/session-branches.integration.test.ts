@@ -79,6 +79,7 @@ function rig(idleCloseMs?: number): Rig {
   const folder = realpathSync(mkdtempSync(join('/tmp', 'sbf-')));
   const cfg: DurableTurnConfig = {
     turnsDir: join(home, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],

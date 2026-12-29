@@ -35,13 +35,13 @@ async function real(path: string): Promise<string> {
 
 function refuseKeys(path: string, op: HostFileOp, { patchHome }: Deps): void {
   // A folder moved takes the key files under it along, as a search of it reads them.
-  const as = op === 'rename' ? 'Grep' : 'file';
-  if (reachesHostKeys(as, { path }, { patchHome, cwd: '/' })) {
+  const as = op === 'rename' ? [op, 'Grep'] : [op];
+  if (as.some((tool) => reachesHostKeys(tool, { path }, { patchHome, cwd: '/' }))) {
     throw new HostFileError('permission_denied', prompts.text('denial.host-keys'));
   }
 }
 
-/** What an agent's request comes to on this disk, or a refusal when that is one of the host's key files. */
+/** What an agent's request comes to on this disk, or a refusal when that is one of the host's key files, or changes what the host acts on. */
 export async function resolveForAgent(
   { op, path, to }: Asked,
   deps: Deps,
