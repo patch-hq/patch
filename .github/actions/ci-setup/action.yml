@@ -21,6 +21,8 @@ runs:
     # Every .deb file a run on main needed on this runner image, for this Playwright. With them nothing
     # is asked of a mirror, which can pass the probe in system-packages.sh and still slow to a crawl
     # (ten minutes of setup, on 2026-12-29). Only main saves them; without them they are downloaded.
+    # Ubuntu's signed index is kept with them, and kept-debs.sh checks every file against it before
+    # it installs any: apt itself takes a file it finds in its cache on its size alone.
     - name: Where the .deb files go
       id: debs
       if: inputs.system-deps == 'true'
@@ -31,14 +33,16 @@ runs:
         sudo install -d -o _apt -m 700 "$debs/partial"
         printf 'Dir::Cache::archives "%s";\nAPT::Keep-Downloaded-Packages "true";\n' "$debs" \
           | sudo tee /etc/apt/apt.conf.d/98ci-debs >/dev/null
-        needs=$({ grep -oE 'playwright-core@[0-9][^:(]*' pnpm-lock.yaml | sort -u; cat "$GITHUB_ACTION_PATH/system-packages.sh"; } | sha256sum | cut -c1-16)
+        needs=$({ grep -oE 'playwright-core@[0-9][^:(]*' pnpm-lock.yaml | sort -u; cat "$GITHUB_ACTION_PATH"/{system-packages,kept-debs}.sh; } | sha256sum | cut -c1-16)
         echo "key=ci-debs-$ImageOS-$ImageVersion-$needs" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       id: kept-debs
       if: inputs.system-deps == 'true'
       continue-on-error: true
       with:
-        path: /opt/ci-debs/*.deb
+        path: |
+          /opt/ci-debs/*.deb
+          /opt/ci-debs/index
         key: ${{ steps.debs.outputs.key }}
     # Beside the steps after it: they take the longest and need none of them.
     # "Install Chromium" waits for the status file and shows the log.
@@ -101,11 +105,19 @@ runs:
         cat "$RUNNER_TEMP/system-packages.log"
         [ "$(cat "$status")" = 0 ] || { echo "::error::the system packages did not install"; exit 1; }
         [ "$KEPT_DEBS" = true ] || attempts pnpm --filter @patch/web exec playwright install-deps chromium
-    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+    - name: Keep the packages for the next run
+      id: keep
       if: inputs.system-deps == 'true' && github.ref == 'refs/heads/main' && steps.kept-debs.outputs.cache-hit != 'true'
       continue-on-error: true
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/kept-debs.sh" keep /opt/ci-debs
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      if: steps.keep.outcome == 'success'
+      continue-on-error: true
       with:
-        path: /opt/ci-debs/*.deb
+        path: |
+          /opt/ci-debs/*.deb
+          /opt/ci-debs/index
         key: ${{ steps.debs.outputs.key }}
     # Some suites run against built output (the server serves the web build).
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
