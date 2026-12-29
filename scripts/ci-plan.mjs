@@ -13,7 +13,7 @@
 // Each slice is {name, layers, packages, tests, shard, specs, unitShard, system}: the verify.mjs
 // --layers, --packages and --unit-shard it runs, the test files it runs of other packages
 // (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD or PATCH_BROWSER_SPECS, and whether the runner
-// needs Chromium, Xvfb and the keyring. A PR's slices also have a `lane`. No runner repeats another's work.
+// needs Chromium, Xvfb and the keyring. On a branch they also have the `lane` they wait in. No runner repeats another's work.
 //
 // A PR runs the tests its diff can affect: of the big suites, the files affected-tests.mjs
 // finds; of the small packages, the whole of each one the diff touches or that depends on it
@@ -168,13 +168,13 @@ export function prSlices(affected, sizes, rest) {
   ];
 }
 
-// How many of the account's 20 runners pull requests may test on at once. GitHub hands out
-// runners in no order of importance, so without a limit a busy hour of pull requests holds up
-// every release; this leaves a release six.
+// How many of the account's 20 runners pull requests, and browser runs started by hand on a
+// branch, may test on at once. GitHub hands out runners in no order of importance, so without a
+// limit a busy hour holds up every release; this leaves a release six.
 export const PR_LANES = 14;
 
 /**
- * Give each slice of a PR a lane. One job runs in a lane at a time and the others wait their
+ * Give each slice of a branch's run a lane. One job runs in a lane at a time and the others wait their
  * turn (test.yml § verify). A job cannot change lanes once it is in one, so each slice joins
  * the shortest. Among equals each run starts at a different one: two runs planned at the same
  * moment see the same lanes.
@@ -187,15 +187,18 @@ export function inLanes(slices, runNumber, queued) {
   return slices.map((s) => {
     const lane = order.reduce((best, l) => (length[l] < length[best] ? l : best));
     length[lane] += 1;
-    return { ...s, lane };
+    return { ...s, lane: laneName(lane) };
   });
 }
+
+/** The concurrency group a lane is (test.yml § verify). */
+const laneName = (lane) => `pr-tests-${lane}`;
 
 /** How many jobs a lane holds. GitHub answers 404 for one that is empty. */
 async function jobsInLane(lane) {
   const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
   const res = await fetch(
-    `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/concurrency_groups/pr-tests-${lane}`,
+    `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/concurrency_groups/${laneName(lane)}`,
     {
       headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(20_000),
@@ -245,6 +248,13 @@ function planFor(base) {
   ];
 }
 
+async function printInLanes(why, slices) {
+  const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
+  if (!Number.isInteger(run)) throw new Error('ci-plan: lanes need GITHUB_RUN_NUMBER');
+  const queued = await Promise.all(Array.from({ length: PR_LANES }, (_, i) => jobsInLane(i)));
+  print(`${why}; jobs in each lane: ${queued.join(' ')}`, inLanes(slices, run, queued));
+}
+
 function print(why, slices) {
   console.error(`ci-plan: ${why}`);
   console.log(JSON.stringify(slices));
@@ -256,13 +266,9 @@ if (isMain(import.meta.url)) {
   if (mode === '--all') {
     print('everything', allSlices(turboLs([])));
   } else if (mode === '--browser') {
-    print('the browser layer', browserSlices());
+    await printInLanes('the browser layer', browserSlices());
   } else if (mode === '--base' && argv[1]) {
-    const [why, slices] = planFor(argv[1]);
-    const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
-    if (!Number.isInteger(run)) throw new Error('ci-plan: --base needs GITHUB_RUN_NUMBER');
-    const queued = await Promise.all(Array.from({ length: PR_LANES }, (_, i) => jobsInLane(i)));
-    print(`${why}; jobs in each lane: ${queued.join(' ')}`, inLanes(slices, run, queued));
+    await printInLanes(...planFor(argv[1]));
   } else {
     throw new Error('ci-plan: pass --all, --browser or --base <ref>');
   }
