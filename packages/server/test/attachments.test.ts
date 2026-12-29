@@ -6,7 +6,7 @@
 // FALLBACK error paths (unknown chat, missing auth, host error).
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
@@ -88,12 +88,12 @@ describe('composer attachments', () => {
     // host (and so the agent) was handed.
     const storeRequests: Extract<WireEvent, { type: 'patch.attachment.store_request' }>[] = [];
     // Simulate the host: respond to every store_request the server sends.
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
-      origSend(surfaceId, event);
-      if (event.type === 'patch.attachment.store_request') storeRequests.push(event);
-      if (event.type === 'patch.attachment.store_request' && hostReply) {
-        await hostLink.emit(
+    const origSendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId: string, surfaceId: string, event: WireEvent): boolean => {
+      const sent = origSendTo(hostId, surfaceId, event);
+      if (event.type === 'patch.attachment.store_request' && sent) storeRequests.push(event);
+      if (event.type === 'patch.attachment.store_request' && sent && hostReply) {
+        void hostLink.emit(
           hostOk
             ? {
                 type: 'patch.attachment.store_response',
@@ -107,8 +107,10 @@ describe('composer attachments', () => {
                 ok: false,
                 error: { code: 'internal', message: 'disk full' },
               },
+          hostId,
         );
       }
+      return sent;
     };
     const built = await buildAll({
       logger: opts.logger ?? false,
@@ -783,6 +785,7 @@ describe('composer attachments', () => {
     try {
       hostLink.setHostId('d1');
       hostLink.setStatus('offline');
+      hostLink.reachable = false;
       const mp = multipart('shot.png', 'image/png', PNG);
       const res = await built.app.inject({
         method: 'POST',
@@ -793,7 +796,7 @@ describe('composer attachments', () => {
       expect(res.statusCode).toBe(503);
       expect(res.json()).toMatchObject({ error: 'host_offline', hostId: 'd1' });
       expect(storeRequests).toHaveLength(0);
-      expect(existsSync(join(attachmentsDir, 'c1'))).toBe(false);
+      expect(readdirSync(join(attachmentsDir, 'c1'))).toEqual([]);
     } finally {
       await built.app.close();
     }
@@ -855,17 +858,21 @@ describe('composer attachments', () => {
       issuedAt: 1,
     });
     const hostLink = new InProcessHostLink();
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
-      origSend(surfaceId, event);
-      if (event.type === 'patch.attachment.store_request') {
-        await hostLink.emit({
-          type: 'patch.attachment.store_response',
-          requestId: event.requestId,
-          ok: false,
-          // `error` omitted entirely.
-        });
+    const origSendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId: string, surfaceId: string, event: WireEvent): boolean => {
+      const sent = origSendTo(hostId, surfaceId, event);
+      if (event.type === 'patch.attachment.store_request' && sent) {
+        void hostLink.emit(
+          {
+            type: 'patch.attachment.store_response',
+            requestId: event.requestId,
+            ok: false,
+            // `error` omitted entirely.
+          },
+          hostId,
+        );
       }
+      return sent;
     };
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -903,17 +910,21 @@ describe('composer attachments', () => {
       issuedAt: 1,
     });
     const hostLink = new InProcessHostLink();
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
-      origSend(surfaceId, event);
-      if (event.type === 'patch.attachment.store_request') {
-        await hostLink.emit({
-          type: 'patch.attachment.store_response',
-          requestId: event.requestId,
-          ok: false,
-          error: { code: 'chat_not_found', message: 'chat vanished mid-upload' },
-        });
+    const origSendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId: string, surfaceId: string, event: WireEvent): boolean => {
+      const sent = origSendTo(hostId, surfaceId, event);
+      if (event.type === 'patch.attachment.store_request' && sent) {
+        void hostLink.emit(
+          {
+            type: 'patch.attachment.store_response',
+            requestId: event.requestId,
+            ok: false,
+            error: { code: 'chat_not_found', message: 'chat vanished mid-upload' },
+          },
+          hostId,
+        );
       }
+      return sent;
     };
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
