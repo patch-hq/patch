@@ -1523,8 +1523,11 @@ installation), and two parts of it belong to the account, not to one host:
     plugins and `CLAUDE.md` as links; a restricted one is given a copy, so what it
     writes to them goes with its folder. The copy shares the disk's blocks where the
     disk can, follows a link that leads out of what is copied, notes each installed
-    plugin at its copied place, and leaves out the marketplaces and the sign-in file
-    (the process is handed the account's credential). The two share only the chat's
+    plugin at its copied place, and leaves out the sign-in file (the process is handed
+    the account's credential). Of a marketplace it has the listing, without which
+    Claude Code loads none of its plugins, and the plugins too where it is a folder on
+    this computer, since those are loaded from the folder. One whose listing cannot be
+    read is left out, and the host's log says so. The two share only the chat's
     transcripts, through a link to `claude/projects`, so each still reads what the
     other was told.
   - Every project's `~/.claude/projects/<project>/memory/` is given the memories

@@ -516,8 +516,9 @@ config, still can: a path assembled at run time (from variables, encoded text or
 program's own string handling), a wildcard that matches a link on the way, a script written to disk and
 then run, a program that walks the home folder, an MCP server that opens
 files by some other name, or the memory and environment of the user's other
-processes. A turn also holds the credential it runs on and its chat's own token.
-So this stops the plain read an agent is talked into, and is not a boundary
+processes. A skill or a plugin linked in from a folder outside `~/.claude` can still
+be changed at that folder's own path. A turn also holds the credential it runs on and
+its chat's own token. So this stops the plain read an agent is talked into, and is not a boundary
 against one that is trying. Closing it takes keys the agent's user cannot read:
 
 - the host's keys, and the processes that use them, under an operating system
