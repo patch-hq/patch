@@ -665,6 +665,7 @@ export class ChatSession {
     detail?: string;
   }): MaybeAsync<void> {
     const { ledger } = this.deps;
+    const stopped = this.closing === 'stop';
     const requested =
       (this.closing !== undefined && this.closing !== 'failed') || this.failureHandled;
     this.current = undefined;
@@ -675,6 +676,8 @@ export class ChatSession {
     this.setState('closed');
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) {
+      // Its turn ended with it, and a process that was ended does not report that itself.
+      if (stopped) for (const e of ledger.in('started')) ledger.advance(e.uuid, 'cancelled');
       ledger.requeueHanded();
       if (this.deliverAfterExit && ledger.in('accepted').length > 0) void this.deliverOwed();
       this.deliverAfterExit = false;
