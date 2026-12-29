@@ -1,8 +1,7 @@
 # Releasing Patch
 
 Open a PR; when its tests pass it is merged, and the merge is the release.
-`main` is protected: no direct pushes, and the `tests` check must be green
-(§ What a pull request cannot change alone).
+`main` is protected: no direct pushes, and the `tests` check must be green.
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
@@ -183,16 +182,6 @@ Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 | Did my server pick it up?     | `release mirror` / `self-update` lines in `~/.patch-server/logs/server.log` |
 | Did the install work?         | `journalctl --user -u patch-server-update-*`                                |
 | What is each surface running? | Settings → Updates                                                          |
-
-## What a pull request cannot change alone
-
-A pull request runs its own copy of the workflows, so its `tests` check is only worth
-what that copy is. The `gate` check (`gate.yml`) runs `main`'s copy: it lists the files
-the pull request changes and runs nothing of it. When they include the workflows,
-`scripts/`, `release/`, the release verifier or an installer, the pull request waits for
-the reviewer of the environment named by the repository variable `GATE_ENVIRONMENT`.
-While that variable is not set the gate says which files they are and passes. For it to
-hold against a merge by hand, the `main` ruleset must require `gate` as well as `tests`.
 
 ## Pushing
 
