@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { ChatErrorEvent, type WireEvent } from '@patch/wire';
 import { HostIngest } from '../src/host-ingest.js';
 import { openStore } from './records/fixture.js';
 
@@ -89,6 +89,35 @@ describe('host ingest', () => {
           seq: -1,
         } as WireEvent),
       ).toEqual({ verdict: 'recorded', broadcast: false });
+    });
+
+    it("files a side thread's failed turn on that thread, and shows it in no other", async () => {
+      const { store: records } = await openStore();
+      const root = { branchId: 'b0', parentBranchId: null, forkFromSeq: null };
+      const side = { branchId: 'b1', parentBranchId: 'b0', forkFromSeq: 0, sideThread: true };
+      const branches = [root, side].map((b) => ({ ...b, label: b.branchId, createdAt: 0 }));
+      const ingest = new HostIngest({
+        records,
+        chatState: { ...chatState, held: () => ({ branches, activeBranchId: 'b0' }) as never },
+        logger,
+        dataDir: dir,
+      });
+      await ingest.record(say(0));
+      // As it arrives: read by the frame's own format, which must keep the branch.
+      const failed = ChatErrorEvent.parse({
+        type: 'chat.error',
+        chatId: 'c1',
+        seq: 1,
+        branchId: 'b1',
+        error: { code: 'folder_missing', message: 'the folder is gone' },
+      });
+      expect(await ingest.record(failed)).toEqual({ verdict: 'recorded', broadcast: false });
+      const read = async (branchId: string) =>
+        (
+          await records.page('c1', { limit: 10, track: { branches: branches as never, branchId } })
+        ).entries.map((e) => (e as WireEvent).type);
+      expect(await read('b0')).toEqual(['chat.message']);
+      expect(await read('b1')).toEqual(['chat.message', 'chat.error']);
     });
 
     it('ignores what the record does not keep, and lets it through', async () => {

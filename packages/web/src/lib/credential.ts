@@ -6,6 +6,7 @@
 // credential. Useful for the test stack. Gated behind import.meta.env.DEV.
 
 import { JOBS_CACHE_KEY } from '@patch/client';
+import { getDesktopBridge } from './desktopBridge.js';
 
 const APP_STORAGE_KEY = 'patch.credential.v1';
 let STORAGE_KEY = APP_STORAGE_KEY;
@@ -77,7 +78,7 @@ export function saveCredential(jwt: string): void {
   window.localStorage.setItem(STORAGE_KEY, jwt);
   // The desktop shell hands this page its remembered credential on every launch;
   // keep that copy the one the page is actually using.
-  (window as { patch?: { syncCredential?: (c: string) => void } }).patch?.syncCredential?.(jwt);
+  getDesktopBridge()?.syncCredential?.(jwt);
 }
 
 export function clearCredential(): void {
@@ -157,23 +158,14 @@ export function maybeAcceptDevCredential(): string | null {
 }
 
 /**
- * The desktop shell hands the page its credential in the URL fragment
- * (`/app/#credential=<jwt>`, spec/05 § Desktop first run): it has just made or
- * been given one and the page has nowhere else to receive it. A fragment never
- * leaves the host, and it is taken ONLY inside the shell (`window.patch`),
- * never in a browser, where a link carrying one would sign a visitor in as
- * someone else. The fragment is removed once taken. The caller stores it
+ * The credential the desktop shell has for this page, if any (spec/05 § Desktop first run). It comes
+ * over the shell's bridge, never in the address, which any link can set. The caller stores it
  * (`pairCredential`), because storing it may mean leaving another account first.
  */
-export function acceptHandedCredential(): string | null {
-  if (typeof window === 'undefined' || (window as { patch?: unknown }).patch === undefined)
-    return null;
-  const match = /^#credential=([A-Za-z0-9._-]+)$/.exec(window.location.hash);
-  const jwt = match?.[1];
-  if (!jwt) return null;
-  if (!isWellFormedCredential(jwt)) {
+export async function takeHandedCredential(): Promise<string | null> {
+  const jwt = (await getDesktopBridge()?.takeCredential?.()) ?? null;
+  if (jwt !== null && !isWellFormedCredential(jwt)) {
     throw new Error('The desktop app handed over something that is not a credential');
   }
-  window.history.replaceState({}, '', window.location.pathname + window.location.search);
   return jwt;
 }
