@@ -11,14 +11,19 @@ import { checkHeld } from './hookGate';
 
 let counter = 0;
 
-/** Echo the turn awaiting its words into the transcript; returns the row's localId. */
-export function showTranscribing(chatId: string): string {
+/** Echo the turn awaiting its words into the transcript, with those heard so far; returns the row's localId. */
+export function showTranscribing(chatId: string, heard: string): string {
   counter += 1;
   const localId = `transcribing-${Date.now()}-${counter}`;
   const chats = useChatStore.getState();
   chats.addLocalMessage(chatId, '', localId);
-  chats.patchLocalMessage(chatId, localId, { transcribing: true });
+  chats.patchLocalMessage(chatId, localId, { transcribing: true, content: heard });
   return localId;
+}
+
+/** More live words came after Send was pressed. */
+export function updateTranscribing(chatId: string, localId: string, heard: string): void {
+  useChatStore.getState().patchLocalMessage(chatId, localId, { content: heard });
 }
 
 /** Take the row back out: the words have landed, or will never come. */

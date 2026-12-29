@@ -7,7 +7,7 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { actAsync, byLabel, findHost, renderRN } from './testUtils/render';
+import { actAsync, byLabel, byTestId, findAllHost, findHost, renderRN } from './testUtils/render';
 import {
   useChatStore,
   usePresenceStore,
@@ -42,6 +42,7 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
+import { MessageFooter } from '../src/components/chat/timeline/MessageFooter';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 import { recordings } from '../src/lib/recordings';
 
@@ -76,10 +77,12 @@ function fakeFactory(outcome: DictationOutcome): {
 function deferredFactory() {
   let resolve!: (o: DictationOutcome) => void;
   const outcome = new Promise<DictationOutcome>((r) => (resolve = r));
-  const factory = vi.fn(
-    (): DictationHandle => ({ finish: vi.fn(async () => outcome) }),
-  ) as unknown as typeof dictationModule.startDictation;
-  return { factory, resolve };
+  let hear!: (words: string) => void;
+  const factory = vi.fn((_chat: string, onPartial: (t: string) => void): DictationHandle => {
+    hear = onPartial;
+    return { finish: vi.fn(async () => outcome) };
+  }) as unknown as typeof dictationModule.startDictation;
+  return { factory, resolve, hear: (words: string) => hear(words) };
 }
 
 const rows = () => useChatStore.getState().timelines['c1'] ?? [];
@@ -367,15 +370,15 @@ describe('Composer — Send pressed while dictating', () => {
     checked.mockReset().mockResolvedValue(undefined);
   });
 
-  async function dictateAndSend(r: ReturnType<typeof renderRN>) {
-    await actAsync(() => {
-      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
-    });
-    await actAsync(() => {
+  const pressSend = (r: ReturnType<typeof renderRN>) =>
+    actAsync(() => {
       findHost(r.root, (i) =>
         String(i.props['accessibilityLabel'] ?? '').startsWith('Send message'),
       ).props['onPress']();
     });
+  async function dictateAndSend(r: ReturnType<typeof renderRN>) {
+    await startDictating(r);
+    await pressSend(r);
   }
 
   it('shows the turn as transcribing, and sends it after the composer has gone', async () => {
@@ -389,6 +392,39 @@ describe('Composer — Send pressed while dictating', () => {
 
     expect(rows().filter((e) => e.transcribing)).toHaveLength(0);
     expect(sent).toHaveBeenCalledWith('c1', 'hello there', [], { held: true });
+    expect(getComposerDraft('c1')).toBe('');
+  });
+
+  it('moves the dictation into the row: its live words and its wait leave the composer', async () => {
+    const { factory, hear } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    await actAsync(() => hear('yes we'));
+    expect(findAllHost(r.root, byTestId('dictation-preview'))).toHaveLength(1);
+    await pressSend(r);
+
+    expect(rows()).toMatchObject([{ transcribing: true, content: 'yes we' }]);
+    expect(findAllHost(r.root, byTestId('dictation-line'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('dictation-preview'))).toHaveLength(0);
+
+    await actAsync(() => hear('yes we have everything'));
+    expect(rows()).toMatchObject([{ content: 'yes we have everything' }]);
+    expect(getComposerDraft('c1')).toBe('');
+  });
+
+  it('can be discarded from the row while it is read', async () => {
+    const { factory, resolve } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+    const [entry] = rows();
+    const footer = renderRN(<MessageFooter chatId="c1" entry={entry!} delivery={null} />);
+    await actAsync(() => {
+      findHost(footer.root, byTestId('transcribing-discard')).props['onPress']();
+    });
+    await actAsync(async () => resolve({ kind: 'text', text: 'hello there' }));
+
+    expect(rows()).toHaveLength(0);
+    expect(sent).not.toHaveBeenCalled();
     expect(getComposerDraft('c1')).toBe('');
   });
 
