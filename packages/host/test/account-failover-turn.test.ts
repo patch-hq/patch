@@ -10,6 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { messageUuid } from '../src/session/ledger.js';
 import { limitError } from './limitErrors.js';
 import {
   fakeAccountService,
@@ -23,8 +24,8 @@ const NOW = 1_700_000_000_000;
 const SPEND_LIMIT =
   "Claude Code returned an error result: You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";
 
-/** Each run does what the script says: 'spent' hits the limit, 'crash' dies of something unstated, 'ok' completes. */
-function setup(script: Array<'spent' | 'crash' | 'ok'>) {
+/** Each run does what the script says: 'spent' hits the limit after a word, 'refused' before any, 'crash' dies of something unstated, 'ok' completes. */
+function setup(script: Array<'spent' | 'refused' | 'crash' | 'ok'>) {
   const home = mkdtempSync(join(tmpdir(), 'patch-failover-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-failover-f-')));
   mkdirSync(folder, { recursive: true });
@@ -32,12 +33,15 @@ function setup(script: Array<'spent' | 'crash' | 'ok'>) {
   const ranOn: Array<string | undefined> = [];
   const prompts: string[] = [];
   const modes: Array<string | undefined> = [];
+  const leftOut: Array<readonly string[] | undefined> = [];
   const backend: SdkBackend = withSessions({
     run: (o): AsyncGenerator<SdkEnvelope> => {
       prompts.push(String(o.prompt));
       modes.push(o.permissionMode);
+      leftOut.push(o.leaveOut);
       const step = script[prompts.length - 1] ?? 'ok';
       async function* gen(): AsyncGenerator<SdkEnvelope> {
+        if (step === 'refused') throw limitError(SPEND_LIMIT);
         yield { type: 'assistant', content: 'working', raw: {} };
         if (step === 'spent') throw limitError(SPEND_LIMIT);
         if (step === 'crash') throw new Error('something nobody named');
@@ -67,7 +71,7 @@ function setup(script: Array<'spent' | 'crash' | 'ok'>) {
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  return { daemon, events, folder, ranOn, prompts, modes, state };
+  return { daemon, events, folder, ranOn, prompts, modes, leftOut, state };
 }
 
 /** The turn has ended or is waiting, and nothing is still being worked. */
@@ -96,6 +100,22 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     expect(userBubbles(events)).toHaveLength(1);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
+    daemon.shutdown();
+  });
+
+  it('answers a message refused in a chat that already has a session', async () => {
+    const { daemon, events, folder, ranOn, prompts, leftOut } = setup(['ok', 'refused', 'ok']);
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await settled(daemon, chatId);
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
+    await vi.waitFor(() => expect(prompts).toEqual(['one', 'two', 'two']));
+    await settled(daemon, chatId);
+    expect(ranOn).toEqual(['a1', 'a2']);
+    // The session holds the refused copy: the process that takes the message again is told to leave it out.
+    expect(leftOut).toEqual([undefined, undefined, [messageUuid('L2')]]);
+    expect(userBubbles(events)).toHaveLength(2);
+    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     daemon.shutdown();
   });
 

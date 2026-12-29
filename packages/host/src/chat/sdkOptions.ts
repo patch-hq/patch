@@ -47,6 +47,7 @@ export interface TurnSdkInputs {
   oauth: { accessToken: string; accountId?: string; bedrock?: BedrockRun };
   session: { configDir?: string };
   resumeId: string | undefined;
+  leaveOut: readonly string[];
   turnIds: { promptId: string; newSessionId?: string } | undefined;
   permissionMode: SdkRunOptions['permissionMode'];
   /** A restricted turn is what it starts: its token says so, for it and whatever it leaves running. */
@@ -142,6 +143,7 @@ export async function buildSdkOptions(
     ...i.session,
     // A fork resumes the parent session only up to the shared prefix and lands in a fresh one.
     ...(fork ? { fork } : {}),
+    ...(i.leaveOut.length > 0 ? { leaveOut: i.leaveOut } : {}),
     ...(turnIds ? { promptId: turnIds.promptId } : {}),
     ...(turnIds?.newSessionId !== undefined ? { newSessionId: turnIds.newSessionId } : {}),
     abortController: subject.abort,

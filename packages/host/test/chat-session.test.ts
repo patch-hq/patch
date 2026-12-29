@@ -14,6 +14,7 @@ import {
   ChatSession,
   IDLE_CLOSE_MS,
   MAX_OUTPUT_BYTES,
+  NEVER_RUN,
   TOKEN_EXPIRY_MARGIN_MS,
   type SessionObserver,
 } from '../src/session/ChatSession.js';
@@ -465,13 +466,22 @@ describe('ChatSession', () => {
     expect(h.procs[1]!.sent.some((m) => m.uuid === uuidOf('a'))).toBe(false);
   });
 
-  it('after a crash, sends again what the provider never named a session for, under the same uuid', async () => {
+  it('after a crash, sends again what the provider never named a session for, under a new uuid', async () => {
     const h = harness();
     await h.session.send({ localId: 'a', content: '1' });
     h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
     h.procs[0]!.crash();
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
-    expect(h.procs[1]!.sent.map((m) => [m.localId, m.uuid])).toEqual([['a', uuidOf('a')]]);
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['a']);
+    expect(h.procs[1]!.sent[0]!.uuid).not.toBe(uuidOf('a'));
+  });
+
+  it('a message the agent says it is done with, having never begun it, has failed', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.emit({ type: 'completed', uuid: uuidOf('a') });
+    await vi.waitFor(() => expect(h.calls.failed).toEqual([NEVER_RUN]));
+    expect(h.ledger.in('handed', 'started')).toEqual([]);
   });
 
   it('a failure that is only the process having been killed is carried on by a new process, not reported', async () => {

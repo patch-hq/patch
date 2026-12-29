@@ -30,21 +30,28 @@ import { toolsPromptForCodex } from './toolsPrompt.js';
 import type { CodexEndpointLaunch, ModelEndpointRegistry } from './modelEndpoints.js';
 
 /**
- * The Codex turn that holds item `itemId` on thread `threadId`, read through
- * Codex's own `thread/read`. A fork point the thread does not hold is an error:
- * forking anywhere else would quietly give the new branch the wrong context.
+ * The Codex turn that holds item `itemId`. A fork point the thread does not
+ * hold is an error: forking anywhere else would quietly give the new branch the
+ * wrong context.
  */
-export async function codexTurnHolding(
-  client: { request(method: string, params: RpcObject): Promise<RpcObject> },
-  threadId: string,
-  itemId: string,
-): Promise<string> {
-  const snapshot = await client.request('thread/read', { threadId, includeTurns: true });
-  const turns = (snapshot.thread?.turns ?? []) as RpcObject[];
+export function codexTurnHolding(turns: readonly RpcObject[], itemId: string): string {
   const turn = turns.find((t) => (t.items ?? []).some((i: RpcObject) => i.id === itemId));
   if (!turn || typeof turn.id !== 'string')
     throw new Error('The message to branch from is not in this Codex thread');
   return turn.id;
+}
+
+/** The first of the turns a thread ends in that were refused unanswered: one that said or did anything stays. */
+export function codexTurnToLeaveOut(
+  turns: readonly RpcObject[],
+  refused: readonly string[],
+): string | undefined {
+  const unanswered = (t: RpcObject) =>
+    t.items.some((i: RpcObject) => refused.includes(i.clientId)) &&
+    t.items.every((i: RpcObject) => i.type === 'userMessage');
+  let first = turns.length;
+  while (first > 0 && unanswered(turns[first - 1]!)) first--;
+  return turns[first]?.id;
 }
 
 /**
@@ -296,15 +303,17 @@ export class CodexBackend implements SdkBackend {
       const started = await client.request('thread/start', base);
       return { id: started.thread.id, path: started.thread.path };
     }
-    const threadId = prior.slice(6);
-    const lastTurnId =
-      opts.fork && point ? await codexTurnHolding(client, threadId, point) : undefined;
-    const response = await client.request(opts.fork ? 'thread/fork' : 'thread/resume', {
+    const from = {
       ...base,
-      threadId,
-      path: this.sessions.providerPath(prior),
-      ...(lastTurnId !== undefined ? { lastTurnId } : {}),
-    });
-    return { id: response.thread.id, path: response.thread.path };
+      threadId: prior.slice(6),
+      path: this.sessions.pathIn(client.home, prior),
+    };
+    // Codex tells the turns of a thread linked in from another home only once it has opened it.
+    let { thread } = await client.request('thread/resume', from);
+    const lastTurnId = point ? codexTurnHolding(thread.turns, point) : undefined;
+    const beforeTurnId = opts.leaveOut && codexTurnToLeaveOut(thread.turns, opts.leaveOut);
+    if (lastTurnId !== undefined || beforeTurnId !== undefined)
+      ({ thread } = await client.request('thread/fork', { ...from, lastTurnId, beforeTurnId }));
+    return { id: thread.id, path: thread.path };
   }
 }

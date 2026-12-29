@@ -405,6 +405,8 @@ export interface QueryOptionsContext {
   built: ReturnType<typeof buildSdkEnv>;
   settings: ReturnType<typeof sdkFlagSettings>;
   live: LiveRun;
+  /** The message the resumed session is reopened at, when not its last. */
+  resumeAt?: string | undefined;
   durable: ClaudeRunner | undefined;
   sup: McpSupervisor | undefined;
   onExit: (exit: ProcessExit) => void;
@@ -426,6 +428,7 @@ export async function claudeQueryOptions(
     abortController: opts.abortController,
     resume: opts.resumeSessionId,
     ...forkOptsFor(opts),
+    ...(ctx.resumeAt !== undefined ? { resumeSessionAt: ctx.resumeAt } : {}),
     ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
     ...(opts.effort !== undefined ? { effort: opts.effort } : {}),

@@ -122,6 +122,9 @@ export class CodexClient {
   get processId(): number | undefined {
     return this.child?.pid;
   }
+  get home(): string {
+    return this.options.home;
+  }
   get alive(): boolean {
     if (this.options.durable) return !this.durableExited;
     return !!this.child && this.child.exitCode === null && !this.child.killed;
