@@ -51,6 +51,27 @@ test('the other shards run their slice and no load targets', () => {
   }
 });
 
+test("--browser-files runs those of the shard alone, once, and still the shard's load targets", () => {
+  const run = (shard, files) =>
+    spawnSync('node', [verify, '--layers=browser', '--plan', `--browser-files=${files}`], {
+      env: { ...process.env, PATCH_BROWSER_SHARD: shard, PATCH_RUN_BROWSER_GATE: '1' },
+      encoding: 'utf8',
+    });
+  const share = (shard) => [
+    ...plan(shard)
+      .join()
+      .matchAll(/\/e2e\/(\S+\.spec\.ts)\$/g),
+  ];
+  const [[, first]] = share('1/4');
+  const [[, second]] = share('2/4');
+  const good = run('1/4', first);
+  assert.equal(good.status, 0, good.stderr);
+  assert.ok(good.stdout.includes(`--project=chromium /e2e/${first}$\n`), good.stdout);
+  assert.match(good.stdout, /load targets: /);
+  assert.doesNotMatch(run('2/4', second).stdout, /load targets: /);
+  for (const files of [second, '']) assert.equal(run('1/4', files).status, 1);
+});
+
 test('PATCH_BROWSER_SPECS runs those specs three times over, and no load targets', () => {
   const run = (specs) =>
     spawnSync('node', [verify, '--layers=browser', '--plan'], {
