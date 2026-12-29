@@ -14,7 +14,7 @@ are made of.
 ## Running a relay
 
 ```sh
-PORT=8787 node dist/cli.js        # or the `patch-relay` bin
+PORT=8787 node --disable-sigusr1 dist/cli.js   # or the `patch-relay` bin
 ```
 
 It keeps no state. Put TLS in front and give people the `wss://` address; with
@@ -30,7 +30,7 @@ and a unit to keep it up:
 
 ```
 [Service]
-ExecStart=/usr/bin/node /opt/patch/relay/dist/cli.js
+ExecStart=/usr/bin/node --disable-sigusr1 /opt/patch/relay/dist/cli.js
 Environment=PORT=8787 HOST=127.0.0.1
 Restart=on-failure
 ```
