@@ -86,6 +86,7 @@ export const SERVER_ROUTE_WORDS: Readonly<Record<string, string>> = {
 
   // Artifacts, pads, views and reports
   'POST /api/reports/agent': 'Add a report for you to read',
+  'POST /api/app-items/post': 'Post to an app you connected',
   'GET /api/reports': 'See your reports',
   'GET /api/reports/:id': 'Read a report',
   'POST /api/reports/:id/done': 'Mark a report as done',

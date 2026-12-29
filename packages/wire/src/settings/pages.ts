@@ -335,6 +335,14 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     sections: [{ entries: ['hooks-list'] }],
   },
   {
+    id: 'apps',
+    title: 'Connected apps',
+    group: 'Advanced',
+    intro: 'Apps that can send messages to chats and show what agents post back.',
+    platforms: ['web'],
+    sections: [{ entries: ['connected-apps'] }],
+  },
+  {
     id: 'computer',
     title: 'Computer use',
     group: 'Advanced',

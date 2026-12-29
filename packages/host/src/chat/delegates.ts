@@ -42,6 +42,7 @@ export interface DelegateSummary {
 export const DISALLOWED_PATCH_TOOLS = [
   'patch_notify',
   'patch_report',
+  'patch_post',
   'patch_call',
   'patch_end_call',
   'patch_switch_call',

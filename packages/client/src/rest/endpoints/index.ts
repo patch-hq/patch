@@ -1,4 +1,5 @@
 import { accountsApi } from './accounts.js';
+import { appsApi } from './apps.js';
 import { attachmentsApi } from './attachments.js';
 import { authApi } from './auth.js';
 export { signInApi } from './auth.js';
@@ -18,6 +19,7 @@ import { voiceApi } from './voice.js';
 
 export const api = {
   ...accountsApi,
+  ...appsApi,
   ...attachmentsApi,
   ...authApi,
   ...chatContentApi,

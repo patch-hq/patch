@@ -13,6 +13,7 @@ import { ComputerUseGroups } from './ComputerUseGroups.js';
 import { DevicesListRows, ScreensGroup } from './DevicesRows.js';
 import { DictateChordRow, DictationEnginesRows, DictationTidyRow } from './DictationRows.js';
 import { FluxEagerRow, DirectCallRows } from './DirectCallsGroup.js';
+import { ConnectedAppsGroup } from './ConnectedApps.js';
 import { HooksGroups } from './HooksGroups.js';
 import { HostAddRow, HostsListRows } from './HostsRows.js';
 import { IdentityCloudflareGroup, IdentityStatusRow } from './IdentityRows.js';
@@ -120,6 +121,7 @@ export const CUSTOM_ROWS = {
   'provider-own-settings': { group: ProviderOwnSettings },
   'claude-settings-json': { group: ClaudeSettingsEditor },
   'hooks-list': { group: HooksGroups },
+  'connected-apps': { group: ConnectedAppsGroup },
   'computer-hosts': { group: ComputerUseGroups },
 
   'identity-status': IdentityStatusRow,

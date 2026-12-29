@@ -10,6 +10,10 @@ import { NewChatDraftStore } from '../new-chat-drafts.js';
 import { TaskStore } from '../tasks.js';
 import { ReportStore } from '../reports.js';
 import { registerReportRoutes } from '../reports-routes.js';
+import { registerAppItemRoutes } from '../app-items/routes.js';
+import { AppItemStore } from '../app-items/store.js';
+import { AppUpdates } from '../app-items/updates.js';
+import { configuredPublicUrl } from '../public-url.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ViewPositionStore } from '../view-position.js';
 import { ListViewStore } from '../list-view.js';
@@ -76,6 +80,25 @@ export function buildDraftsArea(
     hostLink,
     store: agentReports,
   });
+  const appLog = log.child({ component: 'app-items' });
+  const appItems = new AppItemStore({ dir: accountDir, now, logger: appLog });
+  const appUpdates = new AppUpdates({
+    store: appItems,
+    roster: core.store.roster,
+    logger: appLog,
+  });
+  registerAppItemRoutes(app, {
+    logger: appLog,
+    registry,
+    roster: core.store.roster,
+    hostLink,
+    store: appItems,
+    updates: appUpdates,
+    publicUrl: configuredPublicUrl,
+    idGenerator,
+  });
+  app.addHook('onReady', async () => appUpdates.start());
+  app.addHook('onClose', async () => appUpdates.stop());
   const composerAttachments =
     opts.composerAttachments ??
     new DraftAttachmentStore({

@@ -18,6 +18,8 @@ export const ADVANCED_ENTRIES = {
 
   'hooks-list': custom({ label: 'Hooks' }),
 
+  'connected-apps': custom({ label: 'Connected apps', platforms: ['web'] }),
+
   'computer-hosts': custom({ label: 'Computer use' }),
 
   'identity-name': text({ path: 'agentIdentity.name', label: 'Name' }),
