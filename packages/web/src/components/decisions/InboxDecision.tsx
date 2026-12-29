@@ -10,7 +10,7 @@ import {
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
-import { sendDecisionAnswer, useDeckStore } from '@patch/client';
+import { formOf, sendDecisionAnswer, useDeckStore } from '@patch/client';
 import { DecisionAnswers, type AnswerActions } from './DecisionAnswers.js';
 import { DecisionBody, useDraftText } from './DecisionBody.js';
 import { acceptingOffer, settleCard } from './decisionActions.js';
@@ -32,13 +32,16 @@ export function InboxDecision({
 }): JSX.Element {
   const [text, setText] = useState('');
   const [ticking, setTicking] = useState<ReadonlySet<string>>(new Set());
-  const picks = useDeckStore((s) => s.decks[chatId]?.picks[card.id]) ?? NO_PICKS;
+  const deck = useDeckStore((s) => s.decks[chatId]);
+  const picks = deck?.picks[card.id] ?? NO_PICKS;
+  const form = formOf(deck, card);
   const draft = useDraftText(chatId, card);
   const edited = draft !== card.draft?.text ? draft : undefined;
   const typed = (chosen: readonly string[]): Parameters<typeof decisionAnswer>[1] => ({
     text,
     picks: chosen,
     ...(edited !== undefined ? { draft: edited } : {}),
+    ...(form !== undefined ? { form } : {}),
   });
   const mine = decisionAnswer(card, typed(picks));
   const blocked =

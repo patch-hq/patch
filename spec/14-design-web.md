@@ -1105,6 +1105,8 @@ In the transcript an answer turn is drawn as a record: kind, title, the answer, 
 
 An answer's turn is drawn as a decision record in the transcript instead of a user bubble: `Decision` (or `Answer`) and the title on one line, the answer under it, then the note. Dismissed, acknowledged and withdrawn cards are the ordinary notice line.
 
+Form. A `form` card lists its questions under the title, each its own line of text with its control under it: Yes and No as pills, a single choice as a dropdown of its options, a multi choice as pills that toggle, a number as a small box, a text answer as a field. A picked pill fills in the accent colour; pressing a picked Yes, No or single option again clears it. An optional question's empty dropdown or field says `Optional`. The questions are not numbered. `Send answers` sits at the bottom right, enabled once every required question has an answer, and sends them together with whatever the composer holds as the note (its placeholder is `Add a note`). What is picked or typed is kept by card while the app runs, so stepping to another card and back keeps it. The record lists each question with its answer under the title, a skipped one in the quiet colour, headed `Answers`.
+
 The Inbox (§ Inbox) lists every open card across chats, each headed by its chat's name.
 
 ## Terminal

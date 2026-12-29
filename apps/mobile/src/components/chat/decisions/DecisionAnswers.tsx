@@ -1,12 +1,12 @@
 // A card's answers by kind (spec/15 § Decision cards): `yesno` two buttons, `choice` one outlined row per option,
-// `multi` rows with a tick box and a Send, `text` Nothing to add, `answer` Got it. The dock and the Inbox draw the same
-// answers; each says what an answer sends with it.
+// `multi` rows with a tick box and a Send, `text` Nothing to add, `answer` Got it, `form` Send answers once every
+// required question has one. The dock and the Inbox draw the same answers; each says what an answer sends with it.
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import { DECISION_NOTHING_TO_ADD, decisionLabels, type DecisionView } from '@patch/wire';
-import { sendDecisionAnswer, useDeckStore } from '@patch/client';
+import { DECISION_NOTHING_TO_ADD, decisionLabels, formLeft, type DecisionView } from '@patch/wire';
+import { formOf, sendDecisionAnswer, useDeckStore } from '@patch/client';
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
 import { useJustShown } from './useJustShown';
 
@@ -29,7 +29,8 @@ export function DecisionAnswers({
   onAnswer: (picks?: string[]) => void;
 }): React.ReactElement | null {
   const colors = useTheme();
-  const picks = useDeckStore((s) => s.decks[chatId]?.picks[card.id]) ?? NO_PICKS;
+  const deck = useDeckStore((s) => s.decks[chatId]);
+  const picks = deck?.picks[card.id] ?? NO_PICKS;
   const ready = useJustShown(card.id);
   const off = disabled !== null;
   const press = (go: () => void) => () => {
@@ -168,6 +169,20 @@ export function DecisionAnswers({
       return (
         <View style={{ flexDirection: 'row' }}>
           {button('decision-got-it', 'Got it', () => onAnswer(), true)}
+        </View>
+      );
+    case 'form':
+      return (
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+          <View style={{ minWidth: 160 }}>
+            {button(
+              'decision-send',
+              'Send answers',
+              () => onAnswer(),
+              true,
+              formLeft(card.questions ?? [], formOf(deck, card) ?? []) === 0,
+            )}
+          </View>
         </View>
       );
     case 'todo':

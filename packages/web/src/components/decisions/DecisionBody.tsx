@@ -11,6 +11,7 @@ import { Markdown } from '../Markdown.js';
 import { ServerFile } from '../ServerFile.js';
 import { TodoItems } from '../TodoItems.js';
 import { DecisionRefs } from './DecisionRefs.js';
+import { FormQuestions } from './FormQuestions.js';
 
 /** The draft as the user has it now: edited, or as posted. */
 export function useDraftText(chatId: string, card: DecisionView): string | undefined {
@@ -121,6 +122,7 @@ export function DecisionBody({
       {card.images?.length ? <Images images={card.images} /> : null}
       {card.refs ? <DecisionRefs chatId={chatId} refs={card.refs} /> : null}
       {card.items ? <TodoItems items={card.items} ticking={ticking} onTick={onTick} /> : null}
+      {card.questions ? <FormQuestions chatId={chatId} card={card} /> : null}
       <Draft chatId={chatId} card={card} />
     </div>
   );
