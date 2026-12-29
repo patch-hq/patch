@@ -1,6 +1,10 @@
-// The frame a host answers each of the server's requests with, matched by `requestId`.
+// The frame a peer answers each of the server's requests with, matched by `requestId`: hosts first, then
+// devices on the device control socket.
 
+import type { DeviceControlInbound, DeviceControlOutbound } from './device-control.js';
 import type { WireEvent } from './events.js';
+
+// Hosts
 
 export const ANSWER_TO = {
   'patch.background_task_stats.request': 'patch.background_task_stats.response',
@@ -27,3 +31,12 @@ export type AnswerTo<Q extends { type: AskRequestType }> = Extract<
   WireEvent,
   { type: (typeof ANSWER_TO)[Q['type']] }
 >;
+
+// Devices
+
+export const DEVICE_ANSWER_TO = {
+  tv_command: 'tv_result',
+} as const;
+
+/** Every frame the server and a device exchange on the control socket. */
+export type DeviceFrame = DeviceControlOutbound | DeviceControlInbound;

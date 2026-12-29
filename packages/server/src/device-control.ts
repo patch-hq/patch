@@ -22,7 +22,12 @@ import {
 } from '@patch/auth';
 import { ulid } from 'ulid';
 import { z } from 'zod';
-import { AUTH_CLOSE_REASONS, SPECIAL_THREAD_IDS } from '@patch/wire';
+import {
+  AUTH_CLOSE_REASONS,
+  DEVICE_ANSWER_TO,
+  SPECIAL_THREAD_IDS,
+  type DeviceFrame,
+} from '@patch/wire';
 import {
   decodeDeviceControl,
   encodeDeviceControl,
@@ -38,6 +43,7 @@ import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
 import { authed } from './http/authed.js';
+import { createAsks, type AskPeers } from './peer-asks.js';
 import {
   allowFrames,
   CLOSE_PRE_SIGN_IN_OVERFLOW,
@@ -91,8 +97,47 @@ export const CLOSE_REPLACED = 4409;
 const DEVICE_PING_INTERVAL_MS = 10_000;
 const DEVICE_SILENCE_TIMEOUT_MS = 30_000;
 
+/**
+ * The server's asks of devices (`peer-asks.ts`). Built once, before the socket route, because the TV service
+ * asks through it and the route needs the TV service: `send` is the route's `sendTo`, reached lazily. The
+ * route feeds it each frame a device sends (`frame`) and each device that left (`gone`).
+ */
+export function createDeviceAsks(deps: {
+  send: (deviceId: string, frame: DeviceFrame) => boolean;
+  idGenerator: () => string;
+  logger: Pick<Logger, 'warn'>;
+}) {
+  let onFrame: Parameters<AskPeers<DeviceFrame>['onFrame']>[0] = () => false;
+  let onGone: (deviceId: string) => void = () => undefined;
+  const peers: AskPeers<DeviceFrame> = {
+    route: (_surfaceId, frame, deviceId) =>
+      deviceId !== undefined && deps.send(deviceId, frame) ? deviceId : null,
+    onFrame: (handler) => void (onFrame = handler),
+    onGone: (handler) => void (onGone = handler),
+  };
+  const asks = createAsks<DeviceFrame & { requestId?: string }, typeof DEVICE_ANSWER_TO>(
+    peers,
+    DEVICE_ANSWER_TO,
+    {
+      ...deps,
+      away: () => ({ error: 'device_offline', message: 'The device is offline' }),
+    },
+  );
+  return {
+    asks,
+    /** A frame arrived from `deviceId`; true when it answered an ask. */
+    frame: (frame: DeviceFrame, deviceId: string): boolean => onFrame(frame, deviceId),
+    /** `deviceId`'s socket closed or was replaced: nothing it was asked will be answered. */
+    gone: (deviceId: string): void => onGone(deviceId),
+  };
+}
+
+export type DeviceAsks = ReturnType<typeof createDeviceAsks>;
+
 export interface DeviceControlDeps {
   logger: Logger;
+  /** Hears every answer a device gives and every device that leaves. */
+  asks: Pick<DeviceAsks, 'frame' | 'gone'>;
   registry: Registry;
   chatState: Pick<ChatState, 'open'>;
   mintVoice: MintVoice;
@@ -421,8 +466,11 @@ export function registerDeviceControlRoute(
                   );
                 }
                 const previous = live.get(deviceId);
-                if (previous && previous.socket !== socket)
+                if (previous && previous.socket !== socket) {
+                  // Before the close, which this socket's own handler would skip: it no longer owns the entry.
+                  deps.asks.gone(deviceId);
                   previous.socket.close(CLOSE_REPLACED, 'replaced');
+                }
                 const device: Live = {
                   socket,
                   accountId,
@@ -519,7 +567,7 @@ export function registerDeviceControlRoute(
                 }
                 return;
               case 'tv_result':
-                if (kind !== 'tv' || !deps.tv?.result(frame.requestId, frame)) {
+                if (!deps.asks.frame(frame, deviceId)) {
                   send(socket, { type: 'error', message: `no TV request ${frame.requestId}` });
                 }
                 return;
@@ -542,6 +590,7 @@ export function registerDeviceControlRoute(
             const entry = live.get(deviceId);
             if (entry && entry.socket === socket) {
               live.delete(deviceId);
+              deps.asks.gone(deviceId);
               deps.logger.info({ deviceId }, 'device-control: device offline');
             }
           });

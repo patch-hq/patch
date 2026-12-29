@@ -928,6 +928,7 @@ describe('voice device control keepalive', () => {
     await app.register(websocketPlugin);
     registerDeviceControlRoute(app, {
       logger: { info: () => undefined, warn: () => undefined } as never,
+      asks: { frame: () => false, gone: () => undefined },
       registry,
       chatState: { open: async () => undefined } as never,
       mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),

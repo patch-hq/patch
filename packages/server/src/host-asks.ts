@@ -24,7 +24,10 @@ export function hostPeers(link: Link): AskPeers<Frame> {
         : link.sendTo(hostId, surfaceId, frame)
           ? hostId
           : null,
-    onFrame: (handler) => void link.onEvent((frame, from) => handler(frame, from)),
+    onFrame: (handler) =>
+      void link.onEvent((frame, from) => {
+        handler(frame, from);
+      }),
     onGone: (handler) => {
       link.onHostStatus((hostId, status) => status === 'offline' && handler(hostId));
       link.onHostForgotten(handler);
