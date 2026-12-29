@@ -288,6 +288,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     jobs,
     hooks: scheduling.hooks,
     memories,
+    templates: artifacts.library,
     requestLog: scheduling.requestLog,
     newChatDrafts: drafts.newChatDrafts,
     hostFiles: hosts.hostFiles,

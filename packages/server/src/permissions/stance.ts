@@ -3,6 +3,7 @@
 
 import type { FastifyRequest } from 'fastify';
 import type { ActionId, ChatSummary, HostFileOp, PermissionMode, SensitiveUse } from '@patch/wire';
+import type { Template } from '../artifact-library.js';
 import type { Refused } from '../caller/caller.js';
 import type { Asker, Request } from './permit.js';
 
@@ -29,6 +30,7 @@ export interface Lookups {
   webhookOfRequest(id: string): string | undefined;
   hook(id: string): string | undefined;
   memory(id: string): string | undefined;
+  template(id: string): Template | undefined;
   device(surfaceId: string): string | undefined;
   signIn(id: string): string | undefined;
   account(id: string): string | undefined;

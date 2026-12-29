@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { artifactPath, type ArtifactLinks, type LinkQuery } from './artifact-links.js';
 import { MAX_DATA_BYTES } from './artifact-live.js';
-import { isHostSide, isPerson } from './caller/caller.js';
+import { isAgents, isHostSide, isPerson } from './caller/caller.js';
 import { safeChatId } from './chat-id.js';
 import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
@@ -118,7 +118,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
       const chat = await deps.roster.get(b.chatId);
       if (!chat || !safeChatId(b.chatId)) return reply.code(404).send({ error: 'chat_not_found' });
       const { chatId, hostId, folder } = chat;
-      const byAgent = isHostSide(caller);
+      const byAgent = isHostSide(caller) || isAgents(caller);
       const from = { chatId, hostId, folder, ...(byAgent ? { owner: chatId } : {}) };
       if ('html' in b) {
         const was = b.templateId === undefined ? undefined : library.template(b.templateId);
@@ -127,13 +127,16 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
             .code(404)
             .send({ error: 'template_not_found', message: `no template ${b.templateId}` });
         }
-        if (was && !(byAgent ? was.owner === chatId : isPerson(caller))) {
+        const others = was?.owner !== chatId;
+        const may = isAgents(caller) || (isHostSide(caller) ? !others : isPerson(caller));
+        if (was && !may) {
           return reply.code(403).send({
             error: 'not_your_template',
             message: `Only the chat that saved "${was.name}" can replace it. Save without templateId to make a new template; the user can delete the old one.`,
           });
         }
-        return library.save(from, b);
+        // Another chat allowed to change it does not become the chat that saved it.
+        return library.save(was && byAgent && others ? was : from, b);
       }
       const row = (await library.artifacts()).find(
         (a) => a.chatId === b.chatId && a.artifactId === b.artifactId,

@@ -16,6 +16,7 @@ import type { CoreArea } from './core.js';
 export interface ArtifactsArea {
   /** Where published pages live. */
   artifactsDir: string;
+  library: ArtifactLibrary;
   /** The data of open pages, and what is done on them. */
   live: ArtifactLive;
   /** Sends what waits on a chat's Pads and pages; called when the user messages that chat. */
@@ -107,6 +108,7 @@ export function buildArtifactsArea(
   });
   return {
     artifactsDir,
+    library,
     live,
     sendPending: async (chatId) => {
       await pads.sendPendingFor(chatId);

@@ -1,9 +1,11 @@
 import { isWiderMode, PermissionMode, type SensitiveUse } from '@patch/wire';
+import type { Template } from '../../artifact-library.js';
 import type { Request, Uses } from '../permit.js';
 import {
   field,
   isRecord,
   meaningOf,
+  named,
   need,
   textField,
   timeOf,
@@ -207,3 +209,42 @@ export const askInterface: Subject = ({ method, url, body }) =>
     { method, path: url, body: wordsOf(body) },
     { shows: 'all', ...(method === 'GET' ? {} : { tells: true }) },
   );
+
+const templateNow = ({ templateId, name, owner, updatedAt }: Template) => ({
+  template: named(name, templateId),
+  chat: owner,
+  saved: timeOf(updatedAt),
+});
+
+/**
+ * Every chat may make a page from it, so saving a new one tells them something. Replacing one is asked about,
+ * unless it is the chat's own: being in the lineage of the chat that saved it is not enough.
+ */
+export const saveTemplate: Subject = ({ body, chatId }, look) => {
+  if (field(body, 'chatId') !== chatId) return 'never';
+  const was = look.template(textField(body, 'templateId') ?? '');
+  if (!was) return { uses: [], shows: 'all', tells: true };
+  const name = field(body, 'name');
+  const data = field(body, 'data');
+  return need(
+    'chat.template',
+    {
+      ...templateNow(was),
+      change: 'Replace it',
+      name: name === was.name ? undefined : name,
+      page: field(body, 'html'),
+      data: data === null ? 'None' : JSON.stringify(data, null, 2),
+    },
+    {
+      shows: ['chatId', 'templateId', 'name', 'html', 'data'],
+      ...(was.owner === chatId ? {} : { lineage: 'not-enough' }),
+    },
+  );
+};
+
+export const deleteTemplate: Subject = ({ params }, look) => {
+  const was = look.template(params['id']!);
+  return was
+    ? need('chat.template', { ...templateNow(was), change: 'Delete it' }, { lineage: 'not-enough' })
+    : { uses: [] };
+};

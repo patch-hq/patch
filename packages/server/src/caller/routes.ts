@@ -18,7 +18,7 @@
 // what the person is asked. A route that admits a host must say.
 
 import type { Scope } from './caller.js';
-import { asItself, field, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
+import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -37,8 +37,10 @@ import {
   changeChat,
   changeChats,
   changeDelegate,
+  deleteTemplate,
   listChats,
   readChat,
+  saveTemplate,
   sendToChat,
   sendToThread,
   snoozeChat,
@@ -289,15 +291,9 @@ export const ROUTES = {
   'GET /api/artifacts': ['account'],
   'GET /api/artifact-templates': agent(['account', 'host'], 'open'),
   'GET /api/artifact-templates/:id': agent(['account', 'host'], 'open'),
-  // Every chat may make a page from it, so saving one tells them something.
-  'POST /api/artifact-templates': agent(
-    ['account', 'host'],
-    tells(({ body, chatId }) =>
-      field(body, 'chatId') === chatId ? { uses: [], shows: 'all' } : 'never',
-    ),
-  ),
+  'POST /api/artifact-templates': agent(['account', 'host'], saveTemplate),
   'POST /api/artifact-templates/:id/used': agent(['host'], asItself),
-  'DELETE /api/artifact-templates/:id': ['account'],
+  'DELETE /api/artifact-templates/:id': agent(['account'], deleteTemplate),
   'GET /api/chats/:chatId/artifact/:artifactId/thumb': 'public',
   'GET /api/chats/:id/artifacts': agent(['account', 'host'], readChat('files')),
   'GET /api/chats/:id/artifacts/:artifactId': agent(['account'], readChat('files')),

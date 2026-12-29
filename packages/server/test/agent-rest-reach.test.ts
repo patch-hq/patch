@@ -1,7 +1,7 @@
 // The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_FILES_PROTOCOL,
   ApprovalRequired,
@@ -435,43 +435,142 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
-  it('a template is replaced by the chat that saved it or a person, and saved by no restricted turn', async () => {
-    await setMode('always');
-    const template = (chatId: string, templateId?: string) => ({
+  describe('a saved template', () => {
+    const at = '/api/artifact-templates';
+    const PAGE = '<p>new page</p>';
+    const template = (chatId: string, templateId?: string, more: object = {}) => ({
       chatId,
       name: 'Report',
-      html: `<p>${chatId}</p>`,
+      html: PAGE,
       data: null,
       ...(templateId === undefined ? {} : { templateId }),
+      ...more,
     });
-    const at = '/api/artifact-templates';
     const save = (as: string, body: object, asking = {}) =>
-      rig.bridge(HOST, 'POST', at, body, as, asking);
-    const byPerson = async (body: object) =>
-      rig.app.inject({ method: 'POST', url: at, headers: person, payload: body });
-
-    const { templateId: mine } = (await save(AGENT, template(AGENT))).body as {
-      templateId: string;
+      rig.bridge(as === 'child' ? OTHER : HOST, 'POST', at, body, as, asking);
+    const saved = async (as = AGENT) => {
+      const res = await save(as, template(as));
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return (res.body as { templateId: string }).templateId;
     };
-    expect((await save(AGENT, template(AGENT, mine))).status).toBe(200);
-    expect((await save('stranger', template('stranger', mine))).body).toMatchObject({
-      error: 'not_your_template',
+    const as = async (
+      headers: { authorization: string },
+      method: 'GET' | 'POST',
+      url: string,
+      payload?: object,
+    ) => {
+      const res = await rig.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
+      return { status: res.statusCode, body: res.json() as Record<string, unknown> };
+    };
+    const now = async (id: string) => (await as(person, 'GET', `${at}/${id}`)).body;
+    /** What the card says, taken away again. */
+    const asked = async (res: { body?: unknown }) => {
+      const { card } = ApprovalRequired.parse(res.body);
+      await cancel(res.body);
+      return {
+        ...card,
+        says: Object.fromEntries(card.details.map(({ label, value }) => [label, value])),
+      };
+    };
+
+    beforeEach(() => setMode('ask'));
+
+    it('is replaced unasked by the chat that saved it, and by any other only when asked', async () => {
+      const id = await saved();
+      expect((await save(AGENT, template(AGENT, id, { name: 'Mine' }))).status).toBe(200);
+      expect(await now(id)).toMatchObject({ name: 'Mine' });
+      // The child is in the lineage of the chat that saved it, and is still another chat.
+      for (const other of ['stranger', 'child']) {
+        const card = await asked(
+          await save(other, template(other, id, { html: PAGE, data: { n: 1 } })),
+        );
+        expect(card).toMatchObject({ actionId: 'chat.template', area: 'other-chats' });
+        expect(card.says).toEqual({
+          Template: `Mine (${id})`,
+          'Saved by': AGENT,
+          'Last saved': new Date((await now(id))['updatedAt'] as number).toISOString(),
+          Change: 'Replace it',
+          'New name': 'Report',
+          'New page': PAGE,
+          'New example data': '{\n  "n": 1\n}',
+        });
+      }
+      expect(await now(id)).toMatchObject({ name: 'Mine', data: null });
     });
-    expect((await save('stranger', template(AGENT, mine))).body).toMatchObject({
-      error: 'never_for_agents',
+
+    it('is asked about for a turn outside content started, which saves no new one', async () => {
+      const id = await saved();
+      const restricted = { restricted: true };
+      for (const mode of ['ask', 'always'] as const) {
+        await setMode(mode);
+        const card = await asked(await save(AGENT, template(AGENT, id), restricted));
+        expect(card).toMatchObject({ actionId: 'chat.template', canAlways: false });
+        expect((await save(AGENT, template(AGENT), restricted)).body).toMatchObject({
+          error: 'never_for_agents',
+        });
+      }
     });
-    for (const body of [template(AGENT), template(AGENT, mine)]) {
-      expect((await save(AGENT, body, { restricted: true })).body).toMatchObject({
+
+    it('is held to the setting, and stays with the chat that saved it', async () => {
+      const id = await saved();
+      await setMode('off');
+      expect((await save('stranger', template('stranger', id))).body).toMatchObject({
+        error: 'sensitive_off',
+      });
+      expect((await save(AGENT, template(AGENT, id))).status).toBe(200);
+      await setMode('always');
+      expect((await save('stranger', template('stranger', id, { name: 'S' }))).status).toBe(200);
+      expect(await now(id)).toMatchObject({ name: 'S', owner: AGENT, chatId: AGENT });
+      await setMode('ask');
+      expect((await save(AGENT, template(AGENT, id))).status).toBe(200);
+      await asked(await save('stranger', template('stranger', id)));
+    });
+
+    it('is no card when its page or data is more than one shows, or the agent speaks for another chat', async () => {
+      const id = await saved();
+      const long = 'x'.repeat(20_001);
+      for (const more of [{ html: long }, { data: { long } }]) {
+        expect((await save('stranger', template('stranger', id, more))).body).toMatchObject({
+          error: 'approval_too_long',
+        });
+      }
+      expect((await save('stranger', template(AGENT, id))).body).toMatchObject({
         error: 'never_for_agents',
       });
-    }
+    });
 
-    // Kept by a person from the chat, it is theirs and not the chat's.
-    const { templateId: theirs } = (await byPerson(template(AGENT))).json() as {
-      templateId: string;
-    };
-    expect((await save(AGENT, template(AGENT, theirs))).status).toBe(403);
-    expect((await byPerson(template(AGENT, mine))).statusCode).toBe(200);
+    it('that a person saved is asked about too, and only a person’s app replaces it itself', async () => {
+      const mine = await saved();
+      const made = await as(person, 'POST', at, template(AGENT));
+      const theirs = made.body['templateId'] as string;
+      const { says } = await asked(await save(AGENT, template(AGENT, theirs)));
+      expect(says).toMatchObject({ Template: `Report (${theirs})`, 'New example data': 'None' });
+      expect(says).not.toHaveProperty('Saved by');
+
+      const terminal = await rig.surface('terminal');
+      for (const id of [mine, theirs]) {
+        expect(await as(terminal, 'POST', at, template(AGENT, id))).toMatchObject({
+          status: 403,
+          body: { error: 'not_your_template' },
+        });
+      }
+      expect((await as(person, 'POST', at, template(AGENT, mine))).status).toBe(200);
+    });
+
+    it('is deleted only when asked, by a card that names it', async () => {
+      const id = await saved();
+      const remove = (as: string, which: string) =>
+        rig.bridge(HOST, 'DELETE', `${at}/${which}`, undefined, as);
+      for (const chat of ['stranger', AGENT]) {
+        expect((await asked(await remove(chat, id))).says).toMatchObject({
+          Template: `Report (${id})`,
+          'Saved by': AGENT,
+          Change: 'Delete it',
+        });
+      }
+      expect((await now(id))['templateId']).toBe(id);
+      expect((await remove('stranger', 'f'.repeat(32))).status).toBe(404);
+    });
   });
 
   it("an agent's change to an address takes a job's full access from it, allowed or not", async () => {

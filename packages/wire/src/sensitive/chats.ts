@@ -90,4 +90,28 @@ export const CHAT_ACTIONS = {
     ],
     chats: (s) => [s.fromChat, s.toChat],
   }),
+  'chat.template': action({
+    area: 'other-chats',
+    title: 'Change a saved template',
+    /** `chat` saved it, when that is known. `saved` is when it was last, so an approval is for that version alone. */
+    subject: strict({
+      template: str,
+      chat: optStr,
+      saved: str,
+      change: str,
+      name: optStr,
+      page: optStr,
+      data: optStr,
+    }),
+    details: (s, n) => [
+      ...text('Template', s.template),
+      ...text('Saved by', s.chat && chatName(n, s.chat)),
+      ...text('Last saved', s.saved),
+      ...text('Change', s.change),
+      ...text('New name', s.name),
+      ...quote('New page', s.page),
+      ...quote('New example data', s.data),
+    ],
+    chats: (s) => (s.chat === undefined ? [] : [s.chat]),
+  }),
 } as const;
