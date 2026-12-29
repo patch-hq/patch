@@ -37,6 +37,12 @@ export interface PairAdminResult {
   createdAccount: boolean;
 }
 
+/** How many devices and computers recovery took off the account. */
+interface Recovered {
+  signedOut: number;
+  hostsRemoved: number;
+}
+
 interface Opened {
   nonce?: string;
   expiresAt?: number;
@@ -48,7 +54,7 @@ interface Opened {
 const LABEL = 'server-admin';
 
 const NO_APP_LEFT =
-  'If you have no app left to use, run this again with --recover: it signs every app out, then pairs one.';
+  'If you have no app left to use, run this again with --recover: it takes every device and computer off the account, then pairs one app.';
 
 async function call<T>(
   baseUrl: string,
@@ -147,11 +153,9 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
   return { ...codeFrom(started, opts.publicUrl), createdAccount };
 }
 
-/** Signs every app out, then opens a pairing window for one: for a person who can use none of them. */
-export async function recoverPairing(
-  opts: PairAdminOptions,
-): Promise<PairAdminResult & { signedOut: number }> {
-  const started = await call<Opened & { signedOut: number }>(
+/** Takes every device and computer off the account, then opens a pairing window: for a person who can use none of their apps. */
+export async function recoverPairing(opts: PairAdminOptions): Promise<PairAdminResult & Recovered> {
+  const started = await call<Opened & Recovered>(
     opts.baseUrl,
     '/api/auth/local/recover',
     {},
@@ -161,6 +165,7 @@ export async function recoverPairing(
     ...codeFrom(started, opts.publicUrl),
     createdAccount: false,
     signedOut: started.json.signedOut,
+    hostsRemoved: started.json.hostsRemoved,
   };
 }
 

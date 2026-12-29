@@ -52,11 +52,14 @@ export {
 
 export {
   bindDeviceKey,
+  hostProofHolds,
   renewSurfaceCredential,
   RENEWAL_PROOF_WINDOW_SECONDS,
+  signHostProof,
   type BindDeviceKeyOptions,
   type BindDeviceKeyResult,
   type DeviceKeyRefusal,
+  type HostProof,
   type RenewalRefusal,
   type RenewalResult,
   type RenewSurfaceCredentialOptions,

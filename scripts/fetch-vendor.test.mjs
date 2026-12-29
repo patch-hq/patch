@@ -1,13 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import {
-  NODE_PIN,
-  NODE_SHA256,
-  RIPGREP,
-  TARGETS,
-  assertNodePinMatchesNvmrc,
-} from './fetch-vendor.mjs';
+import { RIPGREP, TARGETS, assertNodePinMatchesNvmrc } from './fetch-vendor.mjs';
+import { NODE_PIN, NODE_SHA256 } from './lib/shipped-node.mjs';
 
 test('every target has a Node checksum of our own, and none is read from nodejs.org', () => {
   assert.deepEqual(Object.keys(NODE_SHA256).sort(), Object.keys(TARGETS).sort());

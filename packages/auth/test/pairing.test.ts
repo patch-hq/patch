@@ -298,6 +298,7 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     const raceStore: PairingNonceStore = {
       get: () => record,
       take: () => undefined,
+      clear: () => undefined,
       put: () => {
         /* no-op: not reached before the throw */
       },

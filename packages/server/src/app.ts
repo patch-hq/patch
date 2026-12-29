@@ -269,7 +269,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
   });
   const { signInLabel } = buildAuthArea(app, opts, core, {
-    hub,
+    removeHost: hosts.removeHost,
     settings,
     devices,
     voice,

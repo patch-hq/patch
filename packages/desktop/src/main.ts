@@ -44,6 +44,7 @@ import {
   nativeImage,
   nativeTheme,
   powerMonitor,
+  safeStorage,
   session,
   desktopCapturer,
   dialog,
@@ -153,7 +154,10 @@ import { BundleStore } from './web-bundle/store';
 import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
 import { APP_URL } from './web-bundle/app-scheme';
 import { createIpcRegistry } from './ipc-registry';
-import { carrySignIn } from './web-bundle/origin-carry-electron';
+import { settleSignIn } from './web-bundle/origin-carry-electron';
+import { readDeviceKey } from './device-key';
+import { osKeyStore } from './key-store';
+import { servePageSignIn } from './page-sign-in';
 import { WebBundleSync } from './web-bundle/sync';
 
 const machineName = (): string => loadFirstRun().machineName();
@@ -178,8 +182,6 @@ let webBundleStore: BundleStore | null = null;
 const upstreamUrl = (): string => UPSTREAM_URL || SERVER_URL;
 /** The first page the main window loads, when that is not SERVER_URL. */
 let initialUrl: string | null = null;
-/** This launch's credential, until the page has taken it (`patch:credential:take`). */
-let handedCredential: string | null = null;
 const ipc = createIpcRegistry(ipcMain);
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
 let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' } | null = null;
@@ -200,7 +202,11 @@ const QUIET = quietInstanceFromEnv(process.env);
   app.setName(APP_NAME);
   app.setPath('userData', dataDir);
 }
-if (QUIET) app.setPath('userData', QUIET.userDataDir);
+if (QUIET) {
+  app.setPath('userData', QUIET.userDataDir);
+  // The key store's entry goes by the app's name, so a quiet instance has its own.
+  app.setName(`${APP_NAME} (quiet)`);
+}
 
 // A dead stdout (terminal/parent gone) must never throw in main.
 ignoreStreamEpipe(process.stdout);
@@ -1585,17 +1591,6 @@ function registerIpc(): void {
     const targetId = (payload as { targetId?: unknown }).targetId;
     if (agentBrowser && typeof targetId === 'string') agentBrowser.hide(targetId);
   });
-  ipc.handle('patch:credential:take', 'app', () => {
-    const credential = handedCredential;
-    handedCredential = null;
-    return credential;
-  });
-  ipc.on('patch:credential', 'app', (_e, credential: unknown) => {
-    if (typeof credential !== 'string' || !/^[A-Za-z0-9._-]+$/.test(credential)) {
-      throw new Error('patch:credential expects a credential');
-    }
-    loadFirstRun().updateCredential(app.getPath('userData'), credential);
-  });
   ipc.on('patch:request-raise', 'app', () => raiseMainWindow());
   // The renderer owns the chat store, so it reports whether any agent is
   // working and main only swaps the menu-bar image.
@@ -2178,13 +2173,14 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     fail: (m: string, detail?: string) => setup?.ui.fail(m, detail),
   };
   try {
+    const keyStore = osKeyStore(safeStorage, process.platform);
     if (
       shouldOfferMove({
         platform: process.platform,
         packaged: app.isPackaged,
         quiet: QUIET !== null,
         inApplications: process.platform === 'darwin' && app.isInApplicationsFolder(),
-        firstRun: firstRun.remembered(userData) === null,
+        firstRun: firstRun.remembered(userData, keyStore) === null,
       })
     ) {
       setup = openSetup(true);
@@ -2193,6 +2189,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     console.log('[patch] start: bringing up the server');
     const launched = await firstRun.launch({
       userData,
+      keyStore,
       home: app.getPath('home'),
       resources: process.resourcesPath,
       relayUrl: process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
@@ -2244,13 +2241,22 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
     webBundleStore.active(); // missing screens are a fault: stop here, say so
     serveApp(webBundleStore, firstRun.appPolicy(origin));
-    await carrySignIn({
+    const keyFile = join(userData, 'device-key');
+    await settleSignIn({
       candidates: [origin],
       portFile: join(userData, 'web-bundle', 'port.json'),
+      keyFile,
+      heldFile: join(userData, 'page-storage.held'),
+      keyStore,
       log: (m) => console.log(`[patch] ${m}`),
     });
     SERVER_URL = APP_URL;
-    handedCredential = launched.credential;
+    servePageSignIn(ipc, {
+      credential: launched.credential,
+      deviceKey: readDeviceKey(keyFile, keyStore),
+      save: (credential) => firstRun.updateCredential(userData, keyStore, credential),
+      pages: () => BrowserWindow.getAllWindows().map((w) => w.webContents),
+    });
     // A first run goes on to the welcome steps: AI sign-in, defaults, phone. `local`: this computer
     // runs the server and a host. `joined`: it joined an existing Patch and runs a host.
     if (launched.firstRun) {
@@ -2315,7 +2321,10 @@ async function switchServer(): Promise<void> {
       'This app forgets which server it uses and asks again. Nothing is deleted from any server.',
   });
   if (response !== 0) return;
-  loadFirstRun().forgetConnection(app.getPath('userData'));
+  loadFirstRun().forgetConnection(
+    app.getPath('userData'),
+    osKeyStore(safeStorage, process.platform),
+  );
   app.relaunch();
   app.quit();
 }
@@ -2530,6 +2539,7 @@ export function bootstrap(): void {
     startUpdater({
       ipc,
       serverUrl: upstreamUrl(),
+      ownServer: activeLaunch?.mode === 'local',
       showUpdating: showUpdatingWindow,
       ...(webBundleSync ? { webBundle: webBundleHooks(webBundleSync) } : {}),
     });

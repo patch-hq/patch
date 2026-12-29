@@ -155,7 +155,8 @@ system service, provisions Node 22 into that home when the box has no Node 22.14
 and runs Caddy (`patch-caddy.service`, its own binary, nothing shared with a
 Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 `--domain`, or with none for `<ip>.sslip.io`, a name that resolves to the box's
-own address so there is nothing to register. Ports 80 and 443 must be free and
+own address so there is nothing to register. The installer says that name depends on
+sslip.io, whose operator decides where it leads. Ports 80 and 443 must be free and
 reachable. It then waits for the certificate, makes the account and prints the
 first pairing code, and leaves `patch-server` on the path for the next
 (`patch-server pair`). Running it again upgrades. On such a system install root owns the home, `versions/`, `current`, `node/` and `server.env` (readable by the `patch` group), and the `patch` user owns only `data/`, `downloads/`, `logs/`, `keys/` and its cache and configuration folders, so nothing root runs on an upgrade is a file the service could have written. Root takes the home before it looks at anything in it, takes the older releases too, replaces `server.env` with its own copy, and stops unless its `PORT`, `HOST` and `PATCH_SOCKET` are exactly a port, an address and a socket in a `/run/patch…` folder. The unit opens `logs/server.log` after it has become the `patch` user. A Node the service user could have written is replaced without being run. An existing install is converted by its next upgrade as root, and a server already running carries on if that upgrade fails.
@@ -635,17 +636,19 @@ The Mac app follows its release. `release.yml` publishes without waiting for the
 app: the release carries the last one published, and starts `mac-app.yml` to build
 the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
-`publish` job takes the newest dev release, checks its signature and every file,
+`publish` job takes a copy of the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and
-puts the changed files in that release (`scripts/swap-mac-app.sh`). The version, the
-commit and every other file stay as they were. The two large files go up first, under
-names servers do not take, and the release is a draft for the few seconds in which they
-are renamed and the small ones replaced, so it is never seen half-changed; in those
-seconds the newest release is the one before, which a server that is ahead of it
-refuses. The two publishing jobs share a lock, and an
-app older than the one the release has is refused. An app that
-fails leaves the release as it was, with the last app in it. A server that already
-serves the release fetches only the files that changed.
+publishes the whole as a release of its own, tagged `dev-<the app's version>-mac`. The
+version, the commit and every other file stay as they were. The two publishing jobs share
+a lock, and an app older than the one the release has is refused. An app that fails
+publishes nothing, and the newest release keeps the last app. A server that already
+serves that version fetches only the files that changed.
+
+A published release is never changed. Each is filled as a draft and published once,
+complete, by `scripts/publish-release.sh` (`promote.yml` publishes a stable one the same
+way, through `gh release create`). So of the dev releases of one version, the last
+published holds the newest of everything (`scripts/newest-release.sh`): it is what the
+next release carries its apps from and what the next Mac app is put into.
 
 ## Desktop web bundle
 
@@ -663,7 +666,7 @@ unreachable the app still opens.
 - Loaded from the app. The window loads `patch://app/app/`, a scheme the app
   itself serves from disk. Nothing listens on a port, so the page's origin is one
   fixed string that no build, port or network can change, and the browser storage
-  held for an origin (the sign-in, the device key) stays with the app for good.
+  held for an origin (layout, drafts) stays with the app for good.
   `/app/*` is read from the running bundle (content-hashed `assets/*` from any
   version held, so a window on an older version never meets a chunk that has
   gone; an asset none holds is a plain 404). The page talks to the connected
@@ -677,16 +680,13 @@ unreachable the app still opens.
   being unreachable, over the data it already holds. A web build missing from disk
   is a fault, said as one (the load diagnostic: "Patch's own screens are missing
   from this app").
-- One-time move to the fixed origin. Before `patch://app` the window's origin was
-  a loopback port, or the server's own address, and storage belongs to an origin.
-  On the first launch on `patch://app` (the app origin holding no device key yet)
-  the shell reads the sign-in (credential, device key, device id) from whichever
-  of those origins holds the newest credential, writes it into the app origin, and
-  deletes the old port record. It reads them through a hidden window that loads a
-  blank page as that origin, so no port need be free and the server need not be
-  reachable. The chat-list device copy and the feed position are not carried: the
-  list starts empty and fills from the server. With nothing to carry the sign-in
-  screen shows as usual.
+- Older origins. Before `patch://app` the window's origin was a loopback port, or
+  the server's own address, and storage belongs to an origin. An app opened for
+  the first time since then takes its device key from whichever of those origins
+  holds the newest credential (`10-auth.md` § On the desktop). It reads them
+  through a hidden window that loads a blank page as that origin, so no port need
+  be free and the server need not be reachable. The chat-list device copy and the
+  feed position are not carried: the list starts empty and fills from the server.
 - Published by the release. `web-bundle.json` is a release file naming every
   web file by size and sha256 with the version they belong to; the server serves
   it at `/api/desktop/web-bundle.json` beside the signed `release.json`, and the

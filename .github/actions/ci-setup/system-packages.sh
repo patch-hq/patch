@@ -14,6 +14,7 @@ set -euo pipefail
 # out on every connection on 2026-11-12), so use the first that answers.
 codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 mirror=
+rejected=()
 for m in https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ https://mirrors.edge.kernel.org/ubuntu/; do
   # InRelease alone is not enough: a mirror has answered it while failing every
   # .deb download (kernel.org, 2026-11-15), so also fetch a real package file.
@@ -22,24 +23,33 @@ for m in https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubu
   # Playwright's fonts live in universe, so probe a universe .deb as well
   # (2026-12-01: azure served main and the universe index, then timed out on
   # every universe .deb).
+  # A mirror that answers slowly is no use either: under 200 kB/s for ten seconds is given up
+  # on, rather than waited for (2026-12-29: azure crawled at 65 kB/s and cost a job 150 seconds).
   ok=1
   for comp in main universe; do
     deb=
-    if curl -4 -fsS --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/${comp}/binary-amd64/Packages.gz"; then
+    if curl -4 -fsS --connect-timeout 10 --speed-limit 200000 --speed-time 10 --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/${comp}/binary-amd64/Packages.gz"; then
       deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
     fi
-    if [ -z "$deb" ] || ! curl -4 -fsS --max-time 20 -o /dev/null "${m}${deb}"; then ok=0; break; fi
+    if [ -z "$deb" ] || ! curl -4 -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${m}${deb}"; then ok=0; break; fi
   done
   if [ "$ok" = 1 ]; then mirror=$m; break; fi
-  echo "::warning::apt mirror unreachable: $m"
+  echo "::warning::apt mirror unreachable or too slow: $m"
+  rejected+=("$m")
 done
 [ -n "$mirror" ] || { echo "::error::no apt mirror reachable"; exit 1; }
 echo "using apt mirror $mirror"
 # The chosen mirror first, then the others: apt's mirror+file method moves on to the
 # next line when a download from one times out (azure timed out on a single
 # universe .deb, three tries running, on 2026-12-10).
-{ echo "$mirror"; printf '%s\n' https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ | grep -vxF "$mirror"; } \
-  | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+# Each line needs its priority: apt tries lines without one in random order, so the mirror
+# just rejected was used again (2026-12-29). Those that failed the probe go last.
+others=()
+for m in https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/; do
+  [[ " $mirror ${rejected[*]-} " == *" $m "* ]] || others+=("$m")
+done
+printf '%s\n' "$mirror" ${others[@]+"${others[@]}"} ${rejected[@]+"${rejected[@]}"} \
+  | awk '{ printf "%s\tpriority:%d\n", $0, NR }' | sudo tee /etc/apt/apt-mirrors.txt
 sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
   -exec sed -E -i "s#https?://([a-z0-9-]+\.)*(archive|security)\.ubuntu\.com/ubuntu/?#$mirror#g" {} +
 # IPv4 only: runners have also failed to connect to the mirror over IPv6.

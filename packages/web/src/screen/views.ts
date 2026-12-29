@@ -4,6 +4,7 @@
 // number, a `tick` that updates it in place. No state lives here: the page hands
 // each view what to show and what its buttons do.
 
+import { watchEndShown } from '../lib/endShown.js';
 import { swipeAway } from './swipeAway.js';
 import type { GlanceCard } from '@patch/wire';
 import { formatCallCost, type LiveCallCost } from '@patch/wire/audio';
@@ -610,13 +611,19 @@ export interface PageAskView {
 }
 
 /** What a page asks to put to its agent, over the page's foot: nothing goes until Send is pressed. */
-export function pageAskView(send: () => void, discard: () => void): PageAskView {
+export function pageAskView(
+  send: () => void,
+  discard: () => void,
+  reachedEnd: () => void,
+): PageAskView {
   const root = el('div', 'page-ask');
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Send');
   const text = el('div', 'page-ask-text');
   const go = button('btn pri', 'Send', send);
   root.append(text, button('btn', 'Discard', discard), go);
+  let unwatch = (): void => undefined;
+  let drawn: PageAsksShown['asks'] = [];
   let any = false;
   let hidden = false;
   const draw = (): void => void (root.hidden = hidden || !any);
@@ -625,9 +632,13 @@ export function pageAskView(send: () => void, discard: () => void): PageAskView 
     root,
     show: ({ asks, ready }) => {
       any = asks.length > 0;
-      text.replaceChildren(...asks.map((a) => el('div', '', a.text)));
       go.disabled = !ready;
       draw();
+      if (asks === drawn) return;
+      drawn = asks;
+      unwatch();
+      text.replaceChildren(...asks.map((a) => el('div', '', a.text)));
+      unwatch = any ? watchEndShown(text, reachedEnd) : () => undefined;
     },
     away: (is) => {
       hidden = is;

@@ -222,8 +222,9 @@ export function buildDownloadsArea(
   // The host install and self-update channel: install route 1 is a shell
   // command pasted into a host with nothing on it, so there is no credential
   // to ask for. The pairing code is what gates joining the account, and that is
-  // redeemed later against an authenticated route. `install.sh` is served with
-  // this server's public URL substituted in, so the pasted one-liner takes no arguments.
+  // redeemed later against an authenticated route. `install.sh` is the release's
+  // `install-host.sh` with this server's public URL substituted in, so the pasted
+  // one-liner takes no arguments.
   for (const path of ['/api/daemon/:name', '/api/host/:name'])
     app.get<{ Params: { name: string } }>(path, { logLevel: 'warn' }, async (req, reply) => {
       const { name } = req.params;
@@ -238,7 +239,7 @@ export function buildDownloadsArea(
       if (!isScript && !manifestType && !isArtifact) {
         return reply.code(404).send({ error: 'not found' });
       }
-      const artifact = join(dir, name);
+      const artifact = join(dir, isScript ? 'install-host.sh' : name);
       if (!existsSync(artifact)) {
         return reply.code(404).send({ error: 'no such host artifact published' });
       }

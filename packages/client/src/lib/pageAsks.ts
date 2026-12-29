@@ -1,6 +1,7 @@
 // What script in a frame asks to put to the chat: an artifact's page (spec/14 § Artifacts — Page
 // actions) or an MCP app (§ MCP Apps). The app cannot vouch for that script, so it only asks: the
-// user is shown exactly what would be sent, outside the frame, and it goes once they press Send.
+// user is shown exactly what would be sent, outside the frame, and it goes once they press Send,
+// which they can when the end of it has been on screen.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_QUOTE_CHARS, markHidden } from '@patch/wire';
@@ -17,7 +18,7 @@ export interface PageAsk {
 
 export interface PageAsksShown {
   asks: readonly PageAsk[];
-  /** False while a change is too new to have been read, or a send is under way. */
+  /** False until the end of it has been on screen, while a change is too new to have been read, or a send is under way. */
   ready: boolean;
 }
 
@@ -34,6 +35,7 @@ const textOf = (asks: readonly PageAsk[]): string => asks.map((a) => a.text).joi
 export class PageAskGate {
   private asks: readonly PageAsk[] = [];
   private sending = false;
+  private endShown = false;
   private unread: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -53,11 +55,19 @@ export class PageAskGate {
     if (textOf(next).length > MAX_QUOTE_CHARS)
       return asked.answer(`What is waiting to be sent is over ${MAX_QUOTE_CHARS} characters.`);
     this.asks = next;
+    this.endShown = false;
     if (this.unread) clearTimeout(this.unread);
     this.unread = setTimeout(() => {
       this.unread = null;
       this.changed();
     }, PAGE_ASKS_READ_MS);
+    this.changed();
+  }
+
+  /** The end of what is waiting has been on screen: said by whatever draws it. */
+  reachedEnd(): void {
+    if (this.endShown) return;
+    this.endShown = true;
     this.changed();
   }
 
@@ -93,7 +103,7 @@ export class PageAskGate {
   }
 
   private ready(): boolean {
-    return this.asks.length > 0 && !this.sending && this.unread === null;
+    return this.asks.length > 0 && this.endShown && !this.sending && this.unread === null;
   }
 
   private settle(done: readonly PageAsk[], error: string | null): void {
@@ -145,6 +155,7 @@ export function sendPageAsks(address: string, asks: readonly PageAsk[]): Promise
 
 export interface AskGateControls extends PageAsksShown {
   ask: (asked: PageAsk) => void;
+  reachedEnd: () => void;
   send: () => void;
   discard: () => void;
 }
@@ -176,9 +187,10 @@ export function useAskGate(
     };
   }, [key]);
   const ask = useCallback((asked: PageAsk) => gate.current?.ask(asked), []);
+  const reachedEnd = useCallback(() => gate.current?.reachedEnd(), []);
   const send = useCallback(() => void gate.current?.send(), []);
   const discard = useCallback(() => gate.current?.discard(), []);
-  return { ...shown, ask, send, discard };
+  return { ...shown, ask, reachedEnd, send, discard };
 }
 
 /** The gate of the artifact's page at `address`; null shows no page. */

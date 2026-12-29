@@ -9,9 +9,14 @@ import { channelFor, generateServerIdentity, toBase64Url } from '@patch/relay';
 import { RelayHost } from '@patch/relay/host';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
 import { encodePairingUri } from '@patch/wire';
-import { readSaved, writeSaved } from './connection.js';
+import { testKeyStore } from '../test-key-store.js';
+import { savedFile, type SavedConnection } from './connection.js';
 import { SetupFailure } from './failure.js';
 import { launchPatch, type Choice, type Launch, type SetupUi } from './launch.js';
+
+const keyStore = testKeyStore();
+const readSaved = (file: string) => savedFile(file, keyStore).read();
+const writeSaved = (file: string, saved: SavedConnection) => savedFile(file, keyStore).write(saved);
 
 let server: Server;
 let origin: string;
@@ -47,7 +52,7 @@ function ui(choices: Array<Choice>) {
 }
 
 const base = () => ({
-  file: join(scratch, 'connection.json'),
+  file: savedFile(join(scratch, 'connection.json'), keyStore),
   patchHome: join(scratch, '.patch'),
   label: 'Test Mac',
   deviceId: 'machine-hash',

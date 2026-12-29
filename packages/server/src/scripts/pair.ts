@@ -6,7 +6,7 @@
 //
 // It pairs the account's first app; after that a new device is approved from an
 // app that is signed in. `--recover` is for a person who can use none of theirs:
-// it signs every app out, then pairs one.
+// it takes every device and computer off the account, then pairs one app.
 //
 // Run through the launcher (`<home>/current/patch-server pair`), which loads
 // server.env first, so PORT, PATCH_PUBLIC_URL and the data directory are the
@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   const recover = args.includes('--recover');
   if (recover) {
     process.stderr.write(
-      'Signing every app out of this account, then pairing one. Each app has to be paired again; computers and jobs carry on.\n\n',
+      'Taking every device and computer off this account, then pairing one app. Each one has to be added again; chats, jobs and settings stay.\n\n',
     );
   }
   const out = await (recover ? recoverPairing : pairNewSurface)({
@@ -51,7 +51,11 @@ async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return;
   }
-  if ('signedOut' in out) process.stdout.write(`Apps signed out: ${out.signedOut}.\n\n`);
+  if ('signedOut' in out && 'hostsRemoved' in out) {
+    process.stdout.write(
+      `Devices signed out: ${out.signedOut}. Computers removed: ${out.hostsRemoved}.\n\n`,
+    );
+  }
   if (out.createdAccount) process.stdout.write('Made this server’s account.\n\n');
   process.stdout.write('Scan this with Patch on the device you want to add:\n\n');
   await new Promise<void>((resolve) =>

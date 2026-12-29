@@ -130,6 +130,23 @@ describe('ArtifactPane', () => {
     await waitFor(() => expect(screen.queryByTestId('page-ask')).toBeNull());
   });
 
+  it('keeps Send off until the end of a long text has been scrolled into view', async () => {
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const data = { type: 'patch:artifact-action', id: 'x2', text: 'long' };
+    const source = frame.contentWindow;
+    act(() => void window.dispatchEvent(new MessageEvent('message', { source, data })));
+    await act(() => new Promise((done) => setTimeout(done, 700)));
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    const text = screen.getByTestId('page-ask-text');
+    text.scrollTop = 900;
+    fireEvent.scroll(text);
+    expect(send).toBeEnabled();
+    height.mockRestore();
+  });
+
   it('asks for a new link on reload', async () => {
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;

@@ -161,9 +161,22 @@ export interface PatchDesktopBridge {
    * can. No-op in the browser.
    */
   requestRaise?(): void;
-  /** The credential this launch of the shell brings the page, answered once; null after that. */
+  /**
+   * The credential and device key, kept by the shell under the operating system's key store
+   * (spec/10 § On the desktop). Absent in a browser and on older shells.
+   */
+  signIn?: {
+    credential(): string | null;
+    /** Null forgets it. */
+    save(credential: string | null): void;
+    /** Another window saved one, or signed out; returns the unsubscribe. */
+    onChange(cb: () => void): () => void;
+    devicePublicKey: string;
+    sign(message: string): string;
+  };
+  /** Shells without `signIn`: the credential this launch brings the page, answered once. */
   takeCredential?(): Promise<string | null>;
-  /** The page holds a new credential: the shell remembers it for the next launch. */
+  /** Shells without `signIn`: the page holds a new credential, for the next launch. */
   syncCredential?(credential: string): void;
   /**
    * spec/11 § Version reporting — the desktop shell's own update state. Only the

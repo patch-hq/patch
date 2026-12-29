@@ -152,6 +152,14 @@ describe('Artifact card', () => {
     );
     expect(hasText(findHost(r.root, byTestId('page-ask')), 'Step done')).toBe(true);
     await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ASKS_READ_MS + 50)));
+    // The box shows 160 of 400: Send waits for the rest to be scrolled to.
+    const text = findHost(r.root, byTestId('page-ask-text')).props;
+    const sendOff = () => findHost(r.root, byTestId('page-ask-send')).props.disabled;
+    actSync(() => text.onLayout({ nativeEvent: { layout: { height: 160 } } }));
+    actSync(() => text.onContentSizeChange(300, 400));
+    expect(sendOff()).toBe(true);
+    actSync(() => text.onScroll({ nativeEvent: { contentOffset: { y: 240 } } }));
+    expect(sendOff()).toBe(false);
     expect(sent).not.toHaveBeenCalled();
     actSync(() => findHost(r.root, byTestId('page-ask-send')).props.onPress());
     await flush();

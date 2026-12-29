@@ -90,6 +90,9 @@ export function releaseSigner(root: string): ReleaseSigner {
 
 const sha = (body: string | Buffer) => createHash('sha256').update(body).digest('hex');
 
+/** The release's `install-host.sh`. */
+export const INSTALL_SCRIPT = '#!/bin/sh\necho "the signed script ran with $PATCH_JOIN_CODE"\n';
+
 /** What a build publishes for `version` before it is signed: the server release and two host builds. */
 export function builtRelease(
   version: string,
@@ -99,6 +102,7 @@ export function builtRelease(
     'patch-server.tar.gz': serverTarball,
     'patch-server.tar.gz.sha256': `${sha(serverTarball)}  patch-server.tar.gz\n`,
     'install.sh': '#!/bin/sh\n',
+    'install-host.sh': INSTALL_SCRIPT,
   };
   for (const target of ['linux-x64', 'linux-arm64']) {
     const file = `patch-host-${version}-${target}.tar.gz`;
@@ -112,9 +116,6 @@ export function builtRelease(
   return files;
 }
 
-/** What `publishHostBuild` signs as the release's `install-host.sh`. */
-export const INSTALL_SCRIPT = '#!/bin/sh\necho "the signed script ran with $PATCH_JOIN_CODE"\n';
-
 /** Puts a signed release with a host build in `downloads`, as the release mirror leaves one. */
 export async function publishHostBuild(
   downloads: string,
@@ -122,8 +123,8 @@ export async function publishHostBuild(
   version = '1.2.3',
   stable?: 'stable',
 ): Promise<void> {
-  const files = { ...builtRelease(version), 'install-host.sh': INSTALL_SCRIPT };
-  for (const [name, body] of Object.entries(await signer.sign(files, version, stable))) {
+  const files = await signer.sign(builtRelease(version), version, stable);
+  for (const [name, body] of Object.entries(files)) {
     writeFileSync(join(downloads, name), body);
   }
   writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version, artifacts: [] }));

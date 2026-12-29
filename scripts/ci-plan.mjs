@@ -13,7 +13,7 @@
 // Each slice is {name, layers, packages, tests, shard, specs, unitShard, system, phone}: the verify.mjs
 // --layers, --packages and --unit-shard it runs, the test files it runs of other packages
 // (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD or PATCH_BROWSER_SPECS, and whether the runner
-// needs Chromium, Xvfb and the keyring, and the phone app's dependencies. On a branch they also have the `lane` they wait in. No runner repeats another's work.
+// needs Chromium, Xvfb and the keyring, and the phone app's dependencies. On a branch they also have the `lane` they wait in.
 //
 // A PR runs the tests its diff can affect: of the big suites, the files affected-tests.mjs
 // finds; of the small packages, the whole of each one the diff touches or that depends on it

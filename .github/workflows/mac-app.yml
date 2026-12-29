@@ -16,13 +16,13 @@
 #   released  waits for the commit's own release. That exists only once its tests
 #             passed, so an app whose tests failed goes no further. Then gives way to a
 #             release about to publish
-#   publish   puts the app into the newest release and signs that release's manifest
-#             again. Holds the release key and a write token, and installs nothing
+#   publish   puts the app into a copy of the newest release, signs that copy's manifest
+#             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
+#             release key and a write token, and installs nothing
 #
-# Only the files that changed go up, and the release is a draft, which nobody can see,
-# while they take the old ones' place (scripts/swap-mac-app.sh). A server sees the same
-# version with a new Mac app and takes it, checking the signature and every file as it
-# does for any release.
+# A published release is never changed (scripts/publish-release.sh). A server sees a newer
+# release of the same version and takes it, checking the signature and every file as it
+# does for any release, and fetching only the files it does not have.
 #
 # One is built at a time and the newest waits, so on a busy day some releases never get an
 # app of their own: the next one built covers them. The next build starts while the last
@@ -117,7 +117,7 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           mv dist/host/host-latest-darwin-arm64.json dist/host/host-latest.json
-          cp packages/host/installer/curl-install.sh dist/host/install.sh
+          cp packages/host/installer/curl-install.sh dist/host/install-host.sh
       - name: Build the desktop app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -494,7 +494,8 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/check-release.sh
-            /scripts/swap-mac-app.sh
+            /scripts/newest-release.sh
+            /scripts/publish-release.sh
             /scripts/gh-retry.sh
             /release/
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -522,14 +523,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
+          newest=$(bash scripts/newest-release.sh)
+          tag=${newest% *} version=${newest#* }
           bash scripts/gh-retry.sh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
-          # What a run that failed before its swap left waiting; the swap replaces it.
-          rm -f assets/Patch-mac-arm64.dmg assets/Patch-mac-arm64.zip
-          bash scripts/check-release.sh assets "${tag#dev-}"
-          cp assets/release.json before.json
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+          bash scripts/check-release.sh assets "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Put the app in it and sign its manifest again
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
@@ -543,8 +541,19 @@ jobs:
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
             node scripts/sign-release.mjs assets --mac-app app
       - name: Verify the signature and every file against the committed key
-        run: bash scripts/check-release.sh assets "${TAG#dev-}"
-      - name: Put the changed files in the release
+        run: bash scripts/check-release.sh assets "$VERSION"
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/swap-mac-app.sh "$TAG" before.json assets
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          app="$(jq -re .version app/desktop-latest.json)-mac"
+          # Onto the tag tag.yml pushed as the app's commit landed (see release.yml's `sign`).
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev-$app" --jq .object.sha)
+          if [ "$tagged" != "$SHA" ]; then
+            echo "::error::dev-$app is on $tagged, not on $SHA" >&2
+            exit 1
+          fi
+          bash scripts/publish-release.sh stage "$app" assets
+          bash scripts/publish-release.sh publish "$app" assets
