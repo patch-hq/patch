@@ -1,13 +1,12 @@
 // Connection dispatch for the server move (spec/03 § Moving the server): the record arrives in
 // `auth.ok` and in `server.move.progress`, and a reconnect replaces it with the new server's.
 
-import type { Connection } from '@patch/client';
+import { useServerMoveStore, type Connection } from '@patch/client';
 import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { setActiveWs } from '../api/ws.js';
-import { useServerMoveStore } from '../stores/serverMoveStore.js';
 import type { ServerMoveRecord } from '@patch/wire';
 
 async function connectAndOpen(): Promise<{ ws: Connection; fake: FakeWS }> {
