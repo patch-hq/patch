@@ -10,6 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { CredentialBroker, CredentialUnanswered } from '../../host/src/credentialBroker.js';
 import { SharedSettingsService } from '../src/shared-settings/service.js';
 import { memoryKeyStore } from './helpers/key-store.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const LIMIT = 600;
 const URL_SLOW = 'https://slow.example.com/mcp';
@@ -33,6 +34,7 @@ beforeEach(() => {
   service = new SharedSettingsService({
     hostName: (id) => id,
     hostGone: (id) => `${id} is offline`,
+    hostAsks: hostAsksWithNoHost(),
     dataDir: dir,
     keyStore: memoryKeyStore(dir),
     sendToHost: (_hostId, event: WireEvent) => {
