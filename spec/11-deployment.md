@@ -640,7 +640,8 @@ signed, notarised and run, and the commit's own release is out, that workflow's
 swaps the Mac app's files, signs `release.json` again with the same release key and
 publishes the whole as a release of its own, tagged `dev-<the app's version>-mac`. The
 version, the commit and every other file stay as they were. The two publishing jobs share
-a lock, and an app older than the one the release has is refused. An app that fails
+a lock, and the app, once checked, waits out a release that is about to want it. An app
+older than the one the release has is refused. An app that fails
 publishes nothing, and the newest release keeps the last app. A server that already
 serves that version fetches only the files that changed.
 

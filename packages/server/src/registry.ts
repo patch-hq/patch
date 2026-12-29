@@ -256,6 +256,7 @@ export class Registry {
     const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
+    registry.recordTerminals();
     registry.openSurfaceCredentials(Math.floor(Date.now() / 1000));
     return registry;
   }
@@ -481,6 +482,23 @@ export class Registry {
     this.flush();
   }
 
+  /**
+   * A terminal that signed in by approval may be on record as a web app, from a server that did not
+   * keep what was asking. It is known by its fixed name, or by its device id: its identity key,
+   * which no browser's or computer's id looks like.
+   */
+  private recordTerminals(): void {
+    const mistaken = (s: SurfaceRecord): boolean =>
+      s.surfaceKind === 'web' &&
+      !isLocalSurfaceId(s.surfaceId) &&
+      (s.label === 'patch-cli' || /^[\w-]{43}$/.test(s.deviceId ?? ''));
+    if (!this.state.surfaces.some(mistaken)) return;
+    this.state.surfaces = this.state.surfaces.map((s) =>
+      mistaken(s) ? { ...s, surfaceKind: 'terminal' } : s,
+    );
+    this.flush();
+  }
+
   upsertSurface(input: {
     surfaceId: string;
     surfaceKind: SurfaceKind;
@@ -549,6 +567,11 @@ export class Registry {
     const from = this.getSurfaceCredentials(claims.surface_id)?.credentialsFrom;
     if (from !== undefined && claims.iat < from) return 'superseded';
     return null;
+  }
+
+  /** What kind of surface a credential is for. Its row says; one with no row is refused, whatever it claims. */
+  surfaceKindOf(claims: { surface_id: string; surface_kind: SurfaceKind }): SurfaceKind {
+    return this.getSurface(claims.surface_id)?.surfaceKind ?? claims.surface_kind;
   }
 
   /** Whether `publicKey` may renew this surface: it has proved no other. */

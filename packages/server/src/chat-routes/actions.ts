@@ -37,7 +37,7 @@ function sendRefusal(reply: FastifyReply, chatId: string, refusal: Refusal | nul
 }
 
 export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
-  /** What an agent sends is its chat's own words, whoever allowed it. */
+  /** Only the CLI calls these routes: what it sends is a machine's words, and from a chat, that chat's. */
   const inputFrame = async (
     chatId: string,
     body: z.infer<typeof SendToBody>,
@@ -49,7 +49,8 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       chatId,
       message: body.message,
       localId: body.localId ?? deps.idGenerator(),
-      ...(source === undefined ? {} : { origin: 'machine', source }),
+      origin: 'machine',
+      ...(source === undefined ? {} : { source }),
     };
   };
 
@@ -64,8 +65,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const frame = await inputFrame(req.params.id, parsed.data, auth);
-      // Only the CLI calls this, and a CLI send-to is an agent's, not a person's.
-      deps.hostLink.send(senderOf(auth), { ...frame, origin: 'machine' });
+      deps.hostLink.send(senderOf(auth), frame);
       return reply.code(200).send({ ok: true, queued: true, localId: frame.localId });
     }),
   );

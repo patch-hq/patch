@@ -63,11 +63,11 @@ describe('what each kind of surface may put on the socket', () => {
     expect(sent).toMatchObject([{ type: 'change.result', id: 'x', outcome: 'refused' }]);
   });
 
-  it("only a person's app has a host's shell, browser and screen, and it has every frame", () => {
+  it("only a person's app has calls and a host's shell, browser and screen, and it has every frame", () => {
     for (const kind of ['web', 'desktop', 'mobile'] as const) expect(putBy(kind)).toEqual(all);
     const hands = all.filter((type) => /^patch\.(terminal|browser_|screen_control)/.test(type));
     expect(hands).toHaveLength(13);
-    const rest = all.filter((type) => !hands.includes(type));
+    const rest = all.filter((type) => !hands.includes(type) && type !== 'call.command');
     expect(putBy('terminal')).toEqual(rest);
     expect(putBy('web', 'local-checks')).toEqual(rest);
   });

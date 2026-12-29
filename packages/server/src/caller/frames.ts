@@ -69,7 +69,7 @@ export const FRAMES = {
   'patch.spawn': ['account'],
 
   // Calls and meetings
-  'call.command': ['account', 'screen', 'voice'],
+  'call.command': ['person', 'screen', 'voice'],
   'meeting.audio': ['account'],
   'meeting.audio_retry_request': ['account'],
   'meeting.control_request': ['account'],

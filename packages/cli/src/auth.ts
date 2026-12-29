@@ -15,19 +15,13 @@ import {
   credentialFilePath,
   credentialServerPath,
   identityFilePath,
+  type ResolvedConfig,
 } from './config.js';
 
 export class MissingIdentityError extends Error {
   constructor() {
     super('no identity at ' + identityFilePath() + ' — run `patch auth login` first');
     this.name = 'MissingIdentityError';
-  }
-}
-
-export class MissingCredentialError extends Error {
-  constructor() {
-    super('no credential at ' + credentialFilePath() + ' — run `patch auth login`');
-    this.name = 'MissingCredentialError';
   }
 }
 
@@ -65,6 +59,16 @@ export class CredentialServerError extends Error {
   }
 }
 
+/** A chat's command is that chat's, never the person's who signed this computer in. */
+export class ChatSignInError extends Error {
+  constructor() {
+    super(
+      "this needs a sign-in of its own, and a command started by a chat may not use the person's: it reaches Patch through this computer's host, and only the server that host is on",
+    );
+    this.name = 'ChatSignInError';
+  }
+}
+
 export function ensureConfigDir(): void {
   const dir = configHomeDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -75,12 +79,6 @@ export function readIdentity(): UserKeypair {
   if (!existsSync(path)) throw new MissingIdentityError();
   const raw = readFileSync(path, 'utf8').trim();
   return loadUserIdentity(raw);
-}
-
-export function readCredential(): string {
-  const path = credentialFilePath();
-  if (!existsSync(path)) throw new MissingCredentialError();
-  return readFileSync(path, 'utf8').trim();
 }
 
 /** Keep the credential the server at `serverUrl` issued. */
@@ -114,17 +112,21 @@ export function cliDevice(): { deviceId: string; deviceName: string } {
 }
 
 /**
- * Authoritative bearer token for HTTP/WS calls to `serverUrl`. NO FALLBACK — missing = throw.
- * A credential kept without a record of its server goes to any address, until the next sign-in.
+ * The person's sign-in, for calls to `server`. NO FALLBACK — missing = throw. One kept without a
+ * record of its server belongs to the server this computer is set up for.
  */
-export function bearerToken(serverUrl: string): string {
+export function bearerToken(
+  config: Pick<ResolvedConfig, 'inChat' | 'serverUrl'>,
+  server: string = config.serverUrl,
+): string {
+  if (config.inChat) throw new ChatSignInError();
   const path = credentialFilePath();
   if (!existsSync(path)) throw new CredentialMissingError();
-  if (existsSync(credentialServerPath())) {
-    const issuedBy = readFileSync(credentialServerPath(), 'utf8').trim();
-    const asked = new URL(serverUrl).origin;
-    if (issuedBy !== asked) throw new CredentialServerError(issuedBy, asked);
-  }
+  const issuedBy = existsSync(credentialServerPath())
+    ? readFileSync(credentialServerPath(), 'utf8').trim()
+    : new URL(config.serverUrl).origin;
+  const asked = new URL(server).origin;
+  if (issuedBy !== asked) throw new CredentialServerError(issuedBy, asked);
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8').trim();

@@ -22,7 +22,7 @@ import {
   jobRuns,
   type RouteInput,
 } from '@patch/wire/control';
-import { emitJson, emitText, fail, getTransport, parseLimit, run } from './_common.js';
+import { emitJson, emitText, fail, getTransport, parseLimit, run, secretFrom } from './_common.js';
 import { findJob, jobWebhookRows, listJobs } from './jobsApi.js';
 import { RestError } from '../transport/rest.js';
 
@@ -214,7 +214,10 @@ export function registerJobsCommands(program: Command): void {
       '--preset <id>',
       `Webhook sender: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')} (default: no check)`,
     )
-    .option('--secret <secret>', 'Webhook shared secret (required for any --preset)')
+    .option(
+      '--secret <secret>',
+      'Webhook shared secret; omit it with a --preset to type or pipe it in',
+    )
     .option(
       '--address <id>',
       'Webhook: listen on this existing address (see `patch hooks list`) instead of making a new one',
@@ -358,20 +361,17 @@ export function registerJobsCommands(program: Command): void {
                 }
                 trigger = { type: 'webhook', address: opts.address };
               } else {
-                // A new address. No preset means no check; a preset needs a --secret.
+                // A new address. No preset means no check; a preset needs a secret.
                 const preset = opts.preset === undefined ? undefined : webhookPreset(opts.preset);
                 if (opts.preset !== undefined && !preset) {
                   throw new Error(
                     `invalid --preset '${opts.preset}' (expected one of: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')})`,
                   );
                 }
-                if (
-                  preset &&
-                  preset.secret !== 'handshake' &&
-                  (opts.secret === undefined || opts.secret.length === 0)
-                ) {
-                  throw new Error(`--secret is required with --preset ${preset.id}`);
-                }
+                const secret =
+                  preset && preset.secret !== 'handshake'
+                    ? await secretFrom(opts.secret, 'webhook secret')
+                    : opts.secret;
                 trigger = {
                   type: 'webhook',
                   check: preset?.check ?? { type: 'none' },
@@ -379,9 +379,7 @@ export function registerJobsCommands(program: Command): void {
                   ...(preset ? { preset: preset.id } : {}),
                   ...(preset?.handshake ? { handshake: preset.handshake } : {}),
                 };
-                if (opts.secret !== undefined && opts.secret.length > 0) {
-                  trigger['secret'] = opts.secret;
-                }
+                if (secret) trigger['secret'] = secret;
               }
             } else {
               // Cron trigger. NO FALLBACK (H1-d5): validate the cron expression

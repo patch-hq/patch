@@ -15,6 +15,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import type { Logger } from 'pino';
+import { SURFACE_KINDS, type SurfaceKind } from '@patch/auth';
 import { SignInContext } from '@patch/wire';
 import { sameSecret } from './same-secret.js';
 import { writeAtomic } from './shared-settings/index.js';
@@ -39,6 +40,8 @@ export interface SignInRequest {
   label: string;
   /** The asking device's fixed identity, so signing in again on it lands on its own row. */
   deviceId: string;
+  /** What the asking device is, and so what its credential lets it do. */
+  surfaceKind: SurfaceKind;
   /** Who asked, as limits count them (`signInCaller`). */
   caller: string;
   createdAt: number;
@@ -50,7 +53,7 @@ export interface SignInRequest {
 }
 
 export type RedeemResult =
-  | { ok: true }
+  | { ok: true; request: SignInRequest }
   | {
       ok: false;
       reason: 'unknown' | 'expired' | 'not_approved' | 'denied' | 'wrong_code' | 'locked';
@@ -84,7 +87,8 @@ export class SignInRequestStore {
       const now = (opts.nowMs ?? Date.now)();
       for (const r of rows) {
         if (r.expiresAt + KEEP_AFTER_EXPIRY_MS <= now) continue;
-        // A request saved by a release with a different context shape cannot be shown.
+        // One saved by a release with another shape cannot be shown, or does not say what is asking.
+        if (!SURFACE_KINDS.includes(r.surfaceKind)) continue;
         if (SignInContext.safeParse(r.context).success) this.entries.set(r.id, r);
       }
     } catch (err) {
@@ -104,6 +108,7 @@ export class SignInRequestStore {
   create(
     label: string,
     deviceId: string,
+    surfaceKind: SurfaceKind,
     context: SignInContext,
     caller: string,
     nowMs: number,
@@ -132,6 +137,7 @@ export class SignInRequestStore {
       code: String(randomInt(0, 1_000_000)).padStart(6, '0'),
       label,
       deviceId,
+      surfaceKind,
       caller,
       createdAt: nowMs,
       expiresAt: nowMs + SIGNIN_REQUEST_TTL_MS,
@@ -229,7 +235,7 @@ export class SignInRequestStore {
     }
     this.entries.delete(id);
     this.persist();
-    return { ok: true };
+    return { ok: true, request: r };
   }
 
   /** Forget every request, an approved one included: its code then signs nobody in. */

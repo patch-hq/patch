@@ -9,7 +9,12 @@ import {
   WIRE_PROTOCOL_VERSION,
   type WireEvent,
 } from '@patch/wire';
-import { CredentialExpiredError, isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
+import {
+  CredentialExpiredError,
+  isDeviceSurfaceKind,
+  verifySurfaceCredential,
+  type SurfaceCredentialClaims,
+} from '@patch/auth';
 import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import {
@@ -30,7 +35,7 @@ export interface HelloGateDeps extends GreetingDeps {
   logger: Logger;
   registry: Pick<
     Registry,
-    'getAccount' | 'surfaceCredentialRefusal' | 'recordDevice' | 'touchSurface'
+    'getAccount' | 'surfaceCredentialRefusal' | 'surfaceKindOf' | 'recordDevice' | 'touchSurface'
   > &
     ProofRegistry;
   presence: Pick<PresenceTracker, 'online'>;
@@ -81,12 +86,13 @@ export async function authenticate(
     return deps.hostHello.hello(socket, hello, account, nowSec, log);
   }
 
-  let claims;
+  let claims: SurfaceCredentialClaims;
   try {
-    claims = await verifySurfaceCredential(hello.auth, {
+    const signed = await verifySurfaceCredential(hello.auth, {
       userPublicKey: account.userPublicKey,
       now: nowSec,
     });
+    claims = { ...signed, surface_kind: deps.registry.surfaceKindOf(signed) };
   } catch (err) {
     // An expired credential is transient: the surface refreshes it and keeps its
     // pairing. `auth.revoked` would make it wipe the pairing, so it is reserved

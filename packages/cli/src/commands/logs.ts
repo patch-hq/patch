@@ -37,10 +37,10 @@ export function registerLogsCommands(program: Command): void {
           const limit =
             opts.limit !== undefined ? parseLimit(opts.limit) : Number.POSITIVE_INFINITY;
           // A machine with a host is the host's: the events come relayed over its
-          // socket and link, so there is no credential to hold or expire. An
-          // explicit --server is a different server, which needs its own.
+          // socket and link, so there is no credential to hold or expire. A
+          // --server other than the host's needs its own.
           if (
-            opts.server === undefined &&
+            new URL(server).origin === new URL(config.serverUrl).origin &&
             config.hostSocket !== null &&
             config.hostBearer !== null
           ) {
@@ -49,7 +49,7 @@ export function registerLogsCommands(program: Command): void {
           }
           const ws = new PatchWsClient({
             url: wsUrl(server),
-            bearer: bearerToken(server),
+            bearer: bearerToken(config, server),
             clientType: 'surface-cli',
             clientVersion: '0.0.0',
             ...cliDevice(),
