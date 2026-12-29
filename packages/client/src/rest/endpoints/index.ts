@@ -2,6 +2,7 @@ import { accountsApi } from './accounts.js';
 import { attachmentsApi } from './attachments.js';
 import { authApi } from './auth.js';
 export { signInApi } from './auth.js';
+import { checkApi } from './check.js';
 import { chatContentApi } from './chatContent.js';
 import { chatsApi } from './chats.js';
 import { filesApi } from './files.js';
@@ -20,6 +21,7 @@ export const api = {
   ...accountsApi,
   ...attachmentsApi,
   ...authApi,
+  ...checkApi,
   ...chatContentApi,
   ...chatsApi,
   ...filesApi,

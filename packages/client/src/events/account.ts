@@ -3,13 +3,24 @@
 // that reacts to one learns of it from the store, not the event.
 
 import type { Connection } from '../connection/connection.js';
+import { deviceRequested, deviceResolved, refreshCheckState, serverChecks } from '../check/flow.js';
 import { useCardsStore } from '../stores/cardsStore.js';
 import { useNotificationsStore } from '../stores/notificationsStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useTimersStore } from '../stores/timersStore.js';
 
 export function registerAccountStateEvents(conn: Connection): void {
-  conn.onLink({ authenticated: () => void usePreferencesStore.getState().load() });
+  conn.onLink({
+    authenticated: () => {
+      void usePreferencesStore.getState().load();
+      if (serverChecks())
+        void refreshCheckState().catch((e: unknown) =>
+          console.error(`Could not read the device check: ${(e as Error).message}`),
+        );
+    },
+  });
+  conn.own('check.device_requested', deviceRequested);
+  conn.own('check.device_resolved', (event) => deviceResolved(event.id, event.outcome));
   conn.own('settings.changed', (event) =>
     usePreferencesStore.getState().apply({
       version: event.version,
