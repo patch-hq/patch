@@ -43,7 +43,7 @@ describe('loading states', () => {
 // read's failure themselves, each with its reason. The list only gets shorter: a new screen that fetches goes
 // through `useQueryView` / `LoadState` / `useScreenLoad` / `useLoad`, not onto this list.
 const OWNED =
-  /useQueryView|LoadState|useLoadView|useLoad\(|useScreenLoad|usePushWait|NotLoaded|LoadNote/;
+  /useQueryView|LoadState|useLoadView|useRetryView|useLoad\(|useScreenLoad|usePushWait|NotLoaded|LoadNote/;
 
 const OWN_FAILURE = new Set([
   // The desktop app's own answer, never the network's.
@@ -95,5 +95,16 @@ describe('Retry', () => {
       )
       .map((file) => relative(ROOT, file));
     expect(joined).toEqual([]);
+  });
+
+  it('belongs to the view it is shown with, so pressing it starts loading again', () => {
+    const own = SURFACES.flatMap((dir) => walk(dir))
+      .filter((file) => {
+        const text = readFileSync(file, 'utf8');
+        return /\buseLoadView\(/.test(text) && /onRetry=/.test(text);
+      })
+      .map((file) => relative(ROOT, file))
+      .filter((file) => file !== 'apps/mobile/src/components/settings/AgentIdentitySection.tsx');
+    expect(own).toEqual([]);
   });
 });

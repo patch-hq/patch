@@ -1,4 +1,4 @@
-import { fileKey, useDirStore, useFavourites, useHostAway, useLoadView } from '@patch/client';
+import { fileKey, useDirStore, useFavourites, useHostAway, useRetryView } from '@patch/client';
 import { ChevronDown, ChevronRight, File, Folder } from 'lucide-react';
 import {
   useEffect,
@@ -73,11 +73,14 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
   const folders = useFavourites(hostId, 'dir');
   const files = useFavourites(hostId, 'file');
   const listing = useDirStore((s) => s.lists[fileKey(hostId, root)]);
-  const listed = useLoadView({
-    hasValue: listing?.loaded === true,
-    pending: !listing || listing.loading,
-    error: listing?.error ?? null,
-  });
+  const { view: listed, retry } = useRetryView(
+    {
+      hasValue: listing?.loaded === true,
+      pending: !listing || listing.loading,
+      error: listing?.error ?? null,
+    },
+    () => useDirStore.getState().list(hostId, root),
+  );
   const away = useHostAway(hostId);
   const current = useLayoutStore((s) => {
     const ref = focusedRef(s);
@@ -189,7 +192,7 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
             view={listed}
             failed={{ text: listing?.error ?? '' }}
             away={away}
-            onRetry={() => void useDirStore.getState().list(hostId, root)}
+            onRetry={retry}
           />
         </div>
       ) : null}

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLinkDown } from '../lib/link.js';
 import { useNow } from '../lib/useNow.js';
 import type { DeviceCopy } from './deviceCopy.js';
@@ -54,6 +54,28 @@ export function useLoadView(facts: LoadFacts & { since?: number | null }): LoadV
     linkDown,
     slow: began.current !== null && now - began.current >= SLOW_MS,
   });
+}
+
+/**
+ * `useLoadView` with its Retry: `ask` starts a new ask in place of the one that is out, and the new ask's first
+ * seconds are loading again, so a Retry pressed on a stuck load is seen to do something.
+ */
+export function useRetryView(
+  facts: LoadFacts,
+  ask: () => unknown,
+): { view: LoadView; retry(): void } {
+  const [since, setSince] = useState<number | null>(null);
+  useEffect(() => {
+    if (!facts.pending) setSince(null);
+  }, [facts.pending]);
+  const view = useLoadView({ ...facts, since });
+  return {
+    view,
+    retry() {
+      setSince(Date.now());
+      ask();
+    },
+  };
 }
 
 /** A device copy as a screen reads it. */

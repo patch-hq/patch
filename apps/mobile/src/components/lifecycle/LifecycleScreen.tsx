@@ -21,7 +21,7 @@ import {
   selectedCount,
   targetOf,
   toggle,
-  useLoadView,
+  useRetryView,
   withHeadings,
   type QueryItem,
   type Selection,
@@ -62,10 +62,19 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
   const [selection, setSelection] = React.useState<Selection>(NO_SELECTION);
   const [sheet, setSheet] = React.useState<'filter' | 'sort' | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const { rows, total, loadMore, loading, error, moreError, retry } = useChatQuery(
-    viewQuery(kind, query),
+  const {
+    rows,
+    total,
+    loadMore,
+    loading,
+    error,
+    moreError,
+    retry: ask,
+  } = useChatQuery(viewQuery(kind, query));
+  const { view: load, retry } = useRetryView(
+    { hasValue: total !== null, pending: loading, error },
+    ask,
   );
-  const load = useLoadView({ hasValue: total !== null, pending: loading, error });
   const by = sortOfView(kind, query).by;
   const selectable = view.bulk.length > 0;
   const count = selectedCount(selection);

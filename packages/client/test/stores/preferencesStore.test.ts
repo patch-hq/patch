@@ -203,6 +203,34 @@ describe('across starts', () => {
   });
 });
 
+describe('a read that never answers', () => {
+  it('is replaced by Retry, and its late answer writes nothing', async () => {
+    let late!: (r: SettingsResponse) => void;
+    settings.mockReturnValueOnce(new Promise((yes) => (late = yes)));
+    const stuck = usePreferencesStore.getState().load();
+    // Another caller joins it; Retry does not.
+    void usePreferencesStore.getState().load();
+    expect(settings).toHaveBeenCalledTimes(1);
+    settings.mockResolvedValueOnce(response(1, 'second'));
+    await usePreferencesStore.getState().retry();
+    expect(settings).toHaveBeenCalledTimes(2);
+    expect(requirePreferences().addressWord).toBe('second');
+    late(response(1, 'first'));
+    await stuck;
+    expect(requirePreferences().addressWord).toBe('second');
+  });
+
+  it('writes nothing for an account that has left', async () => {
+    let late!: (r: SettingsResponse) => void;
+    settings.mockReturnValueOnce(new Promise((yes) => (late = yes)));
+    const stuck = usePreferencesStore.getState().load();
+    usePreferencesStore.getState().forget();
+    late(response(1, 'theirs'));
+    await stuck;
+    expect(usePreferencesStore.getState().preferences).toBeNull();
+  });
+});
+
 describe('a failed load', () => {
   it('holds the reason, raises no toast, and loads again on the next try', async () => {
     settings.mockRejectedValueOnce(new Error('offline'));

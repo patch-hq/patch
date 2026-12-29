@@ -4,7 +4,7 @@
 // right. Pages compose these and nothing else, so the eleven pages read as one
 // thing.
 
-import { useLoadView, usePreferencesStore, waitWords, type LoadView } from '@patch/client';
+import { useRetryView, usePreferencesStore, waitWords, type LoadView } from '@patch/client';
 import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
 
 /** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
@@ -287,12 +287,15 @@ export function LoadNote({
 /** `LoadNote` for the account's settings, which every row that reads `shared` or the device list waits on. */
 export function SettingsWait({ testid }: { testid?: string }): JSX.Element | null {
   const error = usePreferencesStore((s) => s.error);
-  const view = useLoadView({ hasValue: false, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: false, pending: error === null, error },
+    usePreferencesStore.getState().retry,
+  );
   return (
     <LoadNote
       view={view}
       failed={`Could not read settings: ${error}`}
-      onRetry={() => void usePreferencesStore.getState().load()}
+      onRetry={retry}
       testid={testid}
     />
   );
