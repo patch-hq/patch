@@ -487,7 +487,7 @@ describe('a voice call, end to end', () => {
   it('a redial just after the agent hung up is ended, not given a new call', async () => {
     const chatId = await begin();
     const c = await w.call(chatId);
-    c.gemini.say({ serverContent: { inputTranscription: { text: 'bye then' } } });
+    c.gemini!.say({ serverContent: { inputTranscription: { text: 'bye then' } } });
     c.gemini.say(speech());
     c.gemini.say({ toolCall: { functionCalls: [{ id: 'e1', name: 'end_call', args: {} }] } });
     c.gemini.say({ serverContent: { turnComplete: true } });
