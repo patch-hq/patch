@@ -129,7 +129,6 @@ describe('a copy', () => {
     const { root, real, dir, write } = mk();
     const at = join('plugins', 'cache', 'market', 'tidy', '1.0.0');
     write(join(real, at, 'plugin.json'), '{}');
-    write(join(real, 'plugins', 'marketplaces', 'market', 'big'), 'x');
     // Claude Code notes the path it went by, which may be through another chat's link.
     const other = join(root, 'chats', 'other', 'claude');
     linkUserConfigIntoChatDir({ CLAUDE_CONFIG_DIR: other }, real);
@@ -146,6 +145,90 @@ describe('a copy', () => {
       plugins: { tidy: [{ installPath: join(dir, at), scope: 'user' }] },
     });
     expect(existsSync(join(dir, at, 'plugin.json'))).toBe(true);
-    expect(existsSync(join(dir, 'plugins', 'marketplaces'))).toBe(false);
+  });
+
+  it('has only the listing of each marketplace, and no note leads out of it', async () => {
+    const { real, dir, write } = mk();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listed = join('.claude-plugin', 'marketplace.json');
+    const market = (name: string) => join(real, 'plugins', 'marketplaces', name);
+    write(join(market('git'), listed), '{"plugins":[{"name":"tidy","source":"./tidy"}]}');
+    write(join(market('git'), 'tidy', 'plugin.json'), '{}');
+    write(market('web'), '{"plugins":[]}');
+    write(join(market('torn'), listed), '{"plug');
+    const note = (name: string, source: object) => ({ source, installLocation: market(name) });
+    const git = { source: 'github', repo: 'a/b' };
+    const known = {
+      gone: note('gone', git),
+      torn: note('torn', git),
+      git: note('git', git),
+      web: note('web', { source: 'url', url: 'https://example.com/m.json' }),
+    };
+    write(join(real, 'plugins', 'known_marketplaces.json'), JSON.stringify(known));
+    // Installed once, and no longer there.
+    const uncached = { tidy: [{ installPath: join(real, 'plugins', 'cache', 'tidy') }] };
+    write(join(real, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: uncached }));
+    await copyUserConfigInto(dir, real);
+
+    const copies = join(dir, 'plugins', 'marketplaces');
+    expect(readdirSync(copies, { recursive: true }).sort()).toEqual([
+      'git',
+      join('git', '.claude-plugin'),
+      join('git', listed),
+      'web',
+    ]);
+    const noted = readFileSync(join(dir, 'plugins', 'known_marketplaces.json'), 'utf8');
+    expect(JSON.parse(noted)).toEqual({
+      git: { ...known.git, installLocation: join(copies, 'git') },
+      web: { ...known.web, installLocation: join(copies, 'web') },
+    });
+    const installed = readFileSync(join(dir, 'plugins', 'installed_plugins.json'), 'utf8');
+    for (const text of [noted, installed]) expect(text).not.toMatch(real);
+    expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+      expect.stringMatching('without the marketplace gone: .*ENOENT'),
+      expect.stringMatching('without the marketplace torn: SyntaxError'),
+    ]);
+    said.mockRestore();
+  });
+
+  it('has the plugins of a marketplace that is a folder here, which are loaded from that folder', async () => {
+    const { real, dir, write } = mk();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const mine = join(real, 'mine');
+    const plugins = [
+      { name: 'dotted', source: './plugins/dotted' },
+      { name: 'bare', source: 'bare' },
+      { name: 'above', source: './../skills' },
+      { name: 'remote', source: { source: 'github', repo: 'a/b' } },
+    ];
+    const listing = { metadata: { pluginRoot: './plugins' }, plugins };
+    write(join(mine, '.claude-plugin', 'marketplace.json'), JSON.stringify(listing));
+    for (const name of ['dotted', 'bare']) write(join(mine, 'plugins', name, 'plugin.json'), '{}');
+    write(join(mine, 'unlisted'), 'x');
+    const source = { source: 'directory', path: mine };
+    const known = { mine: { source, installLocation: mine } };
+    write(join(real, 'plugins', 'known_marketplaces.json'), JSON.stringify(known));
+    const settings = { model: 'm', extraKnownMarketplaces: { mine: { source } } };
+    write(join(real, 'settings.json'), JSON.stringify(settings));
+    await copyUserConfigInto(dir, real);
+
+    const copy = join(dir, 'plugins', 'marketplaces', 'mine');
+    expect(readdirSync(copy).sort()).toEqual(['.claude-plugin', 'plugins']);
+    expect(readdirSync(join(copy, 'plugins')).sort()).toEqual(['bare', 'dotted']);
+    expect(said.mock.calls.map(([line]) => String(line))).toEqual([
+      expect.stringMatching('without the plugin above: .*outside'),
+    ]);
+    said.mockRestore();
+    // Claude Code puts the settings' source back in the note where the two differ.
+    const here = { source: 'directory', path: copy };
+    const read = (...at: string[]) => JSON.parse(readFileSync(join(dir, ...at), 'utf8')) as unknown;
+    expect(read('plugins', 'known_marketplaces.json')).toEqual({
+      mine: { source: here, installLocation: copy },
+    });
+    expect(read('settings.json')).toEqual({
+      model: 'm',
+      extraKnownMarketplaces: { mine: { source: here } },
+    });
+    expect(JSON.parse(readFileSync(join(real, 'settings.json'), 'utf8'))).toEqual(settings);
   });
 });

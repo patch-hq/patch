@@ -10,9 +10,9 @@ import {
   realpathSync,
   symlinkSync,
 } from 'node:fs';
-import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 
 /** `~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise. */
@@ -59,7 +59,7 @@ export function linkUserConfigIntoChatDir(
   }
 }
 
-/** Marketplaces and their listing: what plugins are installed from, not what is installed. */
+/** What plugins are installed from, not what is installed. */
 const NOT_INSTALLED = /^(marketplaces|plugin-directory-cache.*)$/;
 
 /**
@@ -79,6 +79,7 @@ export async function copyUserConfigInto(
   ].filter((name) => existsSync(join(realDir, name)));
   await Promise.all(names.map((name) => copyApart(join(realDir, name), join(dir, name))));
   await installedInto(join(dir, 'plugins'), join(realDir, 'plugins'));
+  await marketplacesInto(join(dir, 'plugins'));
 }
 
 /**
@@ -115,10 +116,87 @@ async function installedInto(dir: string, realDir: string): Promise<void> {
   if (!existsSync(file)) return;
   const noted = JSON.parse(await readFile(file, 'utf8')) as Installed;
   const from = realpathSync(realDir) + sep;
-  for (const install of Object.values(noted.plugins ?? {}).flat()) {
-    if (install.installPath === undefined || !existsSync(install.installPath)) continue;
-    const at = realpathSync(install.installPath);
-    if (at.startsWith(from)) install.installPath = join(dir, at.slice(from.length));
+  const plugins: Installed['plugins'] = {};
+  for (const [plugin, installs] of Object.entries(noted.plugins ?? {})) {
+    const there = installs.filter((i) => i.installPath === undefined || existsSync(i.installPath));
+    for (const install of there) {
+      if (install.installPath === undefined) continue;
+      const at = realpathSync(install.installPath);
+      if (at.startsWith(from)) install.installPath = join(dir, at.slice(from.length));
+    }
+    if (there.length > 0) plugins[plugin] = there;
   }
-  await writeFile(file, JSON.stringify(noted, null, 2));
+  await writeFile(file, JSON.stringify({ ...noted, plugins }, null, 2));
+}
+
+interface Marketplace {
+  source: { source: string; path?: string };
+  installLocation: string;
+}
+
+/** Claude Code loads no plugin whose marketplace's listing it cannot read. */
+async function marketplacesInto(dir: string): Promise<void> {
+  const file = join(dir, 'known_marketplaces.json');
+  if (!existsSync(file)) return;
+  const noted = JSON.parse(await readFile(file, 'utf8')) as Record<string, Marketplace>;
+  const copied: Record<string, Marketplace> = {};
+  for (const [name, market] of Object.entries(noted)) {
+    const to = join(dir, 'marketplaces', name);
+    await orSay(`marketplace ${name}`, async () => {
+      await marketplaceInto(to, market);
+      const { source, installLocation } = market;
+      const path = source.path && join(to, relative(installLocation, source.path));
+      copied[name] = { ...market, source: { ...source, path }, installLocation: to };
+    });
+  }
+  await writeFile(file, JSON.stringify(copied, null, 2));
+  await declaredAs(copied, join(dir, '..', 'settings.json'));
+}
+
+/** Claude Code puts back the source the settings give where the note has another. */
+async function declaredAs(copied: Record<string, Marketplace>, file: string): Promise<void> {
+  if (!existsSync(file)) return;
+  const settings = JSON.parse(await readFile(file, 'utf8')) as {
+    extraKnownMarketplaces?: Record<string, Pick<Marketplace, 'source'>>;
+  };
+  const declared = Object.entries(settings.extraKnownMarketplaces ?? {});
+  const local = declared.filter(([name]) => copied[name]?.source.path !== undefined);
+  if (local.length === 0) return;
+  for (const [name, entry] of local) entry.source = copied[name]!.source;
+  await writeFile(file, JSON.stringify(settings, null, 2));
+}
+
+interface Listing {
+  metadata?: { pluginRoot?: string };
+  plugins?: { name: string; source: unknown }[];
+}
+
+async function marketplaceInto(to: string, market: Marketplace): Promise<void> {
+  const from = realpathSync(market.installLocation);
+  // One added by its web address is noted as the listing's own file.
+  const at = lstatSync(from).isFile() ? '' : join('.claude-plugin', 'marketplace.json');
+  const text = await readFile(join(from, at), 'utf8');
+  const listing = JSON.parse(text) as Listing;
+  await mkdir(dirname(join(to, at)), { recursive: true });
+  await writeFile(join(to, at), text);
+  // Claude Code loads the plugins of a local folder from there, not from what it installed of them.
+  if (!['directory', 'file'].includes(market.source.source)) return;
+  for (const { name, source } of listing.plugins ?? []) {
+    if (typeof source !== 'string') continue;
+    await orSay(`plugin ${name}`, async () => {
+      const root = source.startsWith('./') ? '' : (listing.metadata?.pluginRoot ?? '');
+      const plugin = relative(from, resolve(from, root, source));
+      if (plugin.startsWith('..')) throw new Error(`${source} is outside its marketplace`);
+      await copyApart(join(from, plugin), join(to, plugin));
+    });
+  }
+}
+
+/** What cannot be copied is missing for the run, and the rest is not. */
+async function orSay(what: string, copy: () => Promise<void>): Promise<void> {
+  try {
+    await copy();
+  } catch (e) {
+    console.error(`[claude] a restricted process starts without the ${what}: ${String(e)}`);
+  }
 }
