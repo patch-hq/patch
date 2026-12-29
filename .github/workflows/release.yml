@@ -277,10 +277,17 @@ jobs:
           version=$(sed -nE 's#^distributionUrl=.*/gradle-([0-9.]+)-(all|bin)\.zip$#\1#p' apps/mobile/android/gradle/wrapper/gradle-wrapper.properties)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The libraries and the app's own native code: what decides the two caches of compiled
+          # code below.
+          native=$(git ls-files -s pnpm-lock.yaml patches apps/mobile/android apps/mobile/plugins | sha256sum)
+          echo "native=${native%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
+          # Without the build cache, which has an entry of its own below. test.yml's phone job
+          # restores this one, so it lists the same paths.
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ steps.gradle.outputs.version }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/android/**/*.gradle', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
@@ -313,18 +320,20 @@ jobs:
           exit 1
       # The native code is most of this job and rarely changes between releases:
       # ccache reuses an object only when its source, headers, flags and compiler
-      # are the same. A new entry per release, starting from the newest one.
+      # are the same. A new entry when native code changes, starting from the newest one. Not
+      # one per release: GitHub keeps 10 GB for the repository, and what two releases saved
+      # pushed out the libraries above, which then took two minutes to fetch again.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ccache
-          key: ccache-android-${{ github.sha }}
+          key: ccache-android-${{ steps.gradle.outputs.native }}
           restore-keys: ccache-android-
       # Gradle's own cache of task outputs: the libraries' Java, Kotlin and dex, which change as
-      # rarely. Kept as ccache's is, since the cache of ~/.gradle above is not saved again on a hit.
+      # rarely, and are kept in the same way.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: gradle-build-${{ github.sha }}
+          key: gradle-build-${{ steps.gradle.outputs.native }}
           restore-keys: gradle-build-
       # The NDK is installed afresh each run, so its compiler is known by content,
       # not by mtime; React Native's precompiled headers need the pch sloppiness.
@@ -371,6 +380,7 @@ jobs:
           # it must install this APK (spec/11 § Mobile updates). Both apps run one bundle on one runtime.
           RUNTIME=$(node -e 'import("./scripts/build-mobile-update.mjs").then((m) => console.log(m.runtimeVersionOf()))')
           mkdir -p "$RUNNER_TEMP/apk"
+          touch "$RUNNER_TEMP/build-started"
           # The phone app (dev.patchhq.app) and Patch Voice (dev.patchhq.voice, spec/07 § Voice-only
           # app) are two flavours of one Android project, built by one gradle run.
           # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
@@ -399,6 +409,15 @@ jobs:
           collect_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
+      # Gradle marks an entry as it uses it. The rest are other releases' (their bundles, for
+      # one), which would only make the cache larger each time.
+      - name: Keep only what this build used in the build cache
+        run: |
+          set -euo pipefail
+          cd ~/.gradle/caches/build-cache-1
+          echo "before: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
+          find . -type f -regextype posix-extended -regex '\./[0-9a-f]{32}' ! -newer "$RUNNER_TEMP/build-started" -delete
+          echo "after: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: artifact
         with:
