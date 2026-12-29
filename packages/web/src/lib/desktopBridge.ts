@@ -11,7 +11,7 @@ export type NotificationSendPayload = {
   requestId: string;
   chatId: string;
   intent:
-    | { kind: 'reply'; text: string }
+    | { kind: 'reply'; text: string; restricted?: true }
     | { kind: 'permission'; requestId: string; decision: 'approve' | 'deny' }
     | { kind: 'question_answer'; requestId: string; questionText: string; answer: string }
     | { kind: 'ignore' };

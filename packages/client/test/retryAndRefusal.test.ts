@@ -7,6 +7,7 @@ import {
   outbox,
   retryTurn,
   sendAgain,
+  sendRefusedAgain,
   sendTurn,
   useChatStore,
   usePresenceStore,
@@ -243,5 +244,18 @@ describe('a message the host refuses after the server took it', () => {
     apply({ error: { code, message: 'nope' }, seq: 5, rejectedLocalId: localId });
     expect(rows().find((e) => e.localId === localId)).toMatchObject({ refused: { code } });
     expect(rows().some((e) => e.kind === 'error')).toBe(false);
+  });
+
+  it('is still a restricted run’s words when it is sent again', async () => {
+    const localId = (await sendTurn({ chatId: 'c1', text: 'Yes', files: [], restricted: true }))!;
+    await settle();
+    observeDelivery({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
+    apply({ error: { code: 'x', message: 'nope' }, seq: 5, rejectedLocalId: localId });
+    await sendRefusedAgain('c1', localId);
+    await settle();
+    expect(wire.sent).toMatchObject([
+      { message: 'Yes', restricted: true },
+      { message: 'Yes', restricted: true },
+    ]);
   });
 });

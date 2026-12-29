@@ -35,7 +35,7 @@ function handleSend(payload: NotificationSendPayload): boolean {
   if (!isConnected()) return false;
 
   if (intent.kind === 'reply') {
-    void sendMessage(chatId, intent.text, []);
+    void sendMessage(chatId, intent.text, [], intent.restricted ? { restricted: true } : {});
     return true;
   }
 

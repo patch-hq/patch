@@ -186,11 +186,21 @@ describe('the Claude permission card for a watch', () => {
       },
       () => 'default',
     );
-    const input = { command: 'curl example.com', cwd: '/work/sub', description: 'poll' };
+    const input = {
+      command: 'curl example.com',
+      cwd: '/work/sub',
+      description: 'poll',
+      timeoutSec: 600,
+      wakeOnMatch: '^UP',
+    };
 
     const result = await canUse(WATCH_TOOL, input, { signal } as never);
 
-    expect(asked[0]).toEqual({ tool: 'Bash', args: input, description: 'Watch in the background' });
+    expect(asked[0]).toEqual({
+      tool: 'Bash',
+      args: { ...input, rerunOnReboot: true },
+      description: 'Watch in the background',
+    });
     expect(result).toEqual({ behavior: 'allow', updatedInput: input });
   });
 });

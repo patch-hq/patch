@@ -112,6 +112,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
       onShutdown: (askedBy) => void done.push(`stop for ${askedBy ?? 'a person'}`),
       host: {
         folders: { snapshot: () => ({ roots: [], recent: [] }) },
+        claudeMcp: { file: () => '/settings.json' },
         owesUpdate: (chatId: string) => owed.has(chatId),
         update: async (forChat?: string) => {
           done.push(`update for ${forChat ?? 'a person'}`);
@@ -271,6 +272,7 @@ describe('a route that changes this computer', () => {
     expect(card).toContain("NODE_OPTIONS='--require /opt/a.js'");
     expect(card).toContain('API_KEY=(value hidden)');
     expect(card).not.toContain('abcdef0123456789');
+    expect(t.gate.asked[0]!.uses[0]!.subject).toMatchObject({ file: '/settings.json' });
   });
 });
 

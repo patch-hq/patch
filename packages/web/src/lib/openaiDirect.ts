@@ -145,7 +145,9 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
     if (!speaking) return;
     speaking = false;
     cb.onTtsEnd(bargedIn);
-    if (!responseInFlight) setState('listening');
+    // The user speaking over it is not quiet, nor is a reply still to come.
+    if (state === 'speaking' && !responseInFlight && responseQueue.length === 0)
+      setState('listening');
   };
 
   const onEvent = (ev: ServerEvent): void => {
@@ -280,7 +282,8 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
           );
         }
         // The voice is still being heard until the audio buffer says it has stopped.
-        if (!speaking && state !== 'transcribing') setState('listening');
+        if (!speaking && state !== 'transcribing' && responseQueue.length === 0)
+          setState('listening');
         sendNextResponse();
         return;
       }

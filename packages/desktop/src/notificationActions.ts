@@ -23,6 +23,8 @@ export interface NotifyActionsPayload {
   questionText?: string;
   options?: string[];
   quickReplies?: string[];
+  /** The quick replies of a restricted run, which are sent as restricted. */
+  restrictedReplies?: string[];
 }
 
 /** What `new Notification(...)` should be constructed with for `actions`. */
@@ -43,7 +45,7 @@ export function buildNotificationExtras(
 ): NotificationExtras {
   if (platform !== 'darwin') return {};
   if (!actions || actions.kind === 'message') {
-    const quick = actions?.quickReplies ?? [];
+    const quick = actions?.restrictedReplies ?? actions?.quickReplies ?? [];
     return {
       hasReply: true,
       replyPlaceholder: 'Reply…',
@@ -69,7 +71,7 @@ export function buildNotificationExtras(
 }
 
 export type DesktopNotificationIntent =
-  | { kind: 'reply'; text: string }
+  | { kind: 'reply'; text: string; restricted?: true }
   | { kind: 'permission'; requestId: string; decision: 'approve' | 'deny' }
   | { kind: 'question_answer'; requestId: string; questionText: string; answer: string }
   | { kind: 'ignore' };
@@ -101,8 +103,10 @@ export function decideDesktopIntent(
   if (index === undefined || !actions) return { kind: 'ignore' };
 
   if (actions.kind === 'message') {
-    const text = actions.quickReplies?.[index];
-    return text === undefined ? { kind: 'ignore' } : { kind: 'reply', text };
+    const { quickReplies, restrictedReplies } = actions;
+    const text = (restrictedReplies ?? quickReplies)?.[index];
+    if (text === undefined) return { kind: 'ignore' };
+    return { kind: 'reply', text, ...(restrictedReplies ? { restricted: true } : {}) };
   }
 
   if (actions.kind === 'permission') {

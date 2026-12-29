@@ -320,6 +320,29 @@ describe('tools and pushes', () => {
     expect(ch.ofType('conversation.item.create')).toHaveLength(3);
   });
 
+  test('it is not called quiet while a reply is still to come, nor while the user speaks', async () => {
+    const { ch, direct, sent } = await start();
+    const states = () => ofType(sent, 'audio.state').map((f) => f['state']);
+    const quiet = () => states().filter((s) => s === 'listening').length;
+    const say = () =>
+      direct.onHostFrame({ type: 'audio.direct_say', sessionId: 's1', text: 'x', verbatim: false });
+    const before = quiet();
+    say();
+    ch.server({ type: 'response.created' });
+    say();
+    ch.server({ type: 'response.done', response: { status: 'completed' } });
+    expect(quiet()).toBe(before);
+    ch.server({ type: 'response.created' });
+    ch.server({ type: 'response.done', response: { status: 'completed' } });
+    expect(quiet()).toBe(before + 1);
+    ch.server({ type: 'response.created' });
+    ch.server({ type: 'output_audio_buffer.started' });
+    ch.server({ type: 'response.done', response: { status: 'completed' } });
+    ch.server({ type: 'input_audio_buffer.speech_started', item_id: 'u1' });
+    ch.server({ type: 'output_audio_buffer.cleared' });
+    expect(states().at(-1)).toBe('transcribing');
+  });
+
   test('a verbatim line is read out outside the conversation', async () => {
     const { ch, direct } = await start();
     direct.onHostFrame({

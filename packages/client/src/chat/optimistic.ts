@@ -32,6 +32,8 @@ export interface OptimisticActions {
       dedupeAgainstPersisted?: boolean;
       /** The decision card this message answers, until the host settles it. */
       answers?: DecisionAnswer;
+      /** A restricted run wrote it. */
+      restricted?: true;
     },
   ): void;
   /** Patch an outgoing turn (upload progress, refs); a key set to `undefined` is cleared. */
@@ -135,6 +137,7 @@ export function optimisticActions(
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
           ...(local.length > 0 ? { localAttachments: local } : {}),
           ...(opts?.answers ? { answers: opts.answers } : {}),
+          ...(opts?.restricted ? { restricted: true as const } : {}),
         },
         content,
       );

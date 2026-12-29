@@ -2403,6 +2403,28 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
     }
   });
 
+  it("offers a restricted chat's quick replies under the name whose taps are sent as restricted", async () => {
+    const { daemon, jobs, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    vi.spyOn(daemon.permissionMode, 'restrictedNow').mockReturnValue(true);
+    const upstream: WireEvent[] = [];
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, emitWire: (e) => upstream.push(e) }),
+    );
+    try {
+      await app.inject({
+        method: 'POST',
+        url: '/internal/notify',
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'retry?', quickReplies: ['Yes'] },
+      });
+      const sent = upstream.find((e) => e.type === 'notify') as { actions?: unknown };
+      expect(sent.actions).toEqual({ kind: 'message', restrictedReplies: ['Yes'] });
+    } finally {
+      await app.close();
+    }
+  });
+
   it('rejects more than 2 quickReplies', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
@@ -3614,6 +3636,7 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
       host: {
         describe: () => hostReport,
         claudeMcp: {
+          file: () => '/settings.json',
           save: async (_origin: unknown, name: string) => {
             if (name === 'refused') throw new Error('refused');
             calls.push(`save:${name}`);

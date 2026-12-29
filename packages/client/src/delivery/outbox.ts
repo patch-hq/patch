@@ -154,6 +154,7 @@ export function echo(entry: OutboxEntry): void {
           ? {}
           : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) }),
         ...(entry.answers ? { answers: entry.answers } : {}),
+        ...(entry.restricted ? { restricted: true as const } : {}),
       },
     );
   } else if (resolved && shown.localAttachments) {
@@ -275,6 +276,7 @@ export async function sendRefusedAgain(chatId: string, localId: string): Promise
     files: filesOf(refused.attachments),
     text: answers && !open ? answerWords(answers, content) : content,
     ...(answers && open ? { answers } : {}),
+    ...(refused.restricted ? { restricted: true as const } : {}),
   });
   if (sent !== null) useChatStore.getState().removeLocalMessage(chatId, localId);
 }

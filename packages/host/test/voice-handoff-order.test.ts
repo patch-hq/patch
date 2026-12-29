@@ -74,6 +74,7 @@ function setup(backend: SdkBackend, durableTurns?: DurableTurnConfig) {
       daemon,
       sessionsOnChat: () => [],
       isDirectCall: () => false,
+      isRestricted: () => false,
       ledger: createVoiceLedger(join(mkdtempSync(join(tmpdir(), 'patch-vhol-')), 'v.jsonl')),
       logger: silent,
       onCosted: () => undefined,

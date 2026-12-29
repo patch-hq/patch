@@ -5,8 +5,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -330,6 +332,20 @@ describe('what a chat is handed', () => {
     await claude.write({ file: 'project', folder: app }, 'local', null);
     expect(read(join(app, '.mcp.json'))).toMatchObject({ mcpServers: { shared: target } });
     expect(claude.entries().map((e) => e.name)).toEqual(['user', 'shared']);
+  });
+
+  it('names the file a change is written to, links followed, and refuses one that is not there', () => {
+    const app = join(home, 'app');
+    put(join(home, 'dotfiles', 'mcp.json'), { mcpServers: { shared: stdio() } });
+    mkdirSync(app, { recursive: true });
+    symlinkSync(join(home, 'dotfiles', 'mcp.json'), join(app, '.mcp.json'));
+    const claude = make();
+    expect(claude.file({ file: 'mcpjson', folder: app })).toBe(
+      realpathSync(join(home, 'dotfiles', 'mcp.json')),
+    );
+    expect(() => claude.file({ file: 'mcpjson', folder: join(home, 'none') })).toThrow(
+      ClaudeMcpWriteError,
+    );
   });
 
   it('switches a server off and on by name, and tells the surfaces', () => {

@@ -74,6 +74,8 @@ export const COMPUTER_ACTIONS = {
       server: str,
       op: z.enum(['save', 'remove']),
       folder: optStr,
+      /** The settings file it is written to. */
+      file: optStr,
       command: optStr,
       environment: optStr,
     }),
@@ -82,6 +84,7 @@ export const COMPUTER_ACTIONS = {
       ...text('Change', s.op === 'save' ? 'Add or change a server' : 'Remove a server'),
       ...text('Server', s.server),
       ...path('Folder', s.folder),
+      ...path('File', s.file),
       ...quote('Runs', s.command),
       ...quote('Environment', s.environment),
     ],

@@ -41,6 +41,7 @@ export function localHostControls(d: LocalHostControlsDeps): HostControls {
       remove: (path) => d.hostOps.folders.remove(path, d.emit, LOCAL_FOLDER_POLICY),
     },
     claudeMcp: {
+      file: (origin) => d.hostOps.claudeMcp.file(origin),
       save: (origin, name, server) => d.hostOps.claudeMcp.save(origin, name, server),
       remove: (origin, name) => d.hostOps.claudeMcp.remove(origin, name),
     },

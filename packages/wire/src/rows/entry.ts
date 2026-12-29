@@ -83,6 +83,8 @@ export interface Entry {
   localId?: string;
   /** The decision card this unsettled message answers; gone once the host's own turn lands. */
   answers?: DecisionAnswer;
+  /** This unsettled message is a restricted run's own words, and is so when it is sent again. */
+  restricted?: true;
   /** The chat refused this turn by name (`chat.error.rejectedLocalId`): it is not sent, and this is why. */
   refused?: { code: string; message: string };
   /** A request the call's voice agent handed to the chat's agent. */

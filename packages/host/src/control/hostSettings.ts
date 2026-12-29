@@ -41,6 +41,8 @@ export interface HostControls {
   /** Same content as this host's `host.host` report. */
   describe: () => HostInfoEvent;
   claudeMcp: {
+    /** The settings file a change is written to; throws when there is none. */
+    file: (origin: ClaudeMcpOrigin) => string;
     save: (origin: ClaudeMcpOrigin, name: string, server: ClaudeMcpTarget) => Promise<void>;
     remove: (origin: ClaudeMcpOrigin, name: string) => Promise<void>;
   };
@@ -183,6 +185,7 @@ export function registerHostSettings(
             server: name,
             op: 'save',
             ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
+            file: refusing('claude_mcp_failed', () => host.claudeMcp.file(origin)),
             ...mcpServerWords(server),
           },
         },
@@ -207,6 +210,7 @@ export function registerHostSettings(
             server: name,
             op: 'remove',
             ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
+            file: refusing('claude_mcp_failed', () => host.claudeMcp.file(origin)),
           },
         },
       ],

@@ -75,7 +75,7 @@ It fills the room, anyone in it hears, and nothing is left behind to read later.
 
 `spoken` is a short line read aloud automatically, on the phone or desktop app, when an `urgent` alert goes out — sent at any other importance it is refused. The tool description tells the agent this, so it writes one plain sentence meant to be heard.
 
-`quickReplies` is at most 2 short strings the agent can predict as likely answers (e.g. `["Yes", "Snooze 10 min"]`). Each becomes its own button on a push or desktop notification (§ Notification actions); tapping one sends that exact text back into the source chat as the user's reply, the same as typing it. Omitted, the notification carries Reply alone.
+`quickReplies` is at most 2 short strings the agent can predict as likely answers (e.g. `["Yes", "Snooze 10 min"]`). Each becomes its own button on a push or desktop notification (§ Notification actions); tapping one sends that exact text back into the source chat as the user's reply, the same as typing it. From a restricted chat or turn the host sends them as `restrictedReplies` instead, and a tap sends the text `restricted` (`08-triggers-and-jobs.md` § What a restricted chat sends or schedules); an app from before that name offers Reply alone. Omitted, the notification carries Reply alone.
 
 The call is fire-and-forget from the source chat's POV — a tool call recorded in the source's history, after which the host takes it from there.
 

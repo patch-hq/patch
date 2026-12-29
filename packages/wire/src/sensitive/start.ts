@@ -35,7 +35,24 @@ const start = {
   /** The model and the signed-in account asked for by id; absent when the request leaves them to the computer. */
   model: optStr,
   account: optStr,
+  /** A background command's own terms. */
+  timeoutSec: z.number().int().positive().optional(),
+  wakeOnMatch: optStr,
+  rerunOnReboot: z.boolean().optional(),
 };
+
+/** "1 h 30 min": exact, never rounded. */
+const lasting = (seconds: number): string =>
+  (
+    [
+      [Math.floor(seconds / 3600), 'h'],
+      [Math.floor(seconds / 60) % 60, 'min'],
+      [seconds % 60, 's'],
+    ] as const
+  )
+    .filter(([n]) => n !== 0)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(' ');
 const startDetails = (
   s: {
     kind: keyof typeof KINDS;
@@ -47,6 +64,9 @@ const startDetails = (
     job?: string | undefined;
     model?: string | undefined;
     account?: string | undefined;
+    timeoutSec?: number | undefined;
+    wakeOnMatch?: string | undefined;
+    rerunOnReboot?: boolean | undefined;
   },
   n: Names,
 ) => [
@@ -56,6 +76,16 @@ const startDetails = (
   ...text('Mode', s.mode),
   ...text('Model', s.model && compactModelLabel(s.model)),
   ...text('Account', s.account && accountName(n, s.account)),
+  ...text('Time limit', s.timeoutSec === undefined ? undefined : lasting(s.timeoutSec)),
+  ...text(
+    'After a restart',
+    s.rerunOnReboot === undefined
+      ? undefined
+      : s.rerunOnReboot
+        ? 'Runs again'
+        : 'Does not run again',
+  ),
+  ...quote('Wakes the chat on', s.wakeOnMatch),
   ...quote('Prompt', s.prompt),
   ...quote('Goal', s.goal),
   ...quote('Job', s.job),

@@ -58,6 +58,8 @@ interface PendingRetry {
    * that did reach the host (only its ack was late) is not run a second time.
    */
   localId?: string;
+  /** A restricted run wrote the reply: every attempt sends it as restricted. */
+  restricted?: true;
   /** The notification's own title, carried through so a retried update keeps it. */
   title?: string;
   /**
@@ -206,18 +208,22 @@ async function attempt(
   }
 }
 
-function performSend(
-  retryAs: PendingRetry['retryAs'],
-  chatId: string,
-  text: string,
-  requestId: string | undefined,
-  questionText: string | undefined,
-  decision: 'approve' | 'deny' | undefined,
-  localId: string | undefined,
-): Promise<NotificationDeliveryResult> {
+function performSend({
+  retryAs,
+  chatId,
+  text,
+  requestId,
+  questionText,
+  decision,
+  localId,
+  restricted,
+}: PendingRetry): Promise<NotificationDeliveryResult> {
   if (retryAs === 'reply') {
     return attempt(() =>
-      sendBackgroundChatInput(chatId, text, localId !== undefined ? { localId } : {}),
+      sendBackgroundChatInput(chatId, text, {
+        ...(localId !== undefined ? { localId } : {}),
+        ...(restricted ? { restricted } : {}),
+      }),
     );
   }
   if (retryAs === 'permission')
@@ -284,32 +290,22 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
     // true above, i.e. exactly when `pendingRetry` is non-null — so this is
     // not a second, independently-reachable empty case.
     const retry = pendingRetry as PendingRetry;
-    const result = await performSend(
-      retry.retryAs,
-      retry.chatId,
-      retry.text,
-      retry.requestId,
-      retry.questionText,
-      retry.decision,
-      retry.localId,
-    );
-    await settle(identifier, result, retry);
+    await settle(identifier, await performSend(retry), retry);
     return;
   }
 
   if (intent.kind === 'reply') {
     const localId = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const result = await attempt(() =>
-      sendBackgroundChatInput(intent.chatId, intent.text, { localId }),
-    );
-    await settle(identifier, result, {
+    const reply: PendingRetry = {
       retryAs: 'reply',
       chatId: intent.chatId,
       text: intent.text,
       localId,
+      ...(intent.restricted ? { restricted: true } : {}),
       title,
       channelId,
-    });
+    };
+    await settle(identifier, await performSend(reply), reply);
     return;
   }
 

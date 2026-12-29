@@ -12,6 +12,7 @@ import {
   isWireEvent,
   assertValidPermissionResponse,
   EVENT_SCHEMAS,
+  NotifyActions,
   WireDecodeError,
   type WireEvent,
   type WireEventType,
@@ -2539,6 +2540,13 @@ describe('codec', () => {
       actions: { kind: 'message', quickReplies: ['a', 'b', 'c'] },
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
+  });
+
+  test('a phone or Mac app from before restricted replies offers only the Reply box', () => {
+    const NotifyActionsBefore = NotifyActions.omit({ restrictedReplies: true }).strip();
+    expect(NotifyActionsBefore.parse({ kind: 'message', restrictedReplies: ['Yes'] })).toEqual({
+      kind: 'message',
+    });
   });
 
   test('decode rejects notify with more than 3 question options', () => {

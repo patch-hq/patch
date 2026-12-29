@@ -250,11 +250,7 @@ function watchAsBash(input: Record<string, unknown>): {
 } {
   return {
     tool: 'Bash',
-    args: {
-      command: input['command'],
-      ...(input['cwd'] !== undefined ? { cwd: input['cwd'] } : {}),
-      description: input['description'],
-    },
+    args: { ...input, rerunOnReboot: input['rerunOnReboot'] ?? true },
     description: 'Watch in the background',
   };
 }
