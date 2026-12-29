@@ -4,14 +4,13 @@
 // that does not answer is reported as such, never as "idle".
 
 import type { HostAwayRefusal, RefuseAway } from './host-away-refusal.js';
-import { randomUUID } from 'node:crypto';
 import type {
   PatchBrowserUseRequestEvent,
-  PatchBrowserUseResponseEvent,
   PatchScreenControlRequestEvent,
   ScreenMode,
   ScreenUseStatus,
 } from '@patch/wire';
+import type { HostAsks } from './host-asks.js';
 import type { HostLink } from './host-link.js';
 
 export const BROWSER_USE_TIMEOUT_MS = 8_000;
@@ -41,7 +40,6 @@ export interface BrowserUseReader {
   stop(hostId: string): Promise<HostComputerUse>;
   setScreenMode(hostId: string, mode: ScreenMode): Promise<HostComputerUse>;
   openPermission(hostId: string): Promise<HostComputerUse>;
-  close(): void;
 }
 
 export class HostOfflineError extends Error {
@@ -58,67 +56,50 @@ export class NoScreenControlError extends Error {
 }
 
 export function createBrowserUseReader(deps: {
-  hostLink: HostLink;
+  hostLink: Pick<HostLink, 'onlineHostIds'>;
+  hostAsks: HostAsks;
   hostName: (hostId: string) => string | undefined;
   refuseAway: RefuseAway;
 }): BrowserUseReader {
   const { hostLink } = deps;
-  const waiting = new Map<
-    string,
-    { resolve: (e: PatchBrowserUseResponseEvent) => void; reject: (err: Error) => void }
-  >();
-  const unsubscribe = hostLink.onEvent((event) => {
-    if (event.type !== 'patch.browser_use.response') return;
-    waiting.get(event.requestId)?.resolve(event);
-  });
-
   /** Hosts whose last answer carried `screen`: only they are sent the screen actions. */
   const screenHosts = new Set<string>();
   /** Sends a browser-use or screen-control request; both are answered with `patch.browser_use.response`. */
-  const ask = (
+  const ask = async (
     hostId: string,
     request:
       | Pick<PatchBrowserUseRequestEvent, 'type' | 'action'>
       | Pick<PatchScreenControlRequestEvent, 'type' | 'action' | 'mode'>,
-  ): Promise<HostComputerUse> =>
-    new Promise((resolve, reject) => {
-      const requestId = randomUUID();
-      const timer = setTimeout(() => {
-        waiting.delete(requestId);
-        reject(new Error(`host ${hostId} did not answer within ${BROWSER_USE_TIMEOUT_MS / 1000}s`));
-      }, BROWSER_USE_TIMEOUT_MS);
-      timer.unref();
-      waiting.set(requestId, {
-        resolve: (e) => {
-          clearTimeout(timer);
-          waiting.delete(requestId);
-          if (e.screen) screenHosts.add(hostId);
-          else screenHosts.delete(hostId);
-          resolve({
-            hostId,
-            name: deps.hostName(hostId) ?? null,
-            active: e.active,
-            tabs: e.tabs,
-            ...(e.actionLabel ? { actionLabel: e.actionLabel } : {}),
-            ...(e.since !== undefined ? { since: e.since } : {}),
-            ...(e.lastStoppedAt !== undefined ? { lastStoppedAt: e.lastStoppedAt } : {}),
-            ...(e.closed !== undefined ? { closed: e.closed } : {}),
-            ...(e.screen ? { screen: e.screen } : {}),
-            ...(e.error ? { error: e.error } : {}),
-          });
-        },
-        reject: (err) => {
-          clearTimeout(timer);
-          waiting.delete(requestId);
-          reject(err);
-        },
-      });
-      hostLink.sendTo(hostId, SURFACE_ID, { ...request, requestId });
+  ): Promise<HostComputerUse> => {
+    const asked = await deps.hostAsks.ask({
+      peerId: hostId,
+      surfaceId: SURFACE_ID,
+      timeoutMs: BROWSER_USE_TIMEOUT_MS,
+      frame: (requestId) => ({ ...request, requestId }) as PatchBrowserUseRequestEvent,
     });
+    if (asked.kind === 'offline') throw new HostOfflineError(deps.refuseAway(hostId));
+    if (asked.kind === 'timeout') {
+      throw new Error(`host ${hostId} did not answer within ${BROWSER_USE_TIMEOUT_MS / 1000}s`);
+    }
+    const e = asked.answer;
+    if (e.screen) screenHosts.add(hostId);
+    else screenHosts.delete(hostId);
+    return {
+      hostId,
+      name: deps.hostName(hostId) ?? null,
+      active: e.active,
+      tabs: e.tabs,
+      ...(e.actionLabel ? { actionLabel: e.actionLabel } : {}),
+      ...(e.since !== undefined ? { since: e.since } : {}),
+      ...(e.lastStoppedAt !== undefined ? { lastStoppedAt: e.lastStoppedAt } : {}),
+      ...(e.closed !== undefined ? { closed: e.closed } : {}),
+      ...(e.screen ? { screen: e.screen } : {}),
+      ...(e.error ? { error: e.error } : {}),
+    };
+  };
 
   /** Refuses a host that is offline or has not reported its Screen control. */
   const screenHost = async (hostId: string): Promise<void> => {
-    if (!hostLink.isOnline(hostId)) throw new HostOfflineError(deps.refuseAway(hostId));
     if (!screenHosts.has(hostId)) {
       await ask(hostId, { type: 'patch.browser_use.request', action: 'status' });
     }
@@ -142,7 +123,6 @@ export function createBrowserUseReader(deps: {
       );
     },
     async stop(hostId) {
-      if (!hostLink.isOnline(hostId)) throw new HostOfflineError(deps.refuseAway(hostId));
       return ask(hostId, { type: 'patch.browser_use.request', action: 'stop' });
     },
     async setScreenMode(hostId, mode) {
@@ -152,11 +132,6 @@ export function createBrowserUseReader(deps: {
     async openPermission(hostId) {
       await screenHost(hostId);
       return ask(hostId, { type: 'patch.screen_control.request', action: 'open-permission' });
-    },
-    close() {
-      unsubscribe();
-      for (const w of waiting.values()) w.reject(new Error('server closing'));
-      waiting.clear();
     },
   };
 }

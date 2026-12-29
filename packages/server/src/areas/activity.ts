@@ -40,11 +40,9 @@ export function buildActivityArea(
   });
   const browserUse = createBrowserUseReader({
     hostLink,
+    hostAsks: core.hostAsks,
     hostName: (id) => registry.hostName(id),
     refuseAway: core.refuseAway,
-  });
-  app.addHook('onClose', async () => {
-    browserUse.close();
   });
 
   const unavailable = (error: string, err: unknown): { error: string; message: string } => ({

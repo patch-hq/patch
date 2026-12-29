@@ -65,11 +65,14 @@ async function setup() {
       await new Promise((r) => setTimeout(r, 5));
     }
     for (const r of requests()) {
-      hostLink.injectHostEvent({
-        type: 'patch.browser_use.response',
-        requestId: r.event.requestId,
-        ...body,
-      } as WireEvent);
+      await hostLink.emit(
+        {
+          type: 'patch.browser_use.response',
+          requestId: r.event.requestId,
+          ...body,
+        } as WireEvent,
+        r.hostId,
+      );
     }
   };
   const screenRequests = () =>
@@ -87,15 +90,18 @@ async function setup() {
     for (const r of all()) {
       if (answered.has(r.event.requestId)) continue;
       answered.add(r.event.requestId);
-      hostLink.injectHostEvent({
-        type: 'patch.browser_use.response',
-        requestId: r.event.requestId,
-        ...body,
-      } as WireEvent);
+      await hostLink.emit(
+        {
+          type: 'patch.browser_use.response',
+          requestId: r.event.requestId,
+          ...body,
+        } as WireEvent,
+        r.hostId,
+      );
     }
   };
   const hostHeaders = { authorization: `Bearer ${hostKey}` };
-  return { built, headers, hostHeaders, requests, answer, screenRequests, answerAll };
+  return { built, hostLink, headers, hostHeaders, requests, answer, screenRequests, answerAll };
 }
 
 const SCREEN = { platform: 'darwin', mode: 'ask', reach: 'full', active: false };
@@ -145,8 +151,9 @@ describe('Computer use API', () => {
   });
 
   it('stop on an offline host is a 409, not a silent success', async () => {
-    const { built, headers } = await setup();
+    const { built, hostLink, headers } = await setup();
     try {
+      hostLink.reachable = false;
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/browser-use/nope/stop',
@@ -219,8 +226,9 @@ describe('Computer use API', () => {
   });
 
   it('refuses a mode that does not exist, and an offline host', async () => {
-    const { built, headers, screenRequests } = await setup();
+    const { built, hostLink, headers, screenRequests } = await setup();
     try {
+      hostLink.reachable = false;
       const bad = await built.app.inject({
         method: 'PUT',
         url: '/api/browser-use/host-a/screen-mode',
@@ -243,8 +251,9 @@ describe('Computer use API', () => {
   });
 
   it("a host's own key cannot change Screen control on any host", async () => {
-    const { built, hostHeaders, screenRequests } = await setup();
+    const { built, hostLink, hostHeaders, screenRequests } = await setup();
     try {
+      hostLink.reachable = false;
       // The key is a working host credential: it reads the status, and stops any host's browser.
       const status = await built.app.inject({
         method: 'GET',
