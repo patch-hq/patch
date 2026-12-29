@@ -30,7 +30,6 @@ import {
   nativeRingPayload,
   pushPayload,
   reachesEveryDevice,
-  ringsNatively,
   type PushPayload,
 } from './policy.js';
 
@@ -207,9 +206,10 @@ export class NotificationRouter {
     }
     // An agent's call rings natively on a phone that can, from a data-only push its
     // receiver runs on with the app closed; any other phone gets the visible push.
-    const native = ringsNatively(event)
-      ? new Set(allowed.filter((r) => r.ringsNatively === true).map((r) => r.token))
-      : new Set<string>();
+    const native =
+      event.kind === 'call'
+        ? new Set(allowed.filter((r) => r.ringsNatively === true).map((r) => r.token))
+        : new Set<string>();
     const visible = tokens.filter((t) => !native.has(t));
     if (native.size > 0) await this.sendPush(event, [...native], nativeRingPayload(event), records);
     if (visible.length > 0) await this.sendPush(event, visible, pushPayload(event), records);

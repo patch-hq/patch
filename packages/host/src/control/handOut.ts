@@ -30,7 +30,12 @@ export const handingOut = (daemon: Pick<Daemon, 'chatFileRoots' | 'hostId'>) => 
   },
 
   /** One that is not the chat's own needs a person's leave. */
-  toShow: ({ own, realPath, dev, ino }: PinnedFile) => ({
+  toShow: ({
+    own,
+    realPath,
+    dev,
+    ino,
+  }: Pick<PinnedFile, 'own' | 'realPath'> & Partial<PinnedFile>) => ({
     uses: own
       ? []
       : [

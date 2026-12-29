@@ -2,8 +2,11 @@
 // public internet and nowhere else, so nobody can use a server or a host to reach its own machine, its network or
 // a cloud metadata service.
 
+import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
+import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
+import { Readable } from 'node:stream';
 
 // Two lists: one list would check an IPv4 address against the IPv6 ranges too, as the mapped address it has there.
 const NOT_PUBLIC = { ipv4: new BlockList(), ipv6: new BlockList() };
@@ -38,26 +41,59 @@ export function isPrivateAddress(ip: string): boolean {
 
 const MAX_REDIRECTS = 5;
 
-/** The address `url`'s host has, or an error when any it has is not on the public internet. */
-export async function publicAddressOf(url: URL): Promise<string> {
+/** The addresses `url`'s host has, or an error when any is not on the public internet. */
+async function publicAddressesOf(url: URL): Promise<LookupAddress[]> {
   const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ''), { all: true });
   if (addresses.some(({ address }) => isPrivateAddress(address))) {
     throw new Error(`${url.origin} is on a private network, which nothing is fetched from`);
   }
-  return addresses[0]!.address;
+  return addresses;
 }
 
-/**
- * `fetch` for such an address. A name that changes its address after the check still has to show a certificate for
- * that name before it is sent anything. A redirect names another address, so each is checked, and only a GET
- * follows one.
- */
+export const publicAddressOf = async (url: URL): Promise<string> =>
+  (await publicAddressesOf(url))[0]!.address;
+
+const NO_BODY: ReadonlySet<number | undefined> = new Set([204, 205, 304]);
+
+/** One request to `url`, connected to the addresses that were checked: its name is not looked up again. */
+async function askPublic(url: URL, init: RequestInit): Promise<Response> {
+  const addresses = await publicAddressesOf(url);
+  const asked = new Request(url, init);
+  const body = Buffer.from(await asked.arrayBuffer());
+  return new Promise((done, fail) => {
+    request(url, {
+      agent: false,
+      method: asked.method,
+      headers: { accept: '*/*', 'user-agent': 'Patch', ...Object.fromEntries(asked.headers) },
+      signal: asked.signal,
+      lookup: (_name, { all }, found) =>
+        all ? found(null, addresses) : found(null, addresses[0]!.address, addresses[0]!.family),
+    })
+      .on('error', fail)
+      .on('response', (res) => {
+        const headers = new Headers();
+        for (let i = 0; i < res.rawHeaders.length; i += 2) {
+          headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+        }
+        const empty = NO_BODY.has(res.statusCode);
+        if (empty) res.resume();
+        done(
+          new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), {
+            status: res.statusCode!,
+            headers,
+          }),
+        );
+      })
+      .end(body);
+  });
+}
+
+/** `fetch` for such an address. A redirect names another, so each is checked, and only a GET follows one. */
 export async function publicFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   let url = new URL(input);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (url.protocol !== 'https:') throw new Error(`${url.origin} is not an https address`);
-    await publicAddressOf(url);
-    const res = await fetch(url, { ...init, redirect: 'manual' });
+    const res = await askPublic(url, init);
     const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (to === null) return res;
     await res.body?.cancel();

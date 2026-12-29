@@ -701,8 +701,8 @@ a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
 
 - The host says `folderUntrusted` on every `chat.state`. A folder that is
   missing is not called untrusted.
-- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open to account
-  callers only (no host, host CLI or agent). The server sends the chat's host
+- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open only to an
+  app a person drives (no CLI, host or agent). The server sends the chat's host
   `chat.trust_folder_request {chatId}`, and the host takes the folder from the
   chat. The frame is not accepted on a surface or host socket, and the host has
   no control route or agent tool for it.
@@ -717,7 +717,7 @@ A person untrusts a folder from the chat's ⋯ menu, "Untrust folder":
   trusted through a folder above it, its repository or Patch's scratch folders
   is not offered the action.
 - It is `POST /api/chats/:id/untrust-folder` and
-  `chat.untrust_folder_request {chatId}`, under the same rules as trusting. A
+  `chat.untrust_folder_request {chatId}`, from any account caller. A
   host that can no longer make it untrusted answers `chat.error`
   `folder_untrust_failed`.
 - Whatever was trusted only through that entry (folders beneath it, a

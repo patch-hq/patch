@@ -345,7 +345,7 @@ describe('voice-app scope', () => {
   });
 
   describe('surface.input', () => {
-    it('ignores host-sleep reporting and away from a voice-only app, not from a phone', () => {
+    it('takes host-sleep reporting and away only from an app a person drives', () => {
       const onHostSleep = vi.fn();
       const input = vi.fn();
       const table = surfaceFrames({
@@ -363,12 +363,14 @@ describe('voice-app scope', () => {
       };
       const conn = (surfaceKind: string) =>
         ({ accountId: 'a', surfaceId: 's', surfaceKind }) as never;
-      table['surface.input']!(frame as never, conn('voice-app'), {} as never);
-      expect(onHostSleep).not.toHaveBeenCalled();
-      expect(input.mock.calls[0]![4]).not.toHaveProperty('away');
+      for (const kind of ['voice-app', 'screen', 'terminal']) {
+        table['surface.input']!(frame as never, conn(kind), {} as never);
+        expect(onHostSleep, kind).not.toHaveBeenCalled();
+        expect(input.mock.lastCall![4], kind).not.toHaveProperty('away');
+      }
       table['surface.input']!(frame as never, conn('mobile'), {} as never);
       expect(onHostSleep).toHaveBeenCalledWith('h1', true);
-      expect(input.mock.calls[1]![4]).toMatchObject({ away: 'asleep' });
+      expect(input.mock.lastCall![4]).toMatchObject({ away: 'asleep' });
     });
   });
 

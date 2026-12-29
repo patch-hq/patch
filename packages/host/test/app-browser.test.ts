@@ -220,8 +220,11 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     );
   });
 
-  // On Linux under Xvfb the capture never answers and `browser.screenshot` times out; on a Mac it works.
-  it.todo('screenshots a tab that no view shows');
+  it('screenshots a tab that no view shows', async () => {
+    const tab = await browser.open({ url: `${site.base}/`, chatId: 'c1' });
+    const shot = Buffer.from((await browser.screenshot(tab.tabId)).data, 'base64');
+    expect(shot.subarray(1, 4).toString()).toBe('PNG');
+  });
 
   it('makes a link that opens a new tab a tab of its own, opener kept', async () => {
     const tab = await browser.open({ url: `${site.base}/`, chatId: 'c2' });

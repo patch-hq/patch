@@ -235,14 +235,22 @@ describe('an agent call push', () => {
     expect(visible.payload.title).toBe('Patch is calling');
   });
 
-  it('answered on its own, and anything that is not a call, stays visible everywhere', async () => {
+  it('to be answered on its own wakes a closed phone too, which is not told to answer', async () => {
     const { router, sent } = harness({ nativeRingPhone: true });
     await router.route(call({ autoAnswer: true }));
+    const native = sent.find((s) => s.tokens.includes('tok-new'))!;
+    expect(native.payload.dataOnly).toBe(true);
+    expect(native.payload.data).not.toHaveProperty('autoAnswer');
+    const visible = sent.find((s) => s.tokens.includes('tok-1'))!;
+    expect(visible.payload.data).toMatchObject({ autoAnswer: 'true' });
+  });
+
+  it('anything that is not a call stays visible everywhere', async () => {
+    const { router, sent } = harness({ nativeRingPhone: true });
     await router.route(call({ kind: 'ask', callId: undefined }));
-    for (const s of sent) {
-      expect(s.payload.dataOnly).toBeUndefined();
-      expect(s.tokens.sort()).toEqual(['tok-1', 'tok-new']);
-    }
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.payload.dataOnly).toBeUndefined();
+    expect(sent[0]!.tokens.sort()).toEqual(['tok-1', 'tok-new']);
   });
 
   it('is sent to Expo with no title, body or channel, so nothing is drawn', async () => {
