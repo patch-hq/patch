@@ -38,14 +38,19 @@ describe('toBody for an existing job', () => {
     expect(out.kind === 'patch' && out.body.filter).toContain('2026-02-01');
   });
 
+  it('sends nothing for a retired time limit a stored job still carries', () => {
+    const base = makeJob({ id: 'a', concurrency: 1, timeoutMinutes: 5 });
+    expect(toBody(draftFromJob(base))).toEqual({ kind: 'patch', id: 'a', body: {} });
+  });
+
   it('clears a removed optional with null, and a group with an empty string', () => {
-    const base = makeJob({ id: 'a', group: 'Home', concurrency: 1, timeoutMinutes: 5 });
-    const d = { ...draftFromJob(base), group: '', concurrency: null, timeoutMinutes: null };
+    const base = makeJob({ id: 'a', group: 'Home', concurrency: 1 });
+    const d = { ...draftFromJob(base), group: '', concurrency: null };
     const out = toBody(d);
     expect(out).toEqual({
       kind: 'patch',
       id: 'a',
-      body: { group: '', concurrency: null, timeoutMinutes: null },
+      body: { group: '', concurrency: null },
     });
     expect(JobPatchBody.safeParse(out.body).success).toBe(true);
   });

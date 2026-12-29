@@ -109,8 +109,6 @@ export interface DispatcherOptions {
   /** Fires one host may have outstanding at once when releasing a backlog (default 3). */
   maxUnackedPerHost?: number;
   nowMs?: () => number;
-  /** How long a chat may hold a slot (tests). */
-  slotTimeoutMs?: number;
   /** The server's own chat statuses: they release slots, and say whether a chat has finished. Absent: no chat is known. */
   chatStatus?: ChatStatusFeed;
   /** The jobs a settled fire may retire (one-offs), start (followers) or find (run windows). */

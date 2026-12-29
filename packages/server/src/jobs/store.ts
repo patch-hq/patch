@@ -79,6 +79,13 @@ export function groupOf(job: Job | undefined): string | undefined {
   return job?.trigger.type === 'webhook' ? job.trigger.group : undefined;
 }
 
+/** A job as it is kept: the retired time limit, still readable from older files, is not carried. */
+function withoutRetired(job: Job): Job {
+  if (job.timeoutMinutes === undefined) return job;
+  const { timeoutMinutes: _dropped, ...kept } = job;
+  return kept;
+}
+
 export class JobStore implements JobsInterface {
   private readonly jobsDir: string;
   private readonly logger: Logger;
@@ -164,7 +171,7 @@ export class JobStore implements JobsInterface {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
         continue;
       }
-      this.cache.set(result.data.id, this.grants.apply(result.data));
+      this.cache.set(result.data.id, this.grants.apply(withoutRetired(result.data)));
     }
     // A job deleted while another server ran takes its grant with it.
     this.grants.keepOnly(readdirSync(this.jobsDir));
@@ -253,7 +260,7 @@ export class JobStore implements JobsInterface {
       );
       return;
     }
-    const job = this.grants.apply(result.data);
+    const job = this.grants.apply(withoutRetired(result.data));
     const existed = this.cache.has(job.id);
     this.cache.set(job.id, job);
     this.emit(existed ? { type: 'updated', job } : { type: 'created', job });
@@ -338,7 +345,6 @@ export class JobStore implements JobsInterface {
       action: body.action,
       ...(body.concurrency !== undefined ? { concurrency: body.concurrency } : {}),
       ...(body.queueing !== undefined ? { queueing: body.queueing } : {}),
-      ...(body.timeoutMinutes !== undefined ? { timeoutMinutes: body.timeoutMinutes } : {}),
       ...(body.fireBudget !== undefined ? { fireBudget: body.fireBudget } : {}),
       ...(body.window !== undefined && body.window !== null ? { window: body.window } : {}),
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
@@ -933,8 +939,8 @@ export class JobStore implements JobsInterface {
     // § Concurrency); omitting the key leaves whatever the job already has.
     if (body.concurrency === null) delete next.concurrency;
     else if (body.concurrency !== undefined) next.concurrency = body.concurrency;
-    if (body.timeoutMinutes === null) delete next.timeoutMinutes;
-    else if (body.timeoutMinutes !== undefined) next.timeoutMinutes = body.timeoutMinutes;
+    // Retired: a time limit is accepted from an older app and ignored, and one already saved goes.
+    delete next.timeoutMinutes;
     if (body.fireBudget === null) delete next.fireBudget;
     else if (body.fireBudget !== undefined) next.fireBudget = body.fireBudget;
     // A job the server switched off keeps its problem until its trigger is rewritten,

@@ -104,7 +104,7 @@ export const CORPUS: Record<string, Job> = {
     } as unknown as Job['action'],
     queueing: { mode: 'queue', concurrency: 2, key: '{{payload.event_data.id}}' },
   }),
-  bareConcurrency: makeJob({ id: 'bare', concurrency: 3, timeoutMinutes: 45 }),
+  bareConcurrency: makeJob({ id: 'bare', concurrency: 3 }),
   appendChat: makeJob({
     id: 'append',
     action: { type: 'continue', hostId: 'h1', folder: '/work', prompt: 'tick' },

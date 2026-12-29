@@ -107,7 +107,9 @@ test.describe('a one-off', () => {
 });
 
 test.describe('active time', () => {
-  test('a saved timeout and concurrency the form does not draw are kept', async ({ page }) => {
+  test('a saved concurrency the form does not draw is kept, and a retired timeout is not sent', async ({
+    page,
+  }) => {
     const writes = await stubEditor(page, {
       jobs: [cronJob({ timeoutMinutes: 30, concurrency: 2 })],
     });

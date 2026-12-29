@@ -94,8 +94,6 @@ export interface LiveFire extends Common {
   delivery: Delivery;
   /** The job's limit when the fire was made. */
   limit?: number;
-  /** The job's own slot bound, ms. */
-  timeoutMs?: number;
   /** Holds one of its scope's concurrency slots. */
   slot: boolean;
   sentAt?: number;
