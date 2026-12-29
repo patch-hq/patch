@@ -194,6 +194,7 @@ it('a sensitive card is not answered from a connection that has not proved its k
     },
     allowances: {},
     personsApp: () => app,
+    gate: { required: () => false },
     log: { info: () => {} },
   } as never);
   const deny = { type: 'chat.permission_response', requestId: 'r1', approve: false } as never;

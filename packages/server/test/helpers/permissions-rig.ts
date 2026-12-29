@@ -5,9 +5,11 @@ import { onTestFinished } from 'vitest';
 import {
   SENSITIVE_ACTIONS_PROTOCOL,
   type ChatSummary,
+  type CheckProof,
   type SensitiveActionsMode,
 } from '@patch/wire';
 import type { SurfaceCaller } from '../../src/caller/caller.js';
+import type { CheckGate } from '../../src/check/gate.js';
 import { Allowances } from '../../src/permissions/allowances.js';
 import { sensitiveAnswers } from '../../src/permissions/answers.js';
 import { Approvals } from '../../src/permissions/approvals.js';
@@ -31,6 +33,10 @@ export const surfaceCaller = (over: Partial<SurfaceCaller> = {}): SurfaceCaller 
 export function permissionsRig(
   open: (chatId: string) => Promise<ChatSummary | undefined> | ChatSummary | undefined,
   mode: SensitiveActionsMode = 'ask',
+  gate: Pick<CheckGate, 'required' | 'verify'> = {
+    required: () => false,
+    verify: async () => 'ok' as const,
+  },
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'patch-permissions-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
@@ -59,7 +65,7 @@ export function permissionsRig(
     restrictedTurns,
     promptText: defaultPromptText,
   });
-  const answers = sensitiveAnswers({ approvals, allowances, personsApp, log: logger });
+  const answers = sensitiveAnswers({ approvals, allowances, personsApp, gate, log: logger });
   return {
     dir,
     errors,
@@ -80,6 +86,8 @@ export function permissionsRig(
         | 'approve_with_session_allow'
         | 'approve_with_edits' = 'approve',
       from = { surfaceId: 'phone', protocol: SENSITIVE_ACTIONS_PROTOCOL },
+      check?: CheckProof,
+      viaNotification?: boolean,
     ) =>
       answers(
         {
@@ -88,8 +96,10 @@ export function permissionsRig(
           approve: decision !== 'deny',
           decision,
           ...(decision === 'approve_with_edits' ? { editedNewString: '' } : {}),
+          ...(check ? { check } : {}),
         },
         from,
+        viaNotification,
       ),
   };
 }
