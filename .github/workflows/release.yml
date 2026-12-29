@@ -93,18 +93,18 @@ jobs:
       sha: ${{ steps.version.outputs.sha }}
       tarball_sha256: ${{ steps.tarball.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &server-code
           ref: ${{ github.sha }}
           fetch-depth: 0 # the patch component of the version is the commit count
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *server-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
@@ -123,7 +123,7 @@ jobs:
       # address (spec/11 § Host installation).
       - name: Publish the host bootstrap beside the server installer
         run: cp packages/host/installer/curl-install.sh dist/server/install-host.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: server
           if-no-files-found: error
@@ -155,18 +155,18 @@ jobs:
       matrix:
         target: [linux-x64, linux-arm64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &host-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *host-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
@@ -194,7 +194,7 @@ jobs:
           else
             node scripts/host-smoke.mjs --artifact "$ART" --scan-only
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: host-${{ matrix.target }}
           if-no-files-found: error
@@ -208,21 +208,21 @@ jobs:
     outputs:
       apk: ${{ steps.build.outputs.apk }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &android-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *android-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
@@ -253,7 +253,7 @@ jobs:
           version=$(sed -nE 's#^distributionUrl=.*/gradle-([0-9.]+)-(all|bin)\.zip$#\1#p' apps/mobile/android/gradle/wrapper/gradle-wrapper.properties)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -290,14 +290,14 @@ jobs:
       # The native code is most of this job and rarely changes between releases:
       # ccache reuses an object only when its source, headers, flags and compiler
       # are the same. A new entry per release, starting from the newest one.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ccache
           key: ccache-android-${{ github.sha }}
           restore-keys: ccache-android-
       # Gradle's own cache of task outputs: the libraries' Java, Kotlin and dex, which change as
       # rarely. Kept as ccache's is, since the cache of ~/.gradle above is not saved again on a hit.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.gradle/caches/build-cache-1
           key: gradle-build-${{ github.sha }}
@@ -368,7 +368,7 @@ jobs:
           collect_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android
           if-no-files-found: error
@@ -384,21 +384,21 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &tv-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *tv-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
@@ -414,7 +414,7 @@ jobs:
       - name: Cache day
         id: day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -457,7 +457,7 @@ jobs:
             exit 1
           fi
           rm -rf "$HOME/.patch-mobile-credentials"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tv
           if-no-files-found: error
@@ -485,18 +485,18 @@ jobs:
     # release waited behind it until it was cancelled.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &mac-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *mac-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
@@ -541,7 +541,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp dist/host/*.tar.gz "$RUNNER_TEMP/unsigned/"
           cp dist/host/host-latest.json "$RUNNER_TEMP/unsigned/host-latest-darwin-arm64.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-unsigned
           if-no-files-found: error
@@ -617,20 +617,20 @@ jobs:
       contents: read
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &mac-verify-code
           ref: ${{ github.sha }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *mac-verify-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-host
           path: ${{ runner.temp }}/out
@@ -668,18 +668,18 @@ jobs:
       build: ${{ steps.scope.outputs.build }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &linux-desktop-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *linux-desktop-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
@@ -706,7 +706,7 @@ jobs:
           echo "Linux app: $DECISION (previous release ${PREV:-none}, last app build ${BASE:-none})"
           echo "build=$([ "$DECISION" = build ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       # The linux-x64 host build this release publishes.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.scope.outputs.build == 'true'
         with:
           name: host-linux-x64
@@ -728,7 +728,7 @@ jobs:
           cp "$REL/latest-linux.yml" "$REL/$IMAGE" "$RUNNER_TEMP/out/"
           grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
           printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.scope.outputs.build == 'true'
         with:
           name: linux-desktop
@@ -745,18 +745,18 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &mobile-update-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *mobile-update-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
@@ -769,7 +769,7 @@ jobs:
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
           node scripts/build-mobile-update.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" \
             --repo "$GITHUB_REPOSITORY" --tag "dev-$VERSION" --out "$RUNNER_TEMP/mobile-update"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mobile-update
           if-no-files-found: error
@@ -793,14 +793,14 @@ jobs:
     outputs:
       deploy: ${{ steps.changed.outputs.deploy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &relay-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *relay-code
@@ -833,7 +833,7 @@ jobs:
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changed.outputs.deploy == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - if: steps.changed.outputs.deploy == 'true'
@@ -845,7 +845,7 @@ jobs:
           WRANGLER_SEND_METRICS: 'false'
         run: pnpm --filter @patch/relay-worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/relay"
       - if: steps.changed.outputs.deploy == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: relay
           if-no-files-found: error
@@ -898,17 +898,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &relay-check-code
           ref: ${{ github.sha }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *relay-check-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable && pnpm install --frozen-lockfile
@@ -1057,6 +1057,8 @@ jobs:
         with:
           path: artifacts
       - name: Gather the release files
+        env:
+          PROVED: ${{ needs.proof.outputs.tarball_sha256 }}
         run: |
           set -euo pipefail
           mkdir -p assets
@@ -1070,7 +1072,7 @@ jobs:
           done
           # The server files published are the bytes the update proof ran.
           for f in assets/patch-server-[0-9]*.tar.gz assets/patch-server.tar.gz; do
-            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "${{ needs.proof.outputs.tarball_sha256 }}" ] || { echo "$f is not the tarball the update proof ran" >&2; exit 1; }
+            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$PROVED" ] || { echo "$f is not the tarball the update proof ran" >&2; exit 1; }
           done
           # A server refuses an update whose published checksum is wrong.
           (cd assets && for f in patch-server*.sha256; do sha256sum -c "$f"; done)

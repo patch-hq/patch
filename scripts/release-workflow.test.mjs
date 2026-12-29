@@ -65,12 +65,32 @@ test('every job that reads a secret names an environment only main may use', () 
     assert.match(condition(job), /github\.ref == 'refs\/heads\/main'/);
 });
 
+test('every action is pinned to a commit', () => {
+  const github = new URL('../.github/', import.meta.url);
+  const files = readdirSync(github, { recursive: true }).filter((f) => f.endsWith('.yml'));
+  assert.ok(files.length > 10);
+  for (const file of files)
+    for (const [, uses] of read(`.github/${file}`).matchAll(/\buses: (.*)/g))
+      assert.match(uses, /^(\.\/\.github\/\S+|[\w-]+\/\S+@[0-9a-f]{40} # v[\d.]+)$/, file);
+});
+
+test('a job that holds a key or a write token puts no value into its shell but through env', () => {
+  const checked = [];
+  for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url)))
+    for (const [name, job] of Object.entries(jobsOf(read(`.github/workflows/${file}`)))) {
+      if (!/\bsecrets\.|contents: write/.test(job)) continue;
+      checked.push(name);
+      for (const [run] of job.matchAll(/^( +)(?:- )?run: .*(?:\n(?:\1 .*)?)*/gm))
+        assert.doesNotMatch(run, /\$\{\{/, `${file} ${name}`);
+    }
+  for (const name of ['sign', 'publish', 'promote', 'tag']) assert.ok(checked.includes(name), name);
+});
+
 test('the relay is built with no secret, and deployed by a job that installs nothing', () => {
   for (const [name, text] of Object.entries(jobs))
     assert.equal(/secrets\.CLOUDFLARE_/.test(text), name === 'relay', name);
   assert.doesNotMatch(jobs.relay, /pnpm|npm |npx |corepack|setup-node|wrangler deploy/);
   assert.deepEqual(jobs.relay.match(/node .*/g), ['node scripts/deploy-relay.mjs bundle/index.js']);
-  for (const uses of jobs.relay.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
   assert.doesNotMatch(read('scripts/deploy-relay.mjs'), /from '(?!node:|[.])/);
 });
 
@@ -95,7 +115,6 @@ test('only the two Mac signing jobs hold the Apple certificate, and they install
     assert.doesNotMatch(job, /pnpm|npm |corepack|setup-node/);
     assert.deepEqual(job.match(/node scripts\/[\w-]+\.mjs/g), ['node scripts/mac-sign.mjs']);
     assert.deepEqual(job.match(/bash scripts\/[\w-]+\.sh/g), ['bash scripts/mac-keychain.sh']);
-    for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
   }
 });
 
@@ -106,7 +125,6 @@ test('the iOS app is built with no secret, and signed by a job that installs not
   assert.deepEqual(needsOf(testflight), ['build']);
   assert.doesNotMatch(testflight, /pnpm|npm |npx |corepack|setup-node|node |pod /);
   assert.deepEqual(testflight.match(/bash scripts\/[\w-]+\.sh/g), ['bash scripts/mac-keychain.sh']);
-  for (const uses of testflight.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
 test('the Mac app is published by one job that installs nothing, with the release key alone', () => {
@@ -121,11 +139,10 @@ test('the Mac app is published by one job that installs nothing, with the releas
   assert.deepEqual(macJobs.publish.match(/node scripts\/[\w-]+\.mjs/g), [
     'node scripts/sign-release.mjs',
   ]);
-  for (const uses of macJobs.publish.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
 test('the Mac app is published only once checked, and only after its own commit was released', () => {
-  assert.deepEqual(needsOf(macJobs.publish), ['released']);
+  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'released']);
   assert.deepEqual(needsOf(macJobs.released), ['verify']);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
   // The release is checked as it is to be before any of it goes up (swap-mac-app.test.mjs).
@@ -140,6 +157,37 @@ test('the Mac app is published only once checked, and only after its own commit 
     at,
     at.toSorted((a, b) => a - b),
   );
+});
+
+test('the job that checks the Mac app adds its block map to what is published, and nothing else', () => {
+  // By the id `sign` was given: another job can replace an artifact's name, never its id.
+  assert.match(macJobs.sign, /\n      app: \$\{\{ steps\.app\.outputs\.artifact-id \}\}\n/);
+  assert.match(macJobs.publish, /artifact-ids: \$\{\{ needs\.sign\.outputs\.app \}\}\n/);
+  assert.match(macJobs.publish, /name: mac-app-blockmap\n          path: blockmap\n/);
+  const script = /name: Add the block map\n        run: \|\n([\s\S]*?)\n      - /.exec(
+    macJobs.publish,
+  )[1];
+  const dir = mkdtempSync(join(tmpdir(), 'patch-blockmap-'));
+  const zip = 'Patch-1.1.1-arm64-mac.zip';
+  const put = (folder, files) => {
+    mkdirSync(join(dir, folder));
+    for (const name of files) writeFileSync(join(dir, folder, name), folder);
+  };
+  put('app', [zip, 'latest-mac.yml', 'desktop-latest.json']);
+  put('blockmap', [zip, `${zip}.blockmap`, 'latest-mac.yml', 'desktop-latest.json']);
+  const { status, stderr } = spawnSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+  const from = readdirSync(join(dir, 'app')).map((name) => [
+    name,
+    readFileSync(join(dir, 'app', name), 'utf8'),
+  ]);
+  rmSync(dir, { recursive: true });
+  assert.deepEqual(Object.fromEntries(from), {
+    [zip]: 'app',
+    [`${zip}.blockmap`]: 'blockmap',
+    'latest-mac.yml': 'app',
+    'desktop-latest.json': 'app',
+  });
 });
 
 test("the Mac app's first run passes before the app is signed", () => {
@@ -346,10 +394,31 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
   assert.match(tag, /\non:\n  push:\n    branches: \[main\]\n\n/);
   assert.doesNotMatch(tag, /concurrency/);
   assert.equal(tag.match(/contents: write/g).length, 1);
-  assert.deepEqual(new Set(tag.match(/uses: .*/g)), new Set(['uses: actions/checkout@v4']));
+  assert.deepEqual(
+    new Set(tag.match(/uses: .*/g)),
+    new Set(['uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4']),
+  );
   assert.deepEqual(tag.match(/\brun: .*/g), [
     'run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
   ]);
+});
+
+test("a slice's lane can only be one of the lanes, never a group a release waits in", () => {
+  assert.match(
+    jobsOf(read('.github/workflows/test.yml')).verify,
+    /\n      group: \$\{\{ startsWith\(matrix\.slice\.lane, 'pr-tests-'\) && matrix\.slice\.lane \|\| /,
+  );
+});
+
+test('a release starts from no cache a test job saved', () => {
+  const restored = [...workflow.matchAll(/restore-keys: (?:\|\n +)?(\S+?-)/g)].map((m) => m[1]);
+  assert.ok(restored.length > 3);
+  const saved = [
+    ...read('.github/workflows/test.yml').matchAll(/uses: actions\/cache@[\s\S]*?\n +key: (\S+)/g),
+  ];
+  assert.ok(saved.length > 0);
+  for (const [, key] of saved)
+    for (const prefix of restored) assert.ok(!key.startsWith(prefix), `${key} and ${prefix}`);
 });
 
 test('the tests job grants every permission a job in the workflows it calls asks for', () => {
@@ -385,7 +454,6 @@ test('a build is signed as stable only once checked, by a job that installs noth
     'node scripts/promote.mjs',
     'gh release create',
   ]);
-  for (const uses of promote.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
 test('the sign job installs nothing and runs one script', () => {
@@ -393,7 +461,6 @@ test('the sign job installs nothing and runs one script', () => {
   assert.deepEqual(jobs.sign.match(/node scripts\/[\w-]+\.mjs/g), [
     'node scripts/sign-release.mjs',
   ]);
-  for (const uses of jobs.sign.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
 /** Runs carry-apps.sh over a signed previous release, with `gh` reading it from a folder. */
@@ -555,7 +622,6 @@ test('files go up before the tests pass only to a draft, by a job with no key th
     'bash scripts/carry-apps.sh assets "$VERSION"',
     'bash scripts/publish-release.sh stage "$VERSION" assets',
   ]);
-  for (const uses of jobs.stage.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
   for (const [name, text] of Object.entries(jobs))
     assert.equal(/publish-release\.sh publish/.test(text), name === 'sign', name);
 });
