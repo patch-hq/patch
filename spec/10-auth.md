@@ -483,9 +483,12 @@ home and one of these files is refused even when it only mentions them.
 
 A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
 in the Patch home but its attachments, the config dir restricted processes have
-to themselves, the chat's transcripts, and its chat's folder where that is in
-there. It holds for as long as the agent's process runs, since an unrestricted
-turn has another.
+to themselves, the tool results Claude Code saves beside the chat's transcripts,
+and its chat's folder where that is in there. The transcripts are refused it, to
+read as to write: Claude Code itself writes them, and the chat's next ordinary
+turn takes what they hold for what was said, so a line added there would speak as
+the person. It holds for as long as the agent's process runs, since an
+unrestricted turn has another.
 
 Where it is asked:
 
@@ -503,9 +506,10 @@ Where it is asked:
 - A file a chat shows or publishes: by the host, of the real path, as it opens it.
 
 **What this does not stop.** It reads the call, not what the call does. A shell
-that sets out to reach a key still can: a path assembled at run time (from
-variables, encoded text or a program's own string handling), a script written to
-disk and then run, a program that walks the home folder, an MCP server that opens
+that sets out to reach a key, or a restricted one a transcript, still can: a path
+assembled at run time (from variables, encoded text or a program's own string
+handling), a wildcard that matches a link on the way, a script written to disk and
+then run, a program that walks the home folder, an MCP server that opens
 files by some other name, or the memory and environment of the user's other
 processes. A turn also holds the credential it runs on and its chat's own token.
 So this stops the plain read an agent is talked into, and is not a boundary
