@@ -1,5 +1,6 @@
 // An ACP agent asks before a tool call. Under bypass every call is allowed, and under accept edits every
-// edit inside the chat's folder; anything else goes to the user through Patch's permission flow.
+// edit inside the chat's folder; anything else goes to the user through Patch's permission flow. The agent
+// is only ever allowed the one call, so that it asks about the next and each is checked here.
 
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk';
@@ -49,6 +50,8 @@ export async function answerPermission(o: {
   ask: SdkRunOptions['onPermissionRequest'];
   /** Asks the user has not answered: a stop answers them all as cancelled. */
   open: Set<Answer>;
+  /** What the user has allowed for as long as this agent process runs. */
+  allowed: { has(tool: string): boolean; add(tool: string): void };
 }): Promise<RequestPermissionResponse> {
   const { req, mode } = o;
   const pick = (...kinds: string[]): string | undefined => {
@@ -67,6 +70,8 @@ export async function answerPermission(o: {
   const guard = { patchHome: patchHomeFrom(process.env), cwd: o.cwd, only: o.patchHomeOnly?.() };
   const named = [
     req.toolCall.rawInput,
+    // What it said of the call before asking about it.
+    tool.args,
     (req.toolCall.locations ?? []).map((l) => l.path),
     // An agent that sends no input says the command in the title.
     { command: req.toolCall.title },
@@ -74,11 +79,20 @@ export async function answerPermission(o: {
   if (named.some((input) => reachesHostKeys(tool.name, { input }, guard))) {
     return selected(pick('reject_once', 'reject_always'));
   }
+  const once = pick('allow_once');
+  if (once === undefined) {
+    const content = `${o.label} was refused "${tool.name}": it offers no way to allow one call without allowing more.`;
+    o.push([{ type: 'system', content }]);
+    return selected(pick('reject_once', 'reject_always'));
+  }
+  // The card says "Allow all <tool> this session". The agent words the name, so the kind is held to as well.
+  const asTool = JSON.stringify([tool.name, req.toolCall.kind ?? null]);
   if (
     mode === 'bypassPermissions' ||
+    o.allowed.has(asTool) ||
     (mode === 'acceptEdits' && EDITS.has(req.toolCall.kind) && editsInside(o.cwd, req.toolCall))
   )
-    return selected(pick('allow_once', 'allow_always'));
+    return selected(once);
   if (!o.ask)
     throw new Error(`${o.label} asked permission and this chat has no way to ask the user`);
   const asked = o.ask({
@@ -93,15 +107,11 @@ export async function answerPermission(o: {
   });
   try {
     return await Promise.race([
-      asked.then((verdict) =>
-        verdict.approve
-          ? selected(
-              verdict.sessionAllow
-                ? pick('allow_always', 'allow_once')
-                : pick('allow_once', 'allow_always'),
-            )
-          : selected(pick('reject_once', 'reject_always')),
-      ),
+      asked.then((verdict) => {
+        if (!verdict.approve) return selected(pick('reject_once', 'reject_always'));
+        if (verdict.sessionAllow) o.allowed.add(asTool);
+        return selected(once);
+      }),
       abandoned,
     ]);
   } finally {

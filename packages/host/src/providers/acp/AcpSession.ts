@@ -474,6 +474,13 @@ export class AcpSession implements ProviderSession {
       push: (envelopes) => prompt !== undefined && this.say(prompt, envelopes),
       ask: this.opts.onPermissionRequest,
       open: this.asks,
+      allowed: {
+        has: (tool) => this.record.allowed?.includes(tool) === true,
+        add: (tool) => {
+          this.record.allowed = [...(this.record.allowed ?? []), tool];
+          writeRecord(this.runner.dir, this.record);
+        },
+      },
     });
   }
 

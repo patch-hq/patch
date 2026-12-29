@@ -200,6 +200,25 @@ describe('an ACP session', () => {
     await expect(session.settings({ permissionMode: 'plan' })).rejects.toThrow(/no plan mode/);
   }, 30_000);
 
+  it('keeps what the person allowed for the session itself, also across a host restart', async () => {
+    const t = setup();
+    let asked = 0;
+    const onPermissionRequest = async () => {
+      asked += 1;
+      return { approve: true, sessionAllow: true };
+    };
+    const first = await open(t, { onPermissionRequest });
+    // `yes` is the agent's allow-once option; `always` is its other one.
+    expect(said(await say(first.session, first.events, 'hello')).at(-1)).toMatch(/^done:yes:/);
+    first.session.markSettled();
+    resetDurableTurnsForTest();
+    const durableTurn = { config: t.config, chatId: 'c1', localId: 'L1', log, attach: true };
+    const second = await open(t, { onPermissionRequest, durableTurn });
+    const again = await say(second.session, second.events, 'hello', 'again');
+    expect(said(again).at(-1)).toMatch(/^done:yes:/);
+    expect(asked).toBe(1);
+  }, 30_000);
+
   it('continues its session in a new process with the agent’s own load, recording nothing twice', async () => {
     const t = setup();
     const first = await open(t, { onPermissionRequest: async () => ({ approve: true }) });

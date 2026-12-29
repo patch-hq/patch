@@ -1,5 +1,5 @@
-// What an ACP agent may do unasked under accept edits (spec/02 § Provider adapters): edits that really land
-// in the chat's folder, and nothing else.
+// What an ACP agent may do unasked (spec/02 § Provider adapters): under accept edits, edits that really land in
+// the chat's folder, and nothing else; and what the user allowed for the session.
 
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,7 @@ describe('an ACP agent under accept edits', () => {
         return { approve: false };
       },
       open: new Set(),
+      allowed: new Set<string>(),
     });
     expect(answer).toEqual({ outcome: { outcome: 'selected', optionId: asked ? 'no' : 'yes' } });
     return asked;
@@ -107,4 +108,57 @@ describe('an ACP agent under accept edits', () => {
     expect(await asks({ kind: 'execute', locations })).toBe(true);
     expect(await asks({ kind: 'edit', locations }, folder, 'default')).toBe(true);
   });
+});
+
+describe('an ACP agent the person allows a tool for the session', () => {
+  const ONCE = { optionId: 'yes', kind: 'allow_once', name: 'Allow' } as const;
+  const ALWAYS = { optionId: 'always', kind: 'allow_always', name: 'Always' } as const;
+  const NO = { optionId: 'no', kind: 'reject_once', name: 'Reject' } as const;
+
+  function agent(options: RequestPermissionRequest['options']) {
+    const allowed = new Set<string>();
+    const asked: string[] = [];
+    const lines: (string | undefined)[] = [];
+    const call = async (title: string, kind: Call['kind'], mode: AcpPermissionMode = 'default') => {
+      const { outcome } = await answerPermission({
+        req: { sessionId: 's', toolCall: { toolCallId: 't', title, kind }, options },
+        label: 'Agent',
+        mode,
+        cwd: tmpdir(),
+        translator: undefined,
+        push: (envelopes) => lines.push(...envelopes.map((e) => e.content)),
+        ask: async ({ tool }) => {
+          asked.push(tool);
+          return { approve: true, sessionAllow: true };
+        },
+        open: new Set(),
+        allowed,
+      });
+      return outcome.outcome === 'selected' ? outcome.optionId : outcome.outcome;
+    };
+    return { call, asked, lines };
+  }
+
+  it('is asked about that tool once and every other, and is only ever allowed the one call', async () => {
+    const { call, asked } = agent([ALWAYS, ONCE, NO]);
+    expect(await call('Edit', 'edit')).toBe('yes');
+    expect(await call('Edit', 'edit')).toBe('yes');
+    expect(asked).toEqual(['Edit']);
+    expect(await call('Shell', 'execute')).toBe('yes');
+    // The agent words the name, so the same one on another kind of call is another tool.
+    expect(await call('Edit', 'execute')).toBe('yes');
+    expect(asked).toEqual(['Edit', 'Shell', 'Edit']);
+  });
+
+  it.each(['default', 'bypassPermissions'] as const)(
+    'is refused and the chat told why when it can only be allowed for good: %s',
+    async (mode) => {
+      const { call, asked, lines } = agent([ALWAYS, NO]);
+      expect(await call('Edit', 'edit', mode)).toBe('no');
+      expect(asked).toEqual([]);
+      expect(lines).toEqual([
+        'Agent was refused "Edit": it offers no way to allow one call without allowing more.',
+      ]);
+    },
+  );
 });

@@ -504,8 +504,12 @@ was last sent in memory and asks the agent again when it changes.
   file it says it changes is, through links, inside the chat's folder; one that
   does not say, or a move that does not give both ends, is asked about. The agent
   is kept in its own asking mode for this, since its auto-edit mode would ask Patch
-  nothing. Otherwise the user is asked, and "allow for the session" picks the
-  agent's allow-always option. A stop is `session/cancel`; an agent that has not finished 15 seconds
+  nothing. Otherwise the user is asked. The agent is only ever given its allow-once
+  option, so it asks about every call, and each is checked for the host's keys
+  (`10-auth.md` § The authority of a turn). Patch keeps "Allow all <tool> this
+  session" itself, for that tool by its name and kind, beside the agent process: a
+  host restart keeps it and it ends with the process. An agent that offers no
+  allow-once option has the call refused, under bypass too, and the chat says so. A stop is `session/cancel`; an agent that has not finished 15 seconds
   later is ended.
 - Declared capabilities: interrupt always, resume where the agent advertises
   load or resume. ACP has no edit, rewind, branch, steer, system prompt or native-tool switch,
