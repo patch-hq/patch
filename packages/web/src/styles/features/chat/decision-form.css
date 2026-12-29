@@ -1,0 +1,88 @@
+/* A form card's questions (spec/14 § Decision cards → Form), one band each under the context. */
+.dc-form {
+  display: flex;
+  flex-direction: column;
+}
+.dc-q {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-md) 0;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.dc-q-text {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: var(--space-sm);
+  color: var(--ink);
+  font-weight: 600;
+}
+.dc-q-text + * {
+  clear: both;
+}
+.dc-q-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.dc-q-pill {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.dc-q-pill:hover {
+  border-color: var(--accent);
+}
+.dc-q-pill.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.dc-q-select {
+  width: min(100%, 320px);
+}
+.dc-q-select > select {
+  min-height: 40px;
+}
+.dc-q-select.empty > select {
+  color: var(--ink-faint);
+}
+.dc-q-input {
+  box-sizing: border-box;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.dc-q-input {
+  width: 100%;
+  padding: 9px 12px;
+  line-height: 1.4;
+  resize: none;
+  field-sizing: content;
+}
+.dc-q-input::placeholder {
+  color: var(--ink-faint);
+}
+.dc-q-number {
+  width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+.dc-q-pill:focus-visible,
+.dc-q-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

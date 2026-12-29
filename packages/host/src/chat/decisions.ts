@@ -192,6 +192,7 @@ export class ChatDecisions {
       text: event.message,
       ...(answers.picks ? { picks: answers.picks } : {}),
       ...(answers.draft !== undefined ? { draft: answers.draft } : {}),
+      ...(answers.form ? { form: answers.form } : {}),
       attached: attachments.length > 0,
     });
     if (!result.ok) throw new DecisionError('decision_answer_invalid', result.problem);

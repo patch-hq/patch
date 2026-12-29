@@ -36,3 +36,13 @@ describe('StatusBadge — monitoring (static Clock glyph, muted grey)', () => {
     expect(icon.props.name).toBe('Clock');
   });
 });
+
+describe('StatusBadge — waiting', () => {
+  it('shares its glyph with no other quiet state', () => {
+    const glyph = (badge: 'waiting' | 'monitoring' | 'paused' | 'background' | 'agents') =>
+      findHost(renderRN(<StatusBadge badge={badge} />).root, (i) => i.type === 'Icon').props.name;
+    for (const other of ['monitoring', 'paused', 'background', 'agents'] as const) {
+      expect(glyph('waiting')).not.toBe(glyph(other));
+    }
+  });
+});

@@ -252,6 +252,7 @@ export * from './events.js';
 export * from './check.js';
 export * from './call-sound-volume.js';
 export * from './decisions.js';
+export * from './decisionForm.js';
 export * from './screen-control.js';
 export * from './credential-verdict.js';
 export * from './chat-search-view.js';

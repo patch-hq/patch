@@ -384,6 +384,77 @@ describe('record in the transcript', () => {
   });
 });
 
+describe('form card', () => {
+  const form = card({
+    id: 'f',
+    kind: 'form',
+    title: 'GP form',
+    questions: [
+      { kind: 'yesno', question: 'New problem?' },
+      { kind: 'choice', question: 'How long?', options: ['A week', 'A month'] },
+      { kind: 'choice', question: 'Symptoms?', options: ['Rash', 'Sneezing'], multi: true },
+      { kind: 'number', question: 'How bad?' },
+      { kind: 'text', question: 'Anything else?', optional: true },
+    ],
+  });
+  const question = (r: R, i: number) => findAllHost(r.root, byTestId('form-question'))[i]!;
+  const pill = (r: R, i: number, label: string): void =>
+    act(() =>
+      findAllHost(question(r, i), byTestId('form-pill'))
+        .find((p) => p.props.accessibilityLabel === label)!
+        .props.onPress(),
+    );
+  const sendOff = (r: R): boolean => get(r, 'decision-send').props.disabled === true;
+
+  it('sends every answer together once each required question has one', async () => {
+    seedOpen(form);
+    const r = renderRN(<Dock />);
+    expect(findAllHost(r.root, byTestId('form-question'))).toHaveLength(5);
+    expect(hasText(get(r, 'decision-send'), 'Send answers')).toBe(true);
+    expect(sendOff(r)).toBe(true);
+    pill(r, 0, 'Yes');
+    press(r, 'form-select');
+    const option = findAllHost(r.root, byTestId('form-select-option')).find(
+      (o) => o.props.accessibilityLabel === 'A month',
+    )!;
+    act(() => option.props.onPress());
+    expect(has(r, 'form-select-sheet')).toBe(false);
+    expect(hasText(get(r, 'form-select'), 'A month')).toBe(true);
+    pill(r, 2, 'Rash');
+    pill(r, 2, 'Sneezing');
+    expect(sendOff(r)).toBe(true);
+    type(r, 'form-number', '6');
+    expect(sendOff(r)).toBe(false);
+    press(r, 'decision-send');
+    await flushMicrotasks();
+    expect(sent[0]?.answers).toEqual({
+      decisionId: 'f',
+      form: [['Yes'], ['A month'], ['Rash', 'Sneezing'], ['6'], []],
+    });
+  });
+
+  it('a picked yes/no clears when pressed again', () => {
+    seedOpen(form);
+    const r = renderRN(<Dock />);
+    pill(r, 0, 'Yes');
+    pill(r, 0, 'Yes');
+    expect(useDeckStore.getState().decks['c1']?.forms['f']?.[0]).toEqual([]);
+  });
+
+  it('the record lists each question with its answer, and Skipped for a blank one', () => {
+    const text = formatDecisionTurn(form, {
+      action: 'answer',
+      form: [['No'], ['A week'], ['Rash'], ['2'], []],
+    });
+    const r = renderRN(<DecisionRecordCard record={parseDecisionTurn(text)!} turnText="T" />);
+    expect(hasText(get(r, 'decision-record-kind'), 'Answers')).toBe(true);
+    const rows = get(r, 'decision-record-form');
+    expect(hasText(rows, 'How long?')).toBe(true);
+    expect(hasText(rows, 'A week')).toBe(true);
+    expect(hasText(rows, 'Skipped')).toBe(true);
+  });
+});
+
 describe('DecisionRecordCard', () => {
   it('draws a decision turn as kind + title, answer, edited draft and note', () => {
     const text = formatDecisionTurn(

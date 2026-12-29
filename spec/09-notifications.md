@@ -103,7 +103,7 @@ A long-running chat often needs something from the user that it should not stop 
 ```typescript
 patch_decide({
   cards: Array<{
-    kind: 'yesno' | 'choice' | 'text' | 'answer' | 'todo',
+    kind: 'yesno' | 'choice' | 'text' | 'answer' | 'todo' | 'form',
     title: string,             // ≤ 120 chars, one line: the decision itself, readable with nothing else on screen
     context?: string,          // ≤ 2000 chars of markdown: what the user needs to decide, nothing else
     images?: string[],         // ≤ 6 image files inside the chat's folder
@@ -112,6 +112,13 @@ patch_decide({
     options?: string[],        // choice only: 2–8 labels, ≤ 80 chars each
     multi?: boolean,           // choice only: the user may pick several
     labels?: [string, string], // yesno only: the two buttons, default ['Yes', 'No'] (e.g. ['Approve', 'Reject'], ['Send', "Don't send"])
+    questions?: Array<{        // form only: 1–20, answered together
+      kind: 'yesno' | 'choice' | 'text' | 'number',
+      question: string,        // ≤ 200 chars, one line
+      options?: string[],      // choice only: 2–12 labels, ≤ 80 chars each
+      multi?: boolean,         // choice only: the user may pick several
+      optional?: boolean,      // may be left blank
+    }>,
   }>, // 1–10
 }) // → { ids: string[], snoozed?: true }
 
@@ -125,12 +132,13 @@ Kinds:
 - `text`: a typed answer and Send.
 - `answer`: something the agent found or finished that the user should see, not a question. One button, `Got it`.
 - `todo`: things the user does away from the chat that the agent cannot detect, ticked off one by one. A question is never a `todo`. Where the agent can detect it, it also sets a watch and withdraws the card when it sees it done.
+- `form`: several questions answered together on one card, each with the control its kind takes: Yes/No, its options (one, or several with `multi`), a typed answer, or a number. `Send answers` sends them all at once, enabled when every question not marked `optional` has an answer. For questions that belong together, such as the fields of a form the agent fills in for the user; a question that is its own decision is its own card.
 
 Every card also has a note field, so a note can go with the answer, and a note can always be sent on its own: there is always a way to say that none of the options fit. On `yesno` the note sits above the buttons, so it is typed first and a button sends it; on `choice` it sits under the options. On both, `Send note` sends the note alone, and the turn's answer reads `None of these`. On a `multi` card Send sends the picks with the note, or the note with nothing ticked. On `text` the typed answer is the whole reply, and `Nothing to add` answers with exactly that. A card with a `draft` shows it in full; the user can edit it before answering, and the edited text is part of the answer. The arguments are validated whole; a card that breaks a limit, a `draft`/`options`/`multi`/`labels` on the wrong kind, an image that is not a png, jpeg, webp or gif inside the chat's folder, or a ref path that is not a file or folder inside it refuses the call with the reason, posting nothing. Images are published to the server when the card is posted, as `view_file` does (`14-design-web.md` § view_file), so every surface loads them by URL.
 
 Cards are persisted per chat on the host, so a restart, a deploy or a compaction loses none of them. A card stays open until one of:
 
-- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the whole card, so it stands alone after a compaction: `[Decision] <title>`, then the card as posted (`Context:` and its text, `Options: A | B | C`, and the draft as approved, `Draft (as written) - <label>:` or `Draft (edited) - <label>:` with its text), then the user's part: `Answer: <option(s), button label or typed text>` and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>`, its `Context:`, and `Reply: <note>`. A note on a `todo` card sends the same turn, but the card stays open (only ticks or the agent settle it) and is listed as open (below). The card is marked answered before the turn is queued, so a second answer is refused; if the turn cannot be queued the card goes back to open.
+- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the whole card, so it stands alone after a compaction: `[Decision] <title>`, then the card as posted (`Context:` and its text, `Options: A | B | C`, and the draft as approved, `Draft (as written) - <label>:` or `Draft (edited) - <label>:` with its text), then the user's part: `Answer: <option(s), button label or typed text>` and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>`, its `Context:`, and `Reply: <note>`. A `form` card sends `[Decision] <title>`, its `Context:`, then `Answers:` and a `Q: <question>` / `A: <answer>` pair per question (several picks joined with `, `, a blank optional one as `A: Skipped`), and `Note: <note>` when there is one. A note on a `todo` card sends the same turn, but the card stays open (only ticks or the agent settle it) and is listed as open (below). The card is marked answered before the turn is queued, so a second answer is refused; if the turn cannot be queued the card goes back to open.
 - Acknowledged: `Got it` on an `answer` card with no note. Nothing is sent to the agent.
 - Dismissed: `Dismiss`, on any card. Nothing is sent to the agent; it is the user declining to engage, not a refusal.
 - Withdrawn: the agent's `patch_decisions({ withdraw })`, when the question no longer applies or the user has answered it another way.

@@ -1,7 +1,14 @@
 // What a chat's deck shows now, and what the composer answers: one reading of the deck store for the dock and the composer.
 
 import { useMemo } from 'react';
-import { currentCard, deckOpen, useDeckStore, useShownCards, type Deck } from '@patch/client';
+import {
+  currentCard,
+  deckOpen,
+  formOf,
+  useDeckStore,
+  useShownCards,
+  type Deck,
+} from '@patch/client';
 import { decisionAnswer, type DecisionAnswerResult, type DecisionView } from '@patch/wire';
 
 export interface DeckView {
@@ -28,16 +35,20 @@ export interface Answering {
   picks: readonly string[];
   /** The draft as edited; absent while it is as posted. */
   draft?: string;
+  /** A form card's answers so far. */
+  form?: string[][];
 }
 
 export function useAnswering(chatId: string): Answering | undefined {
   const { deck, card, open } = useDeckView(chatId);
   if (!open || card === undefined) return undefined;
   const edited = deck?.drafts[card.id];
+  const form = formOf(deck, card);
   return {
     card,
     picks: deck?.picks[card.id] ?? [],
     ...(edited !== undefined && edited !== card.draft?.text ? { draft: edited } : {}),
+    ...(form !== undefined ? { form } : {}),
   };
 }
 
@@ -48,6 +59,7 @@ export function answerFor(a: Answering, text: string, attached: boolean): Decisi
     picks: a.picks,
     attached,
     ...(a.draft !== undefined ? { draft: a.draft } : {}),
+    ...(a.form !== undefined ? { form: a.form } : {}),
   });
 }
 

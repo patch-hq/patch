@@ -22,6 +22,18 @@
 .md a {
   color: var(--accent-strong);
 }
+.md .md-link-external {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-left: 2px;
+  padding: 1px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+}
+.md .md-link-external:hover {
+  color: var(--ink-2);
+  background: var(--accent-soft);
+}
 .md .md-path-link {
   font: inherit;
   color: var(--accent-strong);

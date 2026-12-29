@@ -48,6 +48,32 @@ describe('an answer the host has not settled', () => {
 });
 
 describe('DecisionRecordCard', () => {
+  it("lists a form card's questions with their answers, and Skipped for a blank one", () => {
+    const turn = formatDecisionTurn(
+      {
+        kind: 'form',
+        title: 'GP form',
+        questions: [
+          { kind: 'yesno', question: 'New problem?' },
+          { kind: 'text', question: 'Anything else?', optional: true },
+        ],
+      },
+      { action: 'answer', form: [['Yes'], []] },
+    );
+    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} sent={turn} />);
+    expect(screen.getByTestId('decision-record').textContent).toContain('Answers');
+    const rows = screen.getByTestId('decision-record-form').querySelectorAll('.r-form-row');
+    expect(
+      [...rows].map((r) => [
+        r.querySelector('dt')!.textContent,
+        r.querySelector('dd')!.textContent,
+      ]),
+    ).toEqual([
+      ['New problem?', 'Yes'],
+      ['Anything else?', 'Skipped'],
+    ]);
+  });
+
   it('shows the title, answer, edited draft and note', () => {
     const turn = formatDecisionTurn(
       { kind: 'yesno', title: 'Send it?', draft: { label: 'Email', text: 'a' } },

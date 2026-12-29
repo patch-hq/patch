@@ -63,6 +63,7 @@
 @import './styles/features/chat/bars.css';
 @import './styles/features/chat/goal.css';
 @import './styles/features/chat/decisions.css';
+@import './styles/features/chat/decision-form.css';
 @import './styles/features/chat/decision-records.css';
 @import './styles/features/chat/composer.css';
 

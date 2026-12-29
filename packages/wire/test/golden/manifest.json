@@ -120,7 +120,7 @@
   "tool.patch_cancel_timer": "fbf32f03b3aefddadb95205146f8bd8b8aeb4ad58484cb674d56a4f1f6900ce7",
   "tool.patch_cancel_wake": "70d74fa6a3acb8c80a457d4f04c24e25b80a4867718d7096f4a68b51bb6afd4f",
   "tool.patch_capture_screen": "a4bad758534217c1e27545baf2b5467641ae4551857eaa7b5d796c4d8ee2fcc5",
-  "tool.patch_decide": "610f3f3ad6970a335de4fa2274a10249d4cfef8b6722d283623d2bf000f79cf3",
+  "tool.patch_decide": "738ee20d74b4542970ff3427c1e782ef0e7640b8033405bff3b543c3763014b1",
   "tool.patch_decisions": "e78679d7f5cd03098bcfa8b6230fd0de5e7bc163a393d8e46789517252336466",
   "tool.patch_dismiss_card": "6eaf3be1a31456422162064236265d66d29e889950ca63dd50f6aa8d80c1ad2c",
   "tool.patch_end_call": "cd468561390ad4b6d058b047ea98ba7bc79f385bd801aa0effc966503871ff1e",

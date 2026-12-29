@@ -46,7 +46,7 @@ describe('deriveBadge', () => {
 
   it('shows working for an open goal that does not need the user, read or unread', () => {
     const idle = { ...unread, chatStatus: status('idle') };
-    for (const phase of ['working', 'waiting', 'check_failed'] as const) {
+    for (const phase of ['working', 'check_failed'] as const) {
       expect(deriveBadge({ ...idle, goalSet: { phase } })).toBe('working');
       expect(deriveBadge({ ...idle, readSeq: 5, goalSet: { phase } })).toBe('working');
     }
@@ -56,6 +56,17 @@ describe('deriveBadge', () => {
     expect(
       deriveBadge({ ...idle, chatStatus: status('paused'), goalSet: { phase: 'working' } }),
     ).toBe('working');
+  });
+
+  it('shows waiting for a goal that waits on something, and working again while a turn runs', () => {
+    const waiting = { ...unread, goalSet: { phase: 'waiting' as const } };
+    expect(deriveBadge({ ...waiting, chatStatus: status('idle') })).toBe('waiting');
+    expect(deriveBadge({ ...waiting, readSeq: 5, chatStatus: status('idle') })).toBe('waiting');
+    expect(deriveBadge({ ...waiting, pendingWake: {}, chatStatus: status('idle') })).toBe(
+      'waiting',
+    );
+    expect(deriveBadge({ ...waiting, chatStatus: status('running') })).toBe('working');
+    expect(deriveBadge({ ...waiting, chatStatus: status('waiting_for_user') })).toBe('permission');
   });
 
   it('leaves a complete goal, and no goal, to the ordinary badges', () => {
@@ -105,6 +116,7 @@ describe('BADGE_TONE', () => {
       errored: 'danger',
       away: 'muted',
       paused: 'muted',
+      waiting: 'muted',
       agents: 'muted',
       background: 'muted',
       monitoring: 'muted',
