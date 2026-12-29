@@ -26,8 +26,8 @@
 #
 # scripts/ci-plan.mjs decides the slices, longest first: one or more for each big
 # suite, the browser shards, one for the cheap layers, one for the remaining
-# packages. No runner repeats another's work: the plan job builds the workspace
-# once and every slice starts from that build.
+# packages. The workspace job builds every package once, while the slices set their
+# machines up, and each slice tests that build.
 #
 # Runs only in the project's public repository: Actions minutes are free there.
 
@@ -93,20 +93,9 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
-      # Nothing here builds the phone app.
-      - run: pnpm install --frozen-lockfile --filter='!@patch/mobile'
-      # Only builds are in this cache, never a test's result, and it lives as long
-      # as the run: nothing carries over from another commit.
-      - name: Build the workspace for every slice
-        run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: workspace-build
-          path: .turbo/cache
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
+      # What ci-plan.mjs runs is the root's own: turbo, to list the packages.
+      - run: pnpm install --frozen-lockfile --filter .
+      # The build is a job of its own, so that the slices set their machines up while it runs.
       # Last, so that the lanes are read as close as can be to when the slices join them.
       - id: plan
         env:
@@ -135,6 +124,42 @@ jobs:
           desktop=false
           [ -n "$SCOPE" ] || [ -z "$(git diff --name-only "$BASE...HEAD" -- "${packaging[@]}")" ] || desktop=true
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+
+  # Every package the tests run against, built once. The slices start beside it and take it
+  # when their machines are ready (ci-setup).
+  workspace:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &workspace-code
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *workspace-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      # Nothing here builds the phone app.
+      - run: pnpm install --frozen-lockfile --filter='!@patch/mobile'
+      # Only builds are in this cache, never a test's result, and it lives as long
+      # as the run: nothing carries over from another commit.
+      - name: Build the workspace for every slice
+        run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: workspace-build
+          path: .turbo/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   verify:
     name: ${{ matrix.slice.name }}
@@ -392,7 +417,7 @@ jobs:
   # A pull request that changes how the desktop app is packaged builds the Linux one as a
   # release does: it starts, and is within its size. Without this the release is the first to know.
   desktop:
-    needs: [plan]
+    needs: [plan, workspace]
     if: needs.plan.outputs.desktop == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -431,12 +456,13 @@ jobs:
   # rather than absent there. In a release run (workflow_call) the tests job's
   # own result already fails when any job here does, so this needs no runner there.
   tests:
-    needs: [plan, verify, tv, phone, desktop, root-install]
+    needs: [plan, workspace, verify, tv, phone, desktop, root-install]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "${{ needs.plan.result }}" = success || { echo "plan: ${{ needs.plan.result }}" >&2; exit 1; }
+          test "${{ needs.workspace.result }}" = success || { echo "workspace: ${{ needs.workspace.result }}" >&2; exit 1; }
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
           test "${{ needs.phone.result }}" = "${{ needs.plan.outputs.phone == 'true' && 'success' || 'skipped' }}" || { echo "phone: ${{ needs.phone.result }}" >&2; exit 1; }
