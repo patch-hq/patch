@@ -13,9 +13,7 @@ const call = JSON.parse(readFileSync(0, 'utf8')) as {
   tool_input: unknown;
   cwd: string;
 };
-if (
-  reachesHostKeys(call.tool_name, call.tool_input, { patchHome, cwd: call.cwd, cwdUnsure: true })
-) {
+if (reachesHostKeys(call.tool_name, call.tool_input, { patchHome, cwd: call.cwd })) {
   process.stderr.write(refusal);
   process.exitCode = 2;
 }
