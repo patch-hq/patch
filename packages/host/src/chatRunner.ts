@@ -721,6 +721,7 @@ export class Daemon implements ChatContext {
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    restricted: boolean,
     dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'> {
     const config = this.opts.durableTurns;
@@ -742,6 +743,7 @@ export class Daemon implements ChatContext {
         chatId,
         ...(dirName !== undefined ? { dirName } : {}),
         localId,
+        restricted,
         ...(this.accounts.ranOn.has(chatId) ? { accountId: this.accounts.ranOn.get(chatId) } : {}),
         ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),
         log: this.opts.logger,

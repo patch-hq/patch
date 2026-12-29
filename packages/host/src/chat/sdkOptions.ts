@@ -155,7 +155,7 @@ export async function buildSdkOptions(
     ...host.goals.judges.runOptions(chatId),
     disabledTools: host.disabledTools(chatId),
     ...(subject.durableId !== undefined
-      ? host.durableTurnFor(chatId, i.harness, subject.durableId, subject.dirName)
+      ? host.durableTurnFor(chatId, i.harness, subject.durableId, i.restricted, subject.dirName)
       : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.

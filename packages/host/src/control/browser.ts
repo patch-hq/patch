@@ -15,7 +15,9 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
+import { pageAt } from '../browserAddress.js';
 import { placeOf, TabMovedError } from '../browserHold.js';
+import { isSameServer } from '../browserSites.js';
 import { pathOfPinned, pinFile, type PinnedFile } from '../chatFiles.js';
 import { isRelated } from '../permission/reach.js';
 import { turnFor, worksFor } from '../permission/turn.js';
@@ -103,6 +105,15 @@ interface Target {
   profile?: BrowserProfile;
 }
 
+/** Where a call sends its tab, as the browser reads the address; one it would not open is refused here. */
+const placeTo = ({ url }: Target): string => {
+  try {
+    return url ? placeOf(pageAt(url)) : '';
+  } catch (err) {
+    throw browserFailure(err);
+  }
+};
+
 /** How a call uses its tab: where it is, only looking there, by sending it to an address, by giving it to the person, or not at all. */
 type Use = 'stays' | 'looks' | 'goes' | 'hands over' | 'nothing';
 const looks = (): Use => 'looks';
@@ -160,15 +171,14 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     if (how === 'nothing' || !isRestricted(req)) return undefined;
     const at = body.tabId === undefined ? undefined : manager().usersPlace(body.tabId);
     const reaches = body.tabId === undefined ? body.profile !== 'logged-out' : at !== undefined;
-    return reaches && how === 'goes' ? placeOf(body.url ?? '') : at;
+    return reaches && how === 'goes' ? placeTo(body) : at;
   };
 
   /** Opening the account's own Patch, or acting in it, is asked about every time, whoever started the turn. */
   const patchUse = (entry: RouteDef, how: Use, body: Target): SensitiveUse[] => {
     if (how !== 'goes' && how !== 'stays') return [];
-    const at =
-      how === 'goes' ? placeOf(body.url ?? '') : body.tabId && manager().usersPlace(body.tabId);
-    if (at !== placeOf(deps.serverOrigin())) return [];
+    const at = how === 'goes' ? placeTo(body) : body.tabId && manager().usersPlace(body.tabId);
+    if (!at || !isSameServer(at, deps.serverOrigin())) return [];
     const change =
       how === 'goes'
         ? `${openWords({ url: body.url ?? '' })} in the agent browser`

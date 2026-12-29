@@ -4,7 +4,16 @@
 // prompt, which is the case that used to be killed at the second.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,6 +27,7 @@ import {
   detachDurableTurns,
   inspectTurn,
   resetDurableTurnsForTest,
+  retireTurn,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
@@ -67,7 +77,10 @@ function restart(): void {
 }
 
 afterEach(() => {
-  resetDurableTurnsForTest();
+  restart();
+  // A runner outlives its host, and so would outlive the test.
+  const turns = join(home, 'turns');
+  if (existsSync(turns)) for (const dir of readdirSync(turns)) retireTurn(join(turns, dir));
 });
 
 describe('a host restart is a blip', () => {
@@ -389,6 +402,147 @@ describe('a process a previous build started', () => {
     expect(attached).toEqual([false, true]);
     expect(after).toBe(before);
   }, 60000);
+});
+
+describe('a restricted process and an ordinary one, taken over', () => {
+  /**
+   * One host runs `turns` (true: restricted) and goes, leaving the last one's process. The next host is sent
+   * `next`. What each process was started or taken over as, and whether `next` ran in the one left.
+   */
+  async function afterRestart(
+    turns: boolean[],
+    next: boolean,
+    { unmarked = false, neverBegan = false } = {},
+  ): Promise<{ opened: string[]; isSame: boolean }> {
+    home = mkdtempSync(join('/tmp', 'pr-'));
+    events = [];
+    const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
+    const cfg: DurableTurnConfig = {
+      turnsDir: join(home, 'turns'),
+      runner: {
+        command: process.execPath,
+        args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+      },
+    };
+    const opened: string[] = [];
+    const build = (): Daemon => {
+      const backend = fakeClaudeSessions();
+      const { openChatSession } = backend;
+      return host(
+        {
+          ...backend,
+          openChatSession: (opts) => {
+            const how = opts.durableTurn?.attach === undefined ? 'started' : 'taken over';
+            opened.push(`${how} ${opts.patchHomeOnly === undefined ? 'ordinary' : 'restricted'}`);
+            return openChatSession(opts);
+          },
+        },
+        cfg,
+      );
+    };
+    const run = async (d: Daemon, n: number, restricted: boolean): Promise<void> => {
+      writeFileSync(join(folder, `release-m${n}`), '');
+      void d.intake.sendInput({
+        chatId: 'chat-1',
+        message: `m${n} job`,
+        localId: `m${n}`,
+        ...(restricted ? { restricted: true as const } : {}),
+      });
+      const replies = () =>
+        events.filter((e) => e.type === 'chat.message' && e.role === 'assistant').length;
+      await until(() => replies() === n + 1 && !d.sessionTurns.isWorking('chat-1'), `turn ${n}`);
+    };
+
+    const first = build();
+    const chatId = await first.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
+    for (const [n, restricted] of turns.entries()) await run(first, n, restricted);
+    const left = agentPidFor(cfg, chatId);
+    const ledger = first.sessionTurns.ledgerPathOf(chatId, first.events.branchIdFor(chatId));
+    restart();
+    const rewrite = (path: string, change: (json: string) => string): void =>
+      writeFileSync(path, change(readFileSync(path, 'utf8')));
+    if (unmarked) {
+      rewrite(join(cfg.turnsDir, chatId, 'turn.json'), (json) => {
+        const { restricted: _, ...older } = JSON.parse(json) as Record<string, unknown>;
+        return JSON.stringify(older);
+      });
+    }
+    // As when the last message was withdrawn after its process started and before the agent began it.
+    if (neverBegan) {
+      rewrite(ledger, (json) => {
+        const kept = JSON.parse(json) as { entries: Record<string, unknown>[] };
+        const { took: _, ...last } = kept.entries.at(-1)!;
+        return JSON.stringify({
+          ...kept,
+          entries: [...kept.entries.slice(0, -1), { ...last, state: 'cancelled' }],
+        });
+      });
+    }
+
+    const second = build();
+    second.startup.hydrate();
+    await until(() => opened.at(-1)!.startsWith('taken over'), 'the next host to reattach');
+    await run(second, turns.length, next);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+    return { opened: opened.slice(turns.length), isSame: agentPidFor(cfg, chatId) === left };
+  }
+
+  it.each([
+    ['a restricted one takes a restricted message', [false, true], true, true, 'restricted'],
+    [
+      'a restricted one is replaced for an ordinary message',
+      [false, true],
+      false,
+      false,
+      'restricted',
+    ],
+    ['an ordinary one takes an ordinary message', [true, false], false, true, 'ordinary'],
+    [
+      'an ordinary one is replaced for a restricted message',
+      [true, false],
+      true,
+      false,
+      'ordinary',
+    ],
+  ] as const)(
+    '%s',
+    async (_what, turns, next, isSame, was) => {
+      const after = await afterRestart([...turns], next);
+      expect(after).toEqual({
+        opened: [
+          `taken over ${was}`,
+          ...(isSame ? [] : [`started ${next ? 'restricted' : 'ordinary'}`]),
+        ],
+        isSame,
+      });
+    },
+    60000,
+  );
+
+  it.each([true, false])(
+    'an ordinary one whose message never began is known for what it is (next restricted: %s)',
+    async (next) => {
+      const after = await afterRestart([false, true, false], next, { neverBegan: true });
+      expect(after).toEqual({
+        opened: ['taken over ordinary', ...(next ? ['started restricted'] : [])],
+        isSame: !next,
+      });
+    },
+    60000,
+  );
+
+  it.each([
+    ['restricted', [false, true], true, false],
+    ['restricted', [false, true], false, false],
+    ['ordinary', [true, false], true, false],
+    ['ordinary', [true, false], false, true],
+  ] as const)(
+    'one an older build left after a turn that was %s takes no restricted message (%j, then %s)',
+    async (_was, turns, next, isSame) => {
+      expect((await afterRestart([...turns], next, { unmarked: true })).isSame).toBe(isSame);
+    },
+    60000,
+  );
 });
 
 describe('start-up retires a turn directory no owed turn claims', () => {

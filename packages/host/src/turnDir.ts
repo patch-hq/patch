@@ -57,6 +57,8 @@ export interface DurableTurnRequest {
   localId: string;
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
   accountId?: string | undefined;
+  /** Whether the process is started for restricted turns, kept so a reattaching host knows. */
+  restricted?: boolean | undefined;
   /** Set when this run carries on a turn a previous host started. */
   attach?: { consumed: Consumed | null } | undefined;
   log: DurableTurnLog;
@@ -155,6 +157,8 @@ export interface TurnOnDisk {
   protocol: number;
   /** The control-socket contract the process's tools server speaks (1 when its turn.json predates the field). */
   controlContract: number;
+  /** Whether the process was started for restricted turns; absent when its turn.json predates the field. */
+  restricted?: boolean;
   /**
    * `live`: the runner is up (claude may or may not still be running);
    * `exited`: claude finished while no host was attached and everything it
@@ -180,6 +184,7 @@ export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
     localId?: string;
     accountId?: string;
     controlContract?: number;
+    restricted?: boolean;
   }>(join(dir, TURN_META));
   if (!meta) return undefined;
   const info = readJson<{ pid: number; protocol?: number }>(join(dir, RUNNER_INFO));
@@ -197,6 +202,7 @@ export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
     ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
     protocol: info?.protocol ?? 1,
     controlContract: meta.controlContract ?? 1,
+    ...(meta.restricted !== undefined ? { restricted: meta.restricted } : {}),
     state: exited ? 'exited' : live ? 'live' : 'lost',
     consumed: readJson<Consumed>(join(dir, CONSUMED)) ?? null,
   };

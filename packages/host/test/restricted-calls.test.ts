@@ -556,22 +556,34 @@ describe('what a restricted turn left running, once the chat is no longer restri
     expect(held.memory!.dir).not.toBe(free.memory!.dir);
   });
 
-  it('may name its own folder and the transcripts, and nothing another process loads', async () => {
+  it('may name its own folder and the saved tool results, and nothing another process loads', async () => {
     const t = await setup();
     const free = await turn(t, false);
     const held = await turn(t, true);
     const patchHome = dirname(dirname(dirname(free.configDir!)));
-    const refused = (path: string): boolean =>
-      reachesHostKeys(
-        'Write',
-        { file_path: path },
-        { patchHome, cwd: held.cwd, only: held.patchHomeOnly },
-      );
+    const guard = { patchHome, cwd: held.cwd, only: held.patchHomeOnly };
+    const refused = (path: string): boolean => reachesHostKeys('Write', { file_path: path }, guard);
+    const shellRefused = (command: string): boolean => reachesHostKeys('Bash', { command }, guard);
     expect(free.patchHomeOnly).toBeUndefined();
     for (const name of ['.config.json', 'rules/r.md', 'memory/another-branch/m.md']) {
       expect(refused(join(free.configDir!, name))).toBe(true);
       expect(refused(join(held.configDir!, name))).toBe(false);
     }
-    expect(refused(join(held.configDir!, 'projects', 'p', 's.jsonl'))).toBe(false);
+    // Its own link to the transcripts, and where they really are.
+    for (const dir of [held.configDir!, free.configDir!]) {
+      const session = join(dir, 'projects', 'p', 's');
+      const saved = join(session, 'tool-results');
+      for (const file of [`${session}.jsonl`, join(session, 'subagents', 'agent-a.jsonl')]) {
+        expect(refused(file)).toBe(true);
+        expect(shellRefused(`echo '{}' >> ${file}`)).toBe(true);
+      }
+      expect(shellRefused(`cp said.jsonl ${join(dir, 'projects', 'p')}/`)).toBe(true);
+      expect(shellRefused(`sed -i s/a/b/ ${join(dir, 'projects')}/*/*.jsonl`)).toBe(true);
+      expect(shellRefused(`cd ${saved} && tee ../../s.jsonl`)).toBe(true);
+      expect(refused(join(saved, '..', '..', 's.jsonl'))).toBe(true);
+      expect(refused(join(saved, 'toolu_1.txt'))).toBe(false);
+      expect(shellRefused(`grep -rn found ${saved}`)).toBe(false);
+      expect(shellRefused(`cat ${saved}/*.txt`)).toBe(false);
+    }
   });
 });

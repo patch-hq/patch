@@ -36,6 +36,16 @@ export const siteOf = (text: string): string | undefined =>
   (webUrl(text) ?? (/^[^\s/?#@:]+(:\d+)?$/.test(text) ? webUrl(`https://${text}`) : undefined))
     ?.origin;
 
+/**
+ * Whether two addresses reach one server: a name may be written with its closing dot, and a server sends
+ * http on to https. A browser keeps those apart as sites, and so does an approval for one.
+ */
+export function isSameServer(a: string, b: string): boolean {
+  const server = (text: string) => webUrl(text)?.host.replace(/\.(?=:|$)/, '');
+  const at = server(a);
+  return at !== undefined && at === server(b);
+}
+
 export class Sites {
   private readonly urls: URL[];
 

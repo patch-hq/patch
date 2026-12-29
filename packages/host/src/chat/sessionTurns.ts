@@ -40,6 +40,7 @@ import {
   wantedSpec,
   type ProcessBranch,
   type ProcessHost,
+  type Survivor,
 } from './sessionProcess.js';
 import { releaseComputer } from './computer.js';
 import { chatAtRest, settleChat, TurnLoop, type SettleHost } from '../session/settle.js';
@@ -501,7 +502,7 @@ export class SessionTurns {
         chatId,
         branchId,
         session,
-        { localId: onDisk.localId, controlContract: onDisk.controlContract },
+        { ...onDisk, localId: onDisk.localId },
         carried,
       );
     }
@@ -516,7 +517,7 @@ export class SessionTurns {
     chatId: string,
     branchId: string,
     session: ChatSession,
-    left: { localId: string; controlContract: number },
+    left: Survivor,
     carried: LedgerEntry | undefined,
   ): Promise<boolean> {
     const turns = this.turnsOf(chatId, branchId);
@@ -528,7 +529,8 @@ export class SessionTurns {
         {
           uuid: '',
           fork: undefined,
-          restricted: this.host.permissionMode.inRestrictedTurn(chatId, branchId),
+          restricted:
+            left.restricted ?? this.host.permissionMode.inRestrictedTurn(chatId, branchId),
         },
         new AbortController(),
         undefined,

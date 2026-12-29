@@ -51,7 +51,7 @@ export interface KeyGuard {
   patchHome: string;
   /** The folder a relative path starts from. */
   cwd: string;
-  /** Set for a restricted run: the only folders of the Patch home it may name. */
+  /** Set for a restricted run: the only folders of the Patch home it may name. A `*` is any one name. */
   only?: string[] | undefined;
   /** A command may run in another folder than `cwd` without the call saying so, as Codex's do. */
   cwdUnsure?: boolean;
@@ -87,12 +87,15 @@ function under(folder: string, path: string): string | undefined {
 
 class Guard {
   private readonly home: string;
-  private readonly only: string[] | undefined;
+  private readonly only: RegExp[] | undefined;
 
   constructor(private readonly given: KeyGuard) {
     this.home = real(resolve(given.patchHome));
     // Only what is inside the Patch home: a chat whose folder holds the home is not given all of it.
-    this.only = given.only?.map((p) => real(resolve(p))).filter((p) => under(this.home, p));
+    this.only = given.only
+      ?.map((p) => under(this.home, real(resolve(p))) ?? '')
+      .filter((rel) => rel !== '')
+      .map((rel) => new RegExp(`^${rel.split('*').map(escaped).join('[^/]+')}(/|$)`));
   }
 
   /** A `~`, `$HOME` or `$PATCH_HOME` written out, as the shell does. */
@@ -120,7 +123,8 @@ class Guard {
   }
 
   private closed(at: string): boolean {
-    return this.only !== undefined && !this.only.some((folder) => under(folder, at) !== undefined);
+    const rel = under(this.home, at) ?? '';
+    return this.only !== undefined && !this.only.some((folder) => folder.test(rel));
   }
 
   /** Whether reading everything under `path` reads a key file. `above`: also when the Patch home is somewhere below it. */

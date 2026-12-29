@@ -136,6 +136,7 @@ export interface ChatContext {
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    restricted: boolean,
     dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'>;
   appendedPromptFor(chatId: string): AppendedPiece[];
