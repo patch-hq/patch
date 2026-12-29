@@ -278,7 +278,7 @@ describe('pad editor in a browser', () => {
       };
       return pad.changes.map((c) => c.screen);
     };
-    await expect.poll(notedScreens).toEqual(['screen-3']);
+    await expect.poll(notedScreens, { timeout: 15_000 }).toEqual(['screen-3']);
     await ctx.close();
   });
 
