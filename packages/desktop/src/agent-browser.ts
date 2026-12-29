@@ -86,7 +86,7 @@ interface Message {
 export interface AgentBrowserOptions {
   /** `<home>/.patch/agent-browser.json`. */
   endpointFile: string;
-  /** What the host starts when this app is not running; absent for an unpackaged dev run. */
+  /** Only hosts from before 30 December 2026 read this, to start the app; absent for an unpackaged dev run. */
   appPath?: string;
   version: string;
   log: (message: string, extra?: unknown) => void;

@@ -364,6 +364,21 @@ test('`patch-server check` runs in the environment the boot gets', () => {
   assert.deepEqual(run(['check']), run([]));
 });
 
+test('the server starts closed to the debugger a signal opens, and `check` tries the same Node', () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.9');
+  for (const f of ['index.js', 'scripts/check.js'])
+    writeFileSync(join(rel, 'server/dist', f), 'console.log(process.execArgv.join());\n');
+  install(rel, home);
+  for (const args of [[], ['check']]) {
+    const r = spawnSync(join(home, 'current/patch-server'), args, {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, PATCH_SERVER_HOME: home, PATCH_NODE: process.execPath },
+    });
+    assert.equal(r.stdout.trim(), '--disable-sigusr1', r.stderr);
+  }
+});
+
 test('the launcher refuses to run outside the unit (no home, no node)', () => {
   const { root, home } = scratch();
   install(fakeRelease(root, '0.1.1'), home);

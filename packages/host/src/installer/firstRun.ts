@@ -145,13 +145,12 @@ export async function runFirstRun(
 
   ctx.onStage?.('start');
   const relay = ctx.relay ?? stored.relay;
-  const settings = {
+  const settings = writeMachineSettings(patchHome, {
     serverUrl,
     hostName: host,
     env: { ...stored.env, ...passThroughEnv(ctx.env) },
     ...(relay ? { relay } : {}),
-  };
-  writeMachineSettings(patchHome, settings);
+  });
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
 
   const command = `PATCH_PAIRING_CODE=<code> ${join(installDir, 'install')} --server ${serverUrl}`;

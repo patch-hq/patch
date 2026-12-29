@@ -322,7 +322,7 @@ function pathWithOldNode(root) {
 }
 
 test(
-  'a box without Node 22.13 gets the Node build the release pins',
+  'a box without Node 22.14 gets the Node build the release pins',
   { skip: NOT_LINUX },
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'patch-install-'));

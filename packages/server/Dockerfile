@@ -86,4 +86,4 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:3000/api/healthz || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "dist/index.js"]
+CMD ["node", "--disable-sigusr1", "dist/index.js"]

@@ -1,14 +1,9 @@
 // The systemd user unit: registered under the invoking user, started at boot through
 // lingering, restarted on failure.
 
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import {
-  systemdSecretsFile,
-  systemdSecretsPath,
-  systemdUnit,
-  systemdUnitPath,
-} from './definition.js';
+import { systemdUnit, systemdUnitPath } from './definition.js';
 import {
   detail,
   must,
@@ -50,18 +45,10 @@ export const systemdOps: ServiceOps = {
     const unitPath = systemdUnitPath(def.home);
     mkdirSync(dirname(unitPath), { recursive: true });
     mkdirSync(join(def.home, '.patch', 'logs'), { recursive: true });
-    // The unit carries this host's credentials, so it is owner-only. systemd --user reads
-    // it as this same user.
     writeFileSync(unitPath, systemdUnit(def), { encoding: 'utf8', mode: 0o600 });
     chmodSync(unitPath, 0o600);
-    if (def.secretEnv !== undefined && Object.keys(def.secretEnv).length > 0) {
-      const secretsPath = systemdSecretsPath(def.home);
-      writeFileSync(secretsPath, systemdSecretsFile(def.secretEnv), {
-        encoding: 'utf8',
-        mode: 0o600,
-      });
-      chmodSync(secretsPath, 0o600);
-    }
+    // Units written before 30 December 2026 loaded the Claude login from this file.
+    rmSync(join(def.home, '.patch', 'daemon-secrets.env'), { force: true });
     try {
       await must('systemctl', ['--user', 'daemon-reload']);
     } catch (err) {
