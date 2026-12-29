@@ -252,11 +252,10 @@ export function buildHostsArea(
     hostAsks: core.hostAsks,
   });
   registerSessionHistoryRoutes(app, {
-    refuseAway,
     logger: log.child({ component: 'session-history-routes' }),
     registry,
     hostLink,
-    idGenerator,
+    hostAsks: core.hostAsks,
   });
   registerFolderRoutes(app, {
     logger: log.child({ component: 'folder-routes' }),
