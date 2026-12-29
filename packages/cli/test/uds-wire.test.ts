@@ -75,7 +75,7 @@ const CASES: string[][] = [
   ['jobs', 'create', '@JOBFILE'],
   ['jobs', 'create', '--script', './run.sh', '--cron', '0 3 * * *', '--utc'],
   ['jobs', 'update', 'j1', '@JOBFILE'],
-  ['jobs', 'delete', 'j1'],
+  ['jobs', 'delete', 'j1', '--yes'],
   ['jobs', 'enable', 'j1'],
   ['jobs', 'disable', 'j1'],
   ['jobs', 'run', 'j1'],

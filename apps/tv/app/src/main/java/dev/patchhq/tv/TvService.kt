@@ -46,7 +46,7 @@ class TvService : Service() {
         credential = Credential(prefs)
         controller = Controller(this)
         power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        overlay = LockOverlay(this, ::tryPin, ::unlocked) { prefs.pinTries.waitWords(now()) }
+        overlay = LockOverlay(this, ::tryPin, ::unlocked) { prefs.pinTries.waitWords(SystemClock.elapsedRealtime(), bootCount()) }
         val channel = NotificationChannel("patch_tv", "Patch TV", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         startForeground(
@@ -189,7 +189,7 @@ class TvService : Service() {
         val salt = c?.pinSalt
         val hash = c?.pinHash
         val right = salt != null && hash != null && Pin.matches(pin, salt, hash)
-        prefs.pinTries = if (right) PinTries() else prefs.pinTries.wrongAt(now())
+        prefs.pinTries = if (right) PinTries() else prefs.pinTries.wrongAt(SystemClock.elapsedRealtime(), bootCount())
         return right
     }
 

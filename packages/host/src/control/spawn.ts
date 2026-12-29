@@ -43,7 +43,7 @@ export interface SpawnStart {
  * A `FolderNotFoundError` is thrown as it is, for the route to answer as it does the spawner's.
  */
 export function spawnStart(
-  daemon: Pick<Daemon, 'chatState' | 'hostId' | 'newChatModel'>,
+  daemon: Pick<Daemon, 'chatState' | 'hostId' | 'newChatModel' | 'permissionMode'>,
   req: FastifyRequest,
   body: Pick<
     SpawnInput,
@@ -66,6 +66,7 @@ export function spawnStart(
       ...body,
       model: daemon.newChatModel(body.model),
       preferredAccountId,
+      restricted: daemon.permissionMode.restrictedNow(caller.chatId),
       kind: 'chat',
       ...(hostId !== daemon.hostId ? { computer: hostId } : {}),
     },

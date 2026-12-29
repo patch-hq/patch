@@ -16,6 +16,7 @@
 //      changed, `POST .../ui` keeps its state, and `POST .../action` takes what was done on it
 //      from the surface that shows it, never from the page.
 
+import { randomBytes } from 'node:crypto';
 import {
   createReadStream,
   existsSync,
@@ -56,7 +57,7 @@ import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
 import { pageCors } from './http/page-cors.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
-import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
+import { signInPage, signInPageCsp, wantsHtml } from './signin-page.js';
 
 const BRIDGE_SURFACE_ID = 'artifact-bridge';
 /** Ids are daemon-minted hex digests; charset-validate before touching the fs. */
@@ -223,15 +224,17 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     const access = links.access(req, chatId, artifactId);
     if ('refused' in access) {
       if (wantsHtml(req.headers.accept)) {
+        const nonce = randomBytes(16).toString('base64');
         return reply
           .code(401)
           .header('content-type', 'text/html; charset=utf-8')
-          .header('content-security-policy', SIGNIN_PAGE_CSP)
+          .header('content-security-policy', signInPageCsp(nonce))
           .header('cache-control', 'no-store')
           .send(
             signInPage(
               artifactPath(chatId, artifactId),
               artifactTabPath(chatId, artifactId),
+              nonce,
               access.refused === 'unauthenticated' ? undefined : LINK_REFUSAL_TEXT[access.refused],
             ),
           );

@@ -11,7 +11,7 @@ import {
   type VoiceProfile,
 } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, run } from './_common.js';
 
 const server = (opts: CommonOpts) => getTransport({ ...opts, remote: true });
 
@@ -157,9 +157,11 @@ export function registerVoiceCommands(program: Command): void {
   voice
     .command('remove <name>')
     .description('Forget a person')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (name: string, opts: CommonOpts) => {
+    .action(async (name: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Forget ${name} and their voiceprint?`);
         const { settings } = await server(opts).get<Shared>('/api/settings/shared');
         const next = settings.voiceProfiles.filter(
           (p) => p.name.toLowerCase() !== name.toLowerCase(),

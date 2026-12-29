@@ -7,7 +7,7 @@
 // `ArtifactPublisher`. NO FALLBACK: a path outside the chat folder, an empty
 // folder, a downed link or a server-side refusal all raise; nothing pretends.
 
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import { PatchPadResponseEvent } from '@patch/wire';
@@ -67,7 +67,7 @@ export function bundleDir(roots: ChatFileRoots, dir: string): PadBundleFile[] {
   };
   walk(root);
   if (files.length === 0) throw new PadInputError(`${dir} has no files to put in a Pad`);
-  if (!existsSync(join(root, 'index.html')) && !existsSync(join(root, 'pad.json'))) {
+  if (!files.some((f) => f.path === 'index.html' || f.path === 'pad.json')) {
     throw new PadInputError(`no index.html or pad.json in ${dir}`);
   }
   return files;

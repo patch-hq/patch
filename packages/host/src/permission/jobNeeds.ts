@@ -96,6 +96,7 @@ export function heldJob<B extends Body>(
       ...request,
       name,
       job,
+      restricted: daemon.permissionMode.restrictedNow(chatId),
       ...(at.hostId !== daemon.hostId ? { computer: at.hostId } : {}),
     });
     needs.push(...started.needs);

@@ -151,8 +151,35 @@ export async function renderChangePictures(opts: {
   }
 }
 
-/** Card thumbnails: each screen at the pad's device size. One browser for the batch. */
+/** Drawing done one piece at a time, with one browser for as long as there is more. */
+export class DrawingQueue {
+  private browser: Promise<Browser> | null = null;
+  private last: Promise<void> = Promise.resolve();
+  private waiting = 0;
+
+  /** `draw` is called when its turn comes, and opens the browser when it is ready for it. */
+  add(draw: (open: () => Promise<Browser>) => Promise<void>): Promise<void> {
+    this.waiting++;
+    const next = this.last
+      .catch(() => undefined)
+      .then(() => draw(() => (this.browser ??= launch())))
+      .finally(async () => {
+        if (--this.waiting === 0) await this.close();
+      });
+    this.last = next;
+    return next;
+  }
+
+  async close(): Promise<void> {
+    const b = this.browser;
+    this.browser = null;
+    if (b) await (await b).close();
+  }
+}
+
+/** Card thumbnails: each screen at the pad's device size. */
 export async function renderThumbnails(opts: {
+  open: () => Promise<Browser>;
   /** Where the pad's files are served, ending in `/`. */
   filesUrl: string;
   /** Each screen's `path` in the pad, and the file its picture goes to. */
@@ -160,13 +187,12 @@ export async function renderThumbnails(opts: {
   device: 'desktop' | 'phone';
 }): Promise<void> {
   if (!opts.items.length) return;
-  const browser = await launch();
+  const vp = opts.device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const ctx = await fencedContext(await opts.open(), filesUnder(opts.filesUrl), {
+    ...vp,
+    deviceScaleFactor: 1,
+  });
   try {
-    const vp = opts.device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
-    const ctx = await fencedContext(browser, filesUnder(opts.filesUrl), {
-      ...vp,
-      deviceScaleFactor: 1,
-    });
     for (const item of opts.items) {
       mkdirSync(dirname(item.out), { recursive: true });
       const page = await ctx.newPage();
@@ -182,18 +208,16 @@ export async function renderThumbnails(opts: {
       }
     }
   } finally {
-    await browser.close();
+    await ctx.close();
   }
 }
 
 /** A page that keeps changing, or cannot be drawn, is not drawn again each time its picture is asked for. */
 export const KEEP_THUMB_MS = 5 * 60_000;
 
-/** Small pictures of single pages, one at a time, with one browser for as long as there are more to draw. */
+/** Small pictures of single pages. */
 export class ThumbDrawer {
-  private browser: Promise<Browser> | null = null;
-  private last: Promise<void> = Promise.resolve();
-  private waiting = 0;
+  readonly queue = new DrawingQueue();
   /** By where the picture goes: what is being drawn, and what could not be. */
   private readonly tries = new Map<string, { done: Promise<void>; failedAt?: number }>();
 
@@ -202,51 +226,35 @@ export class ThumbDrawer {
     const held = this.tries.get(out);
     if (held && Date.now() - (held.failedAt ?? Infinity) < KEEP_THUMB_MS) return held.done;
     const tried: { done: Promise<void>; failedAt?: number } = {
-      done: this.queue(address, out).then(
-        () => void this.tries.delete(out),
-        (err: unknown) => {
-          tried.failedAt = Date.now();
-          throw err;
-        },
-      ),
+      done: this.queue
+        .add(async (open) => picture(open, address(), out))
+        .then(
+          () => void this.tries.delete(out),
+          (err: unknown) => {
+            tried.failedAt = Date.now();
+            throw err;
+          },
+        ),
     };
     this.tries.set(out, tried);
     return tried.done;
   }
+}
 
-  /** The page is one document with its data inside, so it reaches that and nothing else. */
-  private queue(address: () => string, out: string): Promise<void> {
-    this.waiting++;
-    const next = this.last
-      .catch(() => undefined)
-      .then(async () => {
-        const url = address();
-        this.browser ??= launch();
-        const ctx = await fencedContext(await this.browser, (asked) => asked === url, {
-          width: 1280,
-          height: 800,
-          deviceScaleFactor: 0.5,
-        });
-        try {
-          const page = await ctx.newPage();
-          await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
-          await page.waitForTimeout(300);
-          await page.screenshot({ path: `${out}.tmp.jpg`, type: 'jpeg', quality: 80 });
-          renameSync(`${out}.tmp.jpg`, out);
-        } finally {
-          await ctx.close();
-        }
-      })
-      .finally(async () => {
-        if (--this.waiting === 0) await this.close();
-      });
-    this.last = next;
-    return next;
-  }
-
-  async close(): Promise<void> {
-    const b = this.browser;
-    this.browser = null;
-    if (b) await (await b).close();
+/** The page is one document with its data inside, so it reaches that and nothing else. */
+async function picture(open: () => Promise<Browser>, url: string, out: string): Promise<void> {
+  const ctx = await fencedContext(await open(), (asked) => asked === url, {
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 0.5,
+  });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${out}.tmp.jpg`, type: 'jpeg', quality: 80 });
+    renameSync(`${out}.tmp.jpg`, out);
+  } finally {
+    await ctx.close();
   }
 }

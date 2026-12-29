@@ -233,7 +233,7 @@
       }
     }
   ],
-  "jobs delete j1": [
+  "jobs delete j1 --yes": [
     {
       "method": "DELETE",
       "path": "/internal/jobs/j1"

@@ -149,6 +149,38 @@ describe('/internal/spawn account', () => {
       await app.close();
     }
   });
+
+  it('is asked about when outside content started the turn, for a chat, a subagent and a job', async () => {
+    const { daemon, jobs, folder } = setup();
+    const me = await daemon.spawner.spawn({ folder, permissionMode: 'default' });
+    const gate = testGate();
+    const app = await buildControl(
+      testControlDeps({ localKey: KEY, daemon, jobs, gate, heldAccounts: () => HELD }),
+    );
+    const preferredAccountId = 'acc-1';
+    const trigger = { type: 'cron', expression: '0 9 * * *' };
+    const action = { type: 'spawn', hostId: 'host-a', folder, prompt: 'go', preferredAccountId };
+    const model = 'claude-sonnet-5-5';
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: chatAuth(me), payload });
+    try {
+      daemon.chatState.require(me).restricted = true;
+      const start = { folder, prompt: 'go', account: 'Work', model };
+      for (const [url, body] of [
+        ['/internal/spawn', start],
+        ['/internal/delegate', start],
+        ['/internal/jobs', { name: 'n', trigger, action, ownerChatId: me }],
+      ] as const) {
+        const before = gate.asked.length;
+        expect((await post(url, body)).statusCode, url).toBe(403);
+        const uses = gate.asked.slice(before).flatMap((a) => a.uses);
+        const needed = expect.objectContaining({ action: 'start.chat' });
+        expect(uses, url).toContainEqual(needed);
+      }
+    } finally {
+      await app.close();
+    }
+  });
 });
 
 describe('accounts routes', () => {

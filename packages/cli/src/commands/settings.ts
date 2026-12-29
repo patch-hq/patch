@@ -716,9 +716,11 @@ export function registerSettingsCommands(program: Command): void {
   accounts
     .command('remove <backend> <accountId>')
     .description('Remove an account from every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (backend: string, accountId: string, opts: CommonOpts) => {
+    .action(async (backend: string, accountId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Remove ${accountId} from every host?`);
         emitJson(
           await server(opts).delete<unknown>(
             `/api/accounts/${backendOf(backend)}/${encodeURIComponent(accountId)}`,
@@ -834,9 +836,11 @@ export function registerSettingsCommands(program: Command): void {
   acp
     .command('remove <agentId> <accountId>')
     .description('Remove an ACP account from every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (agentId: string, accountId: string, opts: CommonOpts) => {
+    .action(async (agentId: string, accountId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Remove ${accountId} from every host?`);
         const state = await server(opts).delete<SharedState>(
           `/api/accounts/acp/${encodeURIComponent(agentId)}/${encodeURIComponent(accountId)}`,
         );

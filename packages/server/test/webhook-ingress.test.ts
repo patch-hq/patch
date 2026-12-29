@@ -17,6 +17,7 @@ import {
 } from '@patch/wire/jobs';
 import { DELIVERY_MEMORY_CAP } from '../src/jobs/webhook/deliveries.js';
 import { buildAll } from '../src/app.js';
+import { NeedsPersonError, type AddressBook } from '../src/jobs/webhook/addresses.js';
 import { Registry } from '../src/registry.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { RequestLog } from '../src/jobs/webhook/requests.js';
@@ -40,12 +41,15 @@ describe('webhook ingress', () => {
     const link = new InProcessHostLink();
     const built = await buildAll({ logger, registry, hostLink: link });
     const hook = (trigger: Record<string, unknown>, extra: Partial<JobCreateBody> = {}) =>
-      built.jobs.create({
-        name: 'hook',
-        trigger: { type: 'webhook', ...trigger } as unknown as JobCreateBody['trigger'],
-        action: ACTION,
-        ...extra,
-      });
+      built.jobs.create(
+        {
+          name: 'hook',
+          trigger: { type: 'webhook', ...trigger } as unknown as JobCreateBody['trigger'],
+          action: ACTION,
+          ...extra,
+        },
+        { person: true },
+      );
     const addr = (job: { trigger: { type: string } }) =>
       (job.trigger as unknown as { address: string }).address;
     const spawns = () => link.sent.filter((s) => s.event.type === 'chat.spawn_request');
@@ -237,6 +241,21 @@ describe('webhook ingress', () => {
   });
 
   describe('handshakes', () => {
+    it('are opened by no caller that does not say a person asked or was asked', async () => {
+      const { built } = await setup();
+      try {
+        const { check, handshake } = webhookPreset('notion')!;
+        const book = built.jobs as unknown as AddressBook;
+        const address = { id: 'a_new', name: 'Notion', check, ...(handshake && { handshake }) };
+        expect(() => book.createStandaloneAddress(address)).toThrow(NeedsPersonError);
+        const asked = { person: false, asked: true };
+        const made = book.createStandaloneAddress(address, asked);
+        expect(made.handshakeUntil).toBeGreaterThan(Date.now());
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('echoes a challenge back, as text or JSON, only once the check passes', async () => {
       const { built, hook, spawns, post, addr } = await setup();
       try {

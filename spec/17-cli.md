@@ -47,7 +47,7 @@ patch settings set <key> <value>          # change a shared setting (all but Sen
 patch voice [profiles]                    # the people voice devices recognise (16-voice-device.md § Who is speaking)
 patch voice recent                        # the voices the devices heard lately, newest first, with who each was taken for
 patch voice enrol <name> <recentId>... [--access owner|household|guest] [--prompt T]   # fold heard voices into a person's voiceprint; creates the person if new
-patch voice remove <name>                 # forget a person
+patch voice remove <name> [--yes]         # forget a person (confirmed)
 patch settings provider [<provider>]          # each provider's own settings (session retention and the like): value and where it comes from
 patch settings provider-set <provider> <key> <value>  # a number (days, MB), or on/off; written on every host (10-auth.md § Settings)
 patch accounts [<backend>]                # the shared backend accounts, in order; auto-off accounts last, unnumbered; a Bedrock row adds host, profile, region and the month's estimated spend
@@ -57,13 +57,14 @@ patch accounts set <backend> <accountId> [--auto on|off] [--label L] [--cap USD]
 patch accounts sign-in <backend>                   # sign in through the server: prints the address and code to open on any device (10-auth.md § Signing in)
 patch accounts connect <backend> <accountId> [--token T]   # read from stdin when not given
 patch accounts disconnect <backend> <accountId> [--yes]   # confirmed; takes it out of every host's sequence
+patch accounts remove <backend> <accountId> [--yes]       # confirmed; takes it off every host
 patch accounts order <backend> <accountId>...
 patch accounts strategy <backend> <strategy>          # priority, round-robin, soonest-reset or least-used
 patch accounts acp                                     # ACP agents' accounts: agent, label, last four, state
 patch accounts acp sign-in <agent> [--api-key K] [--account A] [--label L]  # an API key, prompted for when not given (10-auth.md § Signing in)
 patch accounts acp order <agent> <accountId>...       # one agent's accounts, first to last
 patch accounts acp strategy <strategy>                # how a turn picks among each agent's accounts
-patch accounts acp remove <agent> <accountId>
+patch accounts acp remove <agent> <accountId> [--yes]  # confirmed
 patch keys                                # provider keys: source and last four
 patch keys set <keyId> [value]            # read from stdin when not given
 patch keys revoke <keyId> [--yes]         # confirmed
@@ -96,7 +97,7 @@ patch jobs create --cron <expr> --action script \
   --host-id <id> --folder <path> --command <cmd>   # a tick with no chat
 patch jobs create --cron <expr> --script <cmd>       # same, one-liner: folder = cwd, host = this machine
 patch jobs update <id> <file.json>
-patch jobs delete <id>
+patch jobs delete <id> [--yes]            # confirmed
 patch jobs enable <id> | disable <id>
 patch jobs run <id>                       # fire the job's action once, now (08-triggers-and-jobs.md § Manual run)
 patch jobs test-gate <id | file.json>     # run a job's check once, no run recorded, no action; a file holds a job or a bare gate. Exit 0 run, 10 skip, 20 broken, 1 the command itself failed (also a server too old to test checks); --json is one document {result, reason?, exitCode, stdout}
@@ -110,7 +111,7 @@ patch message-hooks list                  # list user-message hooks (20-hooks.md
 patch message-hooks get <id>
 patch message-hooks create <file.json>    # hook definition from JSON
 patch message-hooks update <id> <file.json>
-patch message-hooks delete <id>
+patch message-hooks delete <id> [--yes]   # confirmed
 patch message-hooks enable <id> | disable <id>
 
 patch threads list                        # the special threads (Manager, Speakers)
