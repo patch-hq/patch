@@ -1,18 +1,13 @@
 import type { JSX, ReactNode } from 'react';
-import { Mic } from 'lucide-react';
 import { editAroundDictation } from '../../lib/dictationInsert.js';
-import { chordGlyphs } from '../../lib/dictateChord.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
-import { shortcutTitle } from '../../lib/shortcuts.js';
 import { cancelVoiceNote, sendVoiceNote } from '../../lib/voiceController.js';
-import { chipEndingAt, useLinkDown, usePresenceStore } from '@patch/client';
-import { useUiStore } from '../../stores/uiStore.js';
+import { chipEndingAt, usePresenceStore } from '@patch/client';
 import { CloseIcon } from '../icons.js';
 import { ChipMirror } from './ChipMirror.js';
+import { ICON_SIZE, MicButton } from './MicButton.js';
 import { LevelBar } from '../LevelBar.js';
 import type { ComposerInput as Input } from './useComposerInput.js';
-
-export const ICON_SIZE = 18;
 
 interface Props {
   input: Input;
@@ -39,7 +34,6 @@ export function ComposerInput({
   onEscape,
   addButton,
 }: Props): JSX.Element {
-  const waiting = useLinkDown();
   const {
     inputRef,
     draftText,
@@ -62,12 +56,11 @@ export function ComposerInput({
     showChipMirror,
     suppressPlaceholder,
   } = input;
-  const { micState, livePartial, noteActive, dictationNeedsSetup } = dictation;
+  const { micState, livePartial, noteActive } = dictation;
   const { chipTokens, knownChipNames } = skills;
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const voiceDisabled = offline || !hostOnline;
-  const dictateChord = useUiStore((s) => s.dictateChord);
   return (
     <div
       className={thread.length > 0 ? 'composer-field has-thread' : 'composer-field'}
@@ -236,53 +229,15 @@ export function ComposerInput({
           disabled={disabled}
           rows={1}
         />
-        <button
-          type="button"
-          className={`voice-note-btn ${(noteActive && !dictation.noteStarting) || micState === 'recording' || micState === 'transcribing' || (dictation.modeOn && !dictation.modeStarting) ? 'active' : ''}${micState === 'transcribing' ? ' busy' : ''}${dictation.noteStarting || micState === 'starting' || dictation.modeStarting ? ' starting' : ''}`}
-          data-testid="voice-note-btn"
-          aria-label="dictate into message"
-          aria-pressed={noteActive || micState !== 'idle' || dictation.modeOn}
-          title={
-            dictationNeedsSetup
-              ? 'Set up dictation'
-              : micState === 'starting' || dictation.noteStarting || dictation.modeStarting
-                ? 'Starting the microphone…'
-                : micState === 'transcribing'
-                  ? waiting
-                    ? 'Waiting for connection'
-                    : 'Transcribing…'
-                  : shortcutTitle('Dictate', chordGlyphs(dictateChord))
-          }
-          // Only the primary button dictates: a right-click opens the mic
-          // menu (onContextMenu), and its own mousedown must not also start
-          // a hold-to-talk recording.
-          onMouseDown={(e) => {
-            if (e.button === 0) dictation.onMicDown(e.timeStamp);
+        <MicButton
+          dictation={dictation}
+          label="dictate into message"
+          testId="voice-note-btn"
+          onMenu={(e) => {
+            if (voiceDisabled || dictation.modeOn) e.preventDefault();
+            else micMenu.openAt(e);
           }}
-          onMouseUp={(e) => {
-            if (e.button === 0) dictation.onMicUp(e.timeStamp);
-          }}
-          onContextMenu={(e) => {
-            if (
-              voiceDisabled ||
-              dictationNeedsSetup ||
-              noteActive ||
-              micState !== 'idle' ||
-              dictation.modeOn
-            ) {
-              e.preventDefault();
-              return;
-            }
-            micMenu.openAt(e);
-          }}
-          onMouseLeave={(e) => {
-            if (dictation.holding()) dictation.onMicUp(e.timeStamp);
-          }}
-          // A read waiting for the link does not hold the mic: a new dictation sets it aside.
-          disabled={micState === 'transcribing' && !waiting}
-        >
-          <Mic size={ICON_SIZE} aria-hidden />
-        </button>
+        />
         {micState === 'recording' || micState === 'starting' ? (
           <button
             type="button"

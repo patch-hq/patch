@@ -38,7 +38,7 @@ import {
 import { parseAskUserQuestion, type AskQuestion } from '@patch/wire';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
-import { isSubmitChord } from '../lib/submitChord.js';
+import { OtherAnswerInput, type AnswerDictation } from './question/OtherAnswerInput.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 
 /** The keys that move the cursor within one question's options. */
@@ -162,11 +162,13 @@ function optionActivation(
 }
 
 export function QuestionCard({
+  chatId,
   entry,
   onAnswer,
   onCancel,
   onActivity,
 }: {
+  chatId: string;
   entry: ChatEventEntry;
   onAnswer(requestId: string, answers: Record<string, string>): void;
   onCancel(requestId: string): void;
@@ -199,6 +201,7 @@ export function QuestionCard({
   }
   return (
     <QuestionForm
+      chatId={chatId}
       entry={entry}
       questions={questions}
       onAnswer={onAnswer}
@@ -278,12 +281,14 @@ function Footer({
 }
 
 function QuestionForm({
+  chatId,
   entry,
   questions,
   onAnswer,
   onCancel,
   onActivity,
 }: {
+  chatId: string;
   entry: ChatEventEntry;
   questions: AskQuestion[];
   onAnswer(requestId: string, answers: Record<string, string>): void;
@@ -307,13 +312,14 @@ function QuestionForm({
     () => (requestId ? useQuestionDraftStore.getState().get(requestId) : undefined) ?? NO_PICKS,
   );
   const { picked, otherOn, otherText } = picks;
+  const [dictating, setDictating] = useState<AnswerDictation | null>(null);
   // Which option in each question currently holds the roving tabindex
   // (spec/14 § Main chat panel — Question prompts). Keyed by question text, and
   // absent means the first option, so an untouched card needs no seeding.
   const [activeOption, setActiveOption] = useState<Record<string, number>>({});
   useQuestionActivity(
     !resolved,
-    [picked, otherOn, otherText],
+    [picked, otherOn, otherText, dictating?.partial],
     onActivity,
     entry.permissionExpiry?.windowMs,
   );
@@ -342,7 +348,7 @@ function QuestionForm({
 
   // Answered, cancelled, or expired — the draft has done its job. Covers the
   // resolutions this surface did NOT originate too (another surface answered
-  // it, the host timed it out), which never pass through `submit` below.
+  // it, the host timed it out), which never pass through `send` below.
   useEffect(() => {
     if (requestId && resolved) useQuestionDraftStore.getState().clear(requestId);
   }, [requestId, resolved]);
@@ -391,20 +397,21 @@ function QuestionForm({
     options[next]?.focus();
   }
 
-  const answers = answersOf(questions, picks);
-  const answered = Object.keys(answers).length > 0;
+  const answered = Object.keys(answersOf(questions, picks)).length > 0;
   const toggle = (question: string, label: string, multiSelect: boolean): void =>
     setPicks((prev) => togglePick(prev, question, label, multiSelect));
   const toggleOtherOn = (question: string, multiSelect: boolean): void =>
     setPicks((prev) => toggleOther(prev, question, multiSelect));
 
-  function submit(): void {
-    if (!requestId || !answered) return;
+  function send(next: QuestionPicks): boolean {
+    const answers = answersOf(questions, next);
+    if (!requestId || Object.keys(answers).length === 0) return false;
     // Dropped as the answer goes out, not left to the resolution effect above:
     // the send is the moment the draft is spent, and a surface that never sees
     // its own resolution echo must not keep it.
     useQuestionDraftStore.getState().clear(requestId);
     onAnswer(requestId, answers);
+    return true;
   }
 
   return (
@@ -491,46 +498,13 @@ function QuestionForm({
               </div>
             </div>
             {otherActive && !resolved ? (
-              /* A TEXTAREA, not an input: this is the one box in the app where a
-                 longer free-text answer gets typed, and a single-line input
-                 cannot hold a newline at all (Tom, App Updates: "patch other
-                 input box, does nothing on enter. should add a new line.
-                 shift/cmd enter should send it"). `rows={1}` + CSS
-                 `field-sizing: content` keep it the height of the input it
-                 replaced until there is something to grow for.
-
-                 `autoFocus` because the click that reveals the box is the click
-                 that starts typing in it — otherwise choosing `Other` costs two
-                 clicks (Tom, App Updates: "when answering a qusetion, clicking
-                 other must focus input"). This box is mounted BY that click and
-                 unmounted when `Other` is turned off or the card resolves, so
-                 mount-time focus is exactly the one transition that should take
-                 the cursor: turning `Other` off, typing, and a card settling all
-                 leave focus where it was. */
-              <textarea
-                className="question-other-input"
-                data-testid="question-other-input"
-                aria-label={`Other answer for ${q.question}`}
-                rows={1}
-                autoFocus
+              <OtherAnswerInput
+                chatId={chatId}
+                question={q.question}
                 value={otherText[q.question] ?? ''}
-                onChange={(e) => setPicks((prev) => typeOther(prev, q.question, e.target.value))}
-                onKeyDown={(e) => {
-                  // The DELIBERATE INVERSE of the composer's mapping (spec/14
-                  // § Main chat panel — Question prompts): here `↵` and `⇧↵`
-                  // both fall through to the browser and insert a newline, and
-                  // only `⌘↵` / `Ctrl↵` sends. A long answer is the normal case
-                  // in this box, so the cheap key is the newline. IME
-                  // composition is never hijacked.
-                  if (!isSubmitChord(e)) return; // newline
-                  // `⌘↵` is the send key, so it never leaves a stray newline
-                  // behind either — prevented whether or not it can send.
-                  e.preventDefault();
-                  // `submit()` is guarded on the same `answered` as the Send
-                  // answer button, so the shortcut cannot do what the button is
-                  // disabled from doing: submit a card with no answer at all.
-                  submit();
-                }}
+                onChange={(text) => setPicks((prev) => typeOther(prev, q.question, text))}
+                onSend={(text) => send(typeOther(picks, q.question, text))}
+                onDictating={setDictating}
               />
             ) : null}
             {resolved && otherActive ? (
@@ -549,7 +523,10 @@ function QuestionForm({
       <Footer
         entry={entry}
         onCancel={onCancel}
-        submit={{ disabled: !answered, onClick: () => submit() }}
+        submit={{
+          disabled: !answered && !dictating,
+          onClick: () => (dictating ? dictating.requestSend() : send(picks)),
+        }}
       />
     </div>
   );

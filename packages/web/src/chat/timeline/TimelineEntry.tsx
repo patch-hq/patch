@@ -154,6 +154,7 @@ export const TimelineEntry = memo(function TimelineEntry({
     if (requestCard(askedOf(entry)) === 'question') {
       return (
         <QuestionCard
+          chatId={chatId}
           entry={entry}
           onAnswer={onQuestionAnswer}
           onCancel={onQuestionCancel}
