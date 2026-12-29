@@ -9,14 +9,15 @@
 //   ring is stopped. A call answered on its own never rings: it is answered here,
 //   when the record says to and this phone's own copy of the account's setting
 //   (Answer automatically in hands-free) is on. A host writes the record, and
-//   does not alone decide that this phone's microphone opens.
+//   does not alone decide that this phone's microphone opens. Android opens none for
+//   an app that is not on screen, so there the call rings.
 // - Answer and Decline come back from the native ring. Answer starts the call on
 //   the chat, answering the ring, and the ring's own Telecom call carries it; an
 //   answer made before this JS was running is asked for when it starts. Decline
 //   ends the ring for every device.
 // The native module, and asking to ring full screen, are in ringModule.ts.
 
-import { NativeEventEmitter } from 'react-native';
+import { AppState, NativeEventEmitter } from 'react-native';
 import { useChatStore, usePreferencesStore } from '@patch/client';
 import { useVoiceStore, type IncomingCall } from '../stores/voiceStore';
 import { callChatName } from './callStatus';
@@ -64,10 +65,11 @@ function answerOnItsOwn(call: IncomingCall): void {
 /** The call the native ringer was handed, until it is told to stop. */
 let ringing: string | null = null;
 
-/** Ring natively for `call`, or answer it on its own when it and this phone's setting both say to. */
+/** Ring natively for `call`, or, on screen, answer it on its own when it and this phone's setting both say to. */
 function ringFor(mod: RingModule, call: IncomingCall): void {
   const { preferences } = usePreferencesStore.getState();
-  if (call.autoAnswer === true && preferences?.agentCallAutoAnswer === true) {
+  const onScreen = AppState.currentState === 'active';
+  if (onScreen && call.autoAnswer === true && preferences?.agentCallAutoAnswer === true) {
     answerOnItsOwn(call);
     return;
   }
