@@ -6,7 +6,7 @@
 //     everything
 //   - a changed file that is not code (package.json, a fixture) runs its whole package and
 //     every package that depends on it. Only what no test can load (css, the native app, the
-//     release scripts) runs just the tests that reach a file naming it
+//     release scripts, the website) runs just the tests that reach a file naming it
 //   - code outside the product source that no test imports (a config, a stub) runs its whole
 //     package and its dependents too
 //   - a package's test config, and the test setup it names, run that whole package
@@ -40,6 +40,7 @@ export const SUITES = {
 };
 
 const CODE = /\.[cm]?[jt]sx?$/;
+const TEST = /\.test\.[cm]?[jt]sx?$/;
 const LITERAL = /['"`]((?:\.\.?\/|@\/|@patch\/)[^'"`\n$]+)['"`]/g;
 const NAMED =
   /^(import|export)\s+(type\s+)?(?:[\w$]+\s*,\s*)?(\{[^}]*\}|\*)\s*from\s*['"]([^'"]+)['"]/gm;
@@ -49,7 +50,7 @@ const DEFINES =
   /^export\s+(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:const|let|function\*?|class|enum|type|interface)\s+(\w+)/gm;
 
 /** Outside the packages, what a unit test only meets by naming it. All else there is for every test. */
-const TOOLING = /^(scripts|\.github)\/|^eslint\.config\.mjs$/;
+const TOOLING = /^(scripts|\.github|site)\/|^eslint\.config\.mjs$/;
 const GATE =
   /^scripts\/(vitest|test-isolation|lib)\/|^scripts\/(ci-|affected-tests|verify\.|failed-test)|^\.github\/(workflows\/test\.yml|actions\/)/;
 const DOCS = /^(spec|docs|design)\/|\.md$/;
@@ -220,7 +221,9 @@ export function affectedTests(graph, changed) {
   if (relevant.some(reachesAll)) return Object.fromEntries(suites.map(([name]) => [name, 'all']));
   for (const path of relevant) {
     if (UNLOADED.test(path) || TOOLING.test(path)) {
-      const by = [...files].filter(([, text]) => text.includes(basename(path)));
+      // The website's names (index.html) are everywhere, so there the folder counts too.
+      const named = path.startsWith('site/') ? path.split('/').slice(-2).join('/') : basename(path);
+      const by = [...files].filter(([, text]) => text.includes(named));
       for (const [f] of [...by, [path]]) for (const x of reach(f)) reached.add(x);
       continue;
     }
@@ -233,13 +236,14 @@ export function affectedTests(graph, changed) {
     }
     if (!files.has(path)) {
       // Deleted. A test that is gone has nothing to run; anything else may be found by path.
-      if (!isTest(path)) everything(name);
+      if (!TEST.test(path)) everything(name);
       continue;
     }
     const by = reach(path);
     for (const f of by) reached.add(f);
     const product = (SUITES[name]?.source ?? /^src\//).test(path.slice(pkg.dir.length + 1));
-    if (!product && ![...by].some(isTest)) everything(name);
+    // A test of a small package runs with its package (turbo's --affected), and is no one else's.
+    if (!product && !TEST.test(path) && ![...by].some(isTest)) everything(name);
   }
 
   const result = {};
