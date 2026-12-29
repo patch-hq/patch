@@ -60,6 +60,8 @@ export interface Entry {
   startedAt?: number;
   requestId?: string;
   permissionDescription?: string;
+  /** The description is the agent's own words. */
+  permissionAgentWords?: true;
   /** A sensitive action's card, drawn in place of the tool's arguments. */
   permissionSensitive?: SensitiveCard;
   permissionResolved?: 'approve' | 'deny';

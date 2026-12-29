@@ -331,9 +331,11 @@ describe('Connection history pages (spec/03 § Chat history)', () => {
   });
 
   it('an answered question in a page resolves its card and clears the banner', async () => {
-    useVoiceStore
-      .getState()
-      .setPermission({ requestId: 'r1', chatId: 'c1', summary: 'Approve Bash?' });
+    useVoiceStore.getState().setPermission({
+      requestId: 'r1',
+      chatId: 'c1',
+      request: { tool: 'Bash', args: {}, description: 'Approve Bash?' },
+    });
     const { ws, fake } = await connectAndOpen();
     fake.receive(
       page([
@@ -1033,7 +1035,7 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/proj' });
   });
 
-  it('falls back to "Approve <tool>?" when the host omits a description', async () => {
+  it('carries the whole request, with or without a description', async () => {
     useVoiceStore.getState().startNote('c1', 'ptt');
     const { fake } = await connectAndOpen();
     fake.receive({
@@ -1043,7 +1045,10 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
       seq: 1,
       request: { tool: 'Bash', args: { command: 'ls' } },
     });
-    expect(useVoiceStore.getState().permission?.summary).toBe('Approve Bash?');
+    expect(useVoiceStore.getState().permission?.request).toEqual({
+      tool: 'Bash',
+      args: { command: 'ls' },
+    });
   });
 
   it('chat.permission_response with no chatId (surface-originated ack) is not dispatched to chatStore', async () => {
@@ -1058,7 +1063,11 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
   });
 
   it('chat.permission_response for a DIFFERENT requestId does not clear the voice banner', async () => {
-    useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'x' });
+    useVoiceStore.getState().setPermission({
+      requestId: 'r1',
+      chatId: 'c1',
+      request: { tool: 'Bash', args: {}, description: 'x' },
+    });
     const { fake } = await connectAndOpen();
     fake.receive({
       type: 'chat.permission_response',
@@ -1145,7 +1154,11 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
 
 describe('Connection dispatch — chat.state clearing the voice permission banner', () => {
   it('clears the banner only when it belongs to this chat and activity leaves awaiting-permission', async () => {
-    useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'x' });
+    useVoiceStore.getState().setPermission({
+      requestId: 'r1',
+      chatId: 'c1',
+      request: { tool: 'Bash', args: {}, description: 'x' },
+    });
     const { fake } = await connectAndOpen();
     // A chat.state for a DIFFERENT chat must not clear it.
     fake.receive({

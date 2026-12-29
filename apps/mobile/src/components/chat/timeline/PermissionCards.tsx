@@ -1,9 +1,11 @@
 import React from 'react';
+import { View } from 'react-native';
 import { ASK_USER_QUESTION } from '@patch/wire';
-import { answerPermission, type ChatEventEntry } from '@patch/client';
+import { answerPermission, askedOf, requestView, type ChatEventEntry } from '@patch/client';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
+import { CardDetails } from '../CardDetails';
 import { SensitiveCard } from '../SensitiveCard';
 import { PermissionOptions } from './PermissionOptions';
 import { PermissionOutcome } from './PermissionOutcome';
@@ -39,20 +41,30 @@ export function PermissionItem({
       />
     );
   }
+  const { tool, about, details } = requestView(askedOf(entry), {
+    answered: resolved !== undefined,
+  });
   return (
     <Group
       testID={resolved ? 'permission-resolved' : 'permission'}
       style={{ marginBottom: space.sm }}
     >
-      <Row
-        title={`Permission needed: ${entry.tool}`}
-        subtitle={entry.permissionDescription}
-        right={
-          resolved ? (
-            <PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />
-          ) : undefined
-        }
-      />
+      <View>
+        <Row
+          title={`Permission needed: ${tool}`}
+          subtitle={about}
+          right={
+            resolved ? (
+              <PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />
+            ) : undefined
+          }
+        />
+        {details.length > 0 ? (
+          <View style={{ paddingBottom: space.md }}>
+            <CardDetails details={details} />
+          </View>
+        ) : null}
+      </View>
       {resolved ? null : <PermissionOptions chatId={chatId} entry={entry} />}
     </Group>
   );

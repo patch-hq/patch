@@ -60,7 +60,7 @@ export async function answerPermission(o: {
   const asked = o.ask({
     tool: tool.name,
     args: tool.args,
-    ...(req.toolCall.title ? { description: req.toolCall.title } : {}),
+    ...(req.toolCall.title ? { description: req.toolCall.title, agentWords: true as const } : {}),
   });
   let release: Answer = () => undefined;
   const abandoned = new Promise<RequestPermissionResponse>((resolve) => {

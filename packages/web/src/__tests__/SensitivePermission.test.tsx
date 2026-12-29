@@ -107,7 +107,7 @@ describe('a sensitive action’s card', () => {
         { label: 'Does', value: hostile[1]!, kind: 'quote' },
       ],
     });
-    const details = screen.getByTestId('sensitive-details');
+    const details = screen.getByTestId('card-details');
     for (const h of hostile) expect(details).toHaveTextContent(h, { normalizeWhitespace: false });
     expect(details.querySelectorAll('button, a, img, strong')).toHaveLength(0);
     expect(screen.getAllByRole('button')).toHaveLength(3);

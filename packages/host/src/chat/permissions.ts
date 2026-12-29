@@ -172,6 +172,7 @@ export class ChatPermissions {
     description: string | undefined,
     branchId?: string,
     decisionReason?: string,
+    agentWords?: true,
   ): Promise<PermissionResult> {
     const mode = this.host.permissionMode.running(chatId, branchId);
     const refused = refusal({
@@ -196,7 +197,13 @@ export class ChatPermissions {
     return new Promise<PermissionResult>((gate) => {
       this.raise(
         chatId,
-        { requestId: randomUUID(), tool, args, description: shown },
+        {
+          requestId: randomUUID(),
+          tool,
+          args,
+          description: shown,
+          ...(agentWords ? { agentWords } : {}),
+        },
         branchId,
         gate,
       );
@@ -236,6 +243,8 @@ export class ChatPermissions {
       tool: string;
       args: unknown;
       description?: string | undefined;
+      /** `description` is the agent's own words. */
+      agentWords?: true;
       sensitive?: SensitiveCard;
     },
     branchId?: string,
@@ -267,6 +276,7 @@ export class ChatPermissions {
         tool,
         args: perm.args,
         ...(perm.description !== undefined ? { description: perm.description } : {}),
+        ...(perm.agentWords ? { agentWords: true as const } : {}),
         ...(edit ? { proposedDiff: edit.proposedDiff } : {}),
         ...(perm.sensitive !== undefined ? { sensitive: perm.sensitive } : {}),
       },

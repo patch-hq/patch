@@ -57,11 +57,15 @@ describe('voiceStore permission + device-session', () => {
   });
 
   it('setPermission sets and clears the mid-voice permission prompt', () => {
-    useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'read file' });
+    useVoiceStore.getState().setPermission({
+      requestId: 'r1',
+      chatId: 'c1',
+      request: { tool: 'Bash', args: {}, description: 'read file' },
+    });
     expect(useVoiceStore.getState().permission).toEqual({
       requestId: 'r1',
       chatId: 'c1',
-      summary: 'read file',
+      request: { tool: 'Bash', args: {}, description: 'read file' },
     });
     useVoiceStore.getState().setPermission(null);
     expect(useVoiceStore.getState().permission).toBeNull();

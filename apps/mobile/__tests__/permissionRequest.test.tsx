@@ -1,0 +1,91 @@
+// An ordinary approval's card on the phone (spec/14 § Main chat panel — Permission prompts): what the tool was given.
+
+import React from 'react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useChatStore, type ChatEventEntry } from '@patch/client';
+import { CardDetails, DockRoom, FOLDED_DOCK } from '../src/components/chat/CardDetails';
+import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
+import { __setWindowDimensions } from './stubs/react-native';
+import {
+  actSync,
+  byTestId,
+  findAllHost,
+  findHost,
+  hasText,
+  queryHost,
+  renderRN,
+  textOf,
+} from './testUtils/render';
+
+const show = (over: Partial<ChatEventEntry>) =>
+  renderRN(
+    <PermissionItem
+      chatId="c1"
+      entry={{ key: 'p', seq: 1, kind: 'permission', requestId: 'r1', ...over } as ChatEventEntry}
+    />,
+  ).root;
+
+beforeEach(() => useChatStore.getState()._reset());
+
+describe('an ordinary approval’s card (phone)', () => {
+  it('shows every argument, in the scrolling details and apart from the answers', () => {
+    const root = show({
+      tool: 'mcp__crm__update',
+      toolArgs: { id: 7, note: 'one\ntwo', to: 'a\u202eb' },
+      permissionDescription: 'Updates a record.',
+    });
+    expect(hasText(root, 'Permission needed: mcp__crm__update')).toBe(true);
+    const details = findHost(root, byTestId('card-details'));
+    for (const text of ['id', '7', 'one\ntwo', 'a‹U+202E›b', 'Tool says', 'Updates a record.'])
+      expect(textOf(details)).toContain(text);
+    expect(queryHost(details, byTestId('permission-option-approve'))).toBeNull();
+    for (const answer of ['approve', 'approve_session', 'deny'])
+      expect(queryHost(root, byTestId(`permission-option-${answer}`))).not.toBeNull();
+  });
+
+  it('shows what a Codex change does to each file, and its reason as the agent’s', () => {
+    const root = show({
+      tool: 'Edit',
+      toolArgs: {
+        changes: [{ path: 'src/a.ts', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-x\n+y' }],
+      },
+      permissionDescription: 'This is safe',
+      permissionAgentWords: true,
+    });
+    const quotes = findAllHost(root, byTestId('card-quote'));
+    expect(quotes.map((q) => q.props['accessibilityLabel'])).toEqual(['Change', 'Agent says']);
+    expect(textOf(quotes[0]!)).toBe('@@ -1 +1 @@-x+y');
+    expect(textOf(quotes[1]!)).toBe('This is safe');
+    expect(textOf(root)).toContain('src/a.ts');
+  });
+
+  it('counts what of a huge argument is not drawn, and draws it on a press', () => {
+    const root = show({ tool: 'mcp__x__y', toolArgs: { text: `${'x'.repeat(25_000)}END` } });
+    const quote = () => findHost(root, byTestId('card-quote'));
+    expect(textOf(quote())).toMatch(/^x{20000}Show more \(5,003 characters left\)$/);
+    actSync(() => findHost(root, byTestId('card-quote-show-more')).props['onPress']());
+    expect(textOf(quote())).toMatch(/^x{25000}END$/);
+  });
+
+  it('gives up the height a decision’s card above the message box takes', () => {
+    __setWindowDimensions({ height: 1000 });
+    const { root } = renderRN(
+      <DockRoom.Provider value={FOLDED_DOCK}>
+        <CardDetails details={[{ label: 'a', value: 'b', kind: 'text' }]} />
+      </DockRoom.Provider>,
+    );
+    expect(findHost(root, byTestId('card-details')).props['style']).toEqual({ maxHeight: 348 });
+  });
+
+  it('keeps the command and why once answered', () => {
+    const root = show({
+      tool: 'Bash',
+      toolArgs: { command: 'ls -la', timeout: 5, description: 'Look around' },
+      permissionDescription: 'Look around',
+      permissionResolved: 'deny',
+    });
+    expect(textOf(findHost(root, byTestId('card-details')))).toBe(
+      'Commandls -laAgent saysLook around',
+    );
+  });
+});

@@ -14,6 +14,7 @@
 
 import React from 'react';
 import { Text, View } from 'react-native';
+import { unifiedLines, type DiffLine } from '@patch/client';
 import { fonts, radii, space, useTheme, textMin } from '../lib/theme';
 
 export interface DiffPair {
@@ -42,63 +43,6 @@ export function diffFromToolCall(tool: string | undefined, args: unknown): DiffP
     return pairs.length > 0 ? pairs : null;
   }
   return null;
-}
-
-interface DiffLine {
-  kind: 'context' | 'add' | 'del';
-  text: string;
-}
-
-/**
- * The lines of a text. A final newline ENDS the last line, it doesn't begin
- * another: "a\nb\n" is two lines, not three with an empty one — or every
- * written file would show a blank added line at the bottom.
- */
-function linesOf(text: string): string[] {
-  if (text.length === 0) return [];
-  const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
-
-/** Minimal line-level unified diff: trim common head/tail, mark the rest. */
-export function unifiedLines(oldText: string, newText: string): DiffLine[] {
-  const oldLines = linesOf(oldText);
-  const newLines = linesOf(newText);
-
-  let head = 0;
-  while (head < oldLines.length && head < newLines.length && oldLines[head] === newLines[head]) {
-    head++;
-  }
-  let tail = 0;
-  while (
-    tail < oldLines.length - head &&
-    tail < newLines.length - head &&
-    oldLines[oldLines.length - 1 - tail] === newLines[newLines.length - 1 - tail]
-  ) {
-    tail++;
-  }
-
-  // Every loop below indexes strictly within the array it reads (bounded by
-  // that same array's own `.length`), and `String.split('\n')` never
-  // produces sparse holes — each `?? ''` only satisfies TypeScript's
-  // noUncheckedIndexedAccess, never a real path.
-  const out: DiffLine[] = [];
-  /* v8 ignore next */
-  for (let i = 0; i < head; i++) out.push({ kind: 'context', text: oldLines[i] ?? '' });
-  for (let i = head; i < oldLines.length - tail; i++) {
-    /* v8 ignore next */
-    out.push({ kind: 'del', text: oldLines[i] ?? '' });
-  }
-  for (let i = head; i < newLines.length - tail; i++) {
-    /* v8 ignore next */
-    out.push({ kind: 'add', text: newLines[i] ?? '' });
-  }
-  for (let i = oldLines.length - tail; i < oldLines.length; i++) {
-    /* v8 ignore next */
-    out.push({ kind: 'context', text: oldLines[i] ?? '' });
-  }
-  return out;
 }
 
 export function UnifiedDiff({ pairs }: { pairs: DiffPair[] }): React.ReactElement {

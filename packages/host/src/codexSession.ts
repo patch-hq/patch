@@ -25,6 +25,7 @@ import type { RecoveredCodexProcess } from './codexClient.js';
 import type { SessionRunner } from './providers/sessionRunner.js';
 import {
   CodexTurnError,
+  codexApproval,
   codexItem,
   codexLimitOf,
   codexPassing,
@@ -88,6 +89,8 @@ export class CodexSession implements ProviderSession {
   private closing = false;
   private exited = false;
   private idleWaiters: (() => void)[] = [];
+  /** What each file change under way would change, by its item: an approval names only the item. */
+  private readonly changes = new Map<string, unknown>();
   private model: string | undefined;
   /** What a previous host had handled: replayed output up to here is not said again. */
   private readonly handledUntil: number;
@@ -256,6 +259,9 @@ export class CodexSession implements ProviderSession {
       case 'item/completed':
         this.onItem(params.item, m.method === 'item/completed', replayed);
         break;
+      case 'item/fileChange/patchUpdated':
+        this.changes.set(params.itemId, params.changes);
+        break;
       case 'item/agentMessage/delta':
         if (!replayed) this.say({ type: 'assistant_delta', content: params.delta });
         break;
@@ -284,6 +290,10 @@ export class CodexSession implements ProviderSession {
       if (!complete && typeof item.clientId === 'string')
         this.take(item.clientId, this.turn, replayed);
       return;
+    }
+    if (item.type === 'fileChange') {
+      if (complete) this.changes.delete(item.id);
+      else this.changes.set(item.id, item.changes);
     }
     const envelope = codexItem(item, complete);
     if (envelope?.type === 'tool_use' && this.turn !== undefined) this.turn.toolsStarted = true;
@@ -338,11 +348,9 @@ export class CodexSession implements ProviderSession {
       const decision =
         this.permission.mode === 'bypassPermissions'
           ? { approve: true }
-          : await onPermissionRequest?.({
-              tool: m.method.includes('fileChange') ? 'Edit' : 'Bash',
-              args: m.params,
-              description: m.params.reason ?? m.params.command ?? 'Codex requests approval',
-            });
+          : await onPermissionRequest?.(
+              codexApproval(m.method, m.params, this.changes.get(m.params.itemId)),
+            );
       client.respond(id, { decision: decision?.approve ? 'accept' : 'decline' });
     } else if (m.method === 'item/tool/requestUserInput') {
       const questions = m.params.questions as RpcObject[];

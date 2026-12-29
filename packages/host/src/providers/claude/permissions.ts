@@ -222,11 +222,14 @@ function watchAsBash(input: Record<string, unknown>): {
   args: Record<string, unknown>;
   description: string;
 } {
-  const where = typeof input['cwd'] === 'string' ? ` in ${input['cwd']}` : '';
   return {
     tool: 'Bash',
-    args: { command: input['command'] },
-    description: `Watch in the background${where}: ${String(input['description'])}`,
+    args: {
+      command: input['command'],
+      ...(input['cwd'] !== undefined ? { cwd: input['cwd'] } : {}),
+      description: input['description'],
+    },
+    description: 'Watch in the background',
   };
 }
 
@@ -253,6 +256,9 @@ export function buildCanUseTool(
             tool: toolName,
             args: input,
             ...(sdkCtx.description !== undefined ? { description: sdkCtx.description } : {}),
+            ...(sdkCtx.description !== undefined && sdkCtx.description === input['description']
+              ? { agentWords: true as const }
+              : {}),
           }),
       ...(sdkCtx.decisionReason ? { decisionReason: sdkCtx.decisionReason } : {}),
     });

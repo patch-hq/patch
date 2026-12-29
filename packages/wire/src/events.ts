@@ -1565,6 +1565,8 @@ export const ChatPermissionRequestEvent = z
         tool: z.string().min(1),
         args: z.unknown(),
         description: z.string().optional(),
+        /** `description` is the agent's own words, not a fact about the action. */
+        agentWords: z.literal(true).optional(),
         /**
          * Group 19: when the agent invokes a file-edit tool (Edit, Write,
          * NotebookEdit) the host attaches the unified diff text the user

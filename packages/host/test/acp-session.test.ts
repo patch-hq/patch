@@ -130,7 +130,12 @@ describe('an ACP session', () => {
     expect(envs[0]).toEqual({ type: 'system', sessionId: expect.stringMatching(/^acp-fake-r-/) });
     expect(session.sessionId).toMatch(/^acp-fake-r-/);
     expect(asked).toEqual([
-      { tool: 'List files', args: { command: 'ls' }, description: 'List files' },
+      {
+        tool: 'List files',
+        args: { command: 'ls' },
+        description: 'List files',
+        agentWords: true,
+      },
     ]);
     expect(said(envs)).toEqual(['Hello there', 'done:yes:fake-flash:default']);
     expect(envs.find((e) => e.thinking)?.thinking).toBe('pondering');

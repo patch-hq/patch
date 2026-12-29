@@ -56,7 +56,7 @@ describe('ws permission-during-voice', () => {
     const perm = useVoiceStore.getState().permission;
     expect(perm).not.toBeNull();
     expect(perm?.requestId).toBe('req-1');
-    expect(perm?.summary).toBe('Bash: rm -rf build');
+    expect(perm?.request).toEqual(PERM.request);
     ws.close();
   });
 

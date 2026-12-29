@@ -272,6 +272,8 @@ export interface PendingPermission {
   requestId: string;
   tool: string;
   description: string | undefined;
+  /** The description is the agent's own words. */
+  agentWords?: true;
   args: unknown;
   /** A sensitive action's card, drawn in place of the tool. */
   sensitive?: SensitiveCard;

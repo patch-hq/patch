@@ -1189,7 +1189,7 @@ describe('AppShell', () => {
       useVoiceStore.getState().setPermission({
         chatId: 'c-vp',
         requestId: 'req-vp',
-        summary: 'edit a file',
+        request: { tool: 'Bash', args: {}, description: 'edit a file' },
       });
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));
@@ -1226,7 +1226,7 @@ describe('AppShell', () => {
       useVoiceStore.getState().setPermission({
         chatId: 'c-vp-deny',
         requestId: 'req-vp-deny',
-        summary: 'edit a file',
+        request: { tool: 'Bash', args: {}, description: 'edit a file' },
       });
     });
     fireEvent.click(await screen.findByTestId('voice-permission-deny'));
@@ -1289,7 +1289,7 @@ describe('AppShell', () => {
       useVoiceStore.getState().setPermission({
         chatId: 'c-vp2',
         requestId: 'req-vp2',
-        summary: 'edit a file',
+        request: { tool: 'Bash', args: {}, description: 'edit a file' },
       });
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));

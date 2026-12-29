@@ -19,6 +19,7 @@ interface PermissionAsk {
   tool: string;
   args: Record<string, unknown>;
   description?: string;
+  agentWords?: true;
   decisionReason?: string;
 }
 
@@ -85,6 +86,7 @@ async function askPerson(
     ask.description,
     branchId,
     ask.decisionReason,
+    ask.agentWords,
   );
   if (
     result.by === 'expiry' &&
