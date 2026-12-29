@@ -89,7 +89,7 @@ import { windowChrome } from './window-chrome';
 import { parseSavedPlacement, resolvePlacement, type DisplayInfo } from './window-bounds';
 import { decideTrayClick } from './tray-toggle';
 import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } from './tray-call';
-import { configurePermissions } from './permissions';
+import { configurePermissions, guardEverySession } from './permissions';
 import { askNotificationPermissionOnce } from './notificationPrompt';
 import {
   MOUNT_DEADLINE_MS,
@@ -2375,6 +2375,7 @@ function showUpdatingWindow(version: string): () => void {
 export function bootstrap(): void {
   // Declared before the app is ready, or the window cannot load patch://app.
   registerAppScheme();
+  guardEverySession(app);
   // The agent's tabs keep drawing while no window shows them, so the host's
   // live view and screenshots of a hidden tab work (agent-browser.ts).
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');

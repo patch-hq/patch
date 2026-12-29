@@ -41,10 +41,50 @@ if (!runnable) {
 
 const silent = pino({ level: 'silent' });
 
-function fixture(): Promise<{ server: Server; base: string }> {
+/** Asks for each permission over and over, and tells the site every time what it was allowed. */
+const ALLOWED_PAGE = `<script>
+const media = (ask) => navigator.mediaDevices.getUserMedia(ask).then(
+  (s) => { s.getTracks().forEach((t) => t.stop()); return true; },
+  (e) => { if (e.name === 'NotAllowedError') return false; throw e; });
+const allowed = async () => ({
+  microphone: await media({ audio: true }),
+  camera: await media({ video: true }),
+  location: await new Promise((r) => navigator.geolocation.getCurrentPosition(
+    () => r(true), (e) => r(e.code !== e.PERMISSION_DENIED), { timeout: 500 })),
+  clipboardRead: (await navigator.permissions.query({ name: 'clipboard-read' })).state === 'granted',
+});
+(async () => {
+  for (;;) {
+    const said = await allowed().catch(String);
+    await fetch('/say' + location.search, { method: 'POST', body: JSON.stringify(said) });
+    await new Promise((r) => setTimeout(r, 300));
+  }
+})();
+</script>`;
+const ALL = { microphone: true, camera: true, location: true, clipboardRead: true };
+const NOTHING = { microphone: false, camera: false, location: false, clipboardRead: false };
+
+interface Site {
+  server: Server;
+  base: string;
+  /** What each web tab on `/allowed` last said, by its name. */
+  said: Map<string, unknown>;
+}
+
+function fixture(): Promise<Site> {
   return new Promise((done) => {
+    const said = new Map<string, unknown>();
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://fixture.local');
+      if (url.pathname === '/say') {
+        let body = '';
+        req.on('data', (d) => (body += String(d)));
+        req.on('end', () => {
+          said.set(url.searchParams.get('tab') ?? '', JSON.parse(body));
+          res.end();
+        });
+        return;
+      }
       if (url.pathname === '/file.txt') {
         res.writeHead(200, {
           'content-type': 'text/plain',
@@ -57,6 +97,10 @@ function fixture(): Promise<{ server: Server; base: string }> {
         'content-type': 'text/html; charset=utf-8',
         ...(url.pathname === '/cookie' ? { 'set-cookie': 'seen=yes; Path=/' } : {}),
       });
+      if (url.pathname === '/allowed') {
+        res.end(ALLOWED_PAGE);
+        return;
+      }
       if (url.pathname === '/two') {
         res.end('<html><head><title>Two</title></head><body>second</body></html>');
         return;
@@ -69,7 +113,7 @@ function fixture(): Promise<{ server: Server; base: string }> {
       </body></html>`);
     });
     server.listen(0, '127.0.0.1', () =>
-      done({ server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }),
+      done({ server, said, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }),
     );
   });
 }
@@ -81,7 +125,7 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
   let xvfb: ChildProcess;
   // A display of this suite's own, stopped with it: none of the other suites use :47.
   const DISPLAY = ':47';
-  let site: { server: Server; base: string };
+  let site: Site;
   let browser: BrowserManager;
 
   beforeAll(async () => {
@@ -92,8 +136,15 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
       stdio: 'ignore',
     });
     await new Promise((r) => setTimeout(r, 500));
+    site = await fixture();
     app = spawn(ELECTRON, ['--no-sandbox', join(__dirname, 'fixtures/app-browser-main.cjs')], {
-      env: { ...process.env, DISPLAY, ENDPOINT_FILE: endpointFile, DESKTOP_DIST: DIST },
+      env: {
+        ...process.env,
+        DISPLAY,
+        ENDPOINT_FILE: endpointFile,
+        DESKTOP_DIST: DIST,
+        SITE: site.base,
+      },
       stdio: 'ignore',
     });
     const until = Date.now() + 30_000;
@@ -103,7 +154,6 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     }
     // Only this user may read the token that drives the signed-in browser.
     expect(statSync(endpointFile).mode & 0o077).toBe(0);
-    site = await fixture();
     const link = appBrowserLink({ home, logger: silent });
     expect(link.present()).toBe(true);
     browser = new BrowserManager({
@@ -124,6 +174,27 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     }
     await new Promise<void>((r) => site?.server.close(() => r()));
     rmSync(home, { recursive: true, force: true });
+  });
+
+  /** What the web tab of that name says next. */
+  const nextSaid = (tab: string): Promise<unknown> => {
+    site.said.delete(tab);
+    return vi.waitUntil(() => site.said.get(tab), { timeout: 20_000 });
+  };
+
+  // First: no agent has used the browser yet.
+  it('allows a web tab nothing sensitive before an agent uses the browser; Electron alone allows it all', async () => {
+    expect(await nextSaid('bare')).toEqual(ALL);
+    expect(await nextSaid('web')).toEqual(NOTHING);
+  });
+
+  it('keeps what an agent is granted to the agent’s tab, not a web tab on the same site', async () => {
+    const tab = await browser.open({ url: `${site.base}/`, chatId: 'c0' });
+    await browser.interact(tab.tabId, { action: 'clipboard_write', text: 'from the agent' });
+    expect(await browser.interact(tab.tabId, { action: 'clipboard_read' })).toEqual({
+      text: 'from the agent',
+    });
+    expect(await nextSaid('web')).toEqual(NOTHING);
   });
 
   it('opens, reads, types, clicks and screenshots a tab that lives in the app', async () => {

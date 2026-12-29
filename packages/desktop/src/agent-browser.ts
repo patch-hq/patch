@@ -50,6 +50,7 @@ import {
 } from './agent-browser-cdp';
 
 import { stripAppTokens } from './agent-user-agent';
+import { anyPage, originOf, setPermissionRule } from './permissions';
 import { blurPasswordFocus } from './secure-input-guard';
 
 /** The agent's signed-in profile: kept across restarts, shared by every chat. */
@@ -455,15 +456,18 @@ export class AgentBrowser {
     this.contexts.set(id, ctx);
     // A normal Chrome: no app or Electron token in what sites see.
     ses.setUserAgent(stripAppTokens(ses.getUserAgent()));
-    ses.setPermissionRequestHandler((wc, permission, callback, details) => {
-      const origin = safeOrigin(details.requestingUrl ?? wc?.getURL() ?? '');
-      callback(permissionGranted(ctx.grants, origin, permission));
-    });
-    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
-      permissionGranted(ctx.grants, requestingOrigin, permission),
+    // The user's web tabs share the signed-in session: a grant is for the agent's tabs only.
+    setPermissionRule(ses, (wc, permission, url) =>
+      this.targetOf(wc)
+        ? permissionGranted(ctx.grants, originOf(url), permission)
+        : wc !== null && anyPage(wc, permission, url),
     );
     ses.on('will-download', (_e, item, wc) => this.download(item, wc));
     return ctx;
+  }
+
+  private targetOf(wc: unknown): Target | undefined {
+    return [...this.targets.values()].find((t) => t.wc === wc);
   }
 
   private download(item: DownloadItem, wc: WebContents): void {
@@ -475,7 +479,7 @@ export class AgentBrowser {
     const guid = randomUUID();
     this.downloads.set(guid, item);
     item.setSavePath(join(path, behavior === 'allowAndName' ? guid : item.getFilename()));
-    const frameId = [...this.targets.values()].find((t) => t.wc === wc)?.targetId ?? '';
+    const frameId = this.targetOf(wc)?.targetId ?? '';
     if (events) {
       this.send({
         method: 'Browser.downloadWillBegin',
@@ -680,14 +684,6 @@ export class AgentBrowser {
       params: { sessionId: t.sessionId, targetId: t.targetId },
     });
     this.send({ method: 'Target.targetDestroyed', params: { targetId: t.targetId } });
-  }
-}
-
-function safeOrigin(url: string): string {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return '';
   }
 }
 
