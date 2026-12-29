@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import pino from 'pino';
 import { FrameRouter } from '../src/link/router.js';
 import { createServerAsk } from '../src/serverAsk.js';
@@ -20,8 +20,25 @@ function harness(online = true) {
   return { ask, sent, deliver };
 }
 
-const searchReply = (sourceChatId: string, tag: string): WireEvent =>
-  ({ type: 'patch.search_chats.response', sourceChatId, results: [], tag }) as unknown as WireEvent;
+const idOf = (event: WireEvent | undefined): string => (event as { requestId: string }).requestId;
+const search = (requestId: string | undefined, sourceChatId: string, tag: string, more = {}) =>
+  ({
+    type: 'patch.search_chats.response',
+    sourceChatId,
+    requestId,
+    results: [],
+    tag,
+    ...more,
+  }) as unknown as WireEvent;
+const page = (requestId: string | undefined, chatIds: string[], next?: string) =>
+  ({
+    type: 'patch.list_chats.response',
+    sourceChatId: 'c1',
+    ...(requestId === undefined ? {} : { requestId }),
+    chatCount: chatIds.length,
+    chats: chatIds.map((chatId) => ({ chatId })),
+    ...(next === undefined ? {} : { next }),
+  }) as unknown as WireEvent;
 
 describe('serverAsk', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -29,30 +46,20 @@ describe('serverAsk', () => {
 
   it('throws offline without sending', async () => {
     const { ask, sent } = harness(false);
-    await expect(ask.searchChats('c1', 'q')).rejects.toThrow('server link is offline');
+    await expect(ask.searchChats('c1', 'q', undefined, {})).rejects.toThrow(
+      'server link is offline',
+    );
     expect(sent).toEqual([]);
   });
 
-  it('gives replies to the oldest pending ask for the same chat', async () => {
-    const { ask, deliver } = harness();
-    const first = ask.searchChats('c1', 'a');
-    const second = ask.searchChats('c1', 'b');
-    await deliver(searchReply('c1', 'one'));
-    await deliver(searchReply('c1', 'two'));
+  it('gives each ask of a chat its own answer, whatever order they come in', async () => {
+    const { ask, sent, deliver } = harness();
+    const first = ask.searchChats('c1', 'a', undefined, {});
+    const second = ask.searchChats('c1', 'b', undefined, {});
+    await deliver(search(idOf(sent[1]), 'c1', 'two'));
+    await deliver(search(idOf(sent[0]), 'c1', 'one'));
     expect(await first).toMatchObject({ tag: 'one' });
     expect(await second).toMatchObject({ tag: 'two' });
-  });
-
-  it('keeps chats and response types apart', async () => {
-    const { ask, deliver } = harness();
-    const p = ask.searchChats('c1', 'a');
-    await deliver(searchReply('c2', 'other'));
-    const done = vi.fn();
-    void p.then(done);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(done).not.toHaveBeenCalled();
-    await deliver(searchReply('c1', 'mine'));
-    expect(await p).toMatchObject({ tag: 'mine' });
   });
 
   it('times out only the ask that expired, with its own message', async () => {
@@ -63,7 +70,7 @@ describe('serverAsk', () => {
     );
     await vi.advanceTimersByTimeAsync(10_001);
     await listErr;
-    const act = ask.activity('c1', 0, 1);
+    const act = ask.activity('c1', { since: 0, until: 1 }, {});
     const actErr = expect(act).rejects.toThrow(
       'patch_activity: the server did not answer within 45s',
     );
@@ -73,54 +80,60 @@ describe('serverAsk', () => {
   });
 
   it('a timed-out ask does not swallow the next reply', async () => {
-    const { ask, deliver } = harness();
-    const stale = ask.searchChats('c1', 'a');
-    const staleErr = expect(stale).rejects.toThrow('within 30s');
+    const { ask, sent, deliver } = harness();
+    const staleErr = expect(ask.searchChats('c1', 'a', undefined, {})).rejects.toThrow(
+      'within 30s',
+    );
     await vi.advanceTimersByTimeAsync(30_001);
     await staleErr;
-    const fresh = ask.searchChats('c1', 'b');
-    await deliver(searchReply('c1', 'fresh'));
+    const fresh = ask.searchChats('c1', 'b', undefined, {});
+    await deliver(search(idOf(sent[1]), 'c1', 'fresh'));
     expect(await fresh).toMatchObject({ tag: 'fresh' });
   });
 
-  it('returns the chats of a list answer and ignores unrelated events', async () => {
+  it('asks for every page of a list under one approval, and says a person may be asked', async () => {
+    const { ask, sent, deliver } = harness();
+    const p = ask.accountChats('c1', 'all', { approvalId: 'a1' });
+    const asked = { type: 'patch.list_chats.request', scope: 'all', limit: 500 };
+    const approved = { mayAsk: true, approvalId: 'a1' };
+    expect(sent[0]).toMatchObject({ ...asked, ...approved, sourceChatId: 'c1' });
+    expect(sent[0]).not.toHaveProperty('cursor');
+    await deliver(page(idOf(sent[0]), ['a'], 'page-2'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent[1]).toMatchObject({ ...asked, ...approved, cursor: 'page-2' });
+    await deliver(page(idOf(sent[1]), ['b']));
+    expect((await p).map((c) => c.chatId)).toEqual(['a', 'b']);
+  });
+
+  it('without leave to ask, says so by not asking', async () => {
     const { ask, sent, deliver } = harness();
     const p = ask.accountChats('c1', 'open');
-    expect(sent[0]).toMatchObject({
-      type: 'patch.list_chats.request',
-      sourceChatId: 'c1',
-      scope: 'open',
-    });
-    await deliver({
-      type: 'patch.list_chats.response',
-      sourceChatId: 'c1',
-      chatCount: 0,
-      chats: [],
-    } as WireEvent);
+    expect(sent[0]).not.toHaveProperty('mayAsk');
+    await deliver(page(idOf(sent[0]), []));
     expect(await p).toEqual([]);
   });
 
-  it('follows every page of a list answer, so older chats are not cut off', async () => {
+  it('throws what the gate waits on when the server asks a person', async () => {
     const { ask, sent, deliver } = harness();
-    const p = ask.accountChats('c1', 'all');
-    expect(sent[0]).toMatchObject({ type: 'patch.list_chats.request', scope: 'all', limit: 500 });
-    expect(sent[0]).not.toHaveProperty('cursor');
-    await deliver({
-      type: 'patch.list_chats.response',
-      sourceChatId: 'c1',
-      chatCount: 1,
-      next: 'page-2',
-      chats: [{ chatId: 'a' }],
-    } as WireEvent);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sent[1]).toMatchObject({ scope: 'all', limit: 500, cursor: 'page-2' });
-    await deliver({
-      type: 'patch.list_chats.response',
-      sourceChatId: 'c1',
-      chatCount: 1,
-      chats: [{ chatId: 'b' }],
-    } as WireEvent);
-    expect((await p).map((c) => c.chatId)).toEqual(['a', 'b']);
+    const p = expect(ask.searchChats('c1', 'q', undefined, {})).rejects.toMatchObject({
+      status: 403,
+    });
+    const sensitive = { error: 'sensitive_off', message: 'off' };
+    await deliver(search(idOf(sent[0]), 'c1', 'x', { sensitive }));
+    await p;
+  });
+
+  it('a server too old to say what it left out is not taken at its word, except by a person or a lookup', async () => {
+    const { ask, deliver } = harness();
+    const short = expect(ask.accountChats('c1', 'all', {})).rejects.toThrow('needs updating');
+    await deliver(page(undefined, ['c1']));
+    await short;
+    const lookup = ask.accountChats('c1', 'all');
+    await deliver(page(undefined, ['c1']));
+    expect(await lookup).toHaveLength(1);
+    const person = ask.searchChats(HOST_CALLER_ID, 'q', undefined, {});
+    await deliver(search(undefined, HOST_CALLER_ID, 'every'));
+    expect(await person).toMatchObject({ tag: 'every' });
   });
 
   it('matches timers answers by requestId and turns a refusal into the injected error', async () => {
@@ -154,7 +167,7 @@ describe('serverAsk', () => {
 
   it('asks for a host log by chat, and says why a refusal was one', async () => {
     const { ask, sent, deliver } = harness();
-    const ok = ask.hostLog('c1', { chatId: 'c2' }, 50);
+    const ok = ask.hostLog('c1', { chatId: 'c2' }, 50, {});
     expect(sent[0]).toEqual({
       type: 'patch.host_log.request',
       requestId: expect.any(String),
@@ -171,7 +184,7 @@ describe('serverAsk', () => {
       result,
     } as WireEvent);
     expect(await ok).toEqual(result);
-    const refused = ask.hostLog('c1', { host: 'zzz' });
+    const refused = ask.hostLog('c1', { host: 'zzz' }, undefined, {});
     await deliver({
       type: 'patch.host_log.response',
       requestId: (sent[1] as { requestId: string }).requestId,
@@ -184,8 +197,8 @@ describe('serverAsk', () => {
 
   it('answers two host-log reads from one chat by request, whatever order they finish in', async () => {
     const { ask, sent, deliver } = harness();
-    const a = ask.hostLog('c1', { host: 'a' });
-    const b = ask.hostLog('c1', { host: 'b' });
+    const a = ask.hostLog('c1', { host: 'a' }, undefined, {});
+    const b = ask.hostLog('c1', { host: 'b' }, undefined, {});
     const id = (i: number) => (sent[i] as { requestId: string }).requestId;
     const reply = (i: number, hostId: string) =>
       deliver({
@@ -203,10 +216,12 @@ describe('serverAsk', () => {
 
   it('builds the activity request without unset optionals', () => {
     const { ask, sent } = harness();
-    void ask.activity('c1', 1, 2, undefined, undefined, false).catch(() => undefined);
+    void ask.activity('c1', { since: 1, until: 2 }, {}).catch(() => undefined);
     expect(sent[0]).toEqual({
       type: 'patch.activity.request',
       sourceChatId: 'c1',
+      requestId: expect.any(String),
+      mayAsk: true,
       since: 1,
       until: 2,
     });

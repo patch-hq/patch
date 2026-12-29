@@ -56,7 +56,7 @@ describe('host-addressing gate', () => {
       expect(registry.registeredHostIds()).toEqual([REGISTERED]);
       expect(registry.isRegisteredHost(REGISTERED)).toBe(true);
       expect(registry.isRegisteredHost(UNREGISTERED)).toBe(false);
-      registry.revokeHost(REGISTERED);
+      registry.removeHost(REGISTERED);
       // A revoked host is no longer addressable — a frame naming it must be
       // refused exactly like one naming a host that never existed.
       expect(registry.registeredHostIds()).toEqual([]);
@@ -171,14 +171,6 @@ describe('host-addressing gate', () => {
       [
         'host.backend_usage_refresh',
         { type: 'host.backend_usage_refresh', hostId: UNREGISTERED, backendId: 'claude-code' },
-      ],
-      [
-        'patch.backends.request',
-        { type: 'patch.backends.request', requestId: 'r1', hostId: UNREGISTERED },
-      ],
-      [
-        'patch.models.request',
-        { type: 'patch.models.request', requestId: 'r1', hostId: UNREGISTERED },
       ],
       [
         'patch.terminal.open',

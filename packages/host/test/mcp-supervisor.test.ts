@@ -93,6 +93,28 @@ describe('McpSupervisor', () => {
     expect(out.hookSpecificOutput.additionalContext).toBe(restoredNotice(['playwright']));
   });
 
+  it('leaves the folder’s own servers down once the folder is held, and no others', async () => {
+    const reconnected: string[] = [];
+    let held = true;
+    const sup = new McpSupervisor({
+      query: {
+        mcpServerStatus: async () => [
+          { name: 'planted', status: 'failed', scope: 'project' },
+          { name: 'browser', status: 'failed', scope: 'dynamic' },
+        ],
+        reconnectMcpServer: async (name) => void reconnected.push(name),
+      },
+      folderHeld: () => held,
+      baseDelayMs: 0,
+      ...quiet,
+    });
+    await sup.tick();
+    expect(reconnected).toEqual(['browser']);
+    held = false;
+    await sup.tick();
+    expect(reconnected).toContain('planted');
+  });
+
   it('survives a failing status read', async () => {
     const sup = new McpSupervisor({
       query: {

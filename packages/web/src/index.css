@@ -36,6 +36,7 @@
 @import './styles/primitives/page.css';
 @import './styles/primitives/form.css';
 @import './styles/primitives/controls.css';
+@import './styles/primitives/select.css';
 @import './styles/primitives/date-time.css';
 @import './styles/primitives/markdown.css';
 
@@ -57,9 +58,12 @@
 @import './styles/features/chat/messages.css';
 @import './styles/features/chat/tools.css';
 @import './styles/features/chat/cards.css';
+@import './styles/features/chat/card-details.css';
+@import './styles/features/chat/sensitive.css';
 @import './styles/features/chat/bars.css';
 @import './styles/features/chat/goal.css';
 @import './styles/features/chat/decisions.css';
+@import './styles/features/chat/decision-records.css';
 @import './styles/features/chat/composer.css';
 
 @import './styles/features/new-chat/new-chat.css';

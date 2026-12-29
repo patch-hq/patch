@@ -32,6 +32,7 @@ describe('a runner whose turn folder disappears while it winds down', () => {
         args: ['-e', 'setTimeout(() => {}, 1500)'],
         cwd: root,
         env: { PATH: process.env['PATH'] },
+        hostKey: 'k',
       }),
     );
     for (let i = 0; i < 200 && !existsSync(join(dir, 'runner.json')); i++)

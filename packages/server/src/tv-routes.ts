@@ -1,8 +1,10 @@
 // TV settings REST (spec/16 § TV): what Settings → Devices → TV reads and
-// changes. Auth is the surface credential. The PIN is write-only.
+// changes. The PIN is write-only, and a new one needs no old one: only a person's
+// app may set it, and that is where a forgotten one is replaced.
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { isPerson } from './caller/caller.js';
 import type { Registry } from './registry.js';
 import type { TvService } from './tv.js';
 import type { ScreenInfo } from './screens.js';
@@ -55,7 +57,7 @@ export function registerTvRoutes(
 
   app.put(
     '/api/tv/bedtime',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, caller) => {
       const body = BedtimeBody.safeParse(req.body);
       if (!body.success) {
         return reply.code(400).send({
@@ -64,7 +66,7 @@ export function registerTvRoutes(
         });
       }
       try {
-        deps.tv.setBedtime(body.data.start, body.data.end);
+        deps.tv.setBedtime(body.data.start, body.data.end, { person: isPerson(caller) });
       } catch (err) {
         return reply.code(400).send({
           error: 'invalid_input',

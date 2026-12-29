@@ -149,7 +149,7 @@ export function DictationPill(): React.ReactElement | null {
             testID="dictation-pill-send"
             label={`Send to ${session.target.label}`}
             Icon={Send}
-            onPress={dictationSession.requestSend}
+            onPress={() => dictationSession.requestSend()}
             accent
           />
         )}

@@ -6,18 +6,16 @@ test data and no real account. From the repo root:
 1. Start the stack on its own ports and data folder:
    `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml up -d --build`
    and check `curl localhost:23000/api/healthz`.
-2. Mint a phone login (valid one hour), then restart the server (it reads logins at start):
-   `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml run --rm --no-deps --entrypoint node seed dist/scripts/mint-surface-jwt.js --account patch-test --surface emu-phone --kind mobile --data-dir /data --keypair /fixtures/user-keypair.json`
-   `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml restart server`
-3. Build the APK from your tree with
-   `node scripts/build-apk-local.mjs --version <v> --sha <sha> --built-at <iso>`
-   (or download a release's), then start the emulator on a port adb scans (5554–5584):
+2. Build the APK from your tree with
+   `node scripts/build-apk-local.mjs --version <v> --sha <sha> --built-at <iso>`,
+   then start the emulator on a port adb scans (5554–5584):
    `$ANDROID_HOME/emulator/emulator -avd patch-smoke -no-window -no-audio -port 5580 &`.
    Address it as `adb -s emulator-5580` throughout, so no phone plugged in is touched.
-4. `adb -s emulator-5580 install -r <apk>`, `pm clear dev.patchhq.app`, then pair by opening
-   `patch://pair?credential=<credential>&server=http%3A%2F%2F10.0.2.2%3A23000`
-   with `am start -a android.intent.action.VIEW -d '<link>' dev.patchhq.app`. One open pairs
-   and lands on Chats.
+3. `adb -s emulator-5580 install -r <apk>`, `pm clear dev.patchhq.app`, then get a pairing code
+   (`uri`; good for ten minutes, once):
+   `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml exec server node dist/scripts/pair.js --json --url http://10.0.2.2:23000`
+4. Open the app, tap Scan code, and without allowing the camera tap the paste field, type the code
+   with `adb -s emulator-5580 shell "input text '<uri>'"` and tap Pair. It lands on Chats.
 5. Drive with `adb shell input`, find things with `uiautomator dump`, capture with `screencap`.
 6. Tear down: `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml down -v`
    and `adb -s emulator-5580 emu kill`.

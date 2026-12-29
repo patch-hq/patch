@@ -1,4 +1,4 @@
-import type { AttachmentRef, ChatInputEvent, McpAppRef } from '@patch/wire';
+import type { AttachmentRef, ChatInputEvent, DecisionAnswer, McpAppRef } from '@patch/wire';
 
 /** How long a change the phone still owns waits to reach the server before it is shown as not sent. */
 export const HOLD_MS = 60 * 60 * 1000;
@@ -25,14 +25,20 @@ export interface OutboxTurn {
   chatId: string;
   text: string;
   files: OutboxFile[];
-  /** The Tools panel's OFF set as it was when the user pressed Send. */
+  /** The Tools panel's OFF set, when the person has changed it here; otherwise empty. */
   disabledTools: string[];
+  /** The person changed the OFF set here, so an empty one is sent too: it turns every tool back on. */
+  toolsChanged?: true;
   /** Folds the turn into the bubble with this original seq. */
   retryOfSeq?: number;
   /** Host holds the turn until the running one ends. */
   afterTurn?: boolean;
   /** The MCP app that asked for this message; absent for what the person typed. */
   fromApp?: McpAppRef;
+  /** The decision card this message answers; its text is the note, or on a `text` card the answer. */
+  answers?: DecisionAnswer;
+  /** A restricted run wrote these words (`NotifyActions.restrictedReplies`), so what they start is restricted. */
+  restricted?: true;
   /** Heard by an open microphone and sent with no press: a screen's one-way call. */
   spoken?: true;
   /** Once sent, ask the host to run this turn now instead of after the running one. */
@@ -54,7 +60,13 @@ interface Queued {
   /** When the user sent it again: the hour counts from here instead of from `at`. */
   sentAgainAt?: number;
   /** Terminal until the user sends it again or discards it; `message` is what to show. */
-  failure?: { stage: 'upload' | 'send' | 'blocked'; message: string; detail?: string };
+  failure?: {
+    stage: 'upload' | 'send' | 'blocked';
+    message: string;
+    detail?: string;
+    /** The chat refused this turn: a restart does not send it again. */
+    refused?: true;
+  };
 }
 
 /** A chat turn, sent over the socket and removed when the host acknowledges it. */
@@ -71,6 +83,8 @@ export interface ChangeEntry extends Queued {
   /** What it applies to; changes of one lane are sent in order, lanes in parallel. */
   lane: string;
   body: unknown;
+  /** Kept in step for the person without being something they did: never counted as waiting or not sent. */
+  background?: true;
 }
 
 export type QueueEntry = OutboxEntry | ChangeEntry;
@@ -86,9 +100,11 @@ export type OutboxPhase = 'uploading' | 'held' | 'sending' | 'notSent';
 export const laneOf = (entry: QueueEntry): string =>
   entry.kind === 'turn' ? entry.chatId : entry.lane;
 
-/** When an entry that has not reached the server stops being sent. */
+/** When an entry that has not reached the server stops being sent. The hour is for what a person sent: a background change never stops. */
 export const expiresAt = (entry: QueueEntry): number =>
-  (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
+  entry.kind === 'change' && entry.background
+    ? Infinity
+    : (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
 
 /** Past its hour without the server's answer: it is not sent again, whatever has happened to it since. */
 export const isExpired = (entry: QueueEntry, now: number): boolean => now >= expiresAt(entry);
@@ -135,13 +151,16 @@ export function notSentReason(entry: QueueEntry, now = Date.now()): string | nul
   return entry.handedAt === undefined ? NOT_SENT_IN_AN_HOUR : NOT_CONFIRMED_IN_AN_HOUR;
 }
 
+/** The line under a message that was not sent for `reason`. */
+export const notSentLine = (reason: string): string => `Not sent: ${reason}`;
+
 /** The whole line under an entry that is not sent: a refusal says why; an hour that ran out says only that, as it was not sent or not confirmed. */
 export function notSentText(entry: QueueEntry, now = Date.now()): string | null {
   const reason = notSentReason(entry, now);
   if (reason === null) return null;
   return reason === NOT_CONFIRMED_IN_AN_HOUR || reason === NOT_SENT_IN_AN_HOUR
     ? reason
-    : `Not sent: ${reason}`;
+    : notSentLine(reason);
 }
 
 export interface QueueStats {
@@ -168,6 +187,7 @@ export function statsOf(
   );
   for (const entry of all) {
     if (entry.kind === 'turn' && spawning.has(entry.chatId)) continue;
+    if (entry.kind === 'change' && entry.background) continue;
     if (phaseOf(entry, now) === 'notSent') {
       stats.notSent += 1;
       continue;
@@ -187,10 +207,14 @@ export function chatInputEvent(entry: OutboxEntry): ChatInputEvent {
     message: entry.text,
     localId: entry.localId,
     ...(attachments.length > 0 ? { attachments } : {}),
-    ...(entry.disabledTools.length > 0 ? { disabledTools: entry.disabledTools } : {}),
+    ...(entry.toolsChanged || entry.disabledTools.length > 0
+      ? { disabledTools: entry.disabledTools }
+      : {}),
     ...(entry.retryOfSeq !== undefined ? { retryOfSeq: entry.retryOfSeq } : {}),
     ...(entry.afterTurn ? { afterTurn: true } : {}),
     ...(entry.fromApp ? { fromApp: entry.fromApp } : {}),
+    ...(entry.answers ? { answers: entry.answers } : {}),
+    ...(entry.restricted ? { restricted: true as const } : {}),
     ...(entry.spoken ? { spoken: true as const } : {}),
   };
 }

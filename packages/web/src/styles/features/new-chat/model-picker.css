@@ -59,6 +59,42 @@
 .model-pill-caret {
   color: var(--ink-3);
 }
+/* A form row's control: the box, height and arrow of the dropdowns around it. */
+.model-pill.as-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.model-pill.as-field:focus-visible,
+.model-pill.as-field[aria-expanded='true'] {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+.model-pill.as-field:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.model-pill.as-field > .model-pill-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-pill.as-field > svg {
+  flex: none;
+  color: var(--ink-3);
+}
 .model-popup {
   position: absolute;
   left: 0;
@@ -191,6 +227,9 @@
 }
 .model-search-input:focus {
   border-color: var(--accent);
+}
+.model-lead {
+  padding: 0 var(--space-sm);
 }
 .model-scroll {
   overflow-y: auto;

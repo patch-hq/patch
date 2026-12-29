@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { hostMark } from './localKey.js';
 import {
   CLAUDE_STDERR,
   RUNNER_EXIT,
@@ -28,6 +29,8 @@ export interface DurableTurnConfig {
   turnsDir: string;
   /** How to start `bin/turn-runner`; the turn directory is appended. */
   runner: { command: string; args: string[] };
+  /** What a runner's key is made from; the same after a restart, so the next host is known to it too. */
+  secret: Buffer;
 }
 
 /**
@@ -57,6 +60,8 @@ export interface DurableTurnRequest {
   localId: string;
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
   accountId?: string | undefined;
+  /** Whether the process is started for restricted turns, kept so a reattaching host knows. */
+  restricted?: boolean | undefined;
   /** Set when this run carries on a turn a previous host started. */
   attach?: { consumed: Consumed | null } | undefined;
   log: DurableTurnLog;
@@ -88,6 +93,10 @@ export function runnerLogTail(logPath: string, maxChars = 600): string {
 export function turnDirFor(config: DurableTurnConfig, chatId: string, dirName = chatId): string {
   return join(config.turnsDir, dirName);
 }
+
+/** What the host says to the runner of `dir` to be taken for its host. */
+export const runnerKey = (config: DurableTurnConfig, dir: string): string =>
+  hostMark(config.secret, 'turn-runner', basename(dir));
 
 /**
  * The pid of the agent process running this chat's turn, if its runner has
@@ -127,10 +136,14 @@ export const ATTACH_RUNNER_PROTOCOL = 1;
 /** Runners that serve one turn: claude's stdin closes at its result, which a host sees as an ordinary exit. */
 export const ONE_TURN_RUNNER_PROTOCOL = 2;
 
+/** The first runners that serve a process for its whole life, as every later one does. */
+export const SESSION_RUNNER_PROTOCOL = 3;
+
 /** The runner protocols this host can talk to. */
 export const SUPPORTED_RUNNER_PROTOCOLS: readonly number[] = [
   ATTACH_RUNNER_PROTOCOL,
   ONE_TURN_RUNNER_PROTOCOL,
+  SESSION_RUNNER_PROTOCOL,
   RUNNER_PROTOCOL,
 ];
 
@@ -155,6 +168,8 @@ export interface TurnOnDisk {
   protocol: number;
   /** The control-socket contract the process's tools server speaks (1 when its turn.json predates the field). */
   controlContract: number;
+  /** Whether the process was started for restricted turns; absent when its turn.json predates the field. */
+  restricted?: boolean;
   /**
    * `live`: the runner is up (claude may or may not still be running);
    * `exited`: claude finished while no host was attached and everything it
@@ -180,6 +195,7 @@ export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
     localId?: string;
     accountId?: string;
     controlContract?: number;
+    restricted?: boolean;
   }>(join(dir, TURN_META));
   if (!meta) return undefined;
   const info = readJson<{ pid: number; protocol?: number }>(join(dir, RUNNER_INFO));
@@ -197,6 +213,7 @@ export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
     ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
     protocol: info?.protocol ?? 1,
     controlContract: meta.controlContract ?? 1,
+    ...(meta.restricted !== undefined ? { restricted: meta.restricted } : {}),
     state: exited ? 'exited' : live ? 'live' : 'lost',
     consumed: readJson<Consumed>(join(dir, CONSUMED)) ?? null,
   };

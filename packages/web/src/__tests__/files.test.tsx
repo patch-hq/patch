@@ -71,6 +71,7 @@ describe('the tree', () => {
     path,
     parent: null,
     entries: names.map(([name, type]) => ({ name, type })),
+    loaded: true,
     loading: false,
     error: null,
   });

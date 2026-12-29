@@ -4,12 +4,13 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { usePreferencesStore } from '@patch/client';
+import { problemText, usePreferencesStore } from '@patch/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tvSetupCommands } from '@patch/wire/device-control';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { Group, Note, OnlineDot, Row } from './ui.js';
+import { Group, LoadNote, OnlineDot, Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
 import { useDevices } from './DevicesRows.js';
 import { errorCopy } from '@patch/wire';
 import { serverOrigin } from '../../lib/serverOrigin.js';
@@ -87,7 +88,8 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
           <p className="set-sub">
             Turn on network debugging on the TV, download the Patch TV app from{' '}
             <code>{`${server}/api/download/patch-tv.apk`}</code>, then run these on a computer on
-            the same network (swap in the TV&apos;s address). The token is shown only now.
+            the same network (swap in the TV&apos;s address) and choose Connect on the TV. The token
+            is shown only now.
           </p>
           <code
             className="set-code"
@@ -124,11 +126,13 @@ export function TvGroup(): JSX.Element {
   const { revoke } = useDevices();
   const [adding, setAdding] = useState(false);
   const [pin, setPin] = useState('');
-  const { data: tv } = useQuery({
+  const tvQuery = useQuery({
     queryKey: ['tv'],
     queryFn: () => api.tv(),
     refetchInterval: 10_000,
   });
+  const tv = tvQuery.data;
+  const read = useQueryView(tvQuery, ['tv']);
   const bedtime = useMutation({
     mutationFn: (v: { start: string; end: string | null }) => api.setTvBedtime(v.start, v.end),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tv'] }),
@@ -147,7 +151,11 @@ export function TvGroup(): JSX.Element {
   return (
     <Group label="TV" testid="settings-tv">
       {tv === undefined ? (
-        <Note>Loading…</Note>
+        <LoadNote
+          view={read.view}
+          failed={`Could not read the TV settings: ${problemText(tvQuery.error)}`}
+          onRetry={read.retry}
+        />
       ) : (
         <>
           {tv.tvs.length === 0 ? (

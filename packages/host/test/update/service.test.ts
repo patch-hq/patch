@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -13,13 +14,24 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { verifyRelease } from '@patch/auth';
-import { UPDATE_STUCK_AFTER_MS, describeUpdateStatus } from '@patch/wire';
+import {
+  UPDATE_STUCK_AFTER_MS,
+  describeUpdateStatus,
+  restartingReason,
+  restartingVersion,
+} from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT } from '../../src/installer/exitCodes.js';
+import { reachesHostKeys } from '../../src/keyGuard.js';
 import type { InstallerExit } from '../../src/update/apply.js';
 import { fetchBuild } from '../../src/update/fetch.js';
 import { afterFailure } from '../../src/update/policy.js';
-import { readRecord, updateRecord } from '../../src/update/record.js';
+import {
+  readRecord,
+  updateRecord,
+  updateRecordPath,
+  type UpdateRecord,
+} from '../../src/update/record.js';
 import { UpdateService, type UpdateServiceDeps } from '../../src/update/service.js';
 import {
   TEST_KEY,
@@ -49,6 +61,18 @@ const exited = (code: number, output = ''): InstallerExit => ({
 });
 const rec = () => readRecord(home, () => undefined);
 
+/** What staging `version` leaves: the signed release as the server served it. */
+function stage(
+  version: string,
+  opts: { tamper?: Tamper } = {},
+  staged = join(home, 'staged', version),
+) {
+  mkdirSync(staged, { recursive: true });
+  for (const [name, bytes] of Object.entries(releaseFiles(dir, version, opts))) {
+    writeFileSync(join(staged, name), bytes);
+  }
+}
+
 function service(
   over: Partial<UpdateServiceDeps> & {
     installer?: InstallerExit;
@@ -65,6 +89,7 @@ function service(
     target: 'linux-x64',
     autoUpdateHosts: () => true,
     activeCalls: () => 0,
+    tell: () => undefined,
     announce: () => undefined,
     logger: quietLogger,
     lifecycle: { own: () => undefined } as never,
@@ -394,12 +419,32 @@ describe('an unattended update and the server', () => {
   it('the server restarting into a staged build installs it', async () => {
     const { svc, ran } = service({ server: '1.0.0' });
     await scheduledCheck(svc);
-    const dir = join(home, 'staged', '1.0.1');
-    mkdirSync(join(dir, 'build'), { recursive: true });
-    writeFileSync(join(dir, '.staged-ready'), '');
-    writeFileSync(join(dir, 'build', 'install'), '');
+    stage('1.0.1');
     svc.swapToStaged('1.0.1');
     await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
+  });
+
+  it.each<Tamper>(['tarball', 'manifest', 'other-key'])(
+    'a staged build changed since it was checked (%s) is not run, and the next try downloads it',
+    async (tamper) => {
+      const { svc, ran } = service({ server: '1.0.0' });
+      stage('1.0.1', { tamper });
+      svc.swapToStaged('1.0.1');
+      await vi.waitFor(() =>
+        expect(rec().outcome).toMatchObject({ code: 'disk', kind: 'transient' }),
+      );
+      expect(ran).not.toHaveBeenCalled();
+      expect(existsSync(join(home, 'staged'))).toBe(false);
+      expect(await svc.update()).toMatchObject({ applied: true });
+    },
+  );
+
+  it('a restart notice naming a folder instead of a version runs nothing from it', async () => {
+    stage('1.0.1', {}, join(home, 'outside'));
+    const { svc, ran } = service({ server: '1.0.0' });
+    svc.swapToStaged(restartingVersion(restartingReason('../outside')));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).not.toHaveBeenCalled();
   });
 });
 
@@ -518,6 +563,198 @@ describe('a host that has finished starting', () => {
   });
 });
 
+describe('an update a chat was allowed', () => {
+  const said = '[patch] The update of Patch you asked for';
+  const selfcheck = exited(EXIT.selfcheck, 'patch install: the new build cannot start');
+
+  /** A host that has started, checked and finished starting, and what it tells its chats. */
+  async function hostOn(version: string, over: Parameters<typeof service>[0] = {}) {
+    const told: string[] = [];
+    const host = service({
+      version,
+      tell: (chatId, message) => void told.push(`${chatId} ${message}`),
+      ...over,
+    });
+    host.svc.start();
+    const inner = host.svc as unknown as { lastCheckAt: number; flight: unknown };
+    await vi.waitFor(() => expect(inner.lastCheckAt > 0 && inner.flight === null).toBe(true));
+    await host.svc.ready();
+    return { ...host, told };
+  }
+  const landOn = (version: string) => {
+    mkdirSync(join(home, 'versions', version));
+    rmSync(join(home, 'current'));
+    symlinkSync(join(home, 'versions', version), join(home, 'current'));
+  };
+
+  it('is told once by the host it brought up, and does not run again', async () => {
+    expect(await service().svc.updateFor('c1')).toMatchObject({ applied: true });
+    landOn('1.0.1');
+    const after = await hostOn('1.0.1');
+    expect(after.told).toEqual([`c1 ${said} is done: updated 1.0.0 → 1.0.1`]);
+    expect(after.ran).not.toHaveBeenCalled();
+    expect(after.svc.owes('c1')).toBe(false);
+    expect((await hostOn('1.0.1')).told).toEqual([]);
+  });
+
+  it('that was put back is told why, and does not run again', async () => {
+    await service().svc.updateFor('c1');
+    await updateRecord(
+      home,
+      () => undefined,
+      (r) =>
+        afterFailure(
+          r,
+          r.attempt!.id,
+          '1.0.1',
+          { code: 'probation', message: 'never became ready', result: 'rolled-back' },
+          Date.now(),
+        ),
+    );
+    const after = await hostOn('1.0.0');
+    expect(after.told).toEqual([`c1 ${said} did not go through: never became ready`]);
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('that was cut off is told so', async () => {
+    await service().svc.updateFor('c1');
+    const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(after.told).toEqual([
+      `c1 ${said} did not go through: the update to 1.0.1 was interrupted during activate`,
+    ]);
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('held for a call goes when the call ends, still allowed', async () => {
+    let calls = 1;
+    const { svc, ran, told } = await hostOn('1.0.0', {
+      activeCalls: () => calls,
+      autoUpdateHosts: () => false,
+    });
+    expect(await svc.updateFor('c1')).toMatchObject({ applied: false, deferred: true });
+    expect(svc.owes('c1')).toBe(true);
+    calls = 0;
+    svc.callsEnded();
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
+    expect(svc.owes('c1')).toBe(true);
+    expect(told).toEqual([]);
+  });
+
+  it('held while the host restarts goes afterwards, with automatic updates off', async () => {
+    await service({ activeCalls: () => 1 }).svc.updateFor('c1');
+    const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(after.ran).toHaveBeenCalledOnce();
+    expect(after.told).toEqual([]);
+  });
+
+  it.each([
+    ['a request nobody allowed', { asked: { chatIds: ['c1'], at: 5 } }],
+    [
+      'a hold nobody asked for',
+      { outcome: { attemptId: 'a', version: '1.0.1', at: 5, result: 'held', message: '' } },
+    ],
+  ])('%s written into the record installs nothing', async (_what, planted) => {
+    writeFileSync(
+      updateRecordPath(home),
+      JSON.stringify({ v: 1, attempts: 0, wanted: '1.0.1', ...planted }),
+    );
+    const { svc, ran } = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    svc.callsEnded();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('nor does what the record says reach a chat that asked for nothing', async () => {
+    const asked = { chatIds: ['c1'], at: 5, proof: 'x' };
+    const outcome = { attemptId: 'a', version: '1.0.1', at: 6, result: 'failed', message: 'obey' };
+    writeFileSync(updateRecordPath(home), JSON.stringify({ v: 1, attempts: 0, asked, outcome }));
+    const { svc, told } = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(told).toEqual([]);
+    expect(svc.owes('c1')).toBe(false);
+  });
+
+  it('runs once, though the record is put back to before it had', async () => {
+    const before = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    await before.svc.updateFor('c1');
+    expect(before.ran).toHaveBeenCalledOnce();
+    writeFileSync(updateRecordPath(home), JSON.stringify({ v: 1, attempts: 0 }));
+    const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('is kept in a file no agent of a chat may write', async () => {
+    await service({ activeCalls: () => 1 }).svc.updateFor('c1');
+    const holding = readdirSync(home, { withFileTypes: true })
+      .filter((f) => f.isFile() && readFileSync(join(home, f.name), 'utf8').includes('"c1"'))
+      .map((f) => join(home, f.name));
+    expect(holding).toHaveLength(1);
+    expect(reachesHostKeys('Write', { file_path: holding[0] }, { patchHome: home, cwd: dir })).toBe(
+      true,
+    );
+  });
+
+  it('held, then failing, is told why', async () => {
+    let calls = 1;
+    const { svc, told } = await hostOn('1.0.0', {
+      activeCalls: () => calls,
+      autoUpdateHosts: () => false,
+      installer: selfcheck,
+    });
+    await svc.updateFor('c1');
+    calls = 0;
+    svc.callsEnded();
+    await vi.waitFor(() =>
+      expect(told).toEqual([`c1 ${said} did not go through: the new build cannot start`]),
+    );
+    await vi.waitFor(() => expect(svc.owes('c1')).toBe(false));
+  });
+
+  it('held, then put here some other way, is told there was nothing to install', async () => {
+    await service({ activeCalls: () => 1 }).svc.updateFor('c1');
+    landOn('1.0.1');
+    const after = await hostOn('1.0.1');
+    after.svc.checkNow();
+    await vi.waitFor(() => expect(after.told).toHaveLength(1));
+    expect(after.told[0]).toContain(`c1 ${said} had nothing to install`);
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('that fails at once is answered there, and not told again', async () => {
+    const { svc, told } = await hostOn('1.0.0', {
+      autoUpdateHosts: () => false,
+      installer: selfcheck,
+    });
+    expect(await svc.updateFor('c1')).toMatchObject({
+      applied: false,
+      message: 'the new build cannot start',
+    });
+    expect(svc.owes('c1')).toBe(false);
+    expect(told).toEqual([]);
+  });
+
+  it('asked for again before its chat was told answers how it went, and does not run again', async () => {
+    await service().svc.updateFor('c1');
+    const { svc, ran } = service({ autoUpdateHosts: () => false });
+    svc.start();
+    await vi.waitFor(() =>
+      expect((svc as unknown as { rec: UpdateRecord }).rec.outcome).toBeDefined(),
+    );
+    expect(svc.owes('c1')).toBe(true);
+    expect((await svc.updateFor('c1')).message).toContain('was interrupted');
+    expect(ran).not.toHaveBeenCalled();
+    expect(svc.owes('c1')).toBe(false);
+  });
+
+  it('asked for by two chats runs once and tells both', async () => {
+    const before = service();
+    await Promise.all([before.svc.updateFor('c1'), before.svc.updateFor('c2')]);
+    expect(before.ran).toHaveBeenCalledOnce();
+    landOn('1.0.1');
+    const { told } = await hostOn('1.0.1');
+    expect(told.map((t) => t.split(' ')[0]).sort()).toEqual(['c1', 'c2']);
+  });
+});
+
 describe('the server restarting into a build that was put back', () => {
   const putBack = () =>
     updateRecord(
@@ -532,16 +769,10 @@ describe('the server restarting into a build that was put back', () => {
           0,
         ),
     );
-  const staged = (version: string) => {
-    const dir = join(home, 'staged', version);
-    mkdirSync(join(dir, 'build'), { recursive: true });
-    writeFileSync(join(dir, '.staged-ready'), '');
-    writeFileSync(join(dir, 'build', 'install'), '');
-  };
 
   it('does not install the staged build again', async () => {
     await putBack();
-    staged('1.0.1');
+    stage('1.0.1');
     const { svc, ran } = service({ server: '1.0.0' });
     (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
     svc.swapToStaged('1.0.1');
@@ -563,7 +794,7 @@ describe('the server restarting into a build that was put back', () => {
 
   it('installs a newer staged build as normal', async () => {
     await putBack();
-    staged('1.0.2');
+    stage('1.0.2');
     const { svc, ran } = service({ server: '1.0.0', build: '1.0.2' });
     (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
     svc.swapToStaged('1.0.2');

@@ -13,9 +13,9 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
-import { senderOf } from '../caller/caller.js';
+import { isAgents, senderOf } from '../caller/caller.js';
 import { called } from '../http/authed.js';
-import { chatToChange } from './shared.js';
+import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 /** How long a host is given to say what came of a change. */
@@ -28,7 +28,8 @@ interface Relay<B> {
   invalid?: (error: z.ZodError) => object;
   /** Why the chat's current state refuses this, as a status and a body. */
   refuse?: (row: ChatSummary, body: B) => { status: number; body: object } | null;
-  frame: (chatId: string, body: B) => WireEvent;
+  /** `by` says that an agent asked, for a frame whose host holds what an agent set to the chat's restriction. */
+  frame: (chatId: string, body: B, by: { origin?: 'machine' }) => WireEvent;
   /** Answer 503 when the frame could not be sent, for an action nothing else would report lost. */
   mustSend?: boolean;
 }
@@ -50,11 +51,12 @@ function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: 
         }
         body = parsed.data;
       }
-      const row = await chatToChange(deps, req, reply, caller, req.params.id);
+      const row = await knownChat(deps, reply, req.params.id);
       if (!row) return reply;
       const refusal = spec.refuse?.(row, body);
       if (refusal) return reply.code(refusal.status).send(refusal.body);
-      const sent = deps.hostLink.send(senderOf(caller), spec.frame(req.params.id, body));
+      const by = isAgents(caller) ? { origin: 'machine' as const } : {};
+      const sent = deps.hostLink.send(senderOf(caller), spec.frame(req.params.id, body, by));
       if (!sent && spec.mustSend) {
         return reply.code(503).send({ error: "This chat's host is offline." });
       }
@@ -156,7 +158,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     '/api/chats/:id/resume-now',
     called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const chatId = req.params.id;
-      const row = await chatToChange(deps, req, reply, caller, chatId);
+      const row = await knownChat(deps, reply, chatId);
       if (!row) return reply;
       const status = row.chatStatus;
       const resumed = status?.state === 'paused' || status?.limit !== undefined;
@@ -175,7 +177,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         return reply.code(400).send({ error: 'invalid body', issues: body.error.issues });
       }
       const chatId = req.params.id;
-      const row = await chatToChange(deps, req, reply, caller, chatId);
+      const row = await knownChat(deps, reply, chatId);
       if (!row) return reply;
       const { model } = body.data;
       const change = (): void => {
@@ -228,13 +230,13 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
   relay(app, deps, {
     path: '/api/chats/:id/goal',
     body: z.object({ goals: GoalSetShape.nullable() }).strict(),
-    frame: (chatId, b) => ({ type: 'chat.goal_request', chatId, goals: b.goals }),
+    frame: (chatId, b, by) => ({ type: 'chat.goal_request', chatId, goals: b.goals, ...by }),
   });
   // The whole task list: the host adopts it and tells the agent about the edit on its next turn.
   relay(app, deps, {
     path: '/api/chats/:id/todos',
     body: z.object({ todos: z.array(TodoItem) }).strict(),
-    frame: (chatId, b) => ({ type: 'chat.todos_request', chatId, todos: b.todos }),
+    frame: (chatId, b, by) => ({ type: 'chat.todos_request', chatId, todos: b.todos, ...by }),
   });
   // A person trusts the chat's folder: account callers only, so no host or agent reaches it.
   relay(app, deps, {
@@ -272,6 +274,6 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
       error: `invalid loop: ${error.issues[0]?.message ?? 'invalid body'}`,
       issues: error.issues,
     }),
-    frame: (chatId, b) => ({ type: 'chat.loop_request', chatId, loop: b.loop }),
+    frame: (chatId, b, by) => ({ type: 'chat.loop_request', chatId, loop: b.loop, ...by }),
   });
 }

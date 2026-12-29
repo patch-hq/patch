@@ -224,6 +224,17 @@ export function webhookPreset(id: string | undefined): WebhookPreset | undefined
   return WEBHOOK_PRESETS.find((p) => p.id === id);
 }
 
+/** Whether an address made like this opens to whoever posts first, who sets its secret (spec/08 § Handshake window). */
+export const armsHandshake = ({
+  preset,
+  handshake = webhookPreset(preset)?.handshake,
+  secret,
+}: {
+  preset?: string | undefined;
+  handshake?: WebhookHandshake | undefined;
+  secret?: string | undefined;
+}): boolean => handshake?.type === 'saveSecret' && secret === undefined;
+
 /** Why a request was turned away; the editor words each in plain language. */
 export const WebhookRejection = z
   .object({
@@ -244,10 +255,11 @@ export const WebhookRejection = z
   .strict();
 export type WebhookRejection = z.infer<typeof WebhookRejection>;
 
-/** The signature a request carried, the one it should have carried, and the text that was signed. */
-export const WebhookSignatureDetail = z
-  .object({ received: z.string(), expected: z.string(), signedText: z.string() })
-  .strict();
+/**
+ * The signature a request carried and the text it should have signed, never the one expected: that
+ * would sign the caller's own body. Not strict, so one in an older record is dropped as it is read.
+ */
+export const WebhookSignatureDetail = z.object({ received: z.string(), signedText: z.string() });
 export type WebhookSignatureDetail = z.infer<typeof WebhookSignatureDetail>;
 
 /** The most recent request that passed, or was turned away, as the job saw it. */
@@ -477,13 +489,6 @@ export const WebhookRequestPage = z
   .strict();
 export type WebhookRequestPage = z.infer<typeof WebhookRequestPage>;
 
-/** Which chats may read secrets and the log, subscribe, and change webhooks (spec/08 § Chat access). */
-export const WebhookAccess = z
-  .object({ mode: z.enum(['any', 'list']), chatIds: z.array(z.string().min(1)) })
-  .strict();
-export type WebhookAccess = z.infer<typeof WebhookAccess>;
-export const DEFAULT_WEBHOOK_ACCESS: WebhookAccess = { mode: 'list', chatIds: [] };
-
 /** A chat's subscription as the chat's tools show it. */
 export const WebhookSubscription = z
   .object({
@@ -492,8 +497,6 @@ export const WebhookSubscription = z
     filter: z.string().nullable(),
     webhook: z.object({ id: z.string(), name: z.string() }).strict().optional(),
     group: z.object({ id: z.string(), name: z.string() }).strict().optional(),
-    /** Waiting for the user to allow the chat; not delivering yet. */
-    pending: z.boolean(),
   })
   .strict();
 export type WebhookSubscription = z.infer<typeof WebhookSubscription>;

@@ -29,7 +29,7 @@ const NOT_IN_APP_PREFIXES = [
   'design/',
   'testing/',
   'deploy/', // the production box's own scripts
-  '.github/', // except the release workflow, which decides how the app is built
+  '.github/', // except the workflow that builds the app
 ];
 
 /** Whole files at the repository root that are not in the app. */
@@ -47,7 +47,7 @@ const NOT_IN_APP_ROOT_FILES = [
 /** Tests, anywhere: bundles are built from entry points and never include them. */
 const TEST_PATHS = [/(^|\/)(__tests__|e2e|test|fixtures)\//, /\.(test|spec)\.[cm]?[jt]sx?$/];
 
-const ALWAYS_IN_APP = new Set(['.github/workflows/release.yml']);
+const ALWAYS_IN_APP = new Set(['.github/workflows/mac-app.yml']);
 
 /** True when a change to this path could change the Mac app. */
 export function inMacApp(path) {
@@ -70,8 +70,11 @@ function main() {
     console.log('build');
     return;
   }
+  // It comes from a file of the last release, read before any signature is checked.
+  if (!/^[0-9a-f]{7,40}$/.test(base))
+    throw new Error(`desktop-scope: ${JSON.stringify(base)} is not a commit`);
   // NO FALLBACK: a base this checkout cannot resolve is an error, not a guess.
-  const changed = execFileSync('git', ['diff', '--name-only', `${base}`, 'HEAD'], {
+  const changed = execFileSync('git', ['diff', '--name-only', base, 'HEAD'], {
     encoding: 'utf8',
   })
     .split('\n')

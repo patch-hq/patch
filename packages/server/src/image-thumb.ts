@@ -1,51 +1,50 @@
-// Display-size copies of stored images (`?w=<px>` on the blob, attachment and
-// artifact serve-backs). A chat shows a picture a few hundred pixels wide, so
-// the browser should not download the multi-megabyte original for it; the
-// lightbox asks for the URL without `?w=` and gets the original.
-//
-// Only still raster formats are resized. Anything else (gif would lose its
-// animation, svg is already vector, video/pdf are not images) is served as it
-// is — that is the type's behaviour, not an error path. A corrupt image makes
-// sharp throw, and the route answers 500 rather than quietly sending the
-// original.
-
+import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
 import sharp from 'sharp';
 
-export const MIN_THUMB_WIDTH = 16;
-export const MAX_THUMB_WIDTH = 2048;
+/** 8192 x 6144: room for the 50-megapixel photos phones take (8160 x 6144). */
+const MAX_PIXELS = 8192 * 6144;
 
-const RESIZABLE: Record<string, 'jpeg' | 'png' | 'webp'> = {
-  'image/jpeg': 'jpeg',
-  'image/png': 'png',
-  'image/webp': 'webp',
+/** The widths drawn: one asked for between two gets the wider, so an image is decoded a few times at most. */
+const WIDTHS = [320, 480, 720, 960, 1440, 2048];
+
+/** The last images drawn, oldest first. */
+const drawn = new Map<string, Promise<Buffer>>();
+const MAX_DRAWN = 16;
+
+let last: Promise<unknown> = Promise.resolve();
+
+const versionOf = (image: Buffer | string): string => {
+  if (typeof image !== 'string') return createHash('sha256').update(image).digest('hex');
+  const { mtimeMs, size } = statSync(image);
+  return `${image}|${mtimeMs}|${size}`;
 };
 
-export type ThumbWidth = { ok: true; width: number | undefined } | { ok: false; message: string };
-
-/** `?w=` → a pixel width; absent means "the original". */
-export function parseThumbWidth(raw: unknown): ThumbWidth {
-  if (raw === undefined) return { ok: true, width: undefined };
-  if (typeof raw !== 'string' || !/^\d{1,5}$/.test(raw)) {
-    return { ok: false, message: 'w must be a whole number of pixels' };
-  }
-  const width = Number(raw);
-  if (width < MIN_THUMB_WIDTH || width > MAX_THUMB_WIDTH) {
-    return { ok: false, message: `w must be ${MIN_THUMB_WIDTH}-${MAX_THUMB_WIDTH}` };
-  }
-  return { ok: true, width };
+/**
+ * An image (its bytes, or the path of its file) scaled down to about `width` px wide, never enlarged.
+ * One at a time: a single image within MAX_PIXELS can take half a gigabyte to decode.
+ */
+export function resizeImage(
+  image: Buffer | string,
+  format: 'jpeg' | 'png' | 'webp',
+  asked: number,
+): Promise<Buffer> {
+  const width = WIDTHS.find((w) => w >= asked) ?? WIDTHS.at(-1)!;
+  const key = `${versionOf(image)}|${format}|${width}`;
+  const had = drawn.get(key);
+  if (had) return had;
+  const resized = last.then(() =>
+    sharp(image, { limitInputPixels: MAX_PIXELS })
+      .rotate()
+      .resize({ width, withoutEnlargement: true })
+      .toFormat(format)
+      .toBuffer(),
+  );
+  last = resized.catch(() => drawn.delete(key));
+  drawn.set(key, resized);
+  if (drawn.size > MAX_DRAWN) drawn.delete(drawn.keys().next().value!);
+  return resized;
 }
 
-export function isResizable(mime: string): boolean {
-  return mime.split(';')[0]!.trim().toLowerCase() in RESIZABLE;
-}
-
-/** The image scaled down to `width` px wide, same format; never enlarged. */
-export async function resizeImage(bytes: Buffer, mime: string, width: number): Promise<Buffer> {
-  const format = RESIZABLE[mime.split(';')[0]!.trim().toLowerCase()];
-  if (!format) throw new Error(`not a resizable image type: ${mime}`);
-  return sharp(bytes)
-    .rotate()
-    .resize({ width, withoutEnlargement: true })
-    .toFormat(format)
-    .toBuffer();
-}
+export const isTooLarge = (err: unknown): err is Error =>
+  err instanceof Error && err.message === 'Input image exceeds pixel limit';

@@ -34,6 +34,12 @@ function parse(address: string): { path: string; query: URLSearchParams } | null
   return { path, query };
 }
 
+/** The artifact a server address is the page of; null for any other address. */
+export function artifactOf(address: string): { chatId: string; artifactId: string } | null {
+  const m = ARTIFACT_PATH_RE.exec(parse(address)?.path ?? '');
+  return m && { chatId: decodeURIComponent(m[1]!), artifactId: decodeURIComponent(m[2]!) };
+}
+
 function withQuery(link: string, query: URLSearchParams): string {
   const rest = query.toString();
   return rest === '' ? link : `${link}&${rest}`;
@@ -96,14 +102,10 @@ export async function mediaLink(address: string): Promise<string> {
 
 /** An artifact's page with a link that may save its state; other addresses as `mediaLink`. */
 export async function pageLink(address: string): Promise<string> {
-  const file = parse(address);
-  const artifact = file && ARTIFACT_PATH_RE.exec(file.path);
+  const artifact = artifactOf(address);
   if (!artifact) return mediaLink(address);
-  const { url } = await mediaApi.viewArtifact(
-    decodeURIComponent(artifact[1]!),
-    decodeURIComponent(artifact[2]!),
-  );
-  return withQuery(url, file.query);
+  const { url } = await mediaApi.viewArtifact(artifact.chatId, artifact.artifactId);
+  return withQuery(url, parse(address)!.query);
 }
 
 /** `mediaLink` as state: `url` is null until it is ready, `error` if the server refused. */

@@ -15,6 +15,8 @@ export interface ChatSearch {
   /** The current query and exclude set have not been answered yet. */
   pending: boolean;
   error: string | null;
+  /** Ask again, dropping the request that is out. */
+  retry: () => void;
 }
 
 export function useChatSearch(rawQuery: string, exclude: readonly ChatSearchFilter[]): ChatSearch {
@@ -31,6 +33,7 @@ export function useChatSearch(rawQuery: string, exclude: readonly ChatSearchFilt
 
   const [response, setResponse] = React.useState<ChatSearchResponse | null>(null);
   const [done, setDone] = React.useState<{ key: string; error: string | null } | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
     if (settled === null) return;
     const key = `${settled}\n${excludeKey}`;
@@ -47,8 +50,12 @@ export function useChatSearch(rawQuery: string, exclude: readonly ChatSearchFilt
       },
     );
     return () => ctrl.abort();
-  }, [settled, exclude, excludeKey]);
+  }, [settled, exclude, excludeKey, attempt]);
 
   const current = done !== null && done.key === wanted;
-  return { response, pending: !current, error: current ? done.error : null };
+  const retry = React.useCallback(() => {
+    setDone(null);
+    setAttempt((n) => n + 1);
+  }, []);
+  return { response, pending: !current, error: current ? done.error : null, retry };
 }

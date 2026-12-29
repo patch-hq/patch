@@ -22,7 +22,8 @@ import {
 import { api } from '../../api/rest.js';
 import { Modal } from '../../components/Modal.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
-import { Group, Note, Pills, Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Group, LoadNote, Note, Pills, Row } from './ui.js';
 import { formatBytes } from '@patch/wire';
 
 type Hours = `${(typeof REPORT_WINDOW_HOURS)[number]}`;
@@ -66,11 +67,13 @@ function newSalt(): string {
 }
 
 export function ReportProblemGroups(): JSX.Element {
-  const { data: info, error: infoError } = useQuery({
+  const read = useQuery({
     queryKey: ['problem-report'],
     queryFn: () => api.problemReport(),
     refetchInterval: 15_000,
   });
+  const { data: info, error: infoError } = read;
+  const load = useQueryView(read, ['problem-report']);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [withVersions, setWithVersions] = useState(true);
@@ -296,11 +299,12 @@ export function ReportProblemGroups(): JSX.Element {
   return (
     <>
       {describe}
-      {infoError ? (
-        <p className="set-error" role="alert" data-testid="report-info-error">
-          {problemText(infoError)}
-        </p>
-      ) : null}
+      <LoadNote
+        view={load.view}
+        failed={infoError ? problemText(infoError) : ''}
+        onRetry={load.retry}
+        testid={load.view === 'failed' ? 'report-info-error' : undefined}
+      />
       {info ? (
         <Group label="Include" testid="report-include">
           <Row

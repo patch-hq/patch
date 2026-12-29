@@ -1,0 +1,141 @@
+/* What an approval is for (components/CardDetails.tsx). The values are an agent's: they stay in their own scrolling
+   box, clipped to it, so none can cover or push away the title or the answers. The box gives up height first: the
+   lengths taken off the window are everything else on screen with the card. `--dock-h` is set on .chat-stream, and the card also renders outside it. */
+.card-details {
+  --card-rest: 400px;
+  box-sizing: border-box;
+  max-height: max(96px, min(45dvh, 100dvh - var(--card-rest) - var(--dock-h, 0px)));
+  margin-top: var(--space-sm);
+  overflow: hidden auto;
+  border-bottom: 1px solid transparent;
+  font-size: var(--text-sm);
+}
+.card-details[data-more] {
+  border-color: var(--line);
+}
+.card-details dl {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: var(--space-xs) 14px;
+  margin: 0;
+}
+.card-details dl > div {
+  display: contents;
+}
+.card-details dt {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.card-details dd {
+  position: relative;
+  margin: 0;
+  min-width: 0;
+  overflow: clip;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+.card-details [data-quoted] > * {
+  grid-column: 1 / -1;
+}
+/* Kept clear of text for the arrow. */
+.card-details[data-gutter] :is(dd, [data-quoted] > dt) {
+  padding-right: 40px;
+}
+.card-quote {
+  box-sizing: border-box;
+  max-height: 25dvh;
+  padding: var(--space-sm) 10px;
+  overflow: hidden auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+}
+:is([data-kind='command'], [data-kind='diff']) > dd > .card-quote {
+  font-family: var(--font-mono);
+}
+/* Takes no room, and has a height to be seen by (components/EndMark.tsx). */
+.card-end {
+  display: block;
+  height: 1px;
+  margin-top: -1px;
+}
+.card-quote > [data-line] {
+  display: block;
+}
+.card-quote > [data-line='add'] {
+  background: var(--diff-add);
+}
+.card-quote > [data-line='del'] {
+  background: var(--diff-del);
+}
+.card-quote-more {
+  display: block;
+  margin-top: var(--space-sm);
+  padding: 6px var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font-family: var(--font-body);
+  cursor: pointer;
+}
+.card-details-top,
+.card-details-bottom {
+  position: sticky;
+  z-index: 1;
+  height: 0;
+}
+.card-details-top {
+  top: 0;
+}
+.card-details-bottom {
+  bottom: 0;
+}
+.card-arrow {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-xs);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+}
+.card-arrow[data-up] {
+  top: var(--space-xs);
+  bottom: auto;
+}
+.permission-tool ~ .card-details {
+  --card-rest: 440px;
+}
+.permission:has(.permission-buttons > :nth-child(4)) .card-details {
+  --card-rest: 490px;
+}
+.permission .fx-diff {
+  --diff-rest: 460px;
+  margin-top: var(--space-sm);
+  max-height: max(120px, min(320px, 100dvh - var(--diff-rest) - var(--dock-h, 0px)));
+}
+@media (max-width: 760px) {
+  .card-details {
+    --card-rest: 520px;
+  }
+  .permission-tool ~ .card-details {
+    --card-rest: 560px;
+  }
+  .card-quote {
+    max-height: 20dvh;
+  }
+  .permission:has(.permission-buttons > :nth-child(4)) .card-details {
+    --card-rest: 640px;
+  }
+  .permission .fx-diff {
+    --diff-rest: 600px;
+  }
+}

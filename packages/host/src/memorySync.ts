@@ -1,18 +1,19 @@
-// Claude Code's memory files kept in step with the account's (spec/02 § Memories).
+// The account's memories on this host (spec/02 § Memories).
 //
-// The server holds every memory; this host writes them into its own Claude
-// project folders (`~/.claude/projects/<folder>/memory/`) and reports what
-// Claude Code writes there. Nothing runs on a timer: files are read when the
-// link comes up and when a turn in a project ends, and written when the server
-// sends a change.
+// The server holds every memory and this host keeps a copy of them all in its
+// manifest. From there they are written into two kinds of folder:
 //
-// The manifest remembers, for each file this host holds, the memory it is, its
-// revision and a hash of the text as last synced. A file whose hash still
-// matches is the server's; one that differs was changed here and is sent. What
-// the host writes from the server updates the manifest first, so it is never
-// sent back. A file written here and not yet in the manifest is never
-// overwritten by a server memory of the same name; it is sent, and the server
-// decides whether the two are one memory or two.
+// - each chat's own, which its Claude process alone is told to use. What is
+//   changed there by its process's own tool calls is that chat's doing, and is
+//   all that is ever reported: another agent can write there too. A restricted
+//   process (spec/08 § Outside content) has a folder no other process is given,
+//   made afresh for it and never reported from.
+// - `~/.claude/projects/<folder>/memory/`, for Claude Code run outside Patch.
+//   Anything on the host can write there, so nothing is ever reported from it.
+//
+// A folder's record holds the hash of each file as last synced. A file that
+// still matches is replaced or removed with the account's; one that differs was
+// changed there and is left alone. Nothing runs on a timer.
 
 import { createHash } from 'node:crypto';
 import {
@@ -22,9 +23,11 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import type { Logger } from 'pino';
 import {
   ACCOUNT_MEMORY_SCOPE,
@@ -36,23 +39,29 @@ import {
 } from '@patch/wire';
 import { encodeFolder } from './history.js';
 import { keyOfFolder, keyOfProjectDir } from './memoryProject.js';
-import type { SdkBackend } from './sdkBackend.js';
+import type { SdkBackend, ToolCall } from './sdkBackend.js';
 
 const INDEX_FILE = 'MEMORY.md';
 
-interface Held {
-  id: string;
-  rev: number;
-  hash: string;
+interface Folder {
+  /** The project whose memories it holds, beside the account's. */
+  project: string;
+  /** Each file as last synced: the memory it is and the hash of its text. */
+  files: Record<string, { id: string; hash: string }>;
+  /** Each file the chat's own process has named in a tool call, with its stamp before the call ran. */
+  named?: Record<string, string>;
+  /** A restricted process has had it, so what it holds is never reported. */
+  restricted?: true;
 }
 
 interface Manifest {
   /** The server's position this host has applied everything up to. */
   since: number;
-  /** Claude project folders this host keeps memories in, with their project keys. */
-  dirs: Record<string, string>;
-  /** `<folder>/<file>` to the memory it is. */
-  files: Record<string, Held>;
+  memories: Record<string, MemoryChange>;
+  /** By folder name under `~/.claude/projects`. */
+  shared: Record<string, Folder>;
+  /** By path. */
+  chats: Record<string, Folder>;
 }
 
 export interface MemorySyncDeps {
@@ -65,10 +74,39 @@ export interface MemorySyncDeps {
 }
 
 const hashOf = (text: string): string => createHash('sha1').update(text).digest('hex');
+const textAt = (path: string): string | null =>
+  existsSync(path) ? readFileSync(path, 'utf8') : null;
+
+/** Moves when the file is written. */
+function stampOf(path: string): string {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  return stat === undefined ? 'none' : `${stat.size}:${stat.mtimeMs}`;
+}
+
+/** The memory files of `dir` a tool call names. */
+function namedBy({ tool_input: input, cwd }: ToolCall, dir: string): string[] {
+  const path = (input as { file_path?: unknown } | null)?.file_path;
+  if (typeof path === 'string' && dirname(path) === dir) return [basename(path)];
+  const text = JSON.stringify(input) ?? '';
+  const spelt = [dir, dir.replace(homedir(), '~'), dir.replace(homedir(), '$HOME')];
+  const here = cwd === dir || spelt.some((s) => text.includes(JSON.stringify(s).slice(1, -1)));
+  return here ? (text.match(/[^\s/\\"'`;|&<>()]+\.md/g) ?? []).filter(isMemoryFileName) : [];
+}
+
+const memoryFilesIn = (dir: string): string[] =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && isMemoryFileName(entry.name))
+        .map((entry) => entry.name)
+    : [];
 
 function loadManifest(path: string): Manifest {
-  if (!existsSync(path)) return { since: 0, dirs: {}, files: {} };
-  return JSON.parse(readFileSync(path, 'utf8')) as Manifest;
+  const empty: Manifest = { since: 0, memories: {}, shared: {}, chats: {} };
+  const text = textAt(path);
+  if (text === null) return empty;
+  const kept = JSON.parse(text) as Manifest;
+  // One written before the host kept the memories themselves: they are all asked for again.
+  return 'memories' in kept ? kept : empty;
 }
 
 export function createMemorySync(deps: MemorySyncDeps) {
@@ -80,21 +118,6 @@ export function createMemorySync(deps: MemorySyncDeps) {
     writeFileSync(tmp, JSON.stringify(manifest), 'utf8');
     renameSync(tmp, manifestPath);
   };
-  const memoryDir = (dir: string): string => join(projectsRoot, dir, 'memory');
-  const slot = (dir: string, file: string): string => `${dir}/${file}`;
-  const filesIn = (dir: string): string[] => {
-    try {
-      return readdirSync(memoryDir(dir)).filter(isMemoryFileName);
-    } catch {
-      return [];
-    }
-  };
-
-  /** The folders a change to `scope` belongs in. */
-  const dirsFor = (scope: string): string[] =>
-    Object.entries(manifest.dirs)
-      .filter(([, key]) => scope === ACCOUNT_MEMORY_SCOPE || key === scope)
-      .map(([dir]) => dir);
 
   /** Index changes waiting for the end of the batch: a file's line is added (its text) or dropped (null). */
   const indexEdits = new Map<string, Map<string, string | null>>();
@@ -107,18 +130,11 @@ export function createMemorySync(deps: MemorySyncDeps) {
   /** `MEMORY.md` carries a line for each memory file: a written file gains its line if it has none, a removed one loses it. One read and one write per folder, however many files changed. */
   function flushIndexes(): void {
     for (const [dir, edits] of indexEdits) {
-      const path = join(memoryDir(dir), INDEX_FILE);
-      const lines = existsSync(path) ? readFileSync(path, 'utf8').split('\n') : [];
-      const listed = new Set<string>();
-      for (const line of lines) {
-        const m = /\(([^()]+\.md)\)/.exec(line);
-        if (m?.[1] !== undefined) listed.add(m[1]);
-      }
-      const dropped = new Set([...edits].filter(([, t]) => t === null).map(([f]) => f));
-      const kept = lines.filter((line) => {
-        const m = /\(([^()]+\.md)\)/.exec(line);
-        return m?.[1] === undefined || !dropped.has(m[1]);
-      });
+      const path = join(dir, INDEX_FILE);
+      const lines = (textAt(path) ?? '').split('\n');
+      const fileOn = (line: string): string | undefined => /\(([^()]+\.md)\)/.exec(line)?.[1];
+      const listed = new Set(lines.map(fileOn));
+      const kept = lines.filter((line) => edits.get(fileOn(line) ?? '') !== null);
       let changed = kept.length !== lines.length;
       if (kept.at(-1) === '') kept.pop();
       for (const [file, text] of edits) {
@@ -132,187 +148,236 @@ export function createMemorySync(deps: MemorySyncDeps) {
     indexEdits.clear();
   }
 
-  function write(dir: string, change: MemoryChange): void {
-    const target = join(memoryDir(dir), change.file);
-    mkdirSync(memoryDir(dir), { recursive: true });
-    const tmp = `${target}.tmp.${process.pid}`;
-    writeFileSync(tmp, change.text, 'utf8');
-    renameSync(tmp, target);
-    manifest.files[slot(dir, change.file)] = {
-      id: change.id,
-      rev: change.rev,
-      hash: hashOf(change.text),
-    };
-    editIndex(dir, change.file, change.text);
-  }
-
-  function remove(dir: string, file: string): void {
-    rmSync(join(memoryDir(dir), file), { force: true });
-    delete manifest.files[slot(dir, file)];
+  function remove(dir: string, folder: Folder, file: string): void {
+    rmSync(join(dir, file), { force: true });
+    delete folder.files[file];
+    delete folder.named?.[file];
     editIndex(dir, file, null);
   }
 
-  /** One server memory into one folder, leaving anything this host changed since it last synced. */
-  function applyTo(dir: string, change: MemoryChange): void {
-    const held = manifest.files[slot(dir, change.file)];
-    const path = join(memoryDir(dir), change.file);
-    const local = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    if (change.deleted) {
-      const byId = Object.entries(manifest.files).find(
-        ([key, h]) => key.startsWith(`${dir}/`) && h.id === change.id,
-      );
-      if (!byId) return;
-      const file = byId[0].slice(dir.length + 1);
-      const text = existsSync(join(memoryDir(dir), file))
-        ? readFileSync(join(memoryDir(dir), file), 'utf8')
-        : null;
-      if (text === null || hashOf(text) === byId[1].hash) remove(dir, file);
-      else delete manifest.files[byId[0]];
+  /** One memory into one folder, leaving anything changed there since it last synced. */
+  function place(dir: string, folder: Folder, memory: MemoryChange): void {
+    const { id, file, text } = memory;
+    if (memory.deleted) {
+      const was = Object.entries(folder.files).find(([, held]) => held.id === id);
+      if (was === undefined) return;
+      const local = textAt(join(dir, was[0]));
+      if (local === null || hashOf(local) === was[1].hash) remove(dir, folder, was[0]);
+      else delete folder.files[was[0]];
       return;
     }
-    if (local === null) {
-      if (held === undefined) write(dir, change);
-      return;
-    }
-    if (held?.id === change.id) {
-      if (held.rev < change.rev && hashOf(local) === held.hash) write(dir, change);
-      return;
-    }
-    if (held === undefined && hashOf(local) === hashOf(change.text)) {
-      manifest.files[slot(dir, change.file)] = {
-        id: change.id,
-        rev: change.rev,
-        hash: hashOf(local),
-      };
-    }
+    if (memory.scope !== ACCOUNT_MEMORY_SCOPE && memory.scope !== folder.project) return;
+    const held = folder.files[file];
+    const local = textAt(join(dir, file));
+    const untouched =
+      local === null
+        ? held?.hash !== hashOf(text)
+        : local === text || (held?.id === id && held.hash === hashOf(local));
+    if (!untouched) return;
+    folder.files[file] = { id, hash: hashOf(text) };
+    delete folder.named?.[file];
+    if (local === text) return;
+    mkdirSync(dir, { recursive: true });
+    const tmp = join(dir, `${file}.tmp.${process.pid}`);
+    writeFileSync(tmp, text, 'utf8');
+    renameSync(tmp, join(dir, file));
+    editIndex(dir, file, text);
   }
 
-  /** A file this host sent, now answered by the server: it takes the id and revision, and the name if the server changed it. */
-  function takeAck(change: MemoryChange & { from: NonNullable<MemoryChange['from']> }): void {
-    const { file: sent } = change.from;
-    for (const [dir, key] of Object.entries(manifest.dirs)) {
-      if (key !== change.from.project) continue;
-      const path = join(memoryDir(dir), sent);
-      const held = manifest.files[slot(dir, sent)];
-      if (!existsSync(path) || (held !== undefined && held.id !== change.id)) continue;
-      if (hashOf(readFileSync(path, 'utf8')) !== hashOf(change.text)) continue;
-      if (change.file === sent) {
-        manifest.files[slot(dir, sent)] = {
-          id: change.id,
-          rev: change.rev,
-          hash: hashOf(change.text),
-        };
-      } else {
-        remove(dir, sent);
-        write(dir, change);
-      }
-    }
+  function placeAll(dir: string, folder: Folder): void {
+    for (const memory of Object.values(manifest.memories)) place(dir, folder, memory);
+    flushIndexes();
   }
 
-  /** What changed in one folder since it was last synced, sent as one frame. */
-  function report(dir: string): void {
-    const key = manifest.dirs[dir];
-    if (key === undefined) return;
-    const present = new Set(filesIn(dir));
-    const put: { id?: string; file: string; text: string }[] = [];
-    for (const file of present) {
-      const text = readFileSync(join(memoryDir(dir), file), 'utf8');
-      const held = manifest.files[slot(dir, file)];
-      if (held === undefined) put.push({ file, text });
-      else if (held.hash !== hashOf(text)) put.push({ id: held.id, file, text });
-    }
-    const del = Object.entries(manifest.files)
-      .filter(([k]) => k.startsWith(`${dir}/`) && !present.has(k.slice(dir.length + 1)))
-      .map(([, held]) => held.id);
-    if (put.length > 0 || del.length > 0) {
-      send({ type: 'host.memory_up', hostId, project: key, put, del });
-    }
+  const sharedDir = (name: string): string => join(projectsRoot, name, 'memory');
+
+  function share(name: string, project: string): void {
+    if (name in manifest.shared) return;
+    placeAll(sharedDir(name), (manifest.shared[name] = { project, files: {} }));
   }
 
-  async function enrol(dir: string, cache?: Map<string, string[]>): Promise<void> {
-    if (dir in manifest.dirs) return;
-    manifest.dirs[dir] = await keyOfProjectDir(dir, cache);
+  /** By chat folder, the size and mtime of each file last read as synced: it is not read again until they move. */
+  const inStep = new Map<string, Map<string, string>>();
+
+  function discard(dir: string): void {
+    rmSync(dir, { recursive: true, force: true });
+    inStep.delete(dir);
+  }
+
+  /** A chat's folder, with the account's memories and nothing else in it. */
+  function makeAfresh(dir: string, folder: Folder): void {
+    discard(dir);
+    mkdirSync(dir, { recursive: true });
+    placeAll(dir, (manifest.chats[dir] = folder));
     save();
   }
 
+  /** The server kept a file this host sent under another name, which the chat that wrote it takes. */
+  function takeName(from: NonNullable<MemoryChange['from']>, { id, text }: MemoryChange): void {
+    for (const [dir, chat] of Object.entries(manifest.chats)) {
+      const held = chat.files[from.file];
+      if (chat.project !== from.project || (held !== undefined && held.id !== id)) continue;
+      if (textAt(join(dir, from.file)) === text) remove(dir, chat, from.file);
+    }
+  }
+
+  /** Whether the chat's own process changed the file. */
+  function changedBy(chat: Folder, dir: string, file: string): boolean {
+    const before = chat.named?.[file];
+    return before !== undefined && before !== stampOf(join(dir, file));
+  }
+
+  /** The chat's process is about to run a tool. */
+  function called(dir: string, call: ToolCall): void {
+    const chat = manifest.chats[dir];
+    if (chat === undefined || chat.restricted) return;
+    const files = namedBy(call, dir).filter((file) => !changedBy(chat, dir, file));
+    if (files.length === 0) return;
+    for (const file of files) (chat.named ??= {})[file] = stampOf(join(dir, file));
+    save();
+  }
+
+  const leftOut = (dir: string, file: string): void =>
+    logger.warn({ dir, file }, 'memory sync: not taken, as no call of the chat’s own changed it');
+
+  /**
+   * Report what a chat changed in its folder; whether there was anything. It counts as changed until
+   * the server answers, so what is lost with the link is sent again.
+   */
+  function collect(dir: string): boolean {
+    const chat = manifest.chats[dir];
+    if (chat === undefined || chat.restricted || !existsSync(dir)) return false;
+    const present = memoryFilesIn(dir);
+    const known = inStep.get(dir) ?? new Map<string, string>();
+    inStep.set(dir, known);
+    const put = present.flatMap((file) => {
+      const path = join(dir, file);
+      const stamp = stampOf(path);
+      const held = chat.files[file];
+      const own = changedBy(chat, dir, file);
+      if (!own && known.get(file) === stamp) return [];
+      const text = readFileSync(path, 'utf8');
+      if (held?.hash === hashOf(text) || !own) {
+        known.set(file, stamp);
+        if (held?.hash !== hashOf(text)) leftOut(dir, file);
+        delete chat.named?.[file];
+        return [];
+      }
+      return [{ ...(held === undefined ? {} : { id: held.id }), file, text }];
+    });
+    const del = Object.entries(chat.files)
+      .filter(([file]) => !present.includes(file) && changedBy(chat, dir, file))
+      .map(([, held]) => held.id);
+    // What a call only read is not the chat's if it changes later.
+    for (const file of Object.keys(chat.named ?? {})) {
+      if (!changedBy(chat, dir, file)) delete chat.named![file];
+    }
+    if (put.length === 0 && del.length === 0) return false;
+    send({ type: 'host.memory_up', hostId, project: chat.project, put, del });
+    return true;
+  }
+
   return {
-    /** The link is up: read every folder that holds memories, report what is new here, ask for what changed there. */
+    /** The link is up: report what chats changed while it was down, and ask for what changed there. */
     async connected(): Promise<void> {
       const cache = new Map<string, string[]>();
-      const folders = existsSync(projectsRoot) ? readdirSync(projectsRoot) : [];
-      for (const dir of folders) if (filesIn(dir).length > 0) await enrol(dir, cache);
-      for (const dir of Object.keys(manifest.dirs)) report(dir);
+      for (const name of existsSync(projectsRoot) ? readdirSync(projectsRoot) : []) {
+        if (name in manifest.shared || memoryFilesIn(sharedDir(name)).length === 0) continue;
+        share(name, await keyOfProjectDir(name, cache));
+      }
+      for (const dir of Object.keys(manifest.chats)) {
+        if (existsSync(dir)) collect(dir);
+        else delete manifest.chats[dir];
+      }
+      save();
       send({ type: 'host.memory_sync', hostId, since: manifest.since });
     },
 
-    /** The server's changes: written into the folders they belong in, and the position kept. */
+    /** The server's changes: kept, and written into the folders they belong in. */
     apply(event: MemoryChangesEvent): void {
-      for (const change of event.entries) {
-        for (const dir of dirsFor(change.scope)) applyTo(dir, change);
-        if (change.from?.hostId === hostId) takeAck({ ...change, from: change.from });
+      for (const { from, ...memory } of event.entries) {
+        const unsafe = [memory.file, from?.file ?? memory.file].find((f) => !isMemoryFileName(f));
+        if (unsafe !== undefined) {
+          logger.error(
+            { file: unsafe },
+            'memory sync: refused a memory whose file name is not one',
+          );
+          continue;
+        }
+        if ((manifest.memories[memory.id]?.rev ?? 0) > memory.rev) continue;
+        if (memory.deleted) delete manifest.memories[memory.id];
+        else manifest.memories[memory.id] = memory;
+        if (from?.hostId === hostId && from.file !== memory.file) takeName(from, memory);
+        for (const [name, folder] of Object.entries(manifest.shared)) {
+          place(sharedDir(name), folder, memory);
+        }
+        for (const [dir, chat] of Object.entries(manifest.chats)) {
+          if (existsSync(dir)) place(dir, chat, memory);
+        }
       }
       flushIndexes();
-      if (event.done && event.scope === undefined) manifest.since = event.seq;
+      if (event.done) manifest.since = event.seq;
       save();
     },
 
-    /** A turn is starting in `folder`: its project's memories are asked for if this host holds none for it yet. */
-    async prepare(folder: string): Promise<void> {
-      const dir = encodeFolder(folder);
-      if (dir in manifest.dirs) return;
-      const key = await keyOfFolder(folder);
-      manifest.dirs[dir] = key;
-      save();
-      for (const scope of new Set([key, ACCOUNT_MEMORY_SCOPE])) {
-        send({ type: 'host.memory_sync', hostId, since: 0, scope });
+    /** A process is about to start for a chat in `cwd`: its folder is ready first. */
+    async open(dir: string, cwd: string, restricted: boolean): Promise<void> {
+      const project = await keyOfFolder(cwd);
+      share(encodeFolder(cwd), project);
+      const left = manifest.chats[dir];
+      if (restricted) makeAfresh(dir, { project, files: {}, restricted });
+      // One left holding changes the server has not answered is carried on with.
+      else if (left?.project !== project || left.restricted || !existsSync(dir)) {
+        makeAfresh(dir, { project, files: {} });
       }
     },
 
-    /** A turn in `folder` ended: whatever Claude Code wrote to its memories is reported. */
-    afterTurn(folder: string): void {
-      const dir = encodeFolder(folder);
-      try {
-        report(dir);
-      } catch (err) {
-        logger.error({ err, dir }, 'memory sync: could not read a project folder');
-      }
+    called,
+
+    collect,
+
+    /** The process has gone, and the folder with it unless it holds changes the server has not answered. */
+    close(dir: string): void {
+      if (manifest.chats[dir] === undefined || collect(dir)) return;
+      discard(dir);
+      delete manifest.chats[dir];
+      save();
     },
   };
 }
 export type MemorySync = ReturnType<typeof createMemorySync>;
 
-/** A backend whose turns keep their project's memories in step: asked for before the first one, reported after each. */
+/** A backend whose chats each remember in a folder of their own, kept in step with the account's memories. */
 export function withMemorySync(
   backend: SdkBackend,
-  sync: Pick<MemorySync, 'prepare' | 'afterTurn'>,
+  sync: Pick<MemorySync, 'open' | 'called' | 'collect' | 'close'>,
   logger: Pick<Logger, 'error'>,
 ): SdkBackend {
   return {
-    run(opts) {
-      return (async function* () {
-        await sync
-          .prepare(opts.cwd)
-          .catch((err: unknown) =>
-            logger.error({ err }, 'memory sync: could not prepare a project'),
-          );
-        try {
-          yield* backend.run(opts);
-        } finally {
-          sync.afterTurn(opts.cwd);
-        }
-      })();
-    },
+    run: (opts) => backend.run(opts),
     async openChatSession(opts) {
-      await sync
-        .prepare(opts.cwd)
-        .catch((err: unknown) => logger.error({ err }, 'memory sync: could not prepare a project'));
-      const session = await backend.openChatSession(opts);
-      // A turn in a project ending is when what Claude Code wrote there is read back.
+      const { memory } = opts;
+      if (memory === undefined) return backend.openChatSession(opts);
+      const { dir, restricted } = memory;
+      const failed = (err: unknown): void =>
+        logger.error({ err, dir }, 'memory sync: a chat and the account are out of step');
+      const attempt = (step: (dir: string) => unknown): void => {
+        try {
+          step(dir);
+        } catch (err) {
+          failed(err);
+        }
+      };
+      // A process taken over is already working in its folder.
+      if (!opts.durableTurn?.attach) await sync.open(dir, opts.cwd, restricted).catch(failed);
+      const called = (call: ToolCall): void => attempt(() => sync.called(dir, call));
+      const session = await backend.openChatSession({ ...opts, memory: { ...memory, called } });
       const subscribe = session.onEvent.bind(session);
       session.onEvent = (handler) =>
         subscribe((event) => {
-          handler(event);
-          if (event.type === 'idle' || event.type === 'exited') sync.afterTurn(opts.cwd);
+          if (event.type === 'idle') attempt(sync.collect);
+          else if (event.type === 'exited') attempt(sync.close);
+          return handler(event);
         });
       return session;
     },

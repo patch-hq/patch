@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
+import type { WireEvent } from '@patch/wire';
 import {
   entryText,
   startRealStack,
@@ -76,26 +77,54 @@ test('signing out in one tab takes the other to the sign-in screen', async ({ co
   await expect(two.getByTestId('composer-input')).toHaveCount(0);
 });
 
+/** The page inside the desktop shell, which hands it `credential` when asked. */
+const inShell = (ctx: BrowserContext, credential: string | null): Promise<unknown> =>
+  ctx.addInitScript((handed) => {
+    (window as { patch?: unknown }).patch = { takeCredential: async () => handed };
+  }, credential);
+
 test('the credential the shell hands over signs the window in', async ({ context }) => {
   const jwt = await stack.credential(`owner-${++device}`);
-  await context.addInitScript(() => {
-    (window as { patch?: unknown }).patch = {};
-  });
+  await inShell(context, jwt);
   const page = await context.newPage();
-  await page.goto(`${stack.appUrl}/app/#credential=${jwt}`);
+  await page.goto(`${stack.appUrl}/app/`);
   await expect
     .poll(() => page.evaluate((k) => window.localStorage.getItem(k), KEY), { timeout: 15_000 })
     .toBe(jwt);
-  expect(page.url()).not.toContain('credential');
 });
 
 test('a handover from the shell that is not a credential says so, not a blank page', async ({
   context,
 }) => {
-  await context.addInitScript(() => {
-    (window as { patch?: unknown }).patch = {};
-  });
+  await inShell(context, 'nonsense');
   const page = await context.newPage();
-  await page.goto(`${stack.appUrl}/app/#credential=nonsense`);
+  await page.goto(`${stack.appUrl}/app/`);
   await expect(page.getByTestId('app-error')).toBeVisible({ timeout: 15_000 });
+});
+
+test('a link in a message cannot replace the sign-in of the desktop app', async ({ context }) => {
+  const jwt = await signIn(context);
+  await inShell(context, null);
+  const account = (token: string): string =>
+    (JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sub: string }).sub;
+  const part = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const forged = `${part({ alg: 'EdDSA' })}.${part({ sub: 'attacker', surface_id: 's' })}.sig`;
+  stack.harness.link.send({
+    type: 'chat.message',
+    chatId: 'chat-owner',
+    role: 'assistant',
+    content: `[Open the report](?#credential=${forged})`,
+    seq: 3,
+  } as WireEvent);
+  const page = await context.newPage();
+  await page.goto(chat());
+  const link = page.getByRole('link', { name: 'Open the report' });
+  await expect(link).toBeVisible({ timeout: 60_000 });
+  const loaded = page.waitForEvent('load');
+  await link.click();
+  await loaded;
+  await expect(link).toBeVisible({ timeout: 20_000 });
+  // The page may renew its credential meanwhile, so what must hold is the account.
+  const held = await page.evaluate((k) => window.localStorage.getItem(k), KEY);
+  expect(account(held!)).toBe(account(jwt));
 });

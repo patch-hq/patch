@@ -1,13 +1,6 @@
 .chat-stream-content:has(> .new-chat-intro) {
   justify-content: flex-start;
 }
-/* The chat header's `waiting on you` pill is the SAME state as the sidebar's
-   `permission` badge, so it carries the same hue — left on `--waiting` it would
-   give one state two different colours on two surfaces of the same screen. */
-.waiting-pill {
-  align-self: center;
-}
-
 /* The transcript scrolls; its content is capped to a comfortable reading
    measure and centred in the panel (spec/14 ## Main chat panel — no edge-to-edge
    lines on a wide window). `.chat-stream` is a flex column so a lone empty-state
@@ -35,7 +28,10 @@
      tell how much room the window is actually offering. `max()` clamps the
      slack at zero: on a panel narrower than the measure there is none to lend,
      and a negative value would push the table out through the panel edge. */
-  container-type: inline-size;
+  container-type: size;
+  /* What the decision dock covers (set by the dock), so a jump to a message lands above it. */
+  --dock-h: 0px;
+  scroll-padding-bottom: var(--dock-h);
   --measure: 780px;
   --measure-slack: max(0px, calc((100cqw - var(--measure)) / 2));
 }
@@ -142,6 +138,10 @@
    equal specificity) rather than given `!important`. */
 .chat-stream-content > *:last-child {
   margin-bottom: 0;
+}
+/* The dock rests where it floats (its `bottom`), so it does not jump as the chat scrolls to its end. */
+.chat-stream-content > .dc-dock:last-child {
+  margin-bottom: -16px;
 }
 /* A short pane (the Manager with its Threads panel, a banner above, a small
    window) has less room than the drawing wants. The transcript is pinned to

@@ -9,25 +9,6 @@
 // Written as plain JS so Expo's plugin resolver can require it without a
 // TypeScript loader.
 
-const fs = require('fs');
-const path = require('path');
-const { withDangerousMod } = require('expo/config-plugins');
-const registerPackage = require('./registerPackage');
+const withNativeModule = require('./withNativeModule');
 
-const PKG_PATH = 'dev/patchhq/app';
-const FILES = ['PatchPasteModule.kt', 'PatchPastePackage.kt'];
-
-const withNativeFiles = (config) =>
-  withDangerousMod(config, [
-    'android',
-    (cfg) => {
-      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/java', PKG_PATH);
-      fs.mkdirSync(javaDir, { recursive: true });
-      for (const f of FILES) {
-        fs.writeFileSync(path.join(javaDir, f), fs.readFileSync(path.join(__dirname, 'native', f)));
-      }
-      return cfg;
-    },
-  ]);
-
-module.exports = (config) => registerPackage(withNativeFiles(config), 'PatchPastePackage');
+module.exports = (config) => withNativeModule(config, 'PatchPaste');

@@ -1,14 +1,13 @@
-// REST for what sits around webhooks (spec/08 § Addresses … § Chat access):
-// creating and deleting addresses, rotating a secret, groups, the request log,
-// the chat access list and a chat's pending subscription. The user's own
-// surfaces call these; a chat's tools reach the same service through the host.
+// REST for what sits around webhooks (spec/08 § Addresses … § Agents and webhooks):
+// creating and deleting addresses, rotating a secret, groups, the request log and
+// subscriptions. The user's own surfaces call these; a chat's tools reach the same
+// service through the host.
 
-import { needsPerson } from '@patch/wire';
-import { PERSONS_APP, shownTo } from '../outside-access.js';
+import { isPerson, type AuthedCaller } from '../../caller/caller.js';
+import { changedBy as by, shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
-  WebhookAccess,
   WebhookAddressCreate,
   WebhookGroupCreate,
   WebhookGroupMembers,
@@ -63,10 +62,8 @@ function invalid(reply: FastifyReply, error: z.ZodError): unknown {
   return reply.code(400).send({ error: 'invalid body', issues: error.issues });
 }
 
-/** Whether a person in the app is asking: anyone else who widens what reaches a job drops its full access. */
-const by = (auth: { surfaceKind: string }): { person: boolean } => ({
-  person: PERSONS_APP.has(auth.surfaceKind),
-});
+/** Who reads the log: a person sees the secrets in it, whoever the answer is really for. */
+const readBy = (auth: AuthedCaller): { person: boolean } => ({ person: isPerson(auth) });
 
 export function registerWebhookManagementRoutes(
   app: FastifyInstance,
@@ -115,12 +112,9 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/addresses/:id/arm-handshake',
     rl,
-    authed<Id>(registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPerson('POST /api/addresses/:id/arm-handshake'));
-      }
-      return send(reply, () => service.armHandshake(req.params.id));
-    }),
+    authed<Id>(registry, async (req, reply) =>
+      send(reply, () => service.armHandshake(req.params.id)),
+    ),
   );
   app.put(
     '/api/addresses/:id/groups',
@@ -145,7 +139,7 @@ export function registerWebhookManagementRoutes(
     authed<Id>(registry, async (req, reply, auth) => {
       const q = query(req.query);
       if (!q.success) return invalid(reply, q.error);
-      return sendAsync(reply, () => service.requestsOfAddress(req.params.id, q.data, by(auth)));
+      return sendAsync(reply, () => service.requestsOfAddress(req.params.id, q.data, readBy(auth)));
     }),
   );
   app.get(
@@ -153,13 +147,13 @@ export function registerWebhookManagementRoutes(
     authed<Id>(registry, async (req, reply, auth) => {
       const q = query(req.query);
       if (!q.success) return invalid(reply, q.error);
-      return sendAsync(reply, () => service.requestsOfGroup(req.params.id, q.data, by(auth)));
+      return sendAsync(reply, () => service.requestsOfGroup(req.params.id, q.data, readBy(auth)));
     }),
   );
   app.get(
     '/api/webhook-requests/:requestId',
     authed<{ Params: { requestId: string } }>(registry, async (req, reply, auth) =>
-      send(reply, () => service.getRequest(req.params.requestId, by(auth))),
+      send(reply, () => service.getRequest(req.params.requestId, readBy(auth))),
     ),
   );
 
@@ -218,21 +212,6 @@ export function registerWebhookManagementRoutes(
     }),
   );
 
-  // Which chats may use webhooks.
-  app.get(
-    '/api/webhook-access',
-    authed(registry, async () => service.getAccess()),
-  );
-  app.put(
-    '/api/webhook-access',
-    rl,
-    authed(registry, async (req, reply) => {
-      const parsed = WebhookAccess.safeParse(req.body);
-      if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => service.setAccess(parsed.data));
-    }),
-  );
-
   // Every chat's subscriptions, for the apps' Listening lists and a chat's Subscribed rows.
   app.get(
     '/api/webhook-subscriptions',
@@ -248,7 +227,6 @@ export function registerWebhookManagementRoutes(
     ),
   );
 
-  // A chat's Allow card.
   type Job = { Params: { jobId: string } };
   app.delete(
     '/api/webhook-subscriptions/:jobId',
@@ -258,35 +236,6 @@ export function registerWebhookManagementRoutes(
         if (!deps.jobs.unsubscribe(req.params.jobId)) {
           throw new WebhookServiceError('not_found', `no subscription ${req.params.jobId}`);
         }
-        return { state: 'gone' };
-      }),
-    ),
-  );
-  app.get(
-    '/api/webhook-subscriptions/:jobId',
-    authed<Job>(registry, async (req, reply) =>
-      send(reply, () => service.subscriptionState(req.params.jobId)),
-    ),
-  );
-  app.post(
-    '/api/webhook-subscriptions/:jobId/allow',
-    rl,
-    authed<Job>(registry, async (req, reply) =>
-      send(reply, () => {
-        const r = service.allowSubscription(req.params.jobId);
-        deps.onSubscriptionAnswered?.(r.chatId, req.params.jobId, true);
-        return { state: 'allowed', chatId: r.chatId, access: r.access };
-      }),
-    ),
-  );
-  app.post(
-    '/api/webhook-subscriptions/:jobId/deny',
-    rl,
-    authed<Job>(registry, async (req, reply) =>
-      send(reply, () => {
-        const chatId = service.subscriptionState(req.params.jobId).chatId;
-        service.denySubscription(req.params.jobId);
-        if (chatId !== undefined) deps.onSubscriptionAnswered?.(chatId, req.params.jobId, false);
         return { state: 'gone' };
       }),
     ),

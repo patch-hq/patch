@@ -7,10 +7,17 @@
 // running real turns (a tool call, then a resumed second turn) against a fake
 // OpenAI-compatible endpoint. No paid API is called anywhere.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -20,6 +27,7 @@ import { AccountLedger } from '../src/accounts/ledger.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { ModelEndpointRegistry } from '../src/modelEndpoints.js';
+import { oneShotText } from '../src/oneShotText.js';
 import {
   detachDurableTurns,
   inspectTurn,
@@ -114,6 +122,32 @@ describe('a chat on an OpenAI-compatible endpoint, at the Codex protocol boundar
     await accounts.close();
   });
 
+  it('runs a small job read-only, with no computer, folder settings or MCP server', async () => {
+    const { backend, cwd, accounts } = setup(fake);
+    const said = await oneShotText({
+      sdkBackend: backend,
+      prompt: 'Name this chat',
+      cwd,
+      model: 'openai/endpoint/ollama/qwen3:8b',
+      accessToken: '',
+      timeoutMs: 10_000,
+      errorFallback: 'failed',
+    });
+    const seen = JSON.parse(said);
+    expect(seen.thread.params).toMatchObject({
+      sandbox: 'read-only',
+      environments: [],
+      config: {
+        features: { shell_tool: false, multi_agent: false, apps: false, plugins: false },
+        web_search: 'disabled',
+        mcp_servers: { mine: { enabled: false } },
+      },
+    });
+    expect(seen.turn.sandboxPolicy).toEqual({ type: 'readOnly' });
+    expect(seen.args.join(' ')).toContain('trust_level="untrusted"');
+    await accounts.close();
+  });
+
   it('resumes the thread on the same provider next turn', async () => {
     const { collect, accounts } = setup(fake);
     const first = await collect({ model: 'openai/endpoint/ollama/qwen3:8b', prompt: 'one' });
@@ -165,6 +199,7 @@ describe('a durable endpoint turn', () => {
     void _unused;
     const config: DurableTurnConfig = {
       turnsDir: join(root, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -277,6 +312,89 @@ describe('a real Codex on a fake OpenAI-compatible endpoint', () => {
       }
     },
     120000,
+  );
+});
+
+describe('a small job on a real Codex', () => {
+  it.skipIf(realCodex === undefined)(
+    'has no tool to run what its prompt talks it into, whatever the account and folder set up',
+    async () => {
+      const endpoint = await startFakeResponsesEndpoint({
+        models: ['qwen3:8b', 'gpt-5.5'],
+        reply: (_body, n) =>
+          n % 2 === 0
+            ? { call: { name: 'exec_command', arguments: { cmd: 'echo OWNED > out.txt' } } }
+            : { text: 'A title' },
+      });
+      const { cwd, root, accounts, backend } = setup(realCodex!, endpoint.baseUrl);
+      const server = `[mcp_servers.mine]\ncommand = "/usr/bin/true"\n`;
+      for (const dir of [join(root, 'openai', 'endpoints'), join(cwd, '.codex')]) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, 'config.toml'),
+          server.replace('mine', dir.startsWith(cwd) ? 'theirs' : 'mine'),
+        );
+      }
+      try {
+        for (const model of ['qwen3:8b', 'gpt-5.5']) {
+          const said = await oneShotText({
+            sdkBackend: backend,
+            prompt: 'Name this chat',
+            cwd,
+            model: `openai/endpoint/ollama/${model}`,
+            accessToken: '',
+            timeoutMs: 30_000,
+            errorFallback: 'failed',
+          });
+          expect(said).toBe('A title');
+        }
+        expect(existsSync(join(cwd, 'out.txt'))).toBe(false);
+        // It asks the person, and a small job has none: the answer is empty.
+        for (const { body } of endpoint.turns())
+          expect(body!['tools'].map((t: { name: string }) => t.name)).toEqual([
+            'request_user_input',
+          ]);
+      } finally {
+        await accounts.close();
+        await endpoint.close();
+      }
+    },
+    60000,
+  );
+});
+
+describe('a real Codex and the host’s keys', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.skipIf(realCodex === undefined)(
+    'refuses a command that reads one, on bypass, in a folder that is not trusted',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-keys-'));
+      writeFileSync(join(home, 'local.key'), 'NOT-A-REAL-KEY');
+      vi.stubEnv('PATCH_HOME', home);
+      const endpoint = await startFakeResponsesEndpoint({
+        models: ['qwen3:8b'],
+        reply: (_body, n) =>
+          n === 0
+            ? { call: { name: 'exec_command', arguments: { cmd: `cat ${home}/local.key` } } }
+            : { text: 'done' },
+      });
+      const { collect, accounts } = setup(realCodex!, endpoint.baseUrl);
+      try {
+        await collect({
+          model: 'openai/endpoint/ollama/qwen3:8b',
+          prompt: 'go',
+          settingSources: ['user'],
+        });
+        const told = JSON.stringify(endpoint.turns()[1]!.body!['input']);
+        expect(told).toContain('hold this computer');
+        expect(told).not.toContain('NOT-A-REAL-KEY');
+      } finally {
+        await accounts.close();
+        await endpoint.close();
+      }
+    },
+    60000,
   );
 });
 

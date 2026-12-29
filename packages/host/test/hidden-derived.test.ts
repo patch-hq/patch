@@ -159,7 +159,9 @@ describe('the intent changes only by the person', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     daemon.wakes.schedule(chatId, { in: '1h', message: 'later' });
-    daemon.watches.start(chatId, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
+    await daemon.watches
+      .prepare(chatId, { command: 'sleep 1', description: 'w', timeoutSec: 60 })
+      .run();
     await daemon.intake.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
     await daemon.intake.sendInput({
       chatId,

@@ -6,7 +6,7 @@
 
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, run } from './_common.js';
 
 interface PresenceRow {
   surfaceId: string;
@@ -68,9 +68,11 @@ export function registerSurfacesCommands(program: Command): void {
   surfaces
     .command('revoke <id>')
     .description('Revoke a surface credential')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (id: string, opts: CommonOpts) => {
+    .action(async (id: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Sign ${id} out of the account?`);
         const t = getTransport({ ...opts, remote: true });
         const res = await t.post<{ ok: true }>('/api/auth/revoke', { id });
         if (opts.json) emitJson(res);

@@ -96,7 +96,11 @@ describe('new-chat drafts — surface → server → every other surface', () =>
       try {
         const gotOnB = b.waitFor('new_chat_draft.updated');
         a.send({ type: 'new_chat_draft.set', draft });
-        expect(await gotOnB).toMatchObject({ type: 'new_chat_draft.updated', draft });
+        expect(await gotOnB).toMatchObject({
+          type: 'new_chat_draft.updated',
+          draft,
+          from: 'srf-a',
+        });
 
         const jwtC = await mintSurfaceCredential({
           userPrivateKey: ctx.user.privateKey,

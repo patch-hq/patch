@@ -1154,6 +1154,40 @@ describe('audio server — hosted backends on every app surface', () => {
         surface.ws.close();
       });
 
+      test(`${e.name}: a spoken answer to a waiting permission is used up, not handed to the provider`, async () => {
+        const { link } = fakeVoiceAgentLink();
+        const waiting = [
+          {
+            requestId: 'r1',
+            request: 'use Bash: rm -rf build',
+            question: 'May it',
+            whole: true,
+            agentToldAll: true,
+          },
+        ];
+        link.waitingApprovals = () => waiting;
+        link.answerApproval = vi.fn(() => void waiting.pop());
+        const s = await start({}, e.keys, {
+          ...e.config(),
+          voiceAgentLink: link,
+          whisper: fakeTranscriber('Hey Patch, no.'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        });
+        const surface = await openSurface(s.port, `hf-perm-${e.name}`, 'voice-call', 'hands-free');
+        await until(() => expect(e.dialled()).toBe(true));
+        e.ready?.();
+        // The voice is given the request to say as soon as the line is quiet.
+        await until(() => expect(e.turns().join(' ')).toContain('rm -rf build'));
+        await say(surface);
+        await until(() => expect(link.answerApproval).toHaveBeenCalledWith('r1', false));
+        await until(() =>
+          expect(surface.events.at(-1)).toMatchObject({ type: 'audio.state', state: 'listening' }),
+        );
+        expect(e.turns()).toHaveLength(1);
+        surface.ws.close();
+      });
+
       test(`${e.name}: in a call the mic goes straight to the provider and the gate is not used`, async () => {
         const s = await start({}, e.keys, {
           ...e.config(),

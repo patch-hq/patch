@@ -16,13 +16,21 @@ import {
   inspectTurnDir,
   keepRunnerLog,
   retireTurn,
+  runnerKey,
   turnDirFor,
   writeJsonAtomic,
   type Consumed,
   type DurableTurnRequest,
   type TurnOnDisk,
 } from './turnDir.js';
-import { RUNNER_EXIT, RUNNER_READY, RUNNER_SOCKET, type RunnerExit } from './turnRunner.js';
+import {
+  RUNNER_EXIT,
+  RUNNER_READY,
+  RUNNER_SOCKET,
+  type RunnerExit,
+  type RunnerSpawnSpec,
+  type RunnerStart,
+} from './turnRunner.js';
 
 /** What the owner of a link hears about the runner's output. */
 export interface RunnerOutput {
@@ -39,7 +47,7 @@ export interface RunnerOutput {
 export interface RunnerLaunch {
   harness?: string | undefined;
   /** What the runner needs to start the agent; travels over its stdin, never a file. */
-  spec: unknown;
+  spec: RunnerSpawnSpec;
   /** Private files the agent reads from the runner's directory, by name. */
   files?: Record<string, string> | undefined;
   /** Called with the reason when the runner could not be started or its stdin failed. */
@@ -76,6 +84,10 @@ export class RunnerLink {
     this.dir = turnDirFor(req.config, req.chatId, req.dirName);
     this.consumed = req.attach?.consumed ?? null;
     this.reader = new OutReader(this.dir, this.consumed?.settledOffset ?? 0);
+  }
+
+  private get key(): string {
+    return runnerKey(this.req.config, this.dir);
   }
 
   /** How far into `out.jsonl` the host has read. */
@@ -125,6 +137,7 @@ export class RunnerLink {
       ...(launch.harness !== undefined ? { harness: launch.harness } : {}),
       ...(this.req.accountId !== undefined ? { accountId: this.req.accountId } : {}),
       controlContract: CONTROL_CONTRACT,
+      ...(this.req.restricted !== undefined ? { restricted: this.req.restricted } : {}),
       startedAt: Date.now(),
     });
     for (const [name, content] of Object.entries(launch.files ?? {}))
@@ -145,7 +158,7 @@ export class RunnerLink {
     closeSync(logFd);
     const stdin = child.stdin as Writable;
     stdin.on('error', (err) => launch.onFail(`turn runner stdin: ${err.message}`));
-    stdin.end(JSON.stringify(launch.spec));
+    stdin.end(JSON.stringify({ ...launch.spec, hostKey: this.key } satisfies RunnerStart));
     child.on('error', (err) => launch.onFail(`could not start the turn runner: ${err.message}`));
     child.unref();
     const ready = child.stdout as Readable & { unref(): void };
@@ -196,6 +209,8 @@ export class RunnerLink {
         this.queueDrain();
       });
       sock.on('error', () => undefined);
+      // A runner from before protocol 4 passes over a frame it does not know.
+      sock.write(`${JSON.stringify({ t: 'host', key: this.key })}\n`);
       // A protocol-1 runner sends frames only to a client that attached; any
       // frame it sends is read here as a nudge, like protocol 2's `more`.
       if (this.runnerProtocol === ATTACH_RUNNER_PROTOCOL)

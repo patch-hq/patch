@@ -63,7 +63,7 @@ describeRealBrowser('patch_browser_handoff — MCP to Chromium', () => {
     browser = new BrowserManager({
       root: join(home, 'browser'),
       logger: silent,
-      virtualDisplay: ':90',
+      runDir: join(home, 'run'),
     });
     daemon = new Daemon({
       hostId: 'd1',

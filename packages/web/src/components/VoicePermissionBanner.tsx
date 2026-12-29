@@ -1,55 +1,44 @@
-// VoicePermissionBanner — mid-voice-session permission prompt (spec/07
-// ## Permission prompts during voice). When `chat.permission_request` arrives
-// while a voice note OR call is active, the surface shows a banner with
-// Approve / Deny buttons PLUS a "say yes / no" voice hint. The spoken answer
-// goes through the same Whisper path (the open audio session) and the host
-// parses "yes"/"no" and emits `chat.permission_response`; tapping a button
-// sends the response explicitly.
-//
-// Only rendered while a voice interaction is in flight — outside voice, file-
-// edit permission requests open the diff rail (ws.ts dispatch) as before.
+// The approval shown while a voice note or call is under way (spec/07 § Permission prompts during voice). Saying
+// yes or no in a call answers an ordinary one, through the host; a sensitive action is answered only by its buttons.
 
-import type { JSX } from 'react';
-import { CardActions } from './CardActions.js';
-import { useEffect } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { Check, X } from 'lucide-react';
+import { requestCard } from '@patch/wire';
+import {
+  answerPermission,
+  CardTexts,
+  PAGE_ASKS_READ_MS,
+  useAllShown,
+  useChatStore,
+  type PendingPermission,
+  type PermissionAnswer,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
+import { CardActions } from './CardActions.js';
+import { RequestBody } from './RequestBody.js';
+import { SensitiveCard } from './SensitiveCard.js';
 
-export interface VoicePermissionBannerProps {
-  onRespond(requestId: string, approve: boolean): void;
+export function VoicePermissionBanner(): JSX.Element | null {
+  const chatId = useVoiceStore((s) => s.call?.chatId ?? s.note?.chatId ?? '');
+  // The oldest, so one that arrives waits behind the one being read.
+  const request = useChatStore((s) =>
+    s.chats[chatId]?.pendingPermissions.find((p) => requestCard(p) !== 'question'),
+  );
+  return request ? <Banner key={request.requestId} chatId={chatId} request={request} /> : null;
 }
 
-export function VoicePermissionBanner({
-  onRespond,
-}: VoicePermissionBannerProps): JSX.Element | null {
-  const permission = useVoiceStore((s) => s.permission);
-  const inVoice = useVoiceStore((s) => s.note !== null || s.call !== null);
-  const clear = useVoiceStore((s) => s.setPermission);
-
-  // Keyboard parity with the voice answer: Y approves, N denies — same verbs
-  // the host parses from the spoken Whisper transcript.
+function Banner({ chatId, request }: { chatId: string; request: PendingPermission }): JSX.Element {
+  // Only a call says the request aloud and takes a spoken yes; a note is not asked anything.
+  const inCall = useVoiceStore((s) => s.call !== null);
+  const { allShown, onText } = useAllShown();
+  // It can take the place of one just answered: a press already on its way was not meant for it.
+  const [fresh, setFresh] = useState(true);
   useEffect(() => {
-    if (!permission || !inVoice) return;
-    function onKey(e: KeyboardEvent): void {
-      /* v8 ignore next -- defensive only: this closure is torn down and rebuilt (via the `permission` effect dep) the instant `permission` changes, so `permission` is always truthy here whenever `onKey` can run (the outer `if (!permission || !inVoice) return` above already gates registration). */
-      if (!permission) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        onRespond(permission.requestId, true);
-        clear(null);
-      } else if (e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        onRespond(permission.requestId, false);
-        clear(null);
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [permission, inVoice, onRespond, clear]);
-
-  if (!permission || !inVoice) return null;
+    const settled = setTimeout(() => setFresh(false), PAGE_ASKS_READ_MS);
+    return () => clearTimeout(settled);
+  }, []);
+  const respond = (answer: PermissionAnswer): void =>
+    answerPermission({ chatId, requestId: request.requestId }, answer);
 
   return (
     <div
@@ -57,37 +46,41 @@ export function VoicePermissionBanner({
       data-testid="voice-permission"
       role="alertdialog"
       aria-label="voice permission request"
+      inert={fresh}
     >
-      <div className="vp-summary" data-testid="voice-permission-summary">
-        {permission.summary}
-      </div>
-      <div className="vp-voicehint" data-testid="voice-permission-voicehint">
-        say <strong>yes</strong> / <strong>no</strong>
-      </div>
-      <CardActions>
-        <button
-          type="button"
-          className="btn btn-lg"
-          data-testid="voice-permission-deny"
-          onClick={() => {
-            onRespond(permission.requestId, false);
-            clear(null);
-          }}
-        >
-          <X size={14} aria-hidden /> Deny
-        </button>
-        <button
-          type="button"
-          className="btn btn-lg btn-primary"
-          data-testid="voice-permission-approve"
-          onClick={() => {
-            onRespond(permission.requestId, true);
-            clear(null);
-          }}
-        >
-          <Check size={14} aria-hidden /> Approve
-        </button>
-      </CardActions>
+      {request.sensitive ? (
+        <SensitiveCard card={request.sensitive} onAnswer={respond} />
+      ) : (
+        <>
+          <CardTexts value={onText}>
+            <RequestBody request={request} />
+          </CardTexts>
+          {inCall ? (
+            <div className="vp-voicehint" data-testid="voice-permission-voicehint">
+              say <strong>yes</strong> / <strong>no</strong>
+            </div>
+          ) : null}
+          <CardActions>
+            <button
+              type="button"
+              className="btn btn-lg"
+              data-testid="voice-permission-deny"
+              onClick={() => respond('deny')}
+            >
+              <X size={14} aria-hidden /> Deny
+            </button>
+            <button
+              type="button"
+              className="btn btn-lg btn-primary"
+              data-testid="voice-permission-approve"
+              disabled={!allShown}
+              onClick={() => respond('approve')}
+            >
+              <Check size={14} aria-hidden /> Approve
+            </button>
+          </CardActions>
+        </>
+      )}
     </div>
   );
 }

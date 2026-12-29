@@ -130,16 +130,7 @@ export function MessageBody({
           />
         )
       ) : null}
-      {entry.localAttachments && entry.localAttachments.length > 0 ? (
-        <MessageAttachments
-          chatId={chatId}
-          attachments={entry.localAttachments}
-          refs={entry.attachments}
-          onGreen={false}
-        />
-      ) : entry.attachments && entry.attachments.length > 0 ? (
-        <MessageAttachments chatId={chatId} attachments={entry.attachments} onGreen={false} />
-      ) : null}
+      <MessageAttachments chatId={chatId} entry={entry} />
     </MessageLongPress>
   );
 }

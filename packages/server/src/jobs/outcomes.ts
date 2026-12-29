@@ -236,6 +236,62 @@ export class Outcomes {
     });
   }
 
+  /** A job's check could not be asked, or was never answered: the fire did not run, and the row says so. */
+  gateUnasked(
+    job: Job,
+    gate: { hostId: string; folder: string },
+    trigger: RunTrigger,
+    payloadDigest: string,
+    error: string,
+  ): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: 'gate-error',
+      trigger,
+      payloadDigest,
+      error,
+      action: { type: job.action.type, hostId: gate.hostId, folder: gate.folder },
+    });
+  }
+
+  /** A fire the job's check did not get to decide, or whose job changed under it: skipped, with the reason. */
+  gateSkipped(job: Job, trigger: RunTrigger, payload: unknown, reason: string): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: 'gate-held',
+      trigger,
+      payloadDigest: digestPayload(payload),
+      action: { type: job.action.type, output: reason },
+    });
+  }
+
+  /** A job's check answered and did not let the fire through: a hold with its reason, or a fault. */
+  gateStopped(
+    job: Job,
+    trigger: RunTrigger,
+    payloadDigest: string,
+    stop: { verdict: 'hold' | 'fault'; exitCode: number | null; output: string; error?: string },
+  ): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: stop.verdict === 'hold' ? 'gate-held' : 'gate-error',
+      trigger,
+      payloadDigest,
+      ...(stop.error !== undefined ? { error: stop.error } : {}),
+      action: {
+        type: job.action.type,
+        exitCode: stop.exitCode,
+        ...(stop.output.length > 0 ? { output: stop.output } : {}),
+        ...(job.gate !== undefined && job.gate !== null
+          ? { hostId: job.gate.hostId, folder: job.gate.folder }
+          : {}),
+      },
+    });
+  }
+
   /** A fire that could not be made, or released, or read: said where the user looks, and logged. */
   failed(
     jobId: string,
@@ -254,22 +310,6 @@ export class Outcomes {
       error,
       ...(actionType !== undefined ? { action: { type: actionType } } : {}),
     });
-  }
-
-  slotTimedOut(f: LiveFire, boundMs: number, stopWaits: boolean): void {
-    const chatId = chatKey(f);
-    this.o.logs.appendRun({
-      ts: this.o.nowMs(),
-      jobId: f.jobId,
-      status: 'slot-timeout',
-      trigger: f.trigger,
-      error: `chat ${chatId} held a concurrency slot for ${boundMs}ms without finishing — ${stopWaits ? 'the chat will be stopped when its host is back, and ' : 'the chat was stopped and '}the slot released so the job's queue could move`,
-      action: { type: actionTypeOf(f), chatId, ...where(f.delivery.hostId, f.delivery.folder) },
-    });
-    this.o.logger.error(
-      { jobId: f.jobId, chatId, slotTimeoutMs: boundMs },
-      'jobs: concurrency slot held past the bound by a chat that never finished, released',
-    );
   }
 
   /**

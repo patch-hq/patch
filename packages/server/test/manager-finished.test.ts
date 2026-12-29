@@ -107,7 +107,7 @@ describe('ManagerFinishedCollector', () => {
   });
 
   test('the Manager row is read from the roster when many chats have pushed it out of memory', async () => {
-    for (let i = 0; i < HELD_ROWS + 1; i++) await emit(spawned(`filler${i}`));
+    await Promise.all(Array.from({ length: HELD_ROWS + 1 }, (_, i) => emit(spawned(`filler${i}`))));
     expect(chats.held(SPECIAL_THREAD_IDS.manager)).toBeUndefined();
     await finish('c1');
     expect(await collector.sendNow()).toMatchObject({ outcome: 'sent' });

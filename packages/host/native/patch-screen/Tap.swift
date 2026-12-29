@@ -43,7 +43,7 @@ final class InputTap {
         thread.start()
         ready.wait()
         guard port != nil else {
-            throw Failure(code: "screen_error", message: "Patch Host could not listen for keyboard and mouse use, so it cannot tell when a person takes over. Check that Accessibility is allowed for Patch Host in System Settings → Privacy & Security.")
+            throw Failure(code: "screen_error", message: "Patch Host could not listen for keyboard and mouse use, so it cannot tell when a person is using this Mac. Check that Accessibility is allowed for Patch Host in System Settings → Privacy & Security.")
         }
     }
 

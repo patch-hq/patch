@@ -35,6 +35,8 @@ describe('chatKebabItems', () => {
     const items = chatKebabItems('01HXREGULARCHATID', PLAIN);
     expect(items).toEqual([
       'Read aloud',
+      'Open a file',
+      'Find in chat',
       'New chat',
       'Tools',
       'What the agent received',
@@ -100,6 +102,8 @@ describe('chatKebabItems', () => {
       chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, pinned: true, autoNotify: true }),
     ).toEqual([
       'Read aloud',
+      'Open a file',
+      'Find in chat',
       'New chat',
       'Tools',
       'Manager settings',

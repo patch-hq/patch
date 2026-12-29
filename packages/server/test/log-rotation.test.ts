@@ -3,7 +3,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync } from 'n
 import { openSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { rotateLog } from '../src/log-rotation.js';
+import { dropWebhookSignatures, rotateLog } from '../src/log-rotation.js';
 
 let home: string;
 const log = (suffix = ''): string => join(home, 'logs', `server.log${suffix}`);
@@ -34,5 +34,18 @@ describe('server.log', () => {
     appendFileSync(log(), 'short');
     rotateLog(home);
     expect(existsSync(log('.1'))).toBe(false);
+  });
+
+  it('loses the valid signatures an older server logged, and nothing else', () => {
+    mkdirSync(join(home, 'logs'));
+    const entry = (extra: object): string => {
+      const signature = { received: 'a"b', ...extra, signedText: '{"expected":"theirs"}' };
+      return `before\n${JSON.stringify({ verdict: { ok: false, signature }, msg: 'webhook: rejected' })}\nafter\n`;
+    };
+    for (const suffix of ['', '.1', '.2'])
+      appendFileSync(log(suffix), entry({ expected: 'aGk+/w==' }));
+    dropWebhookSignatures(home);
+    for (const suffix of ['', '.1', '.2'])
+      expect(readFileSync(log(suffix), 'utf8')).toBe(entry({}));
   });
 });

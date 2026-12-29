@@ -4,11 +4,19 @@
 //   node scripts/mobile-surface-smoke.mjs --apk <path> --sha <gitSha> [--avd Pixel_7]
 //   node scripts/mobile-surface-smoke.mjs --voice-apk <path|url> --sha <version|gitSha> [--server <origin>] [--avd Pixel_7]
 //
+// PATCH_SMOKE_CREDENTIAL, a signed-in app's, opens the pairing window; the app is paired with a code
+// typed into its paste field, and that surface is revoked at the end. The
+// credential must be a surface of its own: one the emulator itself was once
+// signed in with is retired by the server when the emulator pairs again. The
+// server must answer at one address to this machine and to the emulator alike (for
+// one running here: `adb reverse tcp:<port> tcp:<port>` and http://localhost:<port>).
+//
 // `--voice-apk` adds (or, alone, is) the Patch Voice journey (spec/07 § Voice-only
-// app): install, first run, pair through `patch-voice://pair`, Chats, Settings, a
+// app): install, first run, pair by a typed code, Chats, Settings, a
 // Manager call and End — then it revokes the surface it paired, pass or fail.
 // For it `--sha` is whatever the Settings page stamps for the build under test
 // (the bundle version, e.g. 1.1.3724, or a git sha when the build stamps one).
+// A terminal's credential, or one from `patch-server credential`, opens no pairing window.
 //
 // Why this exists.
 //
@@ -454,12 +462,13 @@ export function pairingUriFor(server, nonce) {
   return `patch-pair://${url.host}?${q.toString()}`;
 }
 
-/** `patch-voice://pair?code=<patch-pair:// code, URL-encoded>` — apps/mobile/src/lib/voiceLink.ts. */
-export function voicePairLink(pairingUri) {
-  if (!pairingUri.startsWith('patch-pair://') || !pairingUri.includes('nonce=')) {
-    throw new Error('not a pairing code: expected patch-pair://<host>?nonce=…');
-  }
-  return `patch-voice://pair?code=${encodeURIComponent(pairingUri)}`;
+/** Why this credential could not pair another app, or null: only an app a person signed in to may (spec/10 § Surface linking). */
+export function whyCannotPair(credential) {
+  const claims = Buffer.from(credential.trim().split('.')[1] ?? '', 'base64url').toString();
+  const { surface_kind: kind, surface_id: id } = JSON.parse(claims || '{}');
+  if (['web', 'desktop', 'mobile'].includes(kind) && !String(id).startsWith('local-')) return null;
+  const is = kind === undefined ? 'not a credential' : `a ${kind} credential (${id})`;
+  return `PATCH_SMOKE_CREDENTIAL is ${is}: pairing Patch Voice takes a signed-in app's`;
 }
 
 /**
@@ -473,12 +482,12 @@ export function deviceNameFrom(settingsOut, model) {
 }
 
 /**
- * Which paired surfaces are this run's to revoke: voice-app surfaces carrying
+ * Which paired surfaces are this run's to revoke: surfaces of `kind` carrying
  * the emulator's device name that were not there before it paired. Matches left
  * from earlier runs are reported, not touched — they are not this run's.
  */
-export function voiceSurfacesToRevoke({ devices, before, label }) {
-  const mine = devices.filter((d) => d.surfaceKind === 'voice-app' && d.label === label);
+export function surfacesToRevoke({ devices, before, label, kind }) {
+  const mine = devices.filter((d) => d.surfaceKind === kind && d.label === label);
   return {
     revoke: mine.filter((d) => !before.has(d.surfaceId)).map((d) => d.surfaceId),
     leftover: mine.filter((d) => before.has(d.surfaceId)).map((d) => d.surfaceId),
@@ -677,8 +686,8 @@ const shell = (cmd) => adb('shell', cmd);
  * `adb shell a b c` does not exec a b c — it joins them into one string and
  * hands that to /system/bin/sh on the device. So an argument carrying shell
  * metacharacters is interpreted there, however carefully execFileSync avoided
- * a shell on this side. The pairing deep link has `&` in it (it carries both
- * a credential and a server), which split the command in half and left the
+ * a shell on this side. A pairing code can have `&` in it (a nonce, and `s=http`).
+ * A link that had one split the command in half and left the
  * device trying to run the package name as a program: "inaccessible or not
  * found", exit 127, and a deploy that failed with no sign of what it meant.
  */
@@ -928,16 +937,25 @@ export function judgeJsThread({ before, after, seconds, hz = 100 }) {
   );
 }
 
-/** utime+stime of the app's JS thread, in ticks. */
+/** The ids of the app's JS threads in `ps -A -T`: `mqt_js`, or `mqt_v_js` on React Native's new architecture. */
+export function jsThreadIds(ps) {
+  return ps
+    .split('\n')
+    .filter((line) => /\bmqt_(v_)?js\b/.test(line))
+    .map((line) => line.trim().split(/\s+/)[2]);
+}
+
+/** utime+stime of the app's JS threads together, in ticks. */
 function jsThreadTicks(pid) {
-  const threads = shell(`ps -A -T -p ${pid}`).split('\n');
-  const row = threads.find((line) => /\bmqt_js\b/.test(line));
-  if (!row) throw new Error(`no mqt_js thread in pid ${pid} — is this a React Native app?`);
-  const tid = row.trim().split(/\s+/)[2];
-  const stat = shell(`cat /proc/${pid}/task/${tid}/stat`).trim();
-  // The thread name is parenthesised and may hold spaces; fields count from after it.
-  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-  return Number(fields[11]) + Number(fields[12]);
+  const tids = jsThreadIds(shell(`ps -A -T -p ${pid}`));
+  if (tids.length === 0)
+    throw new Error(`no JS thread in pid ${pid} — is this a React Native app?`);
+  return tids.reduce((total, tid) => {
+    const stat = shell(`cat /proc/${pid}/task/${tid}/stat`).trim();
+    // The thread name is parenthesised and may hold spaces; fields count from after it.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return total + Number(fields[11]) + Number(fields[12]);
+  }, 0);
 }
 
 /**
@@ -1089,9 +1107,8 @@ async function resolveApk(apk, credential, fetchImpl = fetch) {
 }
 
 /**
- * The deep link that pairs the app. No server is built into the app, so the
- * link must name one or every screen that talks to it throws ("This device is
- * not paired to a server yet"). Derived from the APK's own URL — the box that
+ * The server the app is paired with. No server is built into the app, so the
+ * pairing code must name one. Derived from the APK's own URL — the box that
  * published it is the box under test — or given explicitly for a local file.
  */
 export function serverOrigin(apk, server) {
@@ -1106,9 +1123,31 @@ export function serverOrigin(apk, server) {
   return origin.replace(/\/$/, '');
 }
 
-export function pairingLink(credential, apk, server) {
-  const bare = serverOrigin(apk, server);
-  return `patch://pair?credential=${credential}&server=${encodeURIComponent(bare)}`;
+/**
+ * Pair the app the way a person without a camera does: its `scan` button, then the
+ * paste field, which is on screen because the camera has not been allowed yet. A
+ * released app takes no pairing link (spec/15 § Push notifications, Links).
+ */
+async function pairByCode({ server, credential, scan = 'Scan code' }) {
+  const press = async (label) => {
+    const why = await tap(await screen(), label);
+    if (why !== null) throw new Error(`could not pair: ${why}`);
+  };
+  await press(scan);
+  await press('patch-pair://');
+  const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
+  const code = pairingUriFor(server, started.nonce);
+  adb('shell', 'input', 'text', deviceArg(code));
+  await sleep(2500);
+  if (findTap(await screen(), code) === null) {
+    throw new Error('could not pair: the paste field does not hold the code that was typed');
+  }
+  await press('Pair');
+  await sleep(10000);
+  const after = await screen();
+  if (findTap(after, code) !== null) {
+    throw new Error(`the app did not pair — saw ${summarise(visibleText(after))}`);
+  }
 }
 
 async function run({ apk, sha, credential, server }) {
@@ -1118,23 +1157,44 @@ async function run({ apk, sha, credential, server }) {
   // does, whatever happened.
   const tempDir = apkPath === apk ? null : dirname(apkPath);
   try {
-    return await drive({
+    return await driveAndRevoke({
       apkPath,
       sha,
       credential,
-      link: pairingLink(credential, apk, server),
+      server: serverOrigin(apk, server),
     });
   } finally {
     if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
-async function drive({ apkPath, sha, link }) {
+/** The name the app on this emulator pairs under. */
+const emulatorName = () =>
+  deviceNameFrom(shell('settings get global device_name'), shell('getprop ro.product.model'));
+
+/** Drive the phone app, then revoke the surface it paired, pass or fail. */
+async function driveAndRevoke({ apkPath, sha, credential, server }) {
+  const devices = await listDevices(server, credential);
+  const before = new Set(devices.map((d) => d.surfaceId));
+  const label = emulatorName();
+  const failures = [];
+  try {
+    failures.push(...(await drive({ apkPath, sha, credential, server })));
+  } catch (err) {
+    failures.push(err.message);
+  } finally {
+    failures.push(...(await revokeSurfaces({ server, credential, before, label, kind: 'mobile' })));
+  }
+  return failures;
+}
+
+async function drive({ apkPath, sha, credential, server }) {
   {
     say(`==> installing ${apkPath}`);
     await uninstall();
     adb('install', '-r', apkPath);
-    for (const p of ['RECORD_AUDIO', 'POST_NOTIFICATIONS', 'CAMERA']) {
+    // The camera is allowed once paired: without it the pairing screen offers the paste field.
+    for (const p of ['RECORD_AUDIO', 'POST_NOTIFICATIONS']) {
       try {
         shell(`pm grant ${PKG} android.permission.${p}`);
       } catch {
@@ -1143,18 +1203,15 @@ async function drive({ apkPath, sha, link }) {
     }
 
     say('==> pairing');
-    adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', deviceArg(link), PKG);
-    await sleep(10000);
-    // The app asks before a link pairs it (spec/15 § Push notifications); the
-    // dialog's title and message hold no capitalised "Pair", so this finds the button.
-    const unconfirmed = await tap(await screen(), 'Pair');
-    if (unconfirmed !== null) throw new Error(`could not confirm pairing: ${unconfirmed}`);
-    await sleep(10000);
+    adb('shell', 'am', 'start', '-S', '-n', ACTIVITY);
+    await sleep(15000);
+    await pairByCode({ server, credential });
+    shell(`pm grant ${PKG} android.permission.CAMERA`);
     shell(`am force-stop ${PKG}`);
 
     adb('logcat', '-c');
     say('==> launching');
-    // `-S` force-stops first, so a half-live process from the pairing intent
+    // `-S` force-stops first, so a half-live process from pairing
     // cannot resume into a stale screen.
     adb('shell', 'am', 'start', '-S', '-n', ACTIVITY);
     await sleep(15000);
@@ -1211,26 +1268,6 @@ async function drive({ apkPath, sha, link }) {
     const identity = judgeBuildIdentity({ sha, versions });
     const sawSha = identity.confirmed;
     if (!sawSha) failures.push(identity.failure);
-
-    // Pair the version actually being tested. The APK may predate persisted
-    // server routes and ignore that part of the initial link before its OTA.
-    // A cold link gives the updated bootstrap the full pairing payload.
-    if (sawSha) {
-      say('==> pairing the updated runtime');
-      adb(
-        'shell',
-        'am',
-        'start',
-        '-S',
-        '-a',
-        'android.intent.action.VIEW',
-        '-d',
-        deviceArg(link),
-        PKG,
-      );
-      await sleep(10000);
-      await relaunch();
-    }
 
     // ---- idle ------------------------------------------------------------
     {
@@ -1344,36 +1381,38 @@ const launchVoice = () => {
 };
 
 /** Revoke what this run paired, whatever happened; returns the failures. */
-async function revokeVoiceSurfaces({ server, credential, before, label }) {
+async function revokeSurfaces({ server, credential, before, label, kind }) {
   const failures = [];
   try {
-    const { revoke, leftover } = voiceSurfacesToRevoke({
+    const { revoke, leftover } = surfacesToRevoke({
       devices: await listDevices(server, credential),
       before,
       label,
+      kind,
     });
     if (leftover.length > 0) {
       say(
-        `==> leaving ${leftover.length} voice-app surface(s) named "${label}" from earlier runs alone`,
+        `==> leaving ${leftover.length} ${kind} surface(s) named "${label}" from earlier runs alone`,
       );
     }
     for (const id of revoke) {
       await api(server, credential, 'POST', '/api/auth/revoke', { id });
-      say(`==> revoked the voice-app surface this run paired (${id})`);
+      say(`==> revoked the ${kind} surface this run paired (${id})`);
     }
-    const stillThere = voiceSurfacesToRevoke({
+    const stillThere = surfacesToRevoke({
       devices: await listDevices(server, credential),
       before,
       label,
+      kind,
     }).revoke;
     if (stillThere.length > 0) {
       failures.push(
-        `the voice-app surface(s) this run paired are still on the account: ${stillThere.join(', ')}`,
+        `the ${kind} surface(s) this run paired are still on the account: ${stillThere.join(', ')}`,
       );
     }
   } catch (err) {
     failures.push(
-      `could not revoke the voice-app surface this run paired — revoke it by hand: ${err.message}`,
+      `could not revoke the ${kind} surface this run paired — revoke it by hand: ${err.message}`,
     );
   }
   return failures;
@@ -1388,10 +1427,7 @@ async function driveVoice({ apkPath, sha, credential, server }) {
     // Everything below needs the account's surface list, so a server that will
     // not give it up fails the run before anything is paired.
     before = new Set((await listDevices(server, credential)).map((d) => d.surfaceId));
-    label = deviceNameFrom(
-      shell('settings get global device_name'),
-      shell('getprop ro.product.model'),
-    );
+    label = emulatorName();
 
     const read = () => screen();
     const wait = ({ judge, timeoutMs }) => waitForScreen({ read, judge, timeoutMs, wait: sleep });
@@ -1430,21 +1466,7 @@ async function driveVoice({ apkPath, sha, credential, server }) {
         'pairing',
         async () => {
           say('==> pairing');
-          const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
-          const link = voicePairLink(pairingUriFor(server, started.nonce));
-          adb(
-            'shell',
-            'am',
-            'start',
-            '-a',
-            'android.intent.action.VIEW',
-            '-d',
-            deviceArg(link),
-            PKG,
-          );
-          await sleep(10000);
-          // The app asks before a link pairs it (spec/07 § Voice-only app).
-          await press('Pair');
+          await pairByCode({ server, credential, scan: 'Scan a code' });
           const chats = need(await wait({ judge: judgeVoiceChats, timeoutMs: 90_000 }), 'Chats');
           say(`    Chats painted the Manager card and ${chats.rows} chat row(s)`);
           stillThere();
@@ -1534,7 +1556,9 @@ async function driveVoice({ apkPath, sha, credential, server }) {
     failures.push(err.message);
   } finally {
     if (before !== null) {
-      failures.push(...(await revokeVoiceSurfaces({ server, credential, before, label })));
+      failures.push(
+        ...(await revokeSurfaces({ server, credential, before, label, kind: 'voice-app' })),
+      );
     }
     PKG = PKG_MAIN;
   }
@@ -1567,6 +1591,11 @@ if (isMain(import.meta.url)) {
     process.stderr.write(
       'usage: PATCH_SMOKE_CREDENTIAL=<surface jwt> mobile-surface-smoke.mjs [--apk <path|url>] [--voice-apk <path|url>] --sha <gitSha> [--avd <name>] [--server <origin>]\n',
     );
+    process.exit(2);
+  }
+  const cannotPair = voiceApk ? whyCannotPair(credential) : null;
+  if (cannotPair !== null) {
+    process.stderr.write(`mobile-surface-smoke: ${cannotPair}\n`);
     process.exit(2);
   }
   const chosen = pickAvd(arg('avd') ?? process.env['PATCH_SMOKE_AVD'], listAvds());

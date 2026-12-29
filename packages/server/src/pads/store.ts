@@ -197,20 +197,12 @@ export class PadStore {
     if (!validId(id)) return null;
     const p = this.file(id);
     if (!existsSync(p)) return null;
-    const pad = JSON.parse(readFileSync(p, 'utf8')) as PadRecord;
-    // A share stored without an expiry is given thirty days, and a public one
-    // the key its `/api/shared/<id>/` address used.
-    if (pad.share && pad.share.exp === undefined) {
-      pad.share.exp = Date.now() + SHARE_TTL_MS;
-      if (pad.share.mode === 'public') pad.share.token = pad.id;
-      writeJson(p, pad);
-    }
-    return pad;
+    return JSON.parse(readFileSync(p, 'utf8')) as PadRecord;
   }
 
-  /** The Pad whose share has the `/api/shared/<key>/` address. */
+  /** The Pad whose share has the `/api/shared/<key>/` address: a random key, never a Pad's id, which can be guessed. */
   findShared(key: string): PadRecord | null {
-    if (!validId(key) && !/^[0-9a-f]{32}$/.test(key)) return null;
+    if (!/^[0-9a-f]{32}$/.test(key)) return null;
     return this.list().find((p) => p.share?.token === key) ?? null;
   }
 
@@ -233,12 +225,19 @@ export class PadStore {
     writeJson(this.file(pad.id), pad);
   }
 
-  create(input: { name: string; app: string | null; chatId: string; device: Device }): PadRecord {
+  /** `id` is one the device chose: the caller has already seen that no pad holds it. */
+  create(input: {
+    name: string;
+    app: string | null;
+    chatId: string;
+    device: Device;
+    id?: string;
+  }): PadRecord {
     if (!input.name?.trim()) throw new PadError(400, 'a pad needs a name');
     if (!input.chatId)
       throw new PadError(400, 'chatId is required: Send delivers changes into this chat');
-    let id = slugify(input.name);
-    while (existsSync(this.dir(id)))
+    let id = input.id ?? slugify(input.name);
+    while (input.id === undefined && existsSync(this.dir(id)))
       id = `${slugify(input.name).slice(0, 44)}-${newHex().slice(0, 4)}`;
     const now = Date.now();
     return this.save({

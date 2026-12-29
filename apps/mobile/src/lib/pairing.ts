@@ -1,6 +1,6 @@
 // Pairing this phone with the server a pairing code names (spec/10 § Surface
 // linking). The one path every way in takes — the scanner, a pasted code, and
-// Patch Voice's `patch-voice://pair` link (src/lib/voiceLink.ts).
+// the code the phone app hands to Patch Voice (src/lib/voiceHandover.ts).
 //
 // We generate this device's Ed25519 keypair locally and POST the nonce and the
 // public key to /api/auth/pair/complete; the server returns the credential we
@@ -12,12 +12,13 @@
 
 import { parsePairingUri } from '@patch/wire';
 import { api } from '../api/rest';
-import { clearRoute, getRoute, setRoute } from '../config';
+import { routeOf } from '../config';
 import { clientType } from './appVariant';
 import { bootstrap, teardown } from './bootstrap';
 import { pairCredential } from './accountData';
 import { deviceIdentity } from './deviceIdentity';
 import { getOrCreateDeviceKeypair } from './deviceKey';
+import { serverAt } from './relayTransport';
 import { pointUpdatesAtServer } from './updateSource';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
@@ -34,31 +35,25 @@ export function pairingIdentity(): {
 
 /**
  * Pair with the code `raw` and start the app on the new credential. Throws a
- * sentence when `raw` is not a Patch code or the server refuses it; the route
- * the phone had is put back then.
+ * sentence when `raw` is not a Patch code or the server refuses it. Until the new
+ * server has answered, the phone stays with the one it had, whose credential the
+ * new one is never sent.
  */
 export async function pairWithCode(raw: string): Promise<void> {
   const code = parsePairingUri(raw);
   const { publicKey: devicePublicKey } = getOrCreateDeviceKeypair();
   const identity = pairingIdentity();
-  // Aim at the server the code names for the pairing call itself, and put the
-  // old aim back if it does not work out.
-  const before = getRoute();
-  setRoute(
-    code.relay
-      ? { kind: 'relay', relay: code.relay }
-      : { kind: 'direct', url: code.server as string },
-  );
+  const route = routeOf(code);
+  const server = serverAt(route);
   try {
-    const res = await api.pairComplete({ nonce: code.nonce, devicePublicKey, ...identity });
-    await pairCredential(res.credential);
-    // Updates come from this server from the next launch (updateSource.ts).
-    pointUpdatesAtServer();
-  } catch (e) {
-    if (before) setRoute(before);
-    else clearRoute();
-    throw e;
+    const body = { nonce: code.nonce, devicePublicKey, ...identity };
+    const { credential } = await api.pairComplete(body, server);
+    await pairCredential(credential, route);
+  } finally {
+    server.close();
   }
+  // Updates come from this server from the next launch (updateSource.ts).
+  pointUpdatesAtServer();
   teardown();
   void bootstrap().catch((e: Error) =>
     useUiStore.getState().pushError(errorCopy.title('connectionSetupFailed'), { detail: e }),

@@ -22,9 +22,10 @@ export class ChatTodos {
    * A surface rewrites the list wholesale. The agent's own TodoWrite state cannot be written from
    * outside its session, so the edit is flagged and its next turn carries a note to adopt the list.
    */
-  set(chatId: string, todos: TodoItem[]): void {
+  set(chatId: string, todos: TodoItem[], byPerson?: boolean): void {
     const state = this.host.chatState.require(chatId);
-    state.todosEditedBySurface = true;
+    if (!byPerson) this.markRestricted(chatId, state);
+    state.todosEditedBy = byPerson ? 'person' : 'agent';
     // The user's list supersedes whatever was last fired, even when the head item's text matches it.
     state.lastFiredTodo = null;
     this.commit(chatId, state, todos);
@@ -41,10 +42,7 @@ export class ChatTodos {
       this.host.logger.warn({ chatId }, 'TodoWrite args unrecognised; leaving todo list unchanged');
       return;
     }
-    if (this.host.permissionMode.restrictedNow(chatId) && !state.todosRestricted) {
-      state.todosRestricted = true;
-      this.host.metaStore.update(chatId, (m) => ({ ...m, todosRestricted: true as const }));
-    }
+    this.markRestricted(chatId, state);
     this.commit(
       chatId,
       state,
@@ -96,6 +94,13 @@ export class ChatTodos {
       .catch((err: unknown) =>
         this.host.logger.warn({ chatId, err }, 'todo auto-advance failed to fire next item'),
       );
+  }
+
+  /** What an agent lists in a restricted chat fires restricted. */
+  private markRestricted(chatId: string, state: ChatState): void {
+    if (state.todosRestricted || !this.host.permissionMode.restrictedNow(chatId)) return;
+    state.todosRestricted = true;
+    this.host.metaStore.update(chatId, (m) => ({ ...m, todosRestricted: true as const }));
   }
 
   private commit(chatId: string, state: ChatState, todos: TodoItem[]): void {

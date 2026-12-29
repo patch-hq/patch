@@ -2,8 +2,9 @@
 // MMKV fails to initialise we throw — losing the credential silently
 // breaks pairing in non-obvious ways.
 
-import { createMMKV, type MMKV } from 'react-native-mmkv';
+import type { MMKV } from 'react-native-mmkv';
 import { JOBS_CACHE_KEY, OWNER_KEY, clearMediaLinks } from '@patch/client';
+import { openEncryptedStore } from './encryptedStore';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -21,10 +22,7 @@ export const SERVER_INFO_KEY = 'patch.serverInfo.v1';
 let _store: MMKV | null = null;
 
 export function store(): MMKV {
-  if (!_store) {
-    _store = createMMKV({ id: 'patch.mobile' });
-  }
-  return _store;
+  return (_store ??= openEncryptedStore());
 }
 
 export function loadCredential(): string | null {
@@ -89,11 +87,16 @@ export function loadAccountId(): string | null {
 }
 
 export interface SurfaceClaims {
-  /** The account id — which IS the account public key (registry.ts: accountId === userPublicKey). */
+  /**
+   * The public key the account signs with (`sub`), which is what this phone knows the account by. The
+   * server's own id for the account is another value once recovery has changed the key (spec/10).
+   */
   accountId: string;
   surfaceId: string;
   surfaceKind: string;
   label: string;
+  /** The device key the credential is bound to. */
+  devicePublicKey?: string;
 }
 
 /**
@@ -122,6 +125,7 @@ export function claimsOf(jwt: string): SurfaceClaims | null {
       surface_id?: unknown;
       surface_kind?: unknown;
       label?: unknown;
+      surface_pubkey?: unknown;
     };
     if (typeof json.surface_id !== 'string' || typeof json.sub !== 'string') return null;
     return {
@@ -129,6 +133,7 @@ export function claimsOf(jwt: string): SurfaceClaims | null {
       surfaceId: json.surface_id,
       surfaceKind: typeof json.surface_kind === 'string' ? json.surface_kind : 'mobile',
       label: typeof json.label === 'string' ? json.label : '',
+      ...(typeof json.surface_pubkey === 'string' ? { devicePublicKey: json.surface_pubkey } : {}),
     };
   } catch {
     return null;

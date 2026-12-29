@@ -219,5 +219,9 @@ export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
     logger: logger.child({ component: 'meeting' }),
   });
   deps.lifecycle.own('meetings', 'work', () => meetings.dispose());
+  // Clips a meeting still holds from before this host stopped are read now.
+  void meetings
+    .resumeAudio()
+    .catch((e: Error) => logger.error({ err: e.message }, 'meeting: held clips not read at start'));
   return meetings;
 }

@@ -204,7 +204,8 @@ for (const [label, size] of [
       });
       await openAll(page, DEMO);
       const email = page.locator('.inbox-card', { has: page.getByTestId('inbox-report-r-email') });
-      await expect(email.locator('.md li')).toHaveCount(3);
+      // Every chat of the harness unfolds in full on this page: ten seconds of drawing on a CI runner.
+      await expect(email.locator('.md li')).toHaveCount(3, { timeout: 40_000 });
       const decision = page.getByTestId('decision-card').first();
       await expect(decision.getByTestId('inbox-title')).toHaveText('christmas shopping list');
       // A decision lines up with the other cards, and nothing spills out of either.
@@ -285,4 +286,38 @@ test('an address saved for a page it replaced opens it', async ({ page }) => {
 test('says it is off without the experimental switch', async ({ page }) => {
   await page.goto(`${HARNESS}&inbox=off`);
   await expect(page.getByTestId('inbox-off')).toBeVisible();
+});
+
+test.describe('inbox — answering a card', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('its own field answers through the same send path as the composer', async ({ page }) => {
+    await page.route('**/api/hooks/check', (r) =>
+      r.fulfill({ json: { decision: 'allow', results: [] } }),
+    );
+    await openAll(page, DEMO);
+    const card = page
+      .getByTestId('decision-card')
+      .filter({ has: page.getByTestId('decision-yes') })
+      .first();
+    await card.getByTestId('decision-note').fill('ask for Friday');
+    await expect(card.getByTestId('decision-note')).toHaveAttribute(
+      'placeholder',
+      'Type another answer',
+    );
+    await card.getByTestId('decision-yes').click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as unknown as {
+              __outbox: { turns(): { text: string; answers?: unknown }[] };
+            }
+          ).__outbox
+            .turns()
+            .map((t) => ({ text: t.text, answers: t.answers })),
+        ),
+      )
+      .toEqual([{ text: 'ask for Friday', answers: { decisionId: 'd-yesno', picks: ['Yes'] } }]);
+  });
 });

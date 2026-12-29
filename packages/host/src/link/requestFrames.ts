@@ -3,7 +3,6 @@ import { type SdkBackend } from '../sdkBackend.js';
 import { checkAwsProfile } from '../bedrockAccounts.js';
 import { ClaudeAccounts } from '../accounts/claudeAccounts.js';
 import type { AccountService } from '../providerAdapters.js';
-import { handleHostWake } from '../hostWake.js';
 import { handleHookCheck } from '../hookCheck.js';
 import { FolderRegistry } from '../folders.js';
 import { ModelCatalog } from '../modelCatalog.js';
@@ -16,6 +15,7 @@ import {
 import { handleDelegateControlRequest } from '../delegateControlRequests.js';
 import { createAiJobs } from '../aiJobs.js';
 import { handleHostFilesRequest } from '../hostFiles/handler.js';
+import { fileChanged, type OpenFiles } from '../hostFiles/openFiles.js';
 import { McpApps } from '../mcpApps.js';
 import { handleBlobRequest } from '../blobFetch.js';
 import {
@@ -49,6 +49,7 @@ export interface RequestFramesDeps {
   mcpApps: McpApps;
   routedBackend: SdkBackend;
   describeHost: () => HostInfoEvent;
+  openFiles: Pick<OpenFiles, 'set'>;
 }
 
 export function createRequestFrames(d: RequestFramesDeps): FrameTables {
@@ -137,22 +138,16 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
       'patch.host_files.request': (event, sender) =>
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          projectRoots: () => folderRegistry.roots(),
+          patchHome,
+          projects: () => folderRegistry.list(),
           recentChanges: () => daemon.agentChanges.list(),
-          changed: (path, version) =>
-            daemon.events.emit({
-              type: 'patch.host_file_changed',
-              hostId: selfHostId,
-              path,
-              ...(version !== undefined ? { version } : {}),
-              at: daemon.now(),
-            }),
+          changed: (path, version) => daemon.events.emit(fileChanged(selfHostId, path, version)),
           saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),
         }),
+      'patch.host_files.open': (event, sender) => d.openFiles.set(event.paths, sender),
       'patch.mcp_app.request': (event, sender) => void mcpApps.handle(event, sender, selfHostId),
       'patch.blob.request': (event, sender) =>
         handleBlobRequest(event, daemon, sender, logger, selfHostId),
-      'host.wake_request': (event, sender) => void handleHostWake(event, sender, logger),
       'hook.check_request': (event, sender) =>
         void handleHookCheck(event, sender, {
           sdkBackend: routedBackend,

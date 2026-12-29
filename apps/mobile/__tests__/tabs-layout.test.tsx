@@ -15,6 +15,8 @@ import { seedSettings } from './testUtils/settingsFixtures';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 import { routerMock } from './stubs/expo-router';
+import { FIRST_TAB, useNavStore, useTabsStore } from '@patch/client';
+import { FILES_SUBJECT, resetTabs } from './testUtils/tabs';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import TabLayout from '../app/(tabs)/_layout';
 
@@ -93,7 +95,37 @@ describe('TabLayout — screen options', () => {
     expect(files.props.options.title).toBe('Files');
     expect(files.props.options.tabBarIcon).toBeDefined();
     expect(files.props.options.tabBarButton).toBeUndefined();
-    expect(files.props.listeners).toBeUndefined();
+    expect(typeof files.props.listeners).toBe('function');
+  });
+
+  it('the bar is hidden while a file fills the Files tab, and back on folders', () => {
+    const barOf = (): { display?: string } => {
+      const r = renderRN(<TabLayout />);
+      const files = findAllHost(r.root, byType('Tabs.Screen')).find(
+        (s) => s.props.name === 'files',
+      )!;
+      return files.props.options.tabBarStyle;
+    };
+    resetTabs();
+    expect(barOf().display).toBeUndefined();
+    useTabsStore.getState().open(FILES_SUBJECT, { kind: 'file', hostId: 'h', path: '/a' });
+    expect(barOf().display).toBe('none');
+    useTabsStore.getState().activate(FILES_SUBJECT, FIRST_TAB);
+    expect(barOf().display).toBeUndefined();
+  });
+
+  it('tapping the Files tab while on it returns to the top level', () => {
+    resetTabs();
+    useNavStore.getState().trailPush('h', '/a');
+    useTabsStore.getState().open(FILES_SUBJECT, { kind: 'file', hostId: 'h', path: '/a/b' });
+    const r = renderRN(<TabLayout />);
+    const files = findAllHost(r.root, byType('Tabs.Screen')).find((s) => s.props.name === 'files')!;
+    const { tabPress } = files.props.listeners({ navigation: { isFocused: () => false } });
+    tabPress();
+    expect(useNavStore.getState().trail).toHaveLength(1);
+    files.props.listeners({ navigation: { isFocused: () => true } }).tabPress();
+    expect(useNavStore.getState().trail).toEqual([]);
+    expect(useTabsStore.getState().workspaces[0]!.activeId).toBe(FIRST_TAB);
   });
 
   it('the files tab icon renders a Folder glyph', () => {

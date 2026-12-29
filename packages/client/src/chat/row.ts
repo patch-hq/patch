@@ -11,6 +11,7 @@ import type {
   PendingWake,
   PermissionMode,
   ReminderEvery,
+  SensitiveCard,
   SnoozeRecord,
   StatusKind,
   TodoItem,
@@ -137,6 +138,8 @@ export interface ChatRow {
   folderUntrusted?: boolean;
   /** Untrusting the folder would take effect; absent is not offered. */
   folderCanUntrust?: boolean;
+  /** The tools switched off for the chat, as its host keeps them; absent until a host has said. */
+  disabledTools?: string[];
   /** ms epoch the chat's current run began; `null`/absent when it is not running. */
   runningSince?: number | null;
   /**
@@ -269,7 +272,13 @@ export interface PendingPermission {
   requestId: string;
   tool: string;
   description: string | undefined;
+  /** The description is the agent's own words. */
+  agentWords?: true;
+  /** `args.changes` is the change to files the agent's program reported. */
+  fileChanges?: true;
   args: unknown;
+  /** A sensitive action's card, drawn in place of the tool. */
+  sensitive?: SensitiveCard;
 }
 
 /** The chat's status as the server sent it, or undefined before its first word. */

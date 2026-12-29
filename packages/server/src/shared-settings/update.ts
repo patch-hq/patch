@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { mergePromptOverrides, promptOverrideProblems } from '../prompt-overrides.js';
 import { posix } from 'node:path';
 import {
+  needsPerson,
+  PROTECTED_SETTING_PATHS,
+  RETIRED_SETTING_PATHS,
   SharedSettings,
   SharedSettingsPatch,
   ownSettingsGroups,
@@ -9,16 +12,32 @@ import {
   BACKGROUND_ACCOUNT_AUTO,
   isJsonObjectText,
 } from '@patch/wire';
+import { withHeldBack } from './held.js';
 import { SettingsError } from './types.js';
 import { type SettingsStore } from './store.js';
 import { catalogue } from './prompts.js';
 import { endpointKeysFor, replaceEndpointKeys } from './credentials.js';
 
-/** Takes the patch's input shape: it is parsed here, which fills in a field's default. */
+/**
+ * Takes the patch's input shape: it is parsed here, which fills in a field's default. `person`: someone asked for
+ * this on their own app, which is what changing the protected settings takes.
+ */
 export function update(
   store: SettingsStore,
   patch: z.input<typeof SharedSettingsPatch>,
+  by: { person: boolean } = { person: false },
 ): SharedSettings {
+  if (RETIRED_SETTING_PATHS.some((path) => path in patch)) {
+    throw new SettingsError(
+      400,
+      'app_too_old',
+      'This app is too old to change what agents may do. Update it, then use Settings → Agents → Sensitive actions.',
+    );
+  }
+  if (!by.person && PROTECTED_SETTING_PATHS.some((path) => path in patch)) {
+    const { error, message } = needsPerson('change what agents may do');
+    throw new SettingsError(403, error, message);
+  }
   if (typeof patch.claudeSettingsJson === 'string' && !isJsonObjectText(patch.claudeSettingsJson)) {
     throw new SettingsError(400, 'invalid_input', 'The Claude Code settings must be a JSON object');
   }
@@ -93,6 +112,7 @@ export function update(
   store.settings = {
     ...store.settings,
     ...rest,
+    ...withHeldBack(rest, store.settings, { shownAll: by.person }),
     promptOverrides: mergePromptOverrides(
       store.settings.promptOverrides,
       promptPatch,

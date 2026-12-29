@@ -12,6 +12,10 @@ import { renderMarkdownCached } from './markdown/render';
 import { TABLE_CELL_MIN_WIDTH } from './markdown/rules';
 import { StreamingMarkdown } from './markdown/StreamingMarkdown';
 
+// The library's `flex: 1` counts an item's text as zero wide, so a bubble sized
+// to its content shrank to the bullet and wrapped the text a letter per line.
+const LIST_CONTENT = { flex: 0, flexGrow: 1, flexShrink: 1 };
+
 export function ChatMarkdown({
   content,
   color,
@@ -43,7 +47,9 @@ export function ChatMarkdown({
     heading3: { color, fontFamily: fonts.bodyBold, fontSize: 16, marginBottom: 4 },
     bullet_list: { marginBottom: 4 },
     ordered_list: { marginBottom: 4 },
-    list_item: { color, flexDirection: 'row' as const },
+    list_item: { color, flexDirection: 'row' as const, maxWidth: '100%' as const },
+    bullet_list_content: LIST_CONTENT,
+    ordered_list_content: LIST_CONTENT,
     link: {
       color: onGreen ? colors.onAccent : colors.leaf,
       textDecorationLine: 'underline' as const,

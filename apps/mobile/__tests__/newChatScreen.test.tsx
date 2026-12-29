@@ -28,6 +28,7 @@ import {
   byTestId,
   byLabel,
   byType,
+  queryHost,
   hasText,
   textOf,
 } from './testUtils/render';
@@ -40,10 +41,12 @@ import {
   usePresenceStore,
   useTasksStore,
   useNewChatDraftStore,
+  useTabsStore,
   type ChatRow,
   type HostPresence,
 } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
+import { openFiles, resetTabs } from './testUtils/tabs';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
@@ -53,7 +56,12 @@ import '../src/stores/pendingRows';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import {
+  routerMock,
+  __resetRouterMock,
+  __setLocalSearchParams,
+  __setFocused,
+} from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
@@ -136,6 +144,7 @@ function chat(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  resetTabs();
   mockClientApi({ models: modelsSpy, createChat: api.createChat, deleteChat: api.deleteChat });
   seedSettings();
   vi.mocked(startVoiceCall).mockClear();
@@ -514,10 +523,11 @@ describe('NewChat — setup quick picks', () => {
     typeText(r, 'go');
     await send(r);
     await vi.waitFor(() =>
-      expect(outbox.list().flatMap((e) => (e.kind === 'change' ? [e.name] : []))).toEqual([
-        'chat.spawn',
-        'chat.effort',
-      ]),
+      expect(
+        outbox
+          .list()
+          .flatMap((e) => (e.kind === 'change' && e.name !== 'draft.sync' ? [e.name] : [])),
+      ).toEqual(['chat.spawn', 'chat.effort']),
     );
     expect(wsSend.mock.calls.filter((c) => c[0]?.type === 'chat.effort_request')).toHaveLength(0);
   });
@@ -814,6 +824,19 @@ describe('NewChat — the first send creates the chat', () => {
     useChatStore.setState({ chats: { a: chat({ chatId: 'a', folder: '/p/one' }) } });
   });
 
+  it('does not pull a person who has left the screen into the chat it made', async () => {
+    const r = await renderReady();
+    typeText(r, 'fix the build');
+    __setFocused(false);
+    try {
+      await send(r);
+      await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
+      expect(routerMock.replace).not.toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
+    } finally {
+      __setFocused(true);
+    }
+  });
+
   it('creates the chat with only what was chosen, sends into it, and opens it', async () => {
     const r = await renderReady();
     expect(api.createChat).not.toHaveBeenCalled();
@@ -833,6 +856,45 @@ describe('NewChat — the first send creates the chat', () => {
     // Sending consumes the draft — nothing left in the store (spec/14 § New
     // chat drafts).
     expect(useNewChatDraftStore.getState().drafts).toEqual({});
+  });
+
+  it('a file opened beside the draft goes with it to the new chat', async () => {
+    const r = await renderReady();
+    const draft = Object.keys(useNewChatDraftStore.getState().drafts)[0]!;
+    actSync(() =>
+      useTabsStore
+        .getState()
+        .open({ kind: 'newChat', draft }, { kind: 'file', hostId: HOST, path: '/p/one/a.ts' }),
+    );
+    expect(textOf(findHost(r.root, byTestId('tab-first')))).toBe('New chat');
+    typeText(r, 'fix it');
+    await send(r);
+    expect(openFiles({ kind: 'chat', chatId: 'chat_new' })).toEqual([
+      { kind: 'file', hostId: HOST, path: '/p/one/a.ts' },
+    ]);
+    expect(openFiles({ kind: 'newChat', draft })).toEqual([]);
+  });
+
+  it('⋯ offers Open a file once a project is chosen, and Start hands-free; the header has nothing else', async () => {
+    const r = await renderReady();
+    expect(queryHost(r.root, byTestId('new-chat-hands-free'))).toBeNull();
+    await press(r, 'new-chat-more');
+    expect(queryHost(r.root, byTestId('new-chat-open-file'))).not.toBeNull();
+    await press(r, 'new-chat-open-file');
+    const draft = Object.keys(useNewChatDraftStore.getState().drafts)[0]!;
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/open-file',
+      params: { kind: 'newChat', id: draft },
+    });
+  });
+
+  it('⋯ has no Open a file while no project is chosen', async () => {
+    __setLocalSearchParams({});
+    useChatStore.setState({ chats: {} });
+    __clearAllMmkv();
+    const r = await renderReady();
+    await press(r, 'new-chat-more');
+    expect(queryHost(r.root, byTestId('new-chat-open-file'))).toBeNull();
   });
 
   it('carries an explicitly chosen model and permission mode', async () => {
@@ -1237,6 +1299,7 @@ describe('NewChat — header call buttons', () => {
   it('Hands-free opens the same call in hands-free mode', async () => {
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
+    await press(r, 'new-chat-more');
     await press(r, 'new-chat-hands-free');
     expect(startVoiceCall).toHaveBeenCalledWith('chat_new', 'hands-free');
   });
@@ -1245,6 +1308,7 @@ describe('NewChat — header call buttons', () => {
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
     await press(r, 'new-chat-call');
+    await press(r, 'new-chat-more');
     await press(r, 'new-chat-hands-free');
     expect(api.createChat).toHaveBeenCalledTimes(1);
     expect(startVoiceCall).toHaveBeenCalledWith('chat_new', 'hands-free');

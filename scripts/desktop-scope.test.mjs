@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { decide, inMacApp } from './desktop-scope.mjs';
 
 test('the shell, server, web UI and host are all in the Mac app', () => {
@@ -12,7 +17,7 @@ test('the shell, server, web UI and host are all in the Mac app', () => {
     'pnpm-lock.yaml',
     'package.json',
     'scripts/build-server.mjs',
-    '.github/workflows/release.yml',
+    '.github/workflows/mac-app.yml',
   ]) {
     assert.equal(inMacApp(p), true, p);
   }
@@ -31,6 +36,7 @@ test('the phone app, specs, docs, tests and other workflows are not', () => {
     'packages/desktop/src/updater.test.ts',
     'scripts/desktop-scope.test.mjs',
     '.github/workflows/test.yml',
+    '.github/workflows/release.yml',
   ]) {
     assert.equal(inMacApp(p), false, p);
   }
@@ -51,4 +57,19 @@ test('a release touching only things outside the app reuses the last build', () 
     'reuse',
   );
   assert.equal(decide([]), 'reuse');
+});
+
+test('what a release says its app was built from is read as a commit, never as an option to git', () => {
+  const script = fileURLToPath(new URL('./desktop-scope.mjs', import.meta.url));
+  const decided = (base) => spawnSync(process.execPath, [script, base], { encoding: 'utf8' });
+  const written = join(tmpdir(), `patch-scope-${process.pid}`);
+  const run = decided(`--output=${written}`);
+  const wrote = existsSync(written);
+  rmSync(written, { force: true });
+  assert.equal(wrote, false);
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /is not a commit/);
+  // The short form is what a release records (version.mjs).
+  const head = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).stdout;
+  assert.equal(decided(head.trim()).stdout, 'reuse\n');
 });

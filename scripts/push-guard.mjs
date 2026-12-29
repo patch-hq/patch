@@ -22,13 +22,18 @@ const TOKEN_SHAPES = [
   /gh[pousr]_[A-Za-z0-9]{30,}/g,
   /xox[abp]-[A-Za-z0-9-]{20,}/g,
   /AKIA[0-9A-Z]{16}/g,
+  /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}/g,
+  /github_pat_[A-Za-z0-9_]{40,}/g,
+  /AIza[A-Za-z0-9_-]{35}/g,
+  /gsk_[A-Za-z0-9]{40,}/g,
 ];
 // Strings that are obviously test data, not credentials.
 const FIXTURE =
   /(x{4,}|0{6,}|test|fake|fixture|example|dummy|placeholder|host-|AAAA|1234|oat01-[a-z]{1,8}\d?$)/i;
-// Files whose private-key blocks are published test fixtures or third-party examples.
-const KEY_BLOCK_OK =
-  /(^docker-compose\.test\.yml$|managed_components\/|\.test\.[cm]?[jt]sx?$|\/test\/)/;
+// The one file with a published fixture key. Tests make the keys they need.
+const KEY_BLOCK_OK = 'docker-compose.test.yml';
+// Firebase's client files carry a key that every copy of the app does.
+const APP_KEY_FILE = /(^|\/)google-services\.json$/;
 
 /** Findings for one file's text: [] when clean. Pure, so it can be tested. */
 export function scanText(rel, text, knownSecrets = []) {
@@ -37,9 +42,10 @@ export function scanText(rel, text, knownSecrets = []) {
   if (rel === 'scripts/push-guard.test.mjs') return found;
   for (const re of TOKEN_SHAPES) {
     for (const m of text.matchAll(re))
-      if (!FIXTURE.test(m[0])) found.push(`${rel}: token-shaped string`);
+      if (!FIXTURE.test(m[0]) && !(m[0].startsWith('AIza') && APP_KEY_FILE.test(rel)))
+        found.push(`${rel}: token-shaped string`);
   }
-  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text) && !KEY_BLOCK_OK.test(rel))
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text) && rel !== KEY_BLOCK_OK)
     found.push(`${rel}: private key`);
   for (const secret of knownSecrets)
     if (text.includes(secret)) found.push(`${rel}: a value from this host's settings`);

@@ -1,15 +1,18 @@
 // The closed model control: a pill naming the model a chat is on. `compact` is
-// the composer's icon-and-short-name form; the full pill sits in a screen header.
+// the composer's icon-and-short-name form; the full pill sits in a screen header;
+// `field` is the boxed form a form's field row uses.
 import React from 'react';
 import { Pressable, Text, type ViewInstance } from 'react-native';
 import { ChevronDown, Cpu } from 'lucide-react-native';
-import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { fieldHeight, fonts, radii, space, textMin, useTheme } from '../lib/theme';
+
+export type ModelPillVariant = 'full' | 'compact' | 'field';
 
 export function ModelPill({
   ref,
   testID,
   label,
-  compact,
+  variant,
   disabled,
   pending,
   highlighted,
@@ -18,13 +21,15 @@ export function ModelPill({
   ref?: React.Ref<ViewInstance>;
   testID: string;
   label: string;
-  compact: boolean;
+  variant: ModelPillVariant;
   disabled: boolean;
   pending: boolean;
   highlighted: boolean;
   onPress: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  const compact = variant === 'compact';
+  const field = variant === 'field';
   return (
     <Pressable
       ref={ref}
@@ -39,8 +44,16 @@ export function ModelPill({
         alignItems: 'center',
         gap: compact ? 6 : space.xs,
         paddingHorizontal: compact ? space.sm : space.md,
-        paddingVertical: space.xs,
-        borderRadius: radii.pill,
+        paddingVertical: field ? space.sm : space.xs,
+        borderRadius: field ? radii.radius : radii.pill,
+        ...(field
+          ? {
+              alignSelf: 'stretch',
+              minWidth: 160,
+              minHeight: fieldHeight,
+              justifyContent: 'space-between',
+            }
+          : {}),
         ...(compact
           ? {}
           : { borderWidth: 1, borderColor: highlighted ? colors.leaf : colors.divider }),
@@ -55,7 +68,7 @@ export function ModelPill({
               : colors.paperRaised,
         // The full pill is capped so a long id can't squeeze the title beside it;
         // the compact pill carries the short name and never truncates it.
-        ...(compact ? {} : { maxWidth: 170 }),
+        ...(compact || field ? {} : { maxWidth: 170 }),
         flexShrink: 0,
         opacity: pending ? 0.6 : 1,
       })}

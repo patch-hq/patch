@@ -9,7 +9,6 @@ import { errorCopy } from '@patch/wire';
 import { getRoute } from '../config';
 import { useUiStore } from '../stores/uiStore';
 import { clearCredential, loadCredential, saveCredential } from './credential';
-import { holdRefusalWhileCheckingLink } from './credentialLink';
 import { multipartBody } from './multipart';
 import { getOrCreateDeviceKeypair, signWithDeviceKey } from './deviceKey';
 
@@ -20,23 +19,18 @@ const renewal = credentialRenewal({
   sign: signWithDeviceKey,
 });
 
-/** The refused credential is dropped (it can never work again), the app goes back to pairing with a reason, and a sign-out is said once on that screen. A device that never had one has nothing to drop. */
-function sayUnauthenticated(reason: string, neverLinked: boolean): void {
-  if (!neverLinked) clearCredential();
-  usePresenceStore.getState().setAuthRejected(reason);
-  usePresenceStore.getState().setConnection('unauthenticated');
-  if (neverLinked)
-    useUiStore.getState().pushError(errorCopy.title('notConnected'), { detail: reason });
-}
-
 export const mobileCredentialPlatform: CredentialPlatform = {
   load: loadCredential,
   renew: renewal.renew,
   ensureDeviceKey: renewal.ensureDeviceKey,
-  // A link being checked can be the cause: the server retires the old surface the moment the new credential says hello.
+  sign: signWithDeviceKey,
+  /** The refused credential is dropped (it can never work again), the app goes back to pairing with a reason, and a sign-out is said once on that screen. A device that never had one has nothing to drop. */
   refused(reason, { neverLinked }) {
-    if (!holdRefusalWhileCheckingLink(() => sayUnauthenticated(reason, neverLinked)))
-      sayUnauthenticated(reason, neverLinked);
+    if (!neverLinked) clearCredential();
+    usePresenceStore.getState().setAuthRejected(reason);
+    usePresenceStore.getState().setConnection('unauthenticated');
+    if (neverLinked)
+      useUiStore.getState().pushError(errorCopy.title('notConnected'), { detail: reason });
   },
 };
 

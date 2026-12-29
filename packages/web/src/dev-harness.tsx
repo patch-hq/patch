@@ -61,6 +61,7 @@ import {
   chatPlatform,
   outbox,
   useChatStore,
+  useDeckStore,
   useChangesStore,
   useDirStore,
   useFilesStore,
@@ -1236,8 +1237,8 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
-  // spec/08 § Subscriptions — drives the webhook-subscription e2e: the card asking to allow a
-  // subscription and a request it delivered.
+  // spec/08 § Subscriptions — drives the webhook-subscription e2e: an old request to
+  // subscribe and a request it delivered.
   {
     chatId: 'chat_webhook_sub',
     hostId: 'd1',
@@ -2756,7 +2757,8 @@ useChatStore.setState((s) => ({
         toolArgs: {
           channel: 'push',
           message: 'Route to the venue is ready',
-          deepLink: 'citymapper://directions?startcoord=51.4536,-2.5892&endcoord=51.4816,-2.5952',
+          deepLink:
+            'https://citymapper.com/directions?startcoord=51.4536,-2.5892&endcoord=51.4816,-2.5952',
         },
         callId: 'call-notify-1',
         at: 0,
@@ -3190,7 +3192,7 @@ useChatStore.setState((s) => ({
         at: 2,
       },
     ],
-    // spec/08 § Subscriptions — the Allow card, then a delivered request as a job fire carrying
+    // spec/08 § Subscriptions — an old request to subscribe, then a delivered request as a job fire carrying
     // the subscription's line and the event.
     chat_webhook_sub: [
       {
@@ -3473,6 +3475,7 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 (window as unknown as { __changesStore?: typeof useChangesStore }).__changesStore = useChangesStore;
 (window as unknown as { __dirStore?: typeof useDirStore }).__dirStore = useDirStore;
 (window as unknown as { __uiStore?: typeof useUiStore }).__uiStore = useUiStore;
+(window as unknown as { __deckStore?: typeof useDeckStore }).__deckStore = useDeckStore;
 (window as unknown as { __layoutStore?: typeof useLayoutStore }).__layoutStore = useLayoutStore;
 (window as unknown as { __appTasks?: typeof useAppTasksStore }).__appTasks = useAppTasksStore;
 (window as unknown as { __featureSetup?: typeof useFeatureSetupStore }).__featureSetup =
@@ -4144,6 +4147,9 @@ const fixtureTimelines = useChatStore.getState().timelines;
 chatPlatform().isShown = surfaceShown;
 for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
 useChatStore.setState({ timelines: fixtureTimelines });
+// What is seeded is all there is, so a seeded chat with no messages is empty, not loading.
+for (const id of Object.keys(useChatStore.getState().chats))
+  useChatStore.getState().setReplaying(id, false);
 
 // Which thread to show in the main panel (default: the Manager).
 const params = new URLSearchParams(window.location.search);

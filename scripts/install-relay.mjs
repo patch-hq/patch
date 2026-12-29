@@ -26,8 +26,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-Environment=PORT=8787 HOST=127.0.0.1
-ExecStart=${node} ${home}/current/dist/cli.js
+Environment=PORT=8787 HOST=127.0.0.1 PATCH_TRUSTED_PROXY=x-forwarded-for
+ExecStart=${node} --disable-sigusr1 ${home}/current/dist/cli.js
 Restart=always
 RestartSec=3s
 

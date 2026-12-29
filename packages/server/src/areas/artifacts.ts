@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { oneLine } from '@patch/wire';
 import { artifactsDirOf } from '../account-data.js';
 import { loadLinkSecret } from '../artifact-links.js';
 import { ArtifactLibrary } from '../artifact-library.js';
@@ -16,10 +17,9 @@ import type { CoreArea } from './core.js';
 export interface ArtifactsArea {
   /** Where published pages live. */
   artifactsDir: string;
+  library: ArtifactLibrary;
   /** The data of open pages, and what is done on them. */
   live: ArtifactLive;
-  /** Sends what waits on a chat's Pads and pages; called when the user messages that chat. */
-  sendPending: (chatId: string) => Promise<void>;
 }
 
 /**
@@ -36,41 +36,39 @@ export function buildArtifactsArea(
   const { log, registry, accountDir, idGenerator, hostLink } = core;
   const artifactsDir = artifactsDirOf(accountDir);
   const linkSecret = loadLinkSecret(core.secrets);
-  const liveLog = log.child({ component: 'artifact-live' });
   /** A message about a page, from Patch, into the chat that made it. */
   const tell = async (
     chatId: string,
     artifactId: string,
     message: (page: { title: string; path: string }) => string,
+    /** The user's Send; absent when Patch says it. */
+    sendId?: string,
   ): Promise<boolean> => {
     const page = (await latestArtifacts(core.store.records, chatId)).get(artifactId);
     if (!page) throw new Error(`no published page ${artifactId} in chat ${chatId}`);
     return hostLink.send('artifact-bridge', {
       type: 'chat.input',
       chatId,
-      message: message(page),
-      localId: idGenerator(),
+      message: message({ title: oneLine(page.title), path: oneLine(page.path) }),
+      localId: sendId ?? idGenerator(),
+      ...(sendId === undefined ? { origin: 'machine' } : {}),
       source: { kind: 'view', viewId: artifactId, name: page.title },
     });
   };
   const live = new ArtifactLive({
     artifactsDir,
-    deliver: (chatId, artifactId, given) => tell(chatId, artifactId, (p) => pageMessage(p, given)),
+    // A Send repeated because its answer was lost is the same message.
+    deliver: (chatId, artifactId, action) =>
+      tell(chatId, artifactId, (p) => pageMessage(p, action), `page:${artifactId}:${action.id}`),
     tellBroken: (chatId, artifactId, why) =>
       tell(
         chatId,
         artifactId,
-        (p) => `[Page] "${p.title}" (${p.path}) still shows its last good data: ${why}`,
+        (p) => `[Page] "${p.title}" (${p.path}) still shows its last good data: ${oneLine(why)}`,
       ),
-    onError: (err, chatId, artifactId) =>
-      liveLog.error({ err, chatId, artifactId }, 'could not hand on what was done on the page'),
   });
-  app.addHook('onReady', async () => live.resume());
   const library = new ArtifactLibrary(artifactsDir, core.store.records, core.store.roster);
-  app.addHook('onClose', async () => {
-    live.stop();
-    library.stop();
-  });
+  app.addHook('onClose', async () => library.stop());
   registerArtifactRoutes(app, {
     live,
     library,
@@ -79,10 +77,11 @@ export function buildArtifactsArea(
     hostLink,
     artifactsDir,
     linkSecret,
+    voiceTrustedDevices: () => settings.current().voiceTrustedDevices,
   });
   const captures = new CaptureStore(join(accountDir, 'captures'));
   registerCaptureRoutes(app, { store: captures });
-  const pads = registerPadRoutes(app, {
+  registerPadRoutes(app, {
     captures,
     logger: log.child({ component: 'pads' }),
     hostLink,
@@ -101,12 +100,5 @@ export function buildArtifactsArea(
     viewsDir: process.env['PATCH_VIEWS_DIR'] ?? join(accountDir, 'views'),
     enabled: () => settings.current().experimentalViews,
   });
-  return {
-    artifactsDir,
-    live,
-    sendPending: async (chatId) => {
-      await pads.sendPendingFor(chatId);
-      await live.sendWaiting(chatId);
-    },
-  };
+  return { artifactsDir, library, live };
 }

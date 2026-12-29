@@ -129,6 +129,8 @@ describe('composer drafts — surface → server → every other surface', () =>
           type: 'composer_draft.updated',
           chatId: 'c1',
           text: 'not sent yet',
+          // Names the surface that wrote it, so that surface knows its own echo.
+          from: 'srf-a',
         });
         expect(typeof (event as { updatedAt: number }).updatedAt).toBe('number');
       } finally {

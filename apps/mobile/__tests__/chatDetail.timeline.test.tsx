@@ -983,18 +983,17 @@ describe('tool call / tool result', () => {
       args: {
         channel: 'push',
         message: 'Route ready',
-        deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+        deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
       },
       callId: 'call1',
     });
     const r = renderRN(<ChatDetailScreen />);
     const link = findHost(r.root, byTestId('tool-call-deeplink'));
-    expect(hasText(r.root, 'citymapper://directions')).toBe(true);
-    // The row shows what the push carried; tapping it in a chat goes through
-    // the link router, which opens web pages and Patch's own screens only.
+    expect(hasText(r.root, 'https://citymapper.com/directions')).toBe(true);
     link.props.onPress();
-    expect(__getOpenedUrls()).toEqual([]);
-    expect(useUiStore.getState().errors.map((e) => e.message)).toContain('Couldn’t open page');
+    expect(__getOpenedUrls()).toEqual([
+      'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+    ]);
   });
 
   it('a patch_ask_human call renders a card with a link that opens and a code that copies (spec/15 § Chat detail)', async () => {
@@ -1056,7 +1055,7 @@ describe('permission request', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Permission needed: Bash')).toBe(true);
     expect(hasText(r.root, 'rm -rf /')).toBe(true);
-    expect(hasText(r.root, '1. Yes')).toBe(true);
+    expect(hasText(r.root, '1. Approve')).toBe(true);
   });
 
   it('approve sends decision=approve', async () => {
@@ -1069,7 +1068,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const opts = findAllHost(r.root, (i) => i.type === 'Pressable').filter((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     );
     opts[0]!.props.onPress();
     await vi.waitFor(() =>
@@ -1095,7 +1094,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const denyBtn = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '3. No'),
+      hasText(p, '3. Deny'),
     )!;
     actSync(() => denyBtn.props.onPress());
     // Deny opens the reason box first; nothing is sent until it is confirmed.
@@ -1125,7 +1124,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const denyBtn = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '3. No'),
+      hasText(p, '3. Deny'),
     )!;
     actSync(() => denyBtn.props.onPress());
     actSync(() =>
@@ -1139,7 +1138,7 @@ describe('permission request', () => {
     );
   });
 
-  it('"allow all during this session" sends decision=approve_with_session_allow, not plain approve', async () => {
+  it('"Allow all this session" sends decision=approve_with_session_allow, not plain approve', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1149,7 +1148,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const allowSession = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, 'allow all Bash during this session'),
+      hasText(p, 'Allow all Bash this session'),
     )!;
     allowSession.props.onPress();
     await vi.waitFor(() =>
@@ -1165,7 +1164,7 @@ describe('permission request', () => {
     );
   });
 
-  it('under bypass the permission card has no "allow all during this session" option', () => {
+  it('under bypass the permission card has no "Allow all this session" option', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -1188,11 +1187,9 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const pressables = findAllHost(r.root, (i) => i.type === 'Pressable');
-    expect(pressables.some((p) => hasText(p, 'allow all Bash during this session'))).toBe(false);
-    expect(pressables.some((p) => hasText(p, '1. Yes'))).toBe(true);
-    expect(pressables.some((p) => hasText(p, '2. No, tell Claude what to do differently'))).toBe(
-      true,
-    );
+    expect(pressables.some((p) => hasText(p, 'Allow all Bash this session'))).toBe(false);
+    expect(pressables.some((p) => hasText(p, '1. Approve'))).toBe(true);
+    expect(pressables.some((p) => hasText(p, '2. Deny'))).toBe(true);
     expect(pressables.some((p) => hasText(p, '3. '))).toBe(false);
   });
 });
@@ -1207,13 +1204,30 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
       request: { tool: 'Edit', description: 'Edit /tmp/x.ts', args: {} },
     });
   const optionsOn = (root: Parameters<typeof hasText>[0]): number =>
-    findAllHost(root, (i) => i.type === 'Pressable').filter((p) => hasText(p, '1. Yes')).length;
+    findAllHost(root, (i) => i.type === 'Pressable').filter((p) => hasText(p, '1. Approve')).length;
+
+  it.each([
+    ['Denied', {}],
+    ['Expired', { by: 'expiry' }],
+    ['Withdrawn', { withdrawn: true }],
+  ] as const)('says %s of one that ended so', (words, how) => {
+    request('r0');
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'r0',
+      approve: false,
+      ...how,
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(findHost(r.root, byTestId('permission-outcome'))!, words)).toBe(true);
+  });
 
   it('tapping an option retires the card: outcome shown, options gone', () => {
     request('r1');
     const r = renderRN(<ChatDetailScreen />);
     const approve = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     )!;
     actSync(() => approve.props.onPress());
 
@@ -1236,7 +1250,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
     }));
     const r = renderRN(<ChatDetailScreen />);
     const approve = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     )!;
     actSync(() => approve.props.onPress());
     expect(hasText(r.root, 'Approved, running')).toBe(true);
@@ -1263,7 +1277,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
     request('r1');
     const r = renderRN(<ChatDetailScreen />);
     const approve = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     )!;
     actSync(() => approve.props.onPress());
     await vi.waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
@@ -1396,6 +1410,15 @@ describe('working indicator', () => {
 
 describe('empty states', () => {
   it('shows the regular chat empty-art state with no messages, not working', () => {
+    // The server has answered the first page of history, and it was empty.
+    useChatStore.setState((s) => ({ answered: { ...s.answered, c1: true } }));
+    const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(r.root, 'No messages yet')).toBe(true);
+  });
+
+  it('shows the empty state for a chat with nothing in it yet when only the feed answered it', () => {
+    // The feed's catch-up answers the first page; the screen never asked, so nothing was "replaying".
+    useChatStore.getState().setReplaying('c1', false);
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'No messages yet')).toBe(true);
   });

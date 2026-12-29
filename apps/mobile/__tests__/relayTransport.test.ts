@@ -135,6 +135,19 @@ describe('fetch', () => {
     });
   });
 
+  it('reaches a server through another relay than the paired one, for pairing with it', async () => {
+    const { serverAt } = await install();
+    const { setRoute } = await import('../src/config');
+    setRoute({ kind: 'direct', url: 'https://paired.example' });
+    await import('../src/clientPlatform');
+    const { requestUnrenewed } = await import('@patch/client');
+    const to = serverAt(route);
+    const answer = await requestUnrenewed('/api/pair', { method: 'POST', body: { a: 1 }, to });
+    to.close();
+    expect(answer).toMatchObject({ url: '/api/pair', auth: null, body: '{"a":1}' });
+    expect(nativeFetch).not.toHaveBeenCalledWith(expect.stringContaining('paired.example'));
+  });
+
   it('leaves every other address to the network', async () => {
     await install();
     nativeFetch.mockImplementation(async () => new Response('native'));

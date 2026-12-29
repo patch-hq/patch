@@ -8,6 +8,7 @@
 import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import pino from 'pino';
+import { fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
 import { statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { connect as netConnect } from 'node:net';
@@ -1554,13 +1555,15 @@ describe('audio WSS server', () => {
         getCallMode: () => 'direct' as const,
         logger,
         submitUserTurn: async () => 'ok',
-        // `getPendingPermission` throwing SYNCHRONOUSLY inside processTranscript
+        // `waitingApprovals` throwing SYNCHRONOUSLY inside processTranscript
         // propagates up through finalizeNote's returned promise, exercising the
         // server's `.catch` around the voice-note finalize path.
-        getPendingPermission: () => {
-          throw new Error('boom mid-finalize');
+        voiceAgentLink: {
+          ...fakeVoiceAgentLink().link,
+          waitingApprovals: () => {
+            throw new Error('boom mid-finalize');
+          },
         },
-        resolvePermission: () => {},
       }),
     );
     const s = Object.assign(handle, { port: AUDIO_SOCKET });
@@ -1587,7 +1590,7 @@ describe('audio WSS server', () => {
       );
       await vi.waitFor(() => expect(s.getSessionState(sid)).toBeDefined());
       // Buffer some mic audio (any nonzero-length frame) so finalizeNote takes
-      // the runTurn() branch, which reaches the (throwing) getPendingPermission.
+      // the runTurn() branch, which reaches the (throwing) waitingApprovals.
       ws.send(Buffer.alloc(960), { binary: true });
       await settled(ws);
       const closePromise = new Promise<void>((resolve) => ws.once('close', () => resolve()));
@@ -1731,10 +1734,12 @@ describe('audio WSS server', () => {
         logger,
         submitUserTurn: async () => 'ok',
         // Throws synchronously inside processTranscript -> rejects injectTranscript.
-        getPendingPermission: () => {
-          throw new Error('boom on inject');
+        voiceAgentLink: {
+          ...fakeVoiceAgentLink().link,
+          waitingApprovals: () => {
+            throw new Error('boom on inject');
+          },
         },
-        resolvePermission: () => {},
       }),
     );
     server = Object.assign(handle, { port: AUDIO_SOCKET });

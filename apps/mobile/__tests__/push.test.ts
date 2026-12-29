@@ -327,52 +327,27 @@ describe('initPush — NO FALLBACK throws', () => {
 });
 
 describe('initPush — listeners', () => {
-  it('a call push answered on its own is answered here, in hands-free', async () => {
-    const answerOnItsOwn = vi.fn();
-    vi.doMock('../src/lib/incomingRing', () => ({ answerOnItsOwn }));
+  it('a call push starts nothing itself: it wakes the link, where the host’s record of the call arrives', async () => {
+    const startVoiceCall = vi.fn();
+    vi.doMock('../src/lib/voiceCall', () => ({ startVoiceCall }));
     const Notifications = await import('./stubs/expo-notifications');
+    const { linkSuspect } = await import('@patch/client');
+    const woken = vi.fn();
+    linkSuspect.subscribe(woken);
     const { initPush } = await import('../src/lib/push');
     await initPush();
     Notifications.__emitNotificationReceived({
       request: {
         content: {
-          body: 'The deploy failed; roll back?',
+          body: 'forged',
           data: { kind: 'call', callId: 'call1', chatId: 'chat1', autoAnswer: 'true' },
         },
       },
     });
-    expect(answerOnItsOwn).toHaveBeenCalledWith({
-      callId: 'call1',
-      chatId: 'chat1',
-      message: 'The deploy failed; roll back?',
-    });
-  });
-
-  it('a ringing call push is not handled here: it rings natively', async () => {
-    const answerOnItsOwn = vi.fn();
-    vi.doMock('../src/lib/incomingRing', () => ({ answerOnItsOwn }));
-    const Notifications = await import('./stubs/expo-notifications');
-    const { initPush } = await import('../src/lib/push');
-    await initPush();
-    Notifications.__emitNotificationReceived({
-      request: { content: { body: '', data: { kind: 'call', callId: 'c', chatId: 'x' } } },
-    });
-    expect(answerOnItsOwn).not.toHaveBeenCalled();
-  });
-
-  it('an answered-on-its-own push missing its call or chat is ignored', async () => {
-    const answerOnItsOwn = vi.fn();
-    vi.doMock('../src/lib/incomingRing', () => ({ answerOnItsOwn }));
-    const Notifications = await import('./stubs/expo-notifications');
-    const { initPush } = await import('../src/lib/push');
-    await initPush();
-    Notifications.__emitNotificationReceived({
-      request: { content: { data: { kind: 'call', autoAnswer: 'true' } } },
-    });
-    expect(() =>
-      Notifications.__emitNotificationReceived({ request: { content: {} } }),
-    ).not.toThrow();
-    expect(answerOnItsOwn).not.toHaveBeenCalled();
+    expect(woken).toHaveBeenCalledTimes(1);
+    expect(startVoiceCall).not.toHaveBeenCalled();
+    Notifications.__emitNotificationReceived({ request: { content: {} } });
+    expect(woken).toHaveBeenCalledTimes(1);
   });
 
   it('re-registers with the freshly-minted Expo push token on native token rotation', async () => {

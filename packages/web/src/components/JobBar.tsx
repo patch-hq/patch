@@ -8,6 +8,8 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { Job } from '@patch/wire/jobs';
+import { waitWords } from '@patch/client';
+import { useQueryView } from '../lib/useQueryView.js';
 import { api } from '../api/rest.js';
 import { Banner, BannerDismiss } from './Banner.js';
 import { useOpenable } from '../lib/useOpenable.js';
@@ -27,16 +29,18 @@ export function JobBar({
 }): JSX.Element | null {
   const [hidden, setHidden] = useState(dismissed.has(chatId));
   const open = useOpenable({ kind: 'job', jobId }, 'add');
-  const { data, error } = useQuery({
+  const read = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => api.getJob(jobId) as Promise<Job>,
   });
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read, ['job', jobId]);
   if (hidden) return null;
-  const label = error
-    ? `Failed to load job: ${(error as Error).message}`
-    : data
-      ? `Run by "${data.name}" job · ${formatDateTime(at)}`
-      : 'Loading job…';
+  const label = data
+    ? `Run by "${data.name}" job · ${formatDateTime(at)}`
+    : view === 'failed'
+      ? `Could not load this job: ${(error as Error).message}`
+      : waitWords(view, 'Loading job…');
   return (
     <Banner
       tone="muted"
@@ -44,6 +48,16 @@ export function JobBar({
       testId="job-bar"
       actions={
         <>
+          {data === undefined && (view === 'failed' || view === 'slow') ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              data-testid="job-bar-retry"
+              onClick={retry}
+            >
+              Retry
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm"

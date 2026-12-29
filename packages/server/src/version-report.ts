@@ -107,11 +107,45 @@ export async function releaseRunFor(
 }
 
 /**
+ * The Mac app's own run for `sha` (mac-app.yml), which release.yml starts and does not
+ * wait for; null when GitHub has none. It is dispatched, so GitHub files it under
+ * main's newest commit: its title names the one it is for.
+ */
+export async function macAppRunFor(
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ReleaseRun | null> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${repo}/actions/workflows/mac-app.yml/runs?per_page=50`,
+    { headers: githubHeaders(), signal: AbortSignal.timeout(10_000) },
+  );
+  await throwIfRefused(res, `looking up the Mac app run for ${sha}`);
+  const body = (await res.json()) as {
+    workflow_runs?: (ReleaseRun & { display_title: string })[];
+  };
+  return body.workflow_runs?.find((r) => r.display_title === `mac app ${sha}`) ?? null;
+}
+
+/**
+ * The run that decides whether this release's Mac app arrives: the release's own until
+ * it has succeeded, then the app's.
+ */
+export async function desktopRunFor(
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ReleaseRun | null> {
+  const release = await releaseRunFor(repo, sha, fetchImpl);
+  if (release?.conclusion !== 'success') return release;
+  return macAppRunFor(repo, sha, fetchImpl);
+}
+
+/**
  * Whether the Mac app for the release this server runs is current, still coming,
  * or never will: `current` when the feed covers this release, `pending` while the
- * release workflow's run for this server's commit is still going (or has passed
- * and the mirror has yet to land it), `failed` once that run ended without
- * success. The feed's own version cannot say this: a release that changes nothing
+ * run that brings it (`desktopRunFor`) is still going (or has passed and the
+ * mirror has yet to land it), `failed` once that run ended without success. The feed's own version cannot say this: a release that changes nothing
  * in the app carries the old build forward, so the feed legitimately stays older
  * than the release. The publisher says which release it covers in `release`.
  */

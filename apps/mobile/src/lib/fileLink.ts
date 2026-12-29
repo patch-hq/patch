@@ -1,7 +1,7 @@
 // Opening files from a chat (spec/15 § Files): which file a link, a tool call or a card names, and where in it.
 
 import React from 'react';
-import type { FileAt } from './filesRoutes';
+import type { FileAt } from './workspace';
 
 /** The host the chat on screen runs on: the files its links and cards name are on it. */
 export const ChatHostContext = React.createContext<string | null>(null);

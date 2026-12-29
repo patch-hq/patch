@@ -17,12 +17,12 @@ import { useActiveChatStore } from '../stores/activeChatStore';
 import Constants from 'expo-constants';
 import { AppState, Platform } from 'react-native';
 import { isVoiceApp } from './appVariant';
+import { linkSuspect } from '@patch/client';
 import { NotifyPriority, shouldShowNotification } from '@patch/wire';
 import { api, type ApiError } from '../api/rest';
 import { ensurePermission } from './permissionGate';
 import { notificationsOff, persistNotificationsOff } from './notificationsMaster';
 import { receiveHandoverPush } from './handover';
-import { answerOnItsOwn } from './incomingRing';
 import { syncReadySurfaces } from './ready/readySurfaces';
 import {
   awaitsRepresentation,
@@ -279,16 +279,10 @@ async function register(): Promise<void> {
       presentWithDynamicCategory(n).catch((e: Error) => {
         console.error('notification buttons:', e.message);
       });
-      // A call answered on its own (spec/07 § Agent-initiated voice) is the one call push that
-      // reaches here: every other rings natively (PatchMessagingService.kt).
-      if (data['kind'] === 'call' && data['autoAnswer'] === 'true') {
-        const callId = String(data['callId'] ?? '');
-        const chatId = String(data['chatId'] ?? '');
-        const reason = n.request.content.body ?? '';
-        if (callId && chatId) {
-          answerOnItsOwn({ callId, chatId, message: reason === '' ? undefined : reason });
-        }
-      }
+      // A call to be answered on its own (spec/07 § Agent-initiated voice). Whoever holds this
+      // phone's push token can send this, so it only wakes the link: the call is answered from
+      // the host's record of it, which arrives there (incomingRing.ts).
+      if (data['kind'] === 'call') linkSuspect.emit();
     }),
   );
 

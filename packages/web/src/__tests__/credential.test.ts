@@ -10,8 +10,10 @@ import {
   loadCredential,
   isWellFormedCredential,
   maybeAcceptDevCredential,
-  acceptHandedCredential,
+  onCredentialChange,
+  takeHandedCredential,
 } from '../lib/credential.js';
+import { devicePublicKey, signWithDeviceKey } from '../lib/deviceKey.js';
 
 function b64url(o: unknown): string {
   return btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -156,11 +158,11 @@ describe('maybeAcceptDevCredential', () => {
   });
 });
 
-describe('acceptHandedCredential (the desktop shell hands over its credential, spec/05 § Desktop first run)', () => {
+describe('takeHandedCredential (the desktop shell hands over its credential, spec/05 § Desktop first run)', () => {
   const originalHref = window.location.href;
   const token = jwt({ surface_id: 'desk-1' });
-  const withShell = (): void => {
-    (window as unknown as { patch?: unknown }).patch = {};
+  const inShell = (handed: string | null): void => {
+    (window as unknown as { patch?: unknown }).patch = { takeCredential: async () => handed };
   };
 
   afterEach(() => {
@@ -169,43 +171,58 @@ describe('acceptHandedCredential (the desktop shell hands over its credential, s
     window.history.replaceState({}, '', originalHref);
   });
 
-  it('inside the shell: keeps the credential in the fragment and removes it from the address', () => {
-    withShell();
-    window.history.replaceState({}, '', `/app/?x=1#credential=${token}`);
-    expect(acceptHandedCredential()).toBe(token);
+  it('gives what the shell hands over, and nothing in a browser', async () => {
+    expect(await takeHandedCredential()).toBeNull();
+    inShell(token);
+    expect(await takeHandedCredential()).toBe(token);
+  });
+
+  it('never takes one from the address, which any link can set', async () => {
+    inShell(null);
+    window.history.replaceState({}, '', `/app/?#credential=${token}`);
+    expect(await takeHandedCredential()).toBeNull();
+  });
+
+  it('refuses a handover that is not a credential, loudly', async () => {
+    inShell('abc.def');
+    await expect(takeHandedCredential()).rejects.toThrow(/not a credential/);
+  });
+
+  it('keeps neither the credential nor the device key in page storage when the shell keeps them', async () => {
+    let kept: string | null = token;
+    const changed = new Set<() => void>();
+    const signIn = {
+      credential: () => kept,
+      save: (next: string | null) => void (kept = next),
+      onChange: (cb: () => void) => {
+        changed.add(cb);
+        return () => void changed.delete(cb);
+      },
+      devicePublicKey: 'shell-key',
+      sign: (m: string) => `signed(${m})`,
+    };
+    window.localStorage.clear();
+    (window as unknown as { patch?: unknown }).patch = { signIn };
+    expect(await takeHandedCredential()).toBe(token);
+    expect(loadCredential()).toBe(token);
+    const renewed = jwt({ surface_id: 'desk-1', iat: 2 });
+    saveCredential(renewed);
+    expect(kept).toBe(renewed);
+    expect(await devicePublicKey()).toBe('shell-key');
+    expect(await signWithDeviceKey('proof')).toBe('signed(proof)');
+    const heard = vi.fn();
+    const stop = onCredentialChange(heard);
+    changed.forEach((cb) => cb());
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    expect(changed.size).toBe(0);
+    expect(window.localStorage).toHaveLength(0);
+    clearCredential();
+    expect(kept).toBeNull();
     expect(loadCredential()).toBeNull();
-    expect(window.location.hash).toBe('');
-    expect(window.location.pathname + window.location.search).toBe('/app/?x=1');
   });
 
-  it('in a browser: ignores it — a link must not be able to sign a visitor in as someone else', () => {
-    window.history.replaceState({}, '', `/app/#credential=${token}`);
-    expect(acceptHandedCredential()).toBeNull();
-    expect(loadCredential()).toBeNull();
-    expect(window.location.hash).toBe(`#credential=${token}`);
-  });
-
-  it('inside the shell with no fragment: nothing happens', () => {
-    withShell();
-    window.history.replaceState({}, '', '/app/');
-    expect(acceptHandedCredential()).toBeNull();
-  });
-
-  it('refuses a fragment that is not a credential, loudly', () => {
-    withShell();
-    window.history.replaceState({}, '', '/app/#credential=abc.def');
-    expect(() => acceptHandedCredential()).toThrow(/not a credential/);
-    expect(loadCredential()).toBeNull();
-  });
-
-  it('ignores any other fragment', () => {
-    withShell();
-    window.history.replaceState({}, '', '/app/#other=1');
-    expect(acceptHandedCredential()).toBeNull();
-    expect(window.location.hash).toBe('#other=1');
-  });
-
-  it('tells the desktop shell when it stores a credential, so a relaunch hands over this one', () => {
+  it('tells an older shell when it stores a credential, so a relaunch hands over this one', () => {
     const sync = vi.fn();
     (window as unknown as { patch: unknown }).patch = { syncCredential: sync };
     const token = jwt({ surface_id: 'desk-1' });

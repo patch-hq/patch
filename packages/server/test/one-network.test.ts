@@ -4,7 +4,7 @@
 // thing on another, and the two answers must match.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import { AGENT_FILES_PROTOCOL, HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -15,8 +15,12 @@ const OTHER = 'host-b';
 /** The agent asking, on host-a, and the chats it started on each host. */
 const AGENT = 'agent-a';
 
-/** Each action, aimed at `host`: what it would do there to a chat (`chat`) or to the host itself. */
-type Action = (rig: Rig, ask: Asker, target: { host: string; chat: string }) => Promise<Answer>;
+/** Each action, aimed at `host`: what `by` (an agent, or a person at a host) does there to a chat (`chat`) or to the host itself. */
+type Action = (
+  rig: Rig,
+  ask: Asker,
+  target: { host: string; chat: string; by: string },
+) => Promise<Answer>;
 type Asker = (method: string, path: string, body?: unknown) => Promise<Answer>;
 
 const post =
@@ -73,11 +77,11 @@ const HOST_ACTIONS: Record<string, Action> = {
   'add a project folder': (_rig, ask, { host }) =>
     ask('POST', '/api/folders/add', { hostId: host, path: '/tmp/project' }),
   'read the log': (_rig, ask, { host }) => ask('GET', `/api/hosts/${host}/log?lines=5`),
-  'read the log over the link': (rig, _ask, { host }) =>
+  'read the log over the link': (rig, _ask, { host, by }) =>
     frame(rig, 'patch.host_log.response', (requestId) => ({
       type: 'patch.host_log.request',
       requestId,
-      sourceChatId: AGENT,
+      sourceChatId: by,
       host,
     })),
   'create a job': (rig, _ask, { host, chat }) =>
@@ -151,6 +155,7 @@ function answerAsHosts(rig: Rig): void {
           hostId,
           ok: true,
           path: `/home/${hostId}`,
+          to: `/home/${hostId}/to`,
           content: 'a line\n',
         } as WireEvent,
         hostId,
@@ -179,6 +184,7 @@ describe('one network: the same answer for a thing on the asking host and on ano
   let person: { authorization: string };
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10 });
+    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
     for (const host of [ASKING, OTHER, 'host-c']) {
       await rig.host(host);
       rig.hostLink.addOnlineHost(host);
@@ -204,12 +210,12 @@ describe('one network: the same answer for a thing on the asking host and on ano
   });
   afterAll(() => rig.close());
 
-  const setSwitch = async (on: boolean) => {
+  const setMode = async (sensitiveActions: 'always' | 'off') => {
     const res = await rig.app.inject({
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { agentsControlChats: on },
+      payload: { sensitiveActions },
     });
     expect(res.statusCode).toBe(200);
   };
@@ -218,7 +224,8 @@ describe('one network: the same answer for a thing on the asking host and on ano
   const both = async (action: Action, ask: Asker, chat: (host: string) => string) => {
     const answers: Answer[] = [];
     for (const host of [ASKING, OTHER]) {
-      answers.push(await action(rig, ask, { host, chat: chat(host) }));
+      const by = ask === asAgent ? AGENT : HOST_CALLER_ID;
+      answers.push(await action(rig, ask, { host, chat: chat(host), by }));
     }
     return answers as [Answer, Answer];
   };
@@ -240,21 +247,17 @@ describe('one network: the same answer for a thing on the asking host and on ano
     }
   });
 
-  it('an agent with the switch on: allowed alike, and what needs a person refused alike', async () => {
-    await setSwitch(true);
+  it('an agent when sensitive actions are always allowed: allowed alike', async () => {
+    await setMode('always');
     for (const [name, action] of Object.entries({ ...CHAT_ACTIONS, ...HOST_ACTIONS })) {
       const answers = await both(action, asAgent, (host) => `unrelated-${host}`);
       expectSame(answers, name);
-      if (name === 'add a project folder') {
-        expect(answers[0].body, name).toMatchObject({ error: 'host_only' });
-      } else {
-        expectAllowed(answers[0], name);
-      }
+      expectAllowed(answers[0], name);
     }
   });
 
-  it('an agent with the switch off: reaches the chats it started, on any host, and no others', async () => {
-    await setSwitch(false);
+  it('an agent when sensitive actions are off: reaches the chats it started, on any host, and no others', async () => {
+    await setMode('off');
     for (const [name, action] of Object.entries(CHAT_ACTIONS)) {
       const started = await both(action, asAgent, (host) => `child-${host}`);
       expectSame(started, `${name} on a chat it started`);
@@ -262,12 +265,12 @@ describe('one network: the same answer for a thing on the asking host and on ano
       const unrelated = await both(action, asAgent, (host) => `unrelated-${host}`);
       expectSame(unrelated, `${name} on a chat it did not start`);
       expect(unrelated[0].status, name).toBe(403);
-      expect(unrelated[1].body, name).toMatchObject({ error: 'forbidden' });
+      expect(unrelated[1].body, name).toMatchObject({ error: 'sensitive_off' });
     }
   });
 
   it('a host speaks for its own chats only', async () => {
-    await setSwitch(false);
+    await setMode('off');
     const pin = (from: string) =>
       rig.bridge(from, 'POST', '/api/chats/child-host-a/pin', { pinned: true }, AGENT);
     expect((await pin(ASKING)).status).toBe(200);

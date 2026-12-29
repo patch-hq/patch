@@ -68,9 +68,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { hostMark } from './localKey.js';
+import { personsEnv } from './launchEnv.js';
 import { TERMINAL_RUNNER_SOURCE } from './terminalRunner.js';
 import { RunnerLink, type RunnerLinkHandlers } from './runnerLink.js';
 import type { Logger } from 'pino';
@@ -207,6 +209,8 @@ export interface TerminalSessionsOptions {
    * socket and output log (spec/02 § Host restarts).
    */
   runDir: string;
+  /** What a runner's key is made from; the same after a restart, so the next host is known to it too. */
+  secret: Buffer;
   /** Seconds a runner keeps a shell no host is attached to; tests shorten it. */
   orphanSeconds?: number;
   logger?: Logger;
@@ -226,6 +230,10 @@ export class TerminalSessions {
   private readonly sessions = new Map<string, Session>();
 
   constructor(private readonly opts: TerminalSessionsOptions) {}
+
+  private keyOf(dir: string): string {
+    return hostMark(this.opts.secret, 'terminal-runner', basename(dir));
+  }
 
   /** Live session count (tests). */
   count(): number {
@@ -345,7 +353,7 @@ export class TerminalSessions {
     const kind: SessionKind = size === undefined ? 'pipe' : 'pty';
     const shell = process.env.SHELL || 'bash';
     const python = this.opts.python ?? 'python3';
-    const env: NodeJS.ProcessEnv = { ...process.env };
+    const env = personsEnv();
     if (kind === 'pipe') {
       env.TERM = 'dumb';
       // No TTY means nobody can answer a credential prompt — fail loudly
@@ -406,13 +414,16 @@ export class TerminalSessions {
       spawned = spawn(
         python,
         ['-c', TERMINAL_RUNNER_SOURCE, dir, String(cols), String(rows), shell, kind],
-        { cwd: folder, detached: true, stdio: ['ignore', 'ignore', openAppend(errLog)], env },
+        { cwd: folder, detached: true, stdio: ['pipe', 'ignore', openAppend(errLog)], env },
       );
     } catch (err) {
       this.failStart(session, (err as Error).message);
       return;
     }
     spawned.unref();
+    // One that failed to start says so as its own error or exit.
+    spawned.stdin?.on('error', () => undefined);
+    spawned.stdin?.end(`${this.keyOf(dir)}\n`);
     spawned.on('error', (err: Error) => {
       failed = err.message;
     });
@@ -432,7 +443,7 @@ export class TerminalSessions {
         return;
       }
       try {
-        link = await RunnerLink.attach(dir, 0, this.linkHandlers(session), 100);
+        link = await RunnerLink.attach(dir, this.keyOf(dir), 0, this.linkHandlers(session), 100);
       } catch {
         if (Date.now() > deadline) {
           this.failStart(session, 'the terminal runner never started');
@@ -622,7 +633,13 @@ export class TerminalSessions {
     runner.offset = 0;
     runner.partial = Buffer.alloc(0);
     session.decoders.stdout = new StringDecoder('utf8');
-    RunnerLink.attach(runner.dir, 0, this.linkHandlers(session), ADOPT_WAIT_MS).then(
+    RunnerLink.attach(
+      runner.dir,
+      this.keyOf(runner.dir),
+      0,
+      this.linkHandlers(session),
+      ADOPT_WAIT_MS,
+    ).then(
       (link) => {
         this.connected(session, link);
         this.flushMeta(session);
@@ -675,6 +692,7 @@ export class TerminalSessions {
         // when there is no listener to wait for.
         const link = await RunnerLink.attach(
           dir,
+          this.keyOf(dir),
           meta.offset,
           this.linkHandlers(session),
           existsSync(join(dir, 'exit.json')) ? 0 : ADOPT_WAIT_MS,

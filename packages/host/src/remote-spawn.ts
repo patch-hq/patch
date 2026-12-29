@@ -10,10 +10,17 @@
 // chat that was never created would have the agent orchestrate one that does
 // not exist.
 
-import type { ChatErrorCode, PermissionMode, WireEvent } from '@patch/wire';
+import type {
+  ApprovalRequired,
+  ChatErrorCode,
+  PermissionMode,
+  SensitiveRefusal,
+  WireEvent,
+} from '@patch/wire';
 import { RemoteSpawnError } from './control/errors.js';
 import { FolderNotFoundError } from './chat/errors.js';
 import { NoModelCatalogueError } from './chat/errors.js';
+import { throwIfSensitive } from './permission/asking.js';
 
 /**
  * The wire code for a spawn this host could not perform, as sent back to the
@@ -43,6 +50,8 @@ export interface RemoteSpawnRequest {
   permissionMode?: PermissionMode;
   hidden?: boolean;
   goal?: string;
+  /** The tools the asking chat has switched off: the chat it starts has them off too. */
+  disabledTools?: string[];
   /** The asking chat is held to the restriction, so the chat it starts is too. */
   restricted?: true;
 }
@@ -56,6 +65,7 @@ export interface RemoteSpawnCoordinator {
     ok: boolean;
     chatId?: string;
     error?: { code: string; message: string };
+    sensitive?: ApprovalRequired | SensitiveRefusal;
   }): void;
 }
 
@@ -70,10 +80,8 @@ export function createRemoteSpawnCoordinator(deps: {
   const newRequestId =
     deps.newRequestId ??
     (() => `rspawn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
-  const waiters = new Map<
-    string,
-    (outcome: { ok: true; chatId: string } | { ok: false; code: string; message: string }) => void
-  >();
+  /** Each settles its spawn with the chat the thunk returns or the refusal it throws. */
+  const waiters = new Map<string, (outcome: () => string) => void>();
 
   return {
     async spawn(req) {
@@ -91,16 +99,18 @@ export function createRemoteSpawnCoordinator(deps: {
         timer.unref?.();
         waiters.set(requestId, (outcome) => {
           clearTimeout(timer);
-          if (outcome.ok) {
-            resolve({ chatId: outcome.chatId });
-            return;
+          try {
+            resolve({ chatId: outcome() });
+          } catch (err) {
+            reject(
+              err instanceof RemoteSpawnError
+                ? new RemoteSpawnError(
+                    err.code,
+                    `patch_spawn: host ${req.host} refused: ${err.message}`,
+                  )
+                : (err as Error),
+            );
           }
-          reject(
-            new RemoteSpawnError(
-              outcome.code,
-              `patch_spawn: host ${req.host} refused: ${outcome.message}`,
-            ),
-          );
         });
         deps.emit({
           type: 'patch.spawn',
@@ -116,6 +126,7 @@ export function createRemoteSpawnCoordinator(deps: {
           ...(req.permissionMode !== undefined ? { permissionMode: req.permissionMode } : {}),
           ...(req.hidden !== undefined ? { hidden: req.hidden } : {}),
           ...(req.goal !== undefined ? { goal: req.goal } : {}),
+          ...(req.disabledTools !== undefined ? { disabledTools: req.disabledTools } : {}),
           ...(req.restricted ? { restricted: req.restricted } : {}),
           requestId,
         });
@@ -129,18 +140,16 @@ export function createRemoteSpawnCoordinator(deps: {
         return;
       }
       waiters.delete(event.requestId);
-      if (event.ok && event.chatId !== undefined) {
-        waiter({ ok: true, chatId: event.chatId });
-        return;
-      }
-      waiter({
-        ok: false,
-        code: event.error?.code ?? 'sdk_error',
-        message:
+      waiter(() => {
+        if (event.ok && event.chatId !== undefined) return event.chatId;
+        throwIfSensitive(event.sensitive);
+        throw new RemoteSpawnError(
+          event.error?.code ?? 'sdk_error',
           event.error?.message ??
-          (event.ok
-            ? 'the host reported the spawn done without naming the chat'
-            : 'the target host refused the spawn without a reason'),
+            (event.ok
+              ? 'the host reported the spawn done without naming the chat'
+              : 'the target host refused the spawn without a reason'),
+        );
       });
     },
   };

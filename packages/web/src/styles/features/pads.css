@@ -27,20 +27,7 @@
    fields between the search and the primary action. */
 .jobs-control {
   margin-right: var(--space-sm);
-  padding: 7px var(--space-sm);
-  font: inherit;
-  font-size: var(--text-sm);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--ink);
-  cursor: pointer;
   max-width: 170px;
-}
-.jobs-control:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-tint);
 }
 .jobs-no-matches {
   margin: 0;
@@ -511,7 +498,6 @@
 .pads-row .jobs-control {
   min-height: 44px;
   margin-right: 0;
-  border-radius: var(--radius);
 }
 .pads-create:disabled {
   opacity: 0.5;

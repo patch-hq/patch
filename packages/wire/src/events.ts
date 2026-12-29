@@ -40,7 +40,7 @@ import {
   CALL_SOUND_VOLUME_MAX,
   CALL_SOUND_VOLUME_MIN,
 } from './call-sound-volume.js';
-import { DecisionAction, DecisionView } from './decisions.js';
+import { DecisionAction, DecisionAnswer, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
   HostMemoryUpEvent,
@@ -56,6 +56,9 @@ import {
 import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
+import { SensitiveCard } from './sensitive/card.js';
+import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
+import { SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
@@ -173,6 +176,44 @@ export function renewalProofMessage(credential: string, at: number): string {
 export function deviceKeyProofMessage(credential: string, publicKey: string, at: number): string {
   return `patch-device-key\n${credential}\n${publicKey}\n${at}`;
 }
+
+/**
+ * What an app signs with its device key to answer the server's challenge as it connects
+ * (`auth.challenge`, spec/10 § Proof of the device key).
+ */
+export function connectionProofMessage(credential: string, challenge: string): string {
+  return `patch-connection\n${credential}\n${challenge}`;
+}
+
+/**
+ * What an app signs with its device key to vouch for its REST calls, sent on them as
+ * `<at>.<signature>` in `DEVICE_PROOF_HEADER`: the credential it calls with, and the time in unix
+ * seconds, which the server allows a few minutes either way of its own.
+ */
+export function requestProofMessage(credential: string, at: number): string {
+  return `patch-request\n${credential}\n${at}`;
+}
+
+/** How far from now the time in a proof may be for an app to sign it, in seconds. */
+const PROOF_FOR_NOW_SECONDS = 60;
+
+/**
+ * Whether `message` is one of the four proofs above and vouches only for now: it names a time
+ * within a minute of `now`, or answers a challenge, which the server uses once.
+ */
+export function isProofForNow(
+  message: string,
+  now: number = Math.floor(Date.now() / 1000),
+): boolean {
+  if (/^patch-connection\n[\w.-]+\n[\w-]+$/.test(message)) return true;
+  const timed =
+    /^(?:patch-(?:renew|request)\n[\w.-]+|patch-device-key\n[\w.-]+\n[\w-]+)\n(\d+)$/.exec(message);
+  return timed !== null && Math.abs(now - Number(timed[1])) <= PROOF_FOR_NOW_SECONDS;
+}
+export const DEVICE_PROOF_HEADER = 'x-patch-device-proof';
+/** The 403 of a call that needs a person's app, from a sign-in that proves its key, with no good proof on it. */
+export const NEEDS_PROOF_ERROR = 'needs_device_proof';
+
 /**
  * The hello this surface sent does not meet the current protocol: it is too old
  * (a bundle or app that predates a required field). Every hello schema refusal
@@ -519,8 +560,8 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host inbox — the server could not write a message to its disk, so
   // it did not accept it. Nothing was sent; the sender may try again.
   'input_not_saved',
-  // spec/16 § Who is speaking — words heard by a screen that does not trust everyone, sent with
-  // no press. It cannot tell who spoke, so nothing was sent.
+  // spec/16 § Who is speaking — a message from a screen that does not trust everyone. It
+  // cannot tell who is using it, so nothing was sent.
   'speaker_not_trusted',
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
@@ -1562,6 +1603,10 @@ export const ChatPermissionRequestEvent = z
         tool: z.string().min(1),
         args: z.unknown(),
         description: z.string().optional(),
+        /** `description` is the agent's own words, not a fact about the action. */
+        agentWords: z.literal(true).optional(),
+        /** `args.changes` is the change to files the agent's program reported, and not an argument that looks like one. */
+        fileChanges: z.literal(true).optional(),
         /**
          * Group 19: when the agent invokes a file-edit tool (Edit, Write,
          * NotebookEdit) the host attaches the unified diff text the user
@@ -1571,6 +1616,8 @@ export const ChatPermissionRequestEvent = z
          * back to rendering a plain args summary.
          */
         proposedDiff: z.string().nullable().optional(),
+        /** A sensitive action (spec/10 § Callers): the card to show, in place of the tool's own arguments. `tool` carries its title. */
+        sensitive: SensitiveCard.optional(),
       })
       .strict(),
     seq: z.number().int().nonnegative(),
@@ -2270,6 +2317,11 @@ export const ChatStateEvent = z
      */
     folderCanUntrust: z.boolean().optional(),
     /**
+     * The tools switched off for the chat, as its host keeps them; empty is none.
+     * ABSENT ⇒ unchanged; a host below protocol 24 never sends it.
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
+    /**
      * ms epoch when the chat was last pinned. Drives sidebar ordering
      * (spec/04: most-recent-pinned at top). `null` for non-pinned chats;
      * absent ⇒ unchanged.
@@ -2472,6 +2524,8 @@ export const ChatQueuedEvent = z
     delivery: QueueDelivery.optional(),
     /** The chat that sent it, when another chat did (`chat.message.from`). */
     from: ChatSender.optional(),
+    /** The card it answers, so every surface keeps the card out of its dock while the answer waits. */
+    answers: DecisionAnswer.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -2661,6 +2715,7 @@ export const ChatErrorEvent = z
      * attached to the failure.
      */
     causeSeq: z.number().int().gte(0).optional(),
+    ...recordBranchField,
     /**
      * The `localId` of the `chat.input` this error refused, when the host
      * would not take a message at all (spec/12 § Chat status): a message the
@@ -3051,7 +3106,9 @@ export const SharedSettings = z
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
     guideStepsDismissed: z.array(z.string().min(1).max(40)).max(32).default([]),
     // ---- server-acted preferences ----
-    /** Whether an agent may act beyond its own lineage and folder: reach a chat it did not start and that did not start it, start a chat outside its folder or on another computer, read another computer's log. Off until a person allows it on a surface; an agent cannot switch it on. */
+    /** What an agent may do that needs a person's say (spec/10 § Callers): refused, asked about, or always allowed. Only a person on an app changes it. */
+    sensitiveActions: SensitiveActionsMode.default('ask'),
+    /** Derived from `sensitiveActions` (true only under Always allow) for hosts and apps that predate it; never written. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
     agentIdentity: z
@@ -3592,6 +3649,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     operator: '',
     contact: '',
   },
+  sensitiveActions: 'ask',
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
@@ -5085,9 +5143,10 @@ export const ChatInputEvent = z
      * switched OFF for this chat in the surface's Tools panel. The host merges
      * them into the SDK `disallowedTools` for the turn so a disabled tool is
      * removed from the model's context entirely — the agent can't reach for it.
-     * The surface sends the CURRENT disabled set with every turn (the setting is
-     * live, not spawn-only), so a mid-chat toggle takes effect on the next
-     * message. Omitted/empty ⇒ every tool available (the default).
+     * The host keeps the set on the chat, so it holds for every later turn
+     * whoever starts it, and a mid-chat toggle takes effect on the next message.
+     * Read only from a person's message. Omitted ⇒ unchanged; empty ⇒ every
+     * tool back on. (A host below protocol 24 reads omitted as empty.)
      */
     disabledTools: z.array(z.string().min(1)).optional(),
     /**
@@ -5142,7 +5201,7 @@ export const ChatInputEvent = z
           .strict(),
       ])
       .optional(),
-    /** Text the host puts in front of the message (an agent's `patch_send_to` carrying a voice hand-off). */
+    /** Text the host puts in front of the message (a voice hand-off it queued with the server itself). */
     voicePrefix: z.string().optional(),
     /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
     reveal: z.boolean().optional(),
@@ -5158,6 +5217,12 @@ export const ChatInputEvent = z
       })
       .strict()
       .optional(),
+    /**
+     * The message answers this decision card (spec/09 § `patch_decide`; protocol 29): its text is the note, or
+     * on a `text` card the answer. Only a person's message may carry it: the server refuses it from an app or
+     * an overheard screen, and the host from anything that is not a person's turn.
+     */
+    answers: DecisionAnswer.optional(),
   })
   .strict();
 export type ChatInputEvent = z.infer<typeof ChatInputEvent>;
@@ -5273,6 +5338,11 @@ export const ChatPermissionResponseEvent = z
      */
     reason: z.string().optional(),
     /**
+     * Surface→server: the words of the notification this was answered from. An approval given there counts
+     * only when they are the server's own and say all of the request (spec/09 § Notification actions).
+     */
+    notice: z.string().optional(),
+    /**
      * Host→surface echo ONLY (spec/14 § Main chat panel — Question
      * prompts): the `{[questionText]: selectedOptionLabel}` this
      * `AskUserQuestion` was actually resolved with, decoded from
@@ -5292,6 +5362,11 @@ export const ChatPermissionResponseEvent = z
      * user from one they steered, so it does not ring "finished" for it.
      */
     by: z.literal('expiry').optional(),
+    /**
+     * Host→surface echo ONLY: the request went away unanswered, with the turn or the process that asked.
+     * Beside `by` and not a value of it, which an older reader would refuse the whole frame over.
+     */
+    withdrawn: z.literal(true).optional(),
   })
   .strict();
 export type ChatPermissionResponseEvent = z.infer<typeof ChatPermissionResponseEvent>;
@@ -5327,7 +5402,7 @@ export const ChatSpawnRequestEvent = z
     ...hostIdField,
     folder: z.string().min(1),
     prompt: z.string().optional(),
-    /** What sent the first message, when it was not a person: the server's job dispatcher. */
+    /** Who started it, when it was not a person: the server's job dispatcher, or another chat's agent. */
     source: ChatInputSource.optional(),
     parentChatId: z.string().min(1).optional(),
     name: z.string().optional(),
@@ -5388,6 +5463,11 @@ export const ChatSpawnRequestEvent = z
      * meta, and reading it back as a preference would revive every one of them.
      */
     preferredAccountId: z.string().min(1).optional(),
+    /**
+     * Tools the chat starts with switched off (spec/02 § Tools switched off): the list of the job
+     * that starts it, or of the chat it continues. Set by the server (protocol 25).
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
     /**
      * Set the chat's goals (spec/04 § Goals) the moment it is created — a job's
      * `spawn`/`continue` action's own `goals` field (spec/08 ## Action).
@@ -5747,6 +5827,13 @@ export const ComposerDraftSetEvent = z
     type: z.literal('composer_draft.set'),
     chatId: z.string().min(1),
     text: z.string(),
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type ComposerDraftSetEvent = z.infer<typeof ComposerDraftSetEvent>;
@@ -5761,6 +5848,13 @@ export const ComposerDraftClearEvent = z
   .object({
     type: z.literal('composer_draft.clear'),
     chatId: z.string().min(1),
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type ComposerDraftClearEvent = z.infer<typeof ComposerDraftClearEvent>;
@@ -5778,6 +5872,10 @@ export const ComposerDraftUpdatedEvent = z
     chatId: z.string().min(1),
     text: z.string().min(1),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. The value is the `at` of the write it answers, so the surface can tell it from a newer edit it has made since. */
+    instead: z.number().int().positive().optional(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type ComposerDraftUpdatedEvent = z.infer<typeof ComposerDraftUpdatedEvent>;
@@ -5792,6 +5890,10 @@ export const ComposerDraftClearedEvent = z
     type: z.literal('composer_draft.cleared'),
     chatId: z.string().min(1),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. The value is the `at` of the write it answers, so the surface can tell it from a newer edit it has made since. */
+    instead: z.number().int().positive().optional(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type ComposerDraftClearedEvent = z.infer<typeof ComposerDraftClearedEvent>;
@@ -6095,13 +6197,33 @@ export function taskOpFrame(op: TaskOp): TasksOpEvent | TasksPlaceEvent {
 
 /** Surface → server: this new-chat draft now looks like `draft`. Whitespace-only text is a remove. */
 export const NewChatDraftSetEvent = z
-  .object({ type: z.literal('new_chat_draft.set'), draft: NewChatDraftBody })
+  .object({
+    type: z.literal('new_chat_draft.set'),
+    draft: NewChatDraftBody,
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
+  })
   .strict();
 export type NewChatDraftSetEvent = z.infer<typeof NewChatDraftSetEvent>;
 
 /** Surface → server: drop the new-chat draft `id` (discarded, or consumed by its first send). */
 export const NewChatDraftRemoveEvent = z
-  .object({ type: z.literal('new_chat_draft.remove'), id: z.string().min(1) })
+  .object({
+    type: z.literal('new_chat_draft.remove'),
+    id: z.string().min(1),
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
+  })
   .strict();
 export type NewChatDraftRemoveEvent = z.infer<typeof NewChatDraftRemoveEvent>;
 
@@ -6111,6 +6233,10 @@ export const NewChatDraftUpdatedEvent = z
     type: z.literal('new_chat_draft.updated'),
     draft: NewChatDraftBody.extend({ text: z.string().min(1) }),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. The value is the `at` of the write it answers, so the surface can tell it from a newer edit it has made since. */
+    instead: z.number().int().positive().optional(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type NewChatDraftUpdatedEvent = z.infer<typeof NewChatDraftUpdatedEvent>;
@@ -6121,6 +6247,10 @@ export const NewChatDraftRemovedEvent = z
     type: z.literal('new_chat_draft.removed'),
     id: z.string().min(1),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. The value is the `at` of the write it answers, so the surface can tell it from a newer edit it has made since. */
+    instead: z.number().int().positive().optional(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type NewChatDraftRemovedEvent = z.infer<typeof NewChatDraftRemovedEvent>;
@@ -6180,6 +6310,23 @@ export const MeetingControlRequestEvent = z
     /** With `name_voice`: which `them` voice, and the name to show for it. */
     voice: z.number().int().min(1).optional(),
     name: z.string().trim().min(1).max(60).optional(),
+    /**
+     * With `end`: the clips this surface still held when it ended, as inclusive ranges of clip numbers per
+     * `capture/lane`. The notes are finished once the host holds them all, however long that takes; sent again with a
+     * shorter list (some were let go), it replaces the first.
+     */
+    held: z
+      .record(z.string(), z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])))
+      .optional(),
+    /** With `end` and `held`: which device holds them, so the meeting can say what its notes are waiting for. */
+    device: z.string().min(1).optional(),
+    /**
+     * With `start`, `pause`, `resume` and `end`: when the person pressed it (the surface's clock) and what that clock
+     * said as the frame was sent. A control that waited in the outbox takes effect when it was pressed, read on the
+     * host's clock by the difference, as a clip's capture time is. Both or neither.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingControlRequestEvent = z.infer<typeof MeetingControlRequestEvent>;
@@ -6189,6 +6336,12 @@ export const MeetingGetRequestEvent = z
   .object({ type: z.literal('meeting.get_request'), chatId: z.string().min(1) })
   .strict();
 export type MeetingGetRequestEvent = z.infer<typeof MeetingGetRequestEvent>;
+
+/** Surface → host: read the clips the host holds whose words are not in the record yet (`MeetingState.audio.failed`). */
+export const MeetingAudioRetryRequestEvent = z
+  .object({ type: z.literal('meeting.audio_retry_request'), chatId: z.string().min(1) })
+  .strict();
+export type MeetingAudioRetryRequestEvent = z.infer<typeof MeetingAudioRetryRequestEvent>;
 
 /** Surface → host: one clip of meeting audio (16 kHz mono PCM16 WAV). */
 export const MeetingAudioEvent = z
@@ -6201,6 +6354,16 @@ export const MeetingAudioEvent = z
     speakerName: z.string().min(1).optional(),
     /** Which device is sending the audio, e.g. "Chrome on a Mac"; other surfaces name it as where the meeting is listening. */
     device: z.string().min(1).optional(),
+    /**
+     * A clip the surface keeps until the host holds it: which run of the microphone, its number in that run's lane
+     * (from 0, no gaps), when it was captured, and what the surface's clock said as it sent it (the host reads the
+     * difference from its own clock, so a surface whose clock is wrong still puts the clip in the right place).
+     * Sent again under the same capture, lane and number, it is the same clip. All four or none.
+     */
+    capture: z.string().min(1).optional(),
+    seq: z.number().int().min(0).optional(),
+    capturedAt: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingAudioEvent = z.infer<typeof MeetingAudioEvent>;
@@ -6500,6 +6663,8 @@ export const ChatGoalRequestEvent = z
     type: z.literal('chat.goal_request'),
     chatId: z.string().min(1),
     goals: GoalSetInput.nullable(),
+    /** An agent asked for this, not a person. A server too old to say so leaves it out. */
+    origin: z.literal('machine').optional(),
   })
   .strict();
 export type ChatGoalRequestEvent = z.infer<typeof ChatGoalRequestEvent>;
@@ -6515,6 +6680,8 @@ export const ChatTodosRequestEvent = z
     type: z.literal('chat.todos_request'),
     chatId: z.string().min(1),
     todos: z.array(TodoItem),
+    /** An agent asked for this, not a person. A server too old to say so leaves it out. */
+    origin: z.literal('machine').optional(),
   })
   .strict();
 export type ChatTodosRequestEvent = z.infer<typeof ChatTodosRequestEvent>;
@@ -6627,6 +6794,8 @@ export const ChatLoopRequestEvent = z
         message: "'in' needs 'every' and cannot be combined with 'at'",
       })
       .nullable(),
+    /** An agent asked for this, not a person. A server too old to say so leaves it out. */
+    origin: z.literal('machine').optional(),
   })
   .strict();
 export type ChatLoopRequestEvent = z.infer<typeof ChatLoopRequestEvent>;
@@ -7521,6 +7690,7 @@ export const PatchPeekRequestEvent = z
     requestId: z.string().min(1).optional(),
     /** Mirrors `patch_peek`'s own `limit` (default 50, hard cap 200). */
     limit: z.number().int().positive().max(200).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchPeekRequestEvent = z.infer<typeof PatchPeekRequestEvent>;
@@ -7546,6 +7716,7 @@ export const PatchPeekResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchPeekResponseEvent = z.infer<typeof PatchPeekResponseEvent>;
@@ -7564,6 +7735,7 @@ export const PatchSendToEvent = z
     localId: z.string().min(1),
     /** What `patch.send_to.response` is matched by. */
     requestId: z.string().min(1),
+    /** Sent by older hosts, and dropped by the server. */
     voicePrefix: z.string().optional(),
     /**
      * Whether the host should bring the target chat back into the main list.
@@ -7577,8 +7749,7 @@ export const PatchSendToEvent = z
     confirmArchived: z.boolean().optional(),
     /** The sending chat, on the frame the server forwards to the owning host. Set only by the server. */
     source: ChatSource.optional(),
-    /** The sending chat or turn is restricted, so the turn this starts is too (protocol 21). */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;
@@ -7613,6 +7784,7 @@ export const PatchSendToResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchSendToResponseEvent = z.infer<typeof PatchSendToResponseEvent>;
@@ -7631,6 +7803,7 @@ export const PatchReplyRequestEvent = z
     sourceChatId: z.string().min(1),
     targetChatId: z.string().min(1),
     localId: z.string().min(1),
+    ...askingFields,
   })
   .strict();
 export type PatchReplyRequestEvent = z.infer<typeof PatchReplyRequestEvent>;
@@ -7651,6 +7824,7 @@ export const PatchReplyResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchReplyResponseEvent = z.infer<typeof PatchReplyResponseEvent>;
@@ -7681,8 +7855,9 @@ export const PatchSpawnEvent = z
     goal: z.string().min(1).optional(),
     /** Who the prompt is from, stamped by the server's relay. */
     source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
-    /** Set by the asking host when that chat is restricted: the new chat is too (protocol 21). */
-    restricted: z.literal(true).optional(),
+    /** The tools the asking chat has switched off: the new chat starts with them off (protocol 24). */
+    disabledTools: z.array(z.string().min(1)).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
@@ -7720,6 +7895,7 @@ export const PatchSpawnResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchSpawnResponseEvent = z.infer<typeof PatchSpawnResponseEvent>;
@@ -7733,6 +7909,7 @@ export const PatchHistoryRequestEvent = z
     limit: z.number().int().positive().max(200).optional(),
     /** What the server's answer is matched by; absent on the audit record of a read the host did itself. */
     requestId: z.string().min(1).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchHistoryRequestEvent = z.infer<typeof PatchHistoryRequestEvent>;
@@ -7757,6 +7934,7 @@ export const PatchHistoryResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchHistoryResponseEvent = z.infer<typeof PatchHistoryResponseEvent>;
@@ -7776,6 +7954,7 @@ export const PatchHostLogRequestEvent = z
     /** A chat whose owning host's log is wanted. */
     chatId: z.string().min(1).optional(),
     lines: z.number().int().positive().max(2000).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchHostLogRequestEvent = z.infer<typeof PatchHostLogRequestEvent>;
@@ -7798,6 +7977,7 @@ export const PatchHostLogResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchHostLogResponseEvent = z.infer<typeof PatchHostLogResponseEvent>;
@@ -7810,6 +7990,7 @@ export const PatchListChatsRequestEvent = z
   .object({
     type: z.literal('patch.list_chats.request'),
     sourceChatId: z.string().min(1),
+    ...listAskingFields,
     /**
      * Which chats to list. Omitted: current chats (not archived, hidden or
      * snoozed). `archived`: only archived ones. `all`: every chat that is not
@@ -7830,6 +8011,9 @@ export const PatchListChatsResponseEvent = z
   .object({
     type: z.literal('patch.list_chats.response'),
     sourceChatId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    /** Present, the list was not looked up and what follows is empty. */
+    ...sensitiveAnswerField,
     chatCount: z.number().int().nonnegative(),
     /** Pass as `cursor` for the page after this one. Only sent to a request that gave `limit`; absent on the last page. */
     next: z.string().min(1).optional(),
@@ -7880,6 +8064,7 @@ export const PatchSearchChatsRequestEvent = z
   .object({
     type: z.literal('patch.search_chats.request'),
     sourceChatId: z.string().min(1),
+    ...listAskingFields,
     query: z.string().min(1),
     limit: z.number().int().positive().max(100).optional(),
   })
@@ -7902,6 +8087,9 @@ export const PatchSearchChatsResponseEvent = z
   .object({
     type: z.literal('patch.search_chats.response'),
     sourceChatId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    /** Present, the list was not looked up and what follows is empty. */
+    ...sensitiveAnswerField,
     query: z.string(),
     /** Chats whose name/folder/summary or whose held messages matched, best first. */
     results: z.array(
@@ -7937,6 +8125,7 @@ export const PatchActivityRequestEvent = z
   .object({
     type: z.literal('patch.activity.request'),
     sourceChatId: z.string().min(1),
+    ...listAskingFields,
     since: z.number().int().nonnegative(),
     until: z.number().int().nonnegative(),
     /** Resume cursor from a prior truncated response (spec/06). */
@@ -8009,6 +8198,9 @@ export const PatchActivityResponseEvent = z
   .object({
     type: z.literal('patch.activity.response'),
     sourceChatId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    /** Present, the list was not looked up and what follows is empty. */
+    ...sensitiveAnswerField,
     messages: z.array(ActivityMessage),
     messagesTruncated: z.boolean(),
     nextMessagesCursor: z.number().int().nonnegative().optional(),
@@ -8090,6 +8282,7 @@ export const PatchStopEvent = z
     targetChatId: z.string().min(1),
     /** What `patch.stop.response` is matched by. */
     requestId: z.string().min(1),
+    ...askingFields,
   })
   .strict();
 export type PatchStopEvent = z.infer<typeof PatchStopEvent>;
@@ -8106,6 +8299,7 @@ export const PatchStopResponseEvent = z
       .object({ code: ChatErrorCode, message: z.string().min(1) })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchStopResponseEvent = z.infer<typeof PatchStopResponseEvent>;
@@ -8119,11 +8313,12 @@ export const PatchSnoozeEvent = z
     snoozedUntil: z.number().int().positive().nullable(),
     /** What `patch.snooze.response` is matched by. */
     requestId: z.string().min(1),
+    ...askingFields,
   })
   .strict();
 export type PatchSnoozeEvent = z.infer<typeof PatchSnoozeEvent>;
 
-/** The owning host's answer to a `patch_snooze`; the server answers itself when the account has not allowed agents to control chats. */
+/** The owning host's answer to a `patch_snooze`. */
 export const PatchSnoozeResponseEvent = z
   .object({
     type: z.literal('patch.snooze.response'),
@@ -8135,6 +8330,7 @@ export const PatchSnoozeResponseEvent = z
       .object({ code: ChatErrorCode, message: z.string().min(1) })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchSnoozeResponseEvent = z.infer<typeof PatchSnoozeResponseEvent>;
@@ -8180,7 +8376,7 @@ export type PatchJobToggleEvent = z.infer<typeof PatchJobToggleEvent>;
 // ---------------------------------------------------------------------------
 // Jobs RPC bridge (group 10 BLOCKER B.8 + B.9).
 //
-// The host's MCP child invokes `patch_job_*` tools that hit the host's
+// The host runs `patch jobs …` commands that hit the host's
 // UDS. The host then needs to relay the mutation upstream to the SERVER
 // (which is the canonical owner of `/data/jobs/*.json`). The transport is
 // the existing host-link WebSocket; the protocol is a request/response
@@ -8220,6 +8416,24 @@ export const PatchJobsRequestEvent = z
   .strict();
 export type PatchJobsRequestEvent = z.infer<typeof PatchJobsRequestEvent>;
 
+/**
+ * Ask the server to run something now: a job's action (`run`), or a check on its own (`testGate`).
+ * An event of its own because `patch.jobs.request` has a closed list of ops, which an older server
+ * would refuse to see grow. Answered by `patch.jobs.response`.
+ */
+export const PatchJobsRunRequestEvent = z
+  .object({
+    type: z.literal('patch.jobs.run.request'),
+    requestId: z.string().min(1),
+    op: openEnum(['run', 'testGate']),
+    /** For run: the target jobId. */
+    jobId: z.string().min(1).optional(),
+    /** For testGate: `{ gate }`. */
+    body: z.unknown().optional(),
+  })
+  .strict();
+export type PatchJobsRunRequestEvent = z.infer<typeof PatchJobsRunRequestEvent>;
+
 export const PatchJobsResponseEvent = z
   .object({
     type: z.literal('patch.jobs.response'),
@@ -8242,8 +8456,8 @@ export type PatchJobsResponseEvent = z.infer<typeof PatchJobsResponseEvent>;
 // Webhooks RPC bridge (spec/08 § Webhook tools).
 //
 // A chat's webhook tools reach the host, and the host asks the server, which
-// owns addresses, groups, the request log and the access list. `chatId` is the
-// calling chat: the server checks it against the access list. `body` is the
+// owns addresses, groups and the request log, and decides what a person must
+// allow (spec/10 § Callers). `chatId` is the calling chat. `body` is the
 // tool's arguments with webhooks and groups named as the chat named them.
 
 export const PatchWebhooksOp = z.enum([
@@ -8276,8 +8490,7 @@ export const PatchWebhooksRequestEvent = z
     chatId: z.string().min(1),
     op: PatchWebhooksOp,
     body: z.unknown().optional(),
-    /** The calling chat or turn is restricted, and so is what it subscribes to (protocol 21). */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchWebhooksRequestEvent = z.infer<typeof PatchWebhooksRequestEvent>;
@@ -8295,6 +8508,7 @@ export const PatchWebhooksResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchWebhooksResponseEvent = z.infer<typeof PatchWebhooksResponseEvent>;
@@ -8616,7 +8830,9 @@ export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
  * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
  * host's default. `track` is the chat's branch list and active branch as the server holds them, so the
  * new host continues on the same branch; absent for a chat the server holds no row for (it starts on
- * its main branch). Sessions are per host and not carried.
+ * its main branch). `disabledTools` is the chat's switched-off tools as the server holds them, which
+ * replace any the new host kept from before; absent: unchanged (protocol 25). Sessions are per host
+ * and not carried.
  */
 export const ChatMovedEvent = z
   .object({
@@ -8629,6 +8845,7 @@ export const ChatMovedEvent = z
       .object({ branches: z.array(ChatBranch).min(1), activeBranchId: z.string().min(1) })
       .strict()
       .optional(),
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;
@@ -9399,6 +9616,12 @@ export const PatchHostFilesRequestEvent = z
       'recent',
       'tail',
     ]),
+    /**
+     * Asked by a chat's agent (protocol 30; an older host would drop this and act, so it is sent none).
+     * `resolve` does nothing but answer with what `path` and `to` come to on this disk. `run` acts, and only
+     * where they are that already.
+     */
+    forAgent: z.enum(['resolve', 'run']).optional(),
     /** Absolute, normalised. Omitted only on `list` (= home), `places` and `recent`. */
     path: z.string().min(1).optional(),
     /** `rename` only: the absolute destination. */
@@ -9412,6 +9635,7 @@ export const PatchHostFilesRequestEvent = z
   })
   .strict();
 export type PatchHostFilesRequestEvent = z.infer<typeof PatchHostFilesRequestEvent>;
+export type HostFileOp = PatchHostFilesRequestEvent['op'];
 
 export const PatchHostFilesResponseEvent = z
   .object({
@@ -9421,6 +9645,8 @@ export const PatchHostFilesResponseEvent = z
     ok: z.boolean(),
     /** The absolute path acted on (the resolved home for a path-less `list`). */
     path: z.string().optional(),
+    /** What a `rename`'s destination comes to, when that is what was asked. */
+    to: z.string().optional(),
     /** `list`: the parent directory, `null` at `/`. */
     parent: z.string().nullable().optional(),
     /** `list`: directories first, then by name. */
@@ -9457,7 +9683,7 @@ export const PatchHostFilesResponseEvent = z
          * - `too_large` — over the size cap (→ 413).
          * - `binary` — not UTF-8 text (→ 415).
          * - `conflict` — `write` whose `baseVersion` is not what is on disk (→ 409).
-         * - `permission_denied` — the host's user cannot do it (→ 403).
+         * - `permission_denied` — the host's user cannot do it, or an agent asked for the host's key files (→ 403).
          * - `internal` — anything else (→ 502).
          */
         code: z.enum([
@@ -9482,16 +9708,31 @@ export const PatchHostFilesResponseEvent = z
 export type PatchHostFilesResponseEvent = z.infer<typeof PatchHostFilesResponseEvent>;
 
 /**
+ * The files open in an editor on this host, as a whole list that replaces the last one: from a
+ * surface, its own; from the server to the host, those of every connected surface together. The
+ * host watches exactly these (spec/02 § Open files).
+ */
+export const PatchHostFilesOpenEvent = z
+  .object({
+    type: z.literal('patch.host_files.open'),
+    ...hostIdField,
+    /** Absolute, normalised. */
+    paths: z.array(z.string().min(1)),
+  })
+  .strict();
+export type PatchHostFilesOpenEvent = z.infer<typeof PatchHostFilesOpenEvent>;
+
+/**
  * Host → every surface of the account: a create, write, rename (sent for both
- * paths) or delete went through the service. A surface holding the path or its
- * folder re-reads it.
+ * paths) or delete went through the service, or an open file changed on disk. A
+ * surface holding the path or its folder re-reads it.
  */
 export const PatchHostFileChangedEvent = z
   .object({
     type: z.literal('patch.host_file_changed'),
     ...hostIdField,
     path: z.string().min(1),
-    /** A write's new `version`: a surface already holding that content has nothing to re-read. */
+    /** The file's `version` now: a surface already holding that content has nothing to re-read. */
     version: z.string().optional(),
     at: z.number(),
   })
@@ -9743,7 +9984,7 @@ export type PatchTtsResponseEvent = z.infer<typeof PatchTtsResponseEvent>;
 
 export const HostSearchMatch = z
   .object({
-    /** Relative to the search root. */
+    /** Relative to the search root, or absolute for a project outside it (`outsideProjects`). */
     path: z.string().min(1),
     /** 1-based. */
     line: z.number().int().positive(),
@@ -9775,6 +10016,18 @@ export const PatchHostSearchRequestEvent = z
      * later keystrokes, until `patch.host_search.close` or a different `root`.
      */
     indexId: z.string().min(1).optional(),
+    /** `names` only: also answer with folders (`patch.host_search.result` `folders`). */
+    folders: z.boolean().optional(),
+    /**
+     * `names` only: an absolute folder under `root` whose matches come before every other, however
+     * many others match. Outside `root`, or `root` itself or a folder holding it, it changes nothing.
+     */
+    first: z.string().min(1).optional(),
+    /**
+     * Also search the host's project folders that are not under `root`. What they hold comes back as
+     * absolute paths, where everything under `root` is relative to it.
+     */
+    outsideProjects: z.boolean().optional(),
     forSurfaceId: z.string().min(1).optional(),
   })
   .strict();
@@ -9806,8 +10059,10 @@ export const PatchHostSearchResultEvent = z
     searchId: z.string().min(1),
     /** `content`: a batch of hits. */
     matches: z.array(HostSearchMatch).optional(),
-    /** `names`: the best matches, best first, relative to the root. */
+    /** `names`: the best matches, best first, relative to the root (absolute for a project outside it). Each later frame replaces the one before. */
     files: z.array(z.string().min(1)).optional(),
+    /** `names`, when asked for: the best matching folders, best first, relative to the root. */
+    folders: z.array(z.string().min(1)).optional(),
     forSurfaceId: z.string().min(1).optional(),
   })
   .strict();
@@ -10183,6 +10438,11 @@ export const JobExecRequestEvent = z
      * (spec/08 § The command gets the trigger event).
      */
     payload: z.unknown().optional(),
+    /** The chat that wrote the command, which calls Patch as that chat. Absent: a person wrote it. */
+    runAs: z
+      .object({ chatId: z.string().min(1), restricted: z.literal(true).optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 export type JobExecRequestEvent = z.infer<typeof JobExecRequestEvent>;
@@ -10209,12 +10469,8 @@ export const JobExecResultEvent = z
 export type JobExecResultEvent = z.infer<typeof JobExecResultEvent>;
 
 // ---------------------------------------------------------------------------
-// Wake host (spec/08 § Wake host)
-//
-// A job with `wakeHost` asks its macOS host to schedule a wake-from-sleep a
-// minute before the job's next fire, so a closed lid on AC power does not hold
-// the fire for hours. The server sends the request while the host is awake; the
-// host schedules it with `pmset` and says whether that worked.
+// Wake host. Retired: jobs no longer wake a sleeping host. Both events are kept
+// so a build that still sends one is accepted and ignored rather than refused.
 
 export const HostWakeRequestEvent = z
   .object({
@@ -10932,6 +11188,9 @@ export const PatchAccountsRequestEvent = z
     accountIds: z.array(z.string().min(1)).optional(),
     /** strategy. */
     strategy: AccountStrategy.optional(),
+    /** The chat whose agent asked, as its host vouches; absent for a person at the host's command line. */
+    chatId: z.string().min(1).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchAccountsRequestEvent = z.infer<typeof PatchAccountsRequestEvent>;
@@ -10950,6 +11209,7 @@ export const PatchAccountsResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchAccountsResponseEvent = z.infer<typeof PatchAccountsResponseEvent>;
@@ -10970,6 +11230,7 @@ export const PatchApiRequestEvent = z
     body: z.unknown().optional(),
     /** The chat whose agent asked, as its host vouches; absent for a person at the host's command line. */
     chatId: z.string().min(1).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchApiRequestEvent = z.infer<typeof PatchApiRequestEvent>;
@@ -11095,6 +11356,12 @@ export const NotifyActions = z
     options: z.array(z.string().min(1)).max(3).optional(),
     /** 'message' only, ≤2 (spec/06 § `patch_notify`). */
     quickReplies: z.array(z.string().min(1)).max(2).optional(),
+    /**
+     * `quickReplies` when a restricted chat or turn wrote them (spec/08 § Outside content): a tap sends its text
+     * `restricted`. Under a name of their own, so that an app from before it offers none of them rather than
+     * sending one as the person's own message.
+     */
+    restrictedReplies: z.array(z.string().min(1)).max(2).optional(),
   })
   .strict();
 export type NotifyActions = z.infer<typeof NotifyActions>;
@@ -11152,6 +11419,8 @@ export const NotifyEvent = z
     hostId: z.string().min(1).optional(),
     /** `kind: 'report'`: the report a phone's tap opens (spec/09 § `patch_report`). */
     reportId: z.string().min(1).optional(),
+    /** `kind: 'ask'`: the decision card a tap opens in the chat (spec/09 § `patch_decide`). */
+    cardId: z.string().min(1).optional(),
   })
   .strict();
 export type NotifyEvent = z.infer<typeof NotifyEvent>;
@@ -11375,6 +11644,14 @@ export const HelloEvent = z
      */
     outboxEpoch: z.string().min(1).max(64).optional(),
     /**
+     * A host's proof that `auth` is its own: its signature, with the key it registered, over
+     * `renewalProofMessage(auth, at)` (spec/10 § Renewal). Only a host sends it.
+     */
+    hostProof: z
+      .object({ at: z.number().int(), signature: z.string().min(1) })
+      .strict()
+      .optional(),
+    /**
      * Who this surface is, stated on every connect (spec/10 § Surface linking):
      * the device's fixed id and its own name ("Fairphone 4", the computer's
      * name, "Chrome on Mac"). The server updates the surface's record in place
@@ -11575,6 +11852,29 @@ export const AuthExpiredEvent = z
 export type AuthExpiredEvent = z.infer<typeof AuthExpiredEvent>;
 
 /**
+ * Server -> surface, before `auth.ok`: prove you hold the device key your credential is bound to
+ * (spec/10 § Proof of the device key). Sent to a person's app from `DEVICE_PROOF_PROTOCOL` on.
+ */
+export const AuthChallengeEvent = z
+  .object({
+    type: z.literal('auth.challenge'),
+    /** Random, and good for this socket alone. */
+    challenge: z.string().min(1),
+  })
+  .strict();
+export type AuthChallengeEvent = z.infer<typeof AuthChallengeEvent>;
+
+/** Surface -> server: the answer to `auth.challenge`. */
+export const AuthProofEvent = z
+  .object({
+    type: z.literal('auth.proof'),
+    /** Ed25519 signature of `connectionProofMessage`, base64url; absent when the app has no key to sign with. */
+    signature: z.string().min(1).optional(),
+  })
+  .strict();
+export type AuthProofEvent = z.infer<typeof AuthProofEvent>;
+
+/**
  * One registered host as the server knows it at greeting time: its presence,
  * plus the server's CACHED last `host.host` / `host.account` reports.
  *
@@ -11626,6 +11926,8 @@ export const AuthOkEvent = z
     serverVersion: z.string().min(1).optional(),
     /** Sent to a host by a server that moves and acts on calls (`patch.call_switch`, `patch.call_action`). */
     callMoves: z.boolean().optional(),
+    /** A fresh credential for a host that proved the one it showed is its own; it uses this one from now on. */
+    hostCredential: z.string().min(1).optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current
@@ -11635,6 +11937,8 @@ export const AuthOkEvent = z
     accountFeed: z.literal(true).optional(),
     /** Sent to a surface by a server that takes a change as `change` and answers `change.result`. A surface told nothing sends bare frames. */
     changes: z.literal(true).optional(),
+    /** Sent to a surface by a server that reads `at` and `sentAt` on a draft write and orders edits by them. A surface told nothing sends draft writes without them, since an older server refuses a frame carrying fields it does not know. */
+    draftEditTimes: z.literal(true).optional(),
     /** A move of this server that is under way or just finished (spec/11 § Moving the server); absent when none is. */
     serverMove: ServerMoveRecord.optional(),
   })
@@ -11675,6 +11979,7 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'patch.terminal.open',
   'patch.folders.browse.request',
   'patch.host_files.request',
+  'patch.host_files.open',
   'patch.mcp_app.request',
   'patch.host_search.request',
   'patch.host_search.close',
@@ -11834,6 +12139,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatPinRequestEvent,
   MeetingControlRequestEvent,
   MeetingGetRequestEvent,
+  MeetingAudioRetryRequestEvent,
   MeetingAudioEvent,
   MeetingActionRequestEvent,
   MeetingNotesRequestEvent,
@@ -11914,6 +12220,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchJobDeleteEvent,
   PatchJobToggleEvent,
   PatchJobsRequestEvent,
+  PatchJobsRunRequestEvent,
   PatchJobsResponseEvent,
   PatchWebhooksRequestEvent,
   PatchWebhooksResponseEvent,
@@ -11956,6 +12263,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchFoldersBrowseResponseEvent,
   PatchHostFilesRequestEvent,
   PatchHostFilesResponseEvent,
+  PatchHostFilesOpenEvent,
   PatchMcpAppRequestEvent,
   PatchMcpAppResponseEvent,
   PatchVoiceprintRequestEvent,
@@ -12065,6 +12373,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PairingSignedCredentialEvent,
   AuthRevokedEvent,
   AuthExpiredEvent,
+  AuthChallengeEvent,
+  AuthProofEvent,
   AuthOkEvent,
 ]);
 export type WireEvent = z.infer<typeof WireEvent>;
@@ -12208,6 +12518,7 @@ export const EVENT_SCHEMAS = {
   'chat.pin_request': ChatPinRequestEvent,
   'meeting.control_request': MeetingControlRequestEvent,
   'meeting.get_request': MeetingGetRequestEvent,
+  'meeting.audio_retry_request': MeetingAudioRetryRequestEvent,
   'meeting.audio': MeetingAudioEvent,
   'meeting.action_request': MeetingActionRequestEvent,
   'meeting.notes_request': MeetingNotesRequestEvent,
@@ -12287,6 +12598,7 @@ export const EVENT_SCHEMAS = {
   'patch.job_delete': PatchJobDeleteEvent,
   'patch.job_toggle': PatchJobToggleEvent,
   'patch.jobs.request': PatchJobsRequestEvent,
+  'patch.jobs.run.request': PatchJobsRunRequestEvent,
   'patch.jobs.response': PatchJobsResponseEvent,
   'patch.webhooks.request': PatchWebhooksRequestEvent,
   'patch.webhooks.response': PatchWebhooksResponseEvent,
@@ -12329,6 +12641,7 @@ export const EVENT_SCHEMAS = {
   'patch.folders.browse.response': PatchFoldersBrowseResponseEvent,
   'patch.host_files.request': PatchHostFilesRequestEvent,
   'patch.host_files.response': PatchHostFilesResponseEvent,
+  'patch.host_files.open': PatchHostFilesOpenEvent,
   'patch.mcp_app.request': PatchMcpAppRequestEvent,
   'patch.mcp_app.response': PatchMcpAppResponseEvent,
   'patch.voiceprint.request': PatchVoiceprintRequestEvent,
@@ -12425,6 +12738,8 @@ export const EVENT_SCHEMAS = {
   'pairing.signed_credential': PairingSignedCredentialEvent,
   'auth.revoked': AuthRevokedEvent,
   'auth.expired': AuthExpiredEvent,
+  'auth.challenge': AuthChallengeEvent,
+  'auth.proof': AuthProofEvent,
   'auth.ok': AuthOkEvent,
 } as const satisfies Record<WireEventType, z.ZodTypeAny>;
 
@@ -12607,6 +12922,7 @@ export const EVENT_DIRECTIONS = {
   'chat.pin_request': SURFACE_TO_HOST,
   'meeting.control_request': SURFACE_TO_HOST,
   'meeting.get_request': SURFACE_TO_HOST,
+  'meeting.audio_retry_request': SURFACE_TO_HOST,
   'meeting.audio': SURFACE_TO_HOST,
   'meeting.action_request': SURFACE_TO_HOST,
   'meeting.notes_request': SURFACE_TO_HOST,
@@ -12685,6 +13001,7 @@ export const EVENT_DIRECTIONS = {
   'patch.job_delete': UNSENT,
   'patch.job_toggle': UNSENT,
   'patch.jobs.request': HOST_TO_SERVER,
+  'patch.jobs.run.request': HOST_TO_SERVER,
   'patch.jobs.response': SERVER_TO_HOST,
   'patch.webhooks.request': HOST_TO_SERVER,
   'patch.webhooks.response': SERVER_TO_HOST,
@@ -12727,6 +13044,7 @@ export const EVENT_DIRECTIONS = {
   'patch.folders.browse.response': HOST_TO_SERVER,
   'patch.host_files.request': SERVER_TO_HOST,
   'patch.host_files.response': HOST_TO_SERVER,
+  'patch.host_files.open': SURFACE_TO_HOST,
   'patch.mcp_app.request': SERVER_TO_HOST,
   'patch.mcp_app.response': HOST_TO_SERVER,
   'patch.voiceprint.request': SERVER_TO_HOST,
@@ -12820,6 +13138,8 @@ export const EVENT_DIRECTIONS = {
   'pairing.signed_credential': UNSENT,
   'auth.revoked': SERVER_TO_SURFACES,
   'auth.expired': SERVER_TO_SURFACES,
+  'auth.challenge': SERVER_TO_SURFACES,
+  'auth.proof': SURFACE_TO_SERVER,
   'auth.ok': SERVER_TO_SURFACES,
 } as const satisfies Record<WireEventType, WireDirection>;
 

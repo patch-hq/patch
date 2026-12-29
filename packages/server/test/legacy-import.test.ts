@@ -2,7 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { markWebhookText, type ChatSpawnRequestEvent, type JobSource } from '@patch/wire';
+import { wireFor, withWebhookMark } from '../src/jobs/build.js';
+import { defaultPromptText } from '../src/prompt-text.js';
 import { FireStore } from '../src/jobs/fire-store.js';
+import type { LiveFire } from '../src/jobs/fire.js';
 import { importWebhookOutbox, readLegacyFires } from '../src/jobs/legacy-import.js';
 
 const logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never;
@@ -120,6 +124,31 @@ describe('legacy import', () => {
     );
   });
 
+  it('a webhook’s queued fire is sent marked, with its text inside the mark, whether or not it said so', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legacy-'));
+    const source = { kind: 'job', jobId: JOB, mark: 'kept' };
+    put(dir, 'queued', 'fw.jsonl', pending('fw', { trigger: 'webhook' }));
+    put(
+      dir,
+      'queued',
+      'fm.jsonl',
+      pending('fm', { trigger: 'webhook', event: { ...spawnEvent, source } }),
+    );
+    put(dir, 'queued', 'fc.jsonl', pending('fc'));
+    const fires = readLegacyFires(dir, logger, 1000).fires as LiveFire[];
+    const sent = (id: string) => {
+      const fire = withWebhookMark(fires.find((f) => f.id === id)!, undefined);
+      const event = wireFor(fire, { chatKnown: false, promptText: defaultPromptText });
+      const { prompt, source } = event as ChatSpawnRequestEvent;
+      return { prompt, mark: (source as JobSource).mark };
+    };
+    const { prompt, mark } = sent('fw');
+    expect(mark).toMatch(/^[0-9a-f]{16}$/);
+    expect(prompt).toContain(markWebhookText('go', mark!));
+    expect(sent('fm').mark).toBe('kept');
+    expect(sent('fc').mark).toBeUndefined();
+  });
+
   it('turns each old directory into fires and renames it', () => {
     const dir = oldDataDir();
     const legacy = readLegacyFires(dir, logger, 1000);
@@ -230,7 +259,7 @@ describe('legacy import', () => {
     expect(readLegacyFires(mkdtempSync(join(tmpdir(), 'legacy-')), logger, 1000).fires).toEqual([]);
   });
 
-  it('hands the old webhook outbox to the message queue once, and retires it', () => {
+  it('hands the old webhook outbox to the message queue once, as outside content, and retires it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'legacy-'));
     const event = { type: 'chat.input', chatId: 'c1', message: 'm', localId: 'l1' };
     put(dir, 'subscription-outbox', 's1-a.jsonl', { hostId: 'd1', event });
@@ -238,7 +267,7 @@ describe('legacy import', () => {
     importWebhookOutbox(dir, logger, send);
     importWebhookOutbox(dir, logger, send);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith('d1', event);
+    expect(send).toHaveBeenCalledWith('d1', { ...event, restricted: true });
     expect(existsSync(join(dir, 'subscription-outbox'))).toBe(false);
     expect(existsSync(join(dir, 'subscription-outbox.migrated'))).toBe(true);
   });

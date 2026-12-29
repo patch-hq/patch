@@ -1,12 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { type HarnessId } from '@patch/wire';
 import { chatDirOf } from '../meta.js';
 import { carryFromFolder } from './repoConfig.js';
-import { requireRepoConfigKeptOut } from './restriction.js';
+import { requireRepoConfigKeptOut, restrictedPatchHome } from './restriction.js';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
 import { type SdkRunOptions } from '../sdkBackend.js';
+import { HARNESS_TRAITS } from '../harnesses.js';
 import type { ChatPart } from './context.js';
+import type { PermissionResult } from './permissions.js';
 import { joinAppended } from './appendedPrompt.js';
 import { prompts } from '../promptStore.js';
 import type { TurnCapture } from '../context/capture.js';
@@ -16,6 +19,8 @@ interface PermissionAsk {
   tool: string;
   args: Record<string, unknown>;
   description?: string;
+  agentWords?: true;
+  fileChanges?: true;
   decisionReason?: string;
 }
 
@@ -34,6 +39,7 @@ export type SdkOptionsHost = ChatPart<
   | 'intake'
   | 'goals'
   | 'metaStore'
+  | 'permissionMode'
 >;
 
 export interface TurnSdkInputs {
@@ -41,8 +47,11 @@ export interface TurnSdkInputs {
   oauth: { accessToken: string; accountId?: string; bedrock?: BedrockRun };
   session: { configDir?: string };
   resumeId: string | undefined;
+  leaveOut: readonly string[];
   turnIds: { promptId: string; newSessionId?: string } | undefined;
   permissionMode: SdkRunOptions['permissionMode'];
+  /** A restricted turn is what it starts: its token says so, for it and whatever it leaves running. */
+  restricted: boolean;
   harness: HarnessId;
 }
 
@@ -50,10 +59,10 @@ export interface TurnSdkInputs {
 export interface OptionsSubject {
   chatId: string;
   track: string | undefined;
-  /** The branch the options are for, when it is not named by `track` (a session's process outlives which branch is active). */
-  branchId?: string;
-  /** What the durable runner's directory is named, when the chat has several. */
-  dirName?: string;
+  /** The branch the options are for: a session's process outlives which branch is active. */
+  branchId: string;
+  /** What the branch's own directories are named. */
+  dirName: string;
   fork: TurnRun['fork'];
   prompt: string;
   abort: AbortController;
@@ -61,6 +70,40 @@ export interface OptionsSubject {
   durableId: string | undefined;
   /** Told what the agent is about to be handed, to record it (spec/02 § Context capture). */
   capture?: ((input: TurnCapture) => void) | undefined;
+}
+
+/** Put the agent's call to the user. An approval nobody answered is explained in a message where the refusal itself cannot carry it. */
+async function askPerson(
+  host: SdkOptionsHost,
+  subject: OptionsSubject,
+  harness: HarnessId,
+  ask: PermissionAsk,
+): Promise<PermissionResult> {
+  const { chatId } = subject;
+  const branchId = subject.branchId ?? subject.track;
+  const result = await host.permissions.request(
+    chatId,
+    ask.tool,
+    ask.args,
+    ask.description,
+    branchId,
+    ask.decisionReason,
+    ask,
+  );
+  if (
+    result.by === 'expiry' &&
+    result.denyMessage !== undefined &&
+    !HARNESS_TRAITS[harness].refusalSaysWhy
+  ) {
+    await host.intake.sendInput({
+      chatId,
+      message: result.denyMessage,
+      localId: randomUUID(),
+      origin: 'machine',
+      ...(branchId !== undefined ? { branchId } : {}),
+    });
+  }
+  return result;
 }
 
 /** What the SDK is asked to run. */
@@ -72,7 +115,7 @@ export async function buildSdkOptions(
   const { chatId, fork } = subject;
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, subject.track);
-  const chatToken = host.chatTokenFor(chatId);
+  const chatToken = host.chatTokenFor(chatId, i.restricted);
   const harness = host.harnessConfig;
   // A tool edit that cannot be applied stops the turn here, naming the prompt, rather than in the tool server.
   const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');
@@ -89,6 +132,7 @@ export async function buildSdkOptions(
       )
     : undefined;
   const above = carried?.above;
+  const patchHomeOnly = restrictedPatchHome(host, chatId, i.restricted);
   const options: SdkRunOptions = {
     prompt: subject.prompt,
     cwd: state.folder,
@@ -99,6 +143,7 @@ export async function buildSdkOptions(
     ...i.session,
     // A fork resumes the parent session only up to the shared prefix and lands in a fresh one.
     ...(fork ? { fork } : {}),
+    ...(i.leaveOut.length > 0 ? { leaveOut: i.leaveOut } : {}),
     ...(turnIds ? { promptId: turnIds.promptId } : {}),
     ...(turnIds?.newSessionId !== undefined ? { newSessionId: turnIds.newSessionId } : {}),
     abortController: subject.abort,
@@ -108,23 +153,15 @@ export async function buildSdkOptions(
     ...(state.model !== undefined ? { model: state.model } : {}),
     ...(state.effort !== undefined ? { effort: state.effort } : {}),
     permissionMode: i.permissionMode,
+    ...(patchHomeOnly !== undefined ? { patchHomeOnly } : {}),
     ...host.goals.judges.runOptions(chatId),
-    // Talking to the user is the parent's job, so a subagent never gets the tools that do it.
-    disabledTools: host.disabledTools(chatId, state.disabledTools),
+    disabledTools: host.disabledTools(chatId),
     ...(subject.durableId !== undefined
-      ? host.durableTurnFor(chatId, i.harness, subject.durableId, subject.dirName)
+      ? host.durableTurnFor(chatId, i.harness, subject.durableId, i.restricted, subject.dirName)
       : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.
-    onPermissionRequest: (ask: PermissionAsk) =>
-      host.permissions.request(
-        chatId,
-        ask.tool,
-        ask.args,
-        ask.description,
-        subject.branchId ?? subject.track,
-        ask.decisionReason,
-      ),
+    onPermissionRequest: (ask: PermissionAsk) => askPerson(host, subject, i.harness, ask),
     onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),
     // The chat's queue is the chat's own turn's.
     ...(systemPrompt ? { systemPrompt } : {}),
@@ -136,6 +173,14 @@ export async function buildSdkOptions(
     ...(carried !== undefined ? { repoPlugin: carried.repoPlugin } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
+    ...(i.session.configDir !== undefined && harness.memoryEnabled !== false
+      ? {
+          memory: {
+            dir: join(i.session.configDir, 'memory', subject.dirName),
+            restricted: i.restricted,
+          },
+        }
+      : {}),
     // A judge reads the record and nothing else: no tool of the user's own servers reaches it.
     extraMcpServers: state.subagent?.judge
       ? []

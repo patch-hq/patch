@@ -4,7 +4,11 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
 import type { NewChatMeta } from '../meta.js';
-import { chatInputToSendOptions, type SpawnChatOptions } from '../sendOptions.js';
+import {
+  chatInputToSendOptions,
+  type SendInputOptions,
+  type SpawnChatOptions,
+} from '../sendOptions.js';
 import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
@@ -53,24 +57,26 @@ export class ChatSpawner {
       const localId = randomUUID();
       // Run in the background; failures surface as chat.error rather than rejecting the spawn (the chat exists either way).
       // Sent through the pump like any message, so the chat's notes ride with it and input arriving DURING it joins the turn (spec/04).
+      const first: SendInputOptions =
+        req.source === undefined
+          ? {
+              chatId,
+              message: req.prompt,
+              localId,
+              ...(req.origin !== undefined ? { origin: req.origin } : {}),
+            }
+          : chatInputToSendOptions({
+              type: 'chat.input',
+              chatId,
+              message: req.prompt,
+              localId,
+              source: req.source,
+              ...(req.origin !== undefined ? { origin: req.origin } : {}),
+            });
+      // What starts a restricted chat is outside content's, whoever's name the message carries.
+      if (this.host.chatState.require(chatId).restricted) first.restricted = true;
       void this.host.intake
-        .sendInput(
-          req.source === undefined
-            ? {
-                chatId,
-                message: req.prompt,
-                localId,
-                ...(req.origin !== undefined ? { origin: req.origin } : {}),
-              }
-            : chatInputToSendOptions({
-                type: 'chat.input',
-                chatId,
-                message: req.prompt,
-                localId,
-                source: req.source,
-                ...(req.origin !== undefined ? { origin: req.origin } : {}),
-              }),
-        )
+        .sendInput(first)
         .catch((err: unknown) =>
           this.host.chatEvents.backgroundFailure(chatId, 'spawn-prompt run failed', err),
         );
@@ -188,6 +194,7 @@ export class ChatSpawner {
       ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
       ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
       ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
+      ...(req.disabledTools?.length ? { disabledTools: req.disabledTools } : {}),
       ...(restricted ? { restricted: true as const } : {}),
       createdAt: now,
       updatedAt: now,
@@ -195,6 +202,7 @@ export class ChatSpawner {
     };
     host.metaStore.write(meta);
     host.chatState.set(chatStateFromMeta(meta, now));
+    if (restricted) host.permissionMode.startedByOutside(chatId);
 
     if (req.localId !== undefined) {
       this.seenLocalIds.set(req.localId, chatId);

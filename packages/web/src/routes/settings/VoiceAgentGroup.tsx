@@ -54,6 +54,7 @@ import { Disclosure, Pills, Row } from './ui.js';
 import { ThinkingModelPicker } from './ThinkingModelPicker.js';
 import { providerAttentionLines, TtsBackendId, TTS_BACKEND_LABEL } from '@patch/wire';
 import { plural } from '@patch/wire';
+import { Select } from '../../components/Select.js';
 
 // Local first, then the hosted providers.
 const PROVIDERS = [
@@ -157,7 +158,7 @@ function CatalogSelect({
   );
   const missing = value !== undefined && items !== undefined && !list.some((i) => i.id === value);
   return (
-    <select
+    <Select
       aria-label={label}
       data-testid={testid}
       value={value ?? ''}
@@ -179,7 +180,7 @@ function CatalogSelect({
           </optgroup>
         ),
       )}
-    </select>
+    </Select>
   );
 }
 
@@ -635,7 +636,7 @@ export function ElevenLabsModelRow({ use }: { use: 'call' | 'speech' }): JSX.Ele
         )
       }
     >
-      <select
+      <Select
         aria-label="Model"
         data-testid={use === 'call' ? 'elevenlabs-model' : 'elevenlabs-speech-model'}
         value={elevenLabsModel ?? ''}
@@ -648,7 +649,7 @@ export function ElevenLabsModelRow({ use }: { use: 'call' | 'speech' }): JSX.Ele
             {m.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   );
 }

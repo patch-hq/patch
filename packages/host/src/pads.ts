@@ -7,11 +7,18 @@
 // `ArtifactPublisher`. NO FALLBACK: a path outside the chat folder, an empty
 // folder, a downed link or a server-side refusal all raise; nothing pretends.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import { PatchPadResponseEvent } from '@patch/wire';
-import { escapesFolder } from './pathEscape.js';
+import {
+  ownFile,
+  pinFile,
+  placeForNewFile,
+  placeOf,
+  readPinned,
+  type ChatFileRoots,
+} from './chatFiles.js';
 import type { LinkPort } from './linkPort.js';
 import { PendingRequests } from './pendingRequests.js';
 
@@ -26,18 +33,14 @@ export interface PadBundleFile {
 
 /**
  * Read `dir` (chat-folder-relative) into the file list a Pad is made of.
- * Dotfiles and node_modules are skipped; an absolute path or a `..` escape is
- * refused, as is a folder with nothing in it.
+ * Dotfiles and node_modules are skipped; an absolute path is refused, as is a folder with
+ * nothing in it, and a folder or a file that is not really the chat's own.
  */
-export function bundleDir(folder: string, dir: string): PadBundleFile[] {
+export function bundleDir(roots: ChatFileRoots, dir: string): PadBundleFile[] {
   if (!dir) throw new PadInputError('dir is required');
   if (isAbsolute(dir))
     throw new PadInputError(`dir must be relative to the chat folder (got ${dir})`);
-  const root = resolve(folder, dir);
-  const rel = relative(resolve(folder), root);
-  if (escapesFolder(rel)) {
-    throw new PadInputError(`dir must resolve inside the chat folder (got ${dir})`);
-  }
+  const { realPath: root } = ownFile(roots, placeOf(roots, dir));
   let st;
   try {
     st = statSync(root);
@@ -55,7 +58,7 @@ export function bundleDir(folder: string, dir: string): PadBundleFile[] {
         continue;
       }
       if (!e.isFile()) continue;
-      const data = readFileSync(p);
+      const data = readPinned(ownFile(roots, pinFile(roots, p)));
       files.push({
         path: relative(root, p).split('\\').join('/'),
         base64: data.toString('base64'),
@@ -64,7 +67,7 @@ export function bundleDir(folder: string, dir: string): PadBundleFile[] {
   };
   walk(root);
   if (files.length === 0) throw new PadInputError(`${dir} has no files to put in a Pad`);
-  if (!existsSync(join(root, 'index.html')) && !existsSync(join(root, 'pad.json'))) {
+  if (!files.some((f) => f.path === 'index.html' || f.path === 'pad.json')) {
     throw new PadInputError(`no index.html or pad.json in ${dir}`);
   }
   return files;
@@ -140,21 +143,20 @@ export interface SavedCapture {
  * under `captures/<id>/`, so the agent can open the screenshot and build a
  * design from the real markup and stylesheet.
  */
-export function saveCapture(folder: string, result: unknown): SavedCapture {
+export function saveCapture(roots: ChatFileRoots, result: unknown): SavedCapture {
   const r = result as {
     meta?: Omit<SavedCapture, 'dir' | 'files'> & { id: string };
     files?: PadBundleFile[];
   };
   if (!r?.meta || !Array.isArray(r.files)) throw new Error('capture: the server sent no capture');
   const dir = join('captures', r.meta.id);
-  mkdirSync(join(folder, dir), { recursive: true });
   const files = r.files.map((f) => {
-    const rel = join(dir, f.path);
-    if (escapesFolder(relative(resolve(folder), resolve(folder, rel)))) {
-      throw new Error(`capture: refusing file path ${f.path}`);
-    }
-    writeFileSync(join(folder, rel), Buffer.from(f.base64, 'base64'));
-    return rel;
+    const { realPath, relPath } = placeForNewFile(roots, join(dir, f.path));
+    mkdirSync(dirname(realPath), { recursive: true });
+    // The same capture may have been saved before. Whatever is there goes, so nothing is written through a link.
+    rmSync(realPath, { force: true });
+    writeFileSync(realPath, Buffer.from(f.base64, 'base64'), { flag: 'wx' });
+    return relPath;
   });
   const { id, surface, route, viewport, takenAt } = r.meta;
   return { id, surface, route, viewport, takenAt, dir, files };
@@ -163,7 +165,7 @@ export function saveCapture(folder: string, result: unknown): SavedCapture {
 /** One `patch_pad_*` call for a chat: checks the op's required fields, bundles its folder, asks the server and saves a capture. */
 export async function runPadOp(
   request: PadRequest,
-  folder: string,
+  roots: ChatFileRoots,
   input: Omit<PadRequestInput, 'files'> & { dir?: string | undefined },
 ): Promise<unknown> {
   const { op, padId, name, text, dir, ...rest } = input;
@@ -172,7 +174,7 @@ export async function runPadOp(
     throw new PadInputError('padId is required');
   }
   if (op === 'reply' && !text) throw new PadInputError('text is required');
-  const files = op === 'create' || op === 'update' ? bundleDir(folder, dir ?? '') : undefined;
+  const files = op === 'create' || op === 'update' ? bundleDir(roots, dir ?? '') : undefined;
   const result = await request({
     op,
     ...rest,
@@ -181,5 +183,5 @@ export async function runPadOp(
     ...(text !== undefined ? { text } : {}),
     ...(files !== undefined ? { files } : {}),
   });
-  return op === 'capture' ? saveCapture(folder, result) : result;
+  return op === 'capture' ? saveCapture(roots, result) : result;
 }

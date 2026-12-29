@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { SandboxedFrame } from '../../../components/SandboxedFrame.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '@patch/client';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { Download, ExternalLink, FileText, FolderOpen } from 'lucide-react';
@@ -10,6 +10,7 @@ import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
 import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
+import { ArtifactAsk } from '../../../components/PageAsk.js';
 import { FileError, ServerFile, useFileUrl, usePageUrl } from '../../../components/ServerFile.js';
 
 /** What `view_file` hands back: where the rendered page lives, and what it is. */
@@ -97,6 +98,7 @@ export function ViewFileCard({
   const isImage = view.kind === 'image';
   // An HTML page saves its own state, so its link may write; every other file's only reads.
   const isPage = view.kind === 'html';
+  const pageRef = useRef<HTMLIFrameElement | null>(null);
   const file = useFileUrl(isPage ? null : view.url);
   const page = usePageUrl(isPage ? view.url : null);
   const thumb = useFileUrl(isImage ? thumbUrl(view.url) : null);
@@ -304,6 +306,7 @@ export function ViewFileCard({
       </div>
       {openErrorBox}
       {linkError}
+      {isPage ? <ArtifactAsk address={view.url} frameRef={pageRef} /> : null}
       {isImage ? (
         <button
           type="button"
@@ -326,6 +329,7 @@ export function ViewFileCard({
         <ChatVideo url={href} file={view.url} />
       ) : (
         <SandboxedFrame
+          ref={pageRef}
           className="view-file-frame"
           data-testid="view-file-frame"
           src={href}

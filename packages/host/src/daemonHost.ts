@@ -66,14 +66,13 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
   const { routedBackend, codexSessions, modelCatalog } = d;
   const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
-  const durableTurns = resolveDurableTurns(config);
+  const durableTurns = resolveDurableTurns(config, d.chatTokenSecret);
   const daemon: Daemon = new Daemon({
     ...(durableTurns ? { durableTurns } : {}),
     hostId: hostId,
     hostName: () => settings.hostName,
     defaultModel: () => settings.defaultModel,
     agentDefaultModel: () => settings.agentDefaultModel,
-    agentsControlChats: () => settings.agentsControlChats,
     folderAccount: (folder, model) =>
       folderAccountFor(
         settings.folderAccounts,
@@ -95,6 +94,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
           sharedMcp: new SharedMcpPool({
             socketPath: localSocketPath(config.patchHome, 'mcp'),
             proxy: resolveChild('mcp-pool-proxy'),
+            secret: d.chatTokenSecret,
             stateFile: join(config.patchHome, 'shared-mcp.json'),
             // Told once per run of failures, like a refused credential (`harness.ts`).
             onFailed: (_name, message) =>
@@ -135,7 +135,8 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       args: mcpBin.args,
       env: { PATCH_HOST_SOCKET: config.socketPath },
     },
-    chatToken: (chatId) => chatToken(d.chatTokenSecret, chatId),
+    chatToken: (chatId, epoch, restricted) =>
+      chatToken(d.chatTokenSecret, chatId, epoch, restricted),
     preprocessInput: (req) => {
       const meetingBlock = d.meetings()?.contextFor(req.chatId);
       if (meetingBlock !== undefined) {

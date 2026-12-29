@@ -100,13 +100,13 @@ async function setup() {
     });
     await built.store.records.append(events);
   };
-  /** The account switch: without it a host is only told about chats it holds. */
+  /** Without it an agent is only told about its own lineage. */
   const allowAcross = async () => {
     const res = await built.app.inject({
       method: 'PATCH',
       url: '/api/settings/shared',
       headers: { authorization: `Bearer ${jwt}` },
-      payload: { agentsControlChats: true },
+      payload: { sensitiveActions: 'always' },
     });
     expect(res.statusCode).toBeLessThan(300);
   };
@@ -408,12 +408,11 @@ describe('chat dwell sessions (opt-in)', () => {
   it('a host that sets includeSessions on patch.activity.request gets chatSessions back', async () => {
     const base = Date.now() - 60_000;
     seedDwell(base);
-    const { built, hostLink, allowAcross } = await setup();
+    const { built, hostLink } = await setup();
     try {
-      await allowAcross();
       hostLink.injectHostEvent({
         type: 'patch.activity.request',
-        sourceChatId: 'new-host',
+        sourceChatId: 'cli',
         since: base,
         until: base + 5000,
         includeSessions: true,

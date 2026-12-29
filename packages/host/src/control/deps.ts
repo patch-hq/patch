@@ -1,8 +1,10 @@
 import type { RateLimiter } from '../rate-limit.js';
+import type { ApprovalGate } from '../permission/gate.js';
 import type { AccountDeps } from './account.js';
 import type { ArtifactsDeps } from './artifacts.js';
 import type { BackgroundDeps } from './background.js';
 import type { BrowserDeps } from './browser.js';
+import type { ChatTokenFor } from './caller.js';
 import type { ChatsDeps } from './chats.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { DeviceLogDeps } from './deviceLog.js';
@@ -25,10 +27,11 @@ export interface AppDeps {
    * terminal reads it.
    */
   localKey: string;
-  /** What each chat's token is derived from (`caller.ts`). */
-  chatTokenSecret: Buffer;
+  chatTokenFor: ChatTokenFor;
   /** Why this host is not dialling its server, when it refuses the address it has (serverAddress.ts). */
   serverRefusal?: () => string | undefined;
+  /** Asks a person before an agent does something sensitive. */
+  gate: Pick<ApprovalGate, 'withApproval' | 'run'>;
   /** Test hook for the rate limiter. */
   rateLimiter?: RateLimiter;
 }

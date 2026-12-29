@@ -20,6 +20,7 @@ import {
   renderRN,
   findHost,
   queryHost,
+  byLabel,
   byTestId,
   textOf,
   actSync,
@@ -106,6 +107,13 @@ function message(chatId: string, seq: number): void {
   });
 }
 
+/** ⋯ → Find in chat. */
+async function openFind(r: ReturnType<typeof render>): Promise<void> {
+  actSync(() => findHost(r.root, byLabel('More')).props.onPress());
+  await vi.advanceTimersByTimeAsync(50);
+  actSync(() => findHost(r.root, byTestId('chat-menu-find')).props.onPress());
+}
+
 function jumps(): Array<{ index: number; viewPosition?: number; animated?: boolean }> {
   return __flatListCalls
     .filter((c) => c.method === 'scrollToIndex')
@@ -122,9 +130,7 @@ describe('find in chat', () => {
     await flushMicro();
     expect(queryHost(r.root, byTestId('chat-find-bar'))).toBeNull();
 
-    await actAsync(async () => {
-      findHost(r.root, byTestId('chat-find-toggle')).props.onPress();
-    });
+    await openFind(r);
     __resetFlatListCalls();
     await actAsync(async () => {
       findHost(r.root, byTestId('chat-find-input')).props.onChangeText('MSG');
@@ -168,9 +174,7 @@ describe('find in chat', () => {
     useActiveChatStore.getState().setActiveChat('find-2');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
-    await actAsync(async () => {
-      findHost(r.root, byTestId('chat-find-toggle')).props.onPress();
-    });
+    await openFind(r);
     await actAsync(async () => {
       findHost(r.root, byTestId('chat-find-input')).props.onChangeText('msg 2');
     });
@@ -194,9 +198,7 @@ describe('find in chat', () => {
     useActiveChatStore.getState().setActiveChat('find-3');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
-    await actAsync(async () => {
-      findHost(r.root, byTestId('chat-find-toggle')).props.onPress();
-    });
+    await openFind(r);
     await actAsync(async () => {
       findHost(r.root, byTestId('chat-find-input')).props.onChangeText('msg 1');
     });
@@ -219,9 +221,7 @@ describe('find in chat', () => {
     useActiveChatStore.getState().setActiveChat('find-4');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
-    await actAsync(async () => {
-      findHost(r.root, byTestId('chat-find-toggle')).props.onPress();
-    });
+    await openFind(r);
     await actAsync(async () => {
       findHost(r.root, byTestId('chat-find-input')).props.onChangeText('msg');
     });

@@ -7,6 +7,7 @@ import '../src/lib/outbox';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
+  renderRNWithNodeMock,
   actSync,
   actAsync,
   flush,
@@ -15,7 +16,8 @@ import {
   byTestId,
 } from './testUtils/render';
 import { SideThreadsScreen } from '../src/components/SideThreadsScreen';
-import { useChatStore, usePresenceStore, DRAFT_TAB_ID } from '@patch/client';
+import { laneOf } from '@patch/outbox';
+import { outbox, useChatStore, usePresenceStore, DRAFT_TAB_ID } from '@patch/client';
 import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
 import { openSideThreadDraft, openExistingSideThread } from '../src/lib/sideThreadActions';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -52,9 +54,12 @@ function seedBranches(chatId: string, extra: Array<Record<string, unknown>> = []
 }
 
 beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.clearAllMocks();
   useChatStore.getState()._reset();
-  usePresenceStore.setState({ connection: 'connected' });
+  for (const e of outbox.list()) outbox.discard(laneOf(e), e.localId);
+  usePresenceStore.setState({ connection: 'connected', hasInternet: true });
   useSideThreadsStore.setState({ activeTabByChatId: {}, pendingNewTab: {}, draftByChatId: {} });
   __resetRouterMock();
   apiMocks.getChatHistory.mockResolvedValue({ events: [] });
@@ -77,7 +82,7 @@ describe('SideThreadsScreen', () => {
     );
   });
 
-  it('sending from the draft fires chat.side_request and keeps the draft up until the branch lands', () => {
+  it('sending from the draft fires chat.side_request and keeps the draft up until the branch lands', async () => {
     seedBranches('c1');
     openSideThreadDraft('c1', 4, 'q');
     const r = renderRN(<SideThreadsScreen chatId="c1" />);
@@ -88,13 +93,16 @@ describe('SideThreadsScreen', () => {
     );
     actSync(() => findHost(r.root, byTestId('side-threads-draft-send')).props.onPress());
 
-    expect(wsMock.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.side_request',
-        chatId: 'c1',
-        seq: 4,
-        message: 'what did you mean?',
-      }),
+    await actAsync(flush);
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.side_request',
+          chatId: 'c1',
+          seq: 4,
+          message: 'what did you mean?',
+        }),
+      ),
     );
     expect(wsMock.send.mock.calls[0]![0].branchId).toBeUndefined();
     // Not replaced by another thread (or the empty state) while the host mints the branch.
@@ -230,14 +238,19 @@ describe('SideThreadsScreen', () => {
       findHost(r.root, byTestId('side-threads-composer-c1-b1')).props.onChangeText('follow-up'),
     );
     actSync(() => findHost(r.root, byTestId('side-threads-send-c1-b1')).props.onPress());
-    expect(wsMock.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c1',
-        branchId: 'c1-b1',
-        message: 'follow-up',
-      }),
+    await actAsync(flush);
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c1',
+          branchId: 'c1-b1',
+          message: 'follow-up',
+        }),
+      ),
     );
+    // On screen until the thread's own transcript has it.
+    expect(findAllHost(r.root, byTestId('side-threads-unsent'))).toHaveLength(1);
 
     actSync(() => findHost(r.root, byTestId('side-threads-stop')).props.onPress());
     await vi.waitFor(() =>
@@ -249,11 +262,98 @@ describe('SideThreadsScreen', () => {
     );
 
     actSync(() => findHost(r.root, byTestId('side-threads-send-back')).props.onPress());
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.send_back_request',
-      chatId: 'c1',
-      branchId: 'c1-b1',
+    await actAsync(flush);
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.send_back_request',
+        chatId: 'c1',
+        branchId: 'c1-b1',
+      }),
+    );
+  });
+
+  it('with no link, what is sent stays on screen saying what it waits for', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting', hasInternet: false });
+    seedBranches('c1', [
+      {
+        branchId: 'c1-b1',
+        parentBranchId: 'c1-b0',
+        forkFromSeq: 4,
+        label: 'side 1',
+        createdAt: 1,
+        sideThread: true,
+      },
+    ]);
+    openExistingSideThread('c1', 'c1-b1');
+    const r = renderRN(<SideThreadsScreen chatId="c1" />);
+    await actAsync(flush);
+    const lines = (): string[] =>
+      findAllHost(r.root, byTestId('delivery-pending')).map((n) => n.children.join(''));
+
+    actSync(() =>
+      findHost(r.root, byTestId('side-threads-composer-c1-b1')).props.onChangeText('offline'),
+    );
+    actSync(() => findHost(r.root, byTestId('side-threads-send-c1-b1')).props.onPress());
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('side-threads-unsent'))).toHaveLength(1);
+    expect(lines()).toEqual(['Sends when you’re back online']);
+
+    actSync(() => findHost(r.root, byTestId('side-threads-send-back')).props.onPress());
+    await actAsync(flush);
+    expect(findHost(r.root, byTestId('side-threads-send-back')).props.disabled).toBe(true);
+
+    actSync(() => openSideThreadDraft('c1', 4, 'q'));
+    actSync(() =>
+      findHost(r.root, byTestId('side-threads-draft-composer')).props.onChangeText('why?'),
+    );
+    actSync(() => findHost(r.root, byTestId('side-threads-draft-send')).props.onPress());
+    await actAsync(flush);
+    expect(lines()).toEqual(['Sends when you’re back online']);
+    expect(findHost(r.root, byTestId('side-threads-draft-send')).props.disabled).toBe(true);
+    expect(wsMock.send).not.toHaveBeenCalled();
+  });
+
+  it('stays at the newest message, leaves a reader who scrolled up alone, and shows what was just sent', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting', hasInternet: false });
+    seedBranches('c1', [
+      {
+        branchId: 'c1-b1',
+        parentBranchId: 'c1-b0',
+        forkFromSeq: 4,
+        label: 'side 1',
+        createdAt: 1,
+        sideThread: true,
+      },
+    ]);
+    openExistingSideThread('c1', 'c1-b1');
+    const scrollToEnd = vi.fn();
+    const r = renderRNWithNodeMock(<SideThreadsScreen chatId="c1" />, () => ({ scrollToEnd }));
+    await actAsync(flush);
+    const transcript = () => findHost(r.root, byTestId('side-threads-transcript')).props;
+
+    scrollToEnd.mockClear();
+    transcript().onContentSizeChange();
+    expect(scrollToEnd).toHaveBeenCalled();
+
+    transcript().onScrollBeginDrag();
+    transcript().onScrollEndDrag({
+      nativeEvent: {
+        contentOffset: { y: 0 },
+        layoutMeasurement: { height: 500 },
+        contentSize: { height: 2000 },
+      },
     });
+    await actAsync(flush);
+    scrollToEnd.mockClear();
+    transcript().onContentSizeChange();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+
+    actSync(() =>
+      findHost(r.root, byTestId('side-threads-composer-c1-b1')).props.onChangeText('offline'),
+    );
+    actSync(() => findHost(r.root, byTestId('side-threads-send-c1-b1')).props.onPress());
+    await actAsync(flush);
+    expect(scrollToEnd).toHaveBeenCalled();
   });
 
   it('"Send back to chat" is disabled once sentBack is true', async () => {
@@ -338,6 +438,42 @@ describe('SideThreadsScreen', () => {
     expect(findHost(r.root, byTestId('side-threads-msg-10'))).toBeTruthy();
     expect(() => findHost(r.root, byTestId('side-threads-msg-2'))).toThrow();
     expect(() => findHost(r.root, byTestId('side-threads-msg-4'))).toThrow();
+  });
+
+  it('an answer that lands between polls shows in the open thread, and so does a turn that failed', async () => {
+    const thread = {
+      branchId: 'c1-b1',
+      parentBranchId: 'c1-b0',
+      forkFromSeq: 4,
+      label: 'side 1',
+      createdAt: 1,
+      sideThread: true,
+    };
+    const question = { type: 'chat.message', seq: 10, role: 'user', content: 'side question' };
+    const answer = { type: 'chat.message', seq: 11, role: 'assistant', content: 'the answer' };
+    const failure = {
+      type: 'chat.error',
+      seq: 12,
+      error: { code: 'folder_missing', message: 'the folder is gone' },
+    };
+    apiMocks.getChatHistory.mockResolvedValue({ events: [question] });
+    seedBranches('c1', [thread]);
+    openExistingSideThread('c1', 'c1-b1');
+    const r = renderRN(<SideThreadsScreen chatId="c1" />);
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('side-threads-msg-11'))).toHaveLength(0);
+
+    // The turn came and went: the graph is stated again, no longer running.
+    apiMocks.getChatHistory.mockResolvedValue({ events: [question, answer] });
+    actSync(() => seedBranches('c1', [thread]));
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('side-threads-msg-11'))).toHaveLength(1);
+
+    apiMocks.getChatHistory.mockResolvedValue({ events: [question, answer, failure] });
+    actSync(() => seedBranches('c1', [thread]));
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('turn-error'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('side-threads-msg-12'))).toHaveLength(0);
   });
 
   it('long-pressing a message inside a tab opens a draft with fromBranchId set to that tab', async () => {

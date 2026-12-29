@@ -102,7 +102,7 @@ describe('Jobs naming — no "Schedule(s)" as a feature label', () => {
     expect(String(add.props['accessibilityLabel'])).not.toMatch(SCHEDULE_WORD);
   });
 
-  it('a populated Jobs screen routes rows to /settings/job-editor', async () => {
+  it('a populated Jobs screen routes rows to /settings/job-runs', async () => {
     listJobsSpy.mockResolvedValue({
       jobs: [
         {
@@ -118,7 +118,7 @@ describe('Jobs naming — no "Schedule(s)" as a feature label', () => {
 
     expect(textOf(r.root)).not.toMatch(SCHEDULE_WORD);
     findHost(r.root, byTestId('job-row-job-1')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/job-editor?id=job-1');
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/job-runs?id=job-1');
     for (const [href] of routerMock.push.mock.calls) {
       expect(String(href)).not.toMatch(SCHEDULE_WORD);
     }

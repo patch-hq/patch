@@ -2,34 +2,29 @@
 // (spec/06 § Finished chats, § Bounded context).
 
 import React from 'react';
-import { Switch } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useChatRow, useHostName } from '@patch/client';
+import { useChatRow, useHostName, useScreenLoad, waitWords } from '@patch/client';
 import { SPECIAL_THREAD_IDS, count, finishedStatusLine } from '@patch/wire';
 import { api } from '../../api/rest';
 import { Row } from '../ui/Row';
-import { SettingsButton } from './ui';
+import { SettingsButton, ToggleSwitch } from './ui';
 import { reportFailure } from '../../lib/dialogs';
 import { toggleDisabled } from '../../lib/chatMeta';
-import { useTheme } from '../../lib/theme';
 
 /** Auto manager is the Manager's `disabled` flag turned the other way round (spec/06 § Auto manager). */
 export function ManagerAuto(): React.ReactElement {
-  const colors = useTheme();
   const row = useChatRow(SPECIAL_THREAD_IDS.manager);
   const auto = row !== undefined && !row.disabled;
   return (
     <Row
       title="Auto manager"
       right={
-        <Switch
+        <ToggleSwitch
           testID="manager-auto"
-          accessibilityLabel="Auto manager"
+          label="Auto manager"
           value={auto}
           disabled={!row}
-          onValueChange={() => void toggleDisabled(SPECIAL_THREAD_IDS.manager)}
-          trackColor={{ false: colors.divider, true: colors.leafSoft }}
-          thumbColor={auto ? colors.leaf : colors.paper}
+          onChange={() => void toggleDisabled(SPECIAL_THREAD_IDS.manager)}
         />
       }
     />
@@ -60,53 +55,54 @@ export function ManagerHome(): React.ReactElement {
 }
 
 /** What is waiting for the Manager and when the last delivery went (spec/06 § Finished chats). */
-function useFinishedStatusLine(): string {
-  const [line, setLine] = React.useState('Loading…');
+function useFinishedStatusLine(): { line: string; retry?: () => void } {
+  const read = useScreenLoad('manager-finished', () => api.getManagerFinished());
+  // Read again every 30 seconds while the row is up.
   React.useEffect(() => {
-    let live = true;
-    const load = (): void => {
-      api
-        .getManagerFinished()
-        .then((s) => live && setLine(finishedStatusLine(s)))
-        .catch((e: Error) => live && setLine(`Could not read finished chats: ${e.message}`));
-    };
-    load();
-    const timer = setInterval(load, 30_000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, []);
-  return line;
+    const timer = setInterval(() => void read.refresh(), 30_000);
+    return () => clearInterval(timer);
+  }, [read.refresh]);
+  if (read.value !== undefined) return { line: finishedStatusLine(read.value) };
+  const retry = (): void => void read.retry();
+  if (read.view === 'failed')
+    return { line: `Could not read finished chats: ${read.error}`, retry };
+  return { line: waitWords(read.view), ...(read.view === 'slow' ? { retry } : {}) };
 }
 
 export function ManagerFinishedStatus(): React.ReactElement {
+  const { line, retry } = useFinishedStatusLine();
   return (
     <Row
       title="Finished chats"
-      subtitle={useFinishedStatusLine()}
+      subtitle={line}
       subtitleTestID="manager-finished-status"
+      right={
+        retry ? (
+          <SettingsButton
+            label="Retry"
+            testID="manager-finished-retry"
+            variant="quiet"
+            onPress={retry}
+          />
+        ) : undefined
+      }
     />
   );
 }
 
 /** Context → This session (spec/06 § Bounded context), with Clear. */
 export function ManagerSession(): React.ReactElement {
-  const [session, setSession] = React.useState<
-    { messages: number; startedAt: number } | null | undefined | 'error'
-  >(undefined);
-  const load = React.useCallback(() => {
-    api
-      .getChat(SPECIAL_THREAD_IDS.manager)
-      .then((r) => setSession(r.session ?? null))
-      .catch(() => setSession('error'));
-  }, []);
-  React.useEffect(load, [load]);
+  const read = useScreenLoad('manager-session', async () => {
+    const r = await api.getChat(SPECIAL_THREAD_IDS.manager);
+    return r.session ?? null;
+  });
+  const session = read.value;
+  const load = (): void => void read.retry();
   const text =
-    session === 'error'
+    read.view === 'failed'
       ? 'Could not read the session'
       : session === undefined
-        ? 'Loading…'
+        ? waitWords(read.view)
         : session === null
           ? 'No session yet'
           : `${count(session.messages, 'message')} · started ${new Date(
@@ -123,17 +119,26 @@ export function ManagerSession(): React.ReactElement {
       title="This session"
       subtitle={text}
       right={
-        <SettingsButton
-          label="Clear"
-          testID="manager-clear"
-          disabled={session === null || session === undefined || session === 'error'}
-          onPress={() => {
-            api
-              .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
-              .then(load)
-              .catch((e: Error) => reportFailure('clear session', e));
-          }}
-        />
+        read.view === 'slow' || read.view === 'failed' ? (
+          <SettingsButton
+            label="Retry"
+            testID="manager-session-retry"
+            variant="quiet"
+            onPress={load}
+          />
+        ) : (
+          <SettingsButton
+            label="Clear"
+            testID="manager-clear"
+            disabled={session === null || session === undefined}
+            onPress={() => {
+              api
+                .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
+                .then(load)
+                .catch((e: Error) => reportFailure('clear session', e));
+            }}
+          />
+        )
       }
     />
   );

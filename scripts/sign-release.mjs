@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Signs a built release (spec/11 § Release verification). Run by the `sign` job of
-// release.yml over the folder of files about to be published, and by nothing else.
+// release.yml over the folder of files about to be published, and by the `publish` job of
+// mac-app.yml to put a Mac app into a release already signed; by nothing else.
 //
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
-//   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234 [--rehearsal]
+//   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
+//   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir>
+//                                 (needs no key but the release one)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
 //   PATCH_UPDATE_SIGNING_KEY     path to the phone's update key (RSA, PEM), whose certificate
@@ -26,10 +29,12 @@ import {
   verify,
 } from 'node:crypto';
 import {
+  copyFileSync,
   createReadStream,
   existsSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -38,8 +43,6 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NAMESPACE = 'patch-release';
-/** What a rehearsal signs under: a real signature that no updater accepts. */
-const REHEARSAL_NAMESPACE = 'patch-release-rehearsal';
 const MANIFEST = 'release.json';
 const SIGNATURE = 'release.json.sig';
 /** What every host from before release.json has seen as `signingPublicKey`. */
@@ -68,10 +71,10 @@ const sshPublicKeyBlob = (privateKey) =>
   Buffer.concat([sshString('ssh-ed25519'), sshString(rawPublicKey(privateKey))]);
 
 /** `message` signed as `ssh-keygen -Y sign -n patch-release` would sign it. */
-export function sshSign(message, privateKey, namespace = NAMESPACE) {
+export function sshSign(message, privateKey) {
   const signed = Buffer.concat([
     Buffer.from('SSHSIG'),
-    sshString(namespace),
+    sshString(NAMESPACE),
     sshString(''),
     sshString('sha512'),
     sshString(createHash('sha512').update(message).digest()),
@@ -82,7 +85,7 @@ export function sshSign(message, privateKey, namespace = NAMESPACE) {
     Buffer.from('SSHSIG'),
     version,
     sshString(sshPublicKeyBlob(privateKey)),
-    sshString(namespace),
+    sshString(NAMESPACE),
     sshString(''),
     sshString('sha512'),
     sshString(Buffer.concat([sshString('ssh-ed25519'), sshString(sign(null, signed, privateKey))])),
@@ -94,11 +97,14 @@ export function sshSign(message, privateKey, namespace = NAMESPACE) {
   return `-----BEGIN SSH SIGNATURE-----\n${lines}\n-----END SSH SIGNATURE-----\n`;
 }
 
-function releaseKey(path, pinnedPublicKey) {
-  if (!path) throw new Error('PATCH_RELEASE_SIGNING_KEY is not set: the release cannot be signed');
-  const key = createPrivateKey(readFileSync(path, 'utf8'));
+/** The release key in the file at `path`, the private half of release/patch-release.pub. */
+function releaseKey(path, repoRoot) {
+  const pem = path ? readFileSync(path, 'utf8').trim() : '';
+  if (!pem) throw new Error('PATCH_RELEASE_SIGNING_KEY is not set: the release cannot be signed');
+  const key = createPrivateKey(pem);
+  const pinned = readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8');
   const mine = `ssh-ed25519 ${sshPublicKeyBlob(key).toString('base64')}`;
-  if (mine !== pinnedPublicKey.trim().split(/\s+/).slice(0, 2).join(' ')) {
+  if (mine !== pinned.trim().split(/\s+/).slice(0, 2).join(' ')) {
     throw new Error(
       'PATCH_RELEASE_SIGNING_KEY is not the key in release/patch-release.pub: ' +
         'every install would refuse a release signed with it',
@@ -207,6 +213,13 @@ function render(manifest) {
   );
 }
 
+function writeManifest(dir, manifest, key) {
+  const body = render(manifest);
+  JSON.parse(body);
+  writeFileSync(join(dir, MANIFEST), body);
+  writeFileSync(join(dir, SIGNATURE), sshSign(Buffer.from(body), key));
+}
+
 export async function signRelease({
   dir,
   version,
@@ -215,7 +228,6 @@ export async function signRelease({
   artifactKeyPath,
   updateKeyPath,
   builtAt,
-  rehearsal = false,
   repoRoot = REPO_ROOT,
   artifactPublicKey = ARTIFACT_PUBLIC_KEY,
 }) {
@@ -224,10 +236,7 @@ export async function signRelease({
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile()) throw new Error(`${entry.name} is not a file: a release is a flat folder`);
   }
-  const key = releaseKey(
-    releaseKeyPath,
-    readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8'),
-  );
+  const key = releaseKey(releaseKeyPath, repoRoot);
   const thirdParty = JSON.parse(
     readFileSync(join(repoRoot, 'release', 'third-party.json'), 'utf8'),
   );
@@ -249,33 +258,83 @@ export async function signRelease({
     const path = join(dir, name);
     files[name] = { bytes: statSync(path).size, sha256: await sha256File(path) };
   }
-  const body = render({
-    version,
-    gitSha,
-    builtAt: builtAt ?? new Date().toISOString(),
-    files,
-    hosts,
-    thirdParty,
-  });
-  JSON.parse(body);
-  writeFileSync(join(dir, MANIFEST), body);
-  writeFileSync(
-    join(dir, SIGNATURE),
-    sshSign(Buffer.from(body), key, rehearsal ? REHEARSAL_NAMESPACE : NAMESPACE),
+  writeManifest(
+    dir,
+    {
+      version,
+      gitSha,
+      builtAt: builtAt ?? new Date().toISOString(),
+      files,
+      hosts,
+      thirdParty,
+    },
+    key,
   );
   return { files: Object.keys(files).length, hosts: hosts.length };
+}
+
+/** The Mac app's files in a release: the zip, its block map, the disk image and their feed. */
+const MAC_APP =
+  /^(?:Patch-[\d.]+-arm64(?:-mac\.zip(?:\.blockmap)?|\.dmg)|latest-mac\.yml|desktop-latest\.json)$/;
+
+/**
+ * Swap the Mac app in a signed release for the one in `appDir` and sign its manifest
+ * again. Every other file must still be exactly what the manifest was signed over: the
+ * version, the commit and what is said of them do not change. An app older than the one
+ * the release has is refused: two can be on their way at once, and a failed one run again.
+ */
+export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = REPO_ROOT }) {
+  const key = releaseKey(releaseKeyPath, repoRoot);
+  const app = readdirSync(appDir).sort();
+  const stray = app.filter((name) => !MAC_APP.test(name));
+  if (stray.length > 0) throw new Error(`not part of a Mac app: ${stray.join(', ')}`);
+  const { version, file, dmg } = JSON.parse(
+    readFileSync(join(appDir, 'desktop-latest.json'), 'utf8'),
+  );
+  for (const name of [file, `${file}.blockmap`, dmg, 'latest-mac.yml']) {
+    if (!app.includes(name)) throw new Error(`the Mac app has no ${name}`);
+  }
+
+  const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
+  if (manifest.files['desktop-latest.json']) {
+    const has = JSON.parse(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')).version;
+    if (version.localeCompare(has, 'en', { numeric: true }) < 0)
+      throw new Error(`the release already has a newer Mac app: ${has}, not ${version}`);
+  }
+  const kept = Object.entries(manifest.files).filter(([name]) => !MAC_APP.test(name));
+  for (const [name, { sha256 }] of kept) {
+    if ((await sha256File(join(dir, name))) !== sha256)
+      throw new Error(`${name} is not the file the release was signed over`);
+  }
+  for (const name of readdirSync(dir)) if (MAC_APP.test(name)) rmSync(join(dir, name));
+  for (const name of app) {
+    copyFileSync(join(appDir, name), join(dir, name));
+    kept.push([
+      name,
+      { bytes: statSync(join(dir, name)).size, sha256: await sha256File(join(dir, name)) },
+    ]);
+  }
+  const files = Object.fromEntries(kept.sort(([a], [b]) => (a < b ? -1 : 1)));
+  writeManifest(dir, { ...manifest, files }, key);
+  return { version: manifest.version, app: file };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, ...rest] = process.argv.slice(2);
   const arg = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
+  const releaseKeyPath = process.env.PATCH_RELEASE_SIGNING_KEY;
+  const appDir = arg('--mac-app');
   try {
+    if (appDir) {
+      const done = await replaceMacApp({ dir, appDir, releaseKeyPath });
+      process.stdout.write(`sign-release: ${done.version} signed again with ${done.app}\n`);
+      process.exit(0);
+    }
     const done = await signRelease({
       dir,
       version: arg('--version'),
       gitSha: arg('--git-sha'),
-      rehearsal: rest.includes('--rehearsal'),
-      releaseKeyPath: process.env.PATCH_RELEASE_SIGNING_KEY,
+      releaseKeyPath,
       artifactKeyPath: process.env.PATCH_ARTIFACT_SIGNING_KEY,
       updateKeyPath: process.env.PATCH_UPDATE_SIGNING_KEY,
     });

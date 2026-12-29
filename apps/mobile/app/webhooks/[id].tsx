@@ -7,8 +7,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft } from 'lucide-react-native';
-import type { WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
-import { api } from '../../src/api/rest';
+import { NotLoaded } from '../../src/components/NotLoaded';
+import { useWebhooks } from '../../src/lib/useWebhooks';
 import { useGoBack } from '../../src/lib/goBack';
 import { fonts, space, textMin, useTheme } from '../../src/lib/theme';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
@@ -31,31 +31,9 @@ export default function WebhookScreen(): React.ReactElement {
   const goBack = useGoBack('/(tabs)/jobs');
   useRaisedStatusBar();
   const [tab, setTab] = React.useState<Tab>('requests');
-  const [address, setAddress] = React.useState<WebhookAddressView | null>(null);
-  const [groups, setGroups] = React.useState<WebhookGroupView[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
-  const [version, setVersion] = React.useState(0);
-
-  React.useEffect(() => {
-    let live = true;
-    void Promise.all([api.listAddresses(), api.listWebhookGroups()])
-      .then(([a, g]) => {
-        if (!live) return;
-        const found = a.addresses.find((x) => x.id === id);
-        if (found === undefined) setError('This webhook no longer exists.');
-        else {
-          setAddress(found);
-          setError(null);
-        }
-        setGroups(g.groups);
-      })
-      .catch((e: Error) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [id, version]);
+  const load = useWebhooks();
+  const address = load.value?.addresses.find((x) => x.id === id) ?? null;
+  const groups = load.value?.groups ?? [];
 
   return (
     <View testID="webhook-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -104,18 +82,22 @@ export default function WebhookScreen(): React.ReactElement {
         }}
       >
         <Seg<Tab> options={TABS} value={tab} onChange={setTab} testID="webhook-tabs" />
-        {error !== null ? (
+        {load.value !== undefined && address === null ? (
           <Text testID="webhook-error" style={{ color: colors.red }}>
-            {error}
+            This webhook no longer exists.
           </Text>
         ) : address === null ? (
-          <Text style={{ color: colors.ink3 }}>Loading…</Text>
+          <NotLoaded
+            view={load.view}
+            error={load.view === 'failed' ? load.error : null}
+            onRetry={() => void load.retry()}
+          />
         ) : tab === 'requests' ? (
           <RequestsTab address={address.id} />
         ) : tab === 'listening' ? (
           <ListeningTab address={address} groups={groups} />
         ) : (
-          <SettingsTab address={address} onChanged={() => setVersion((v) => v + 1)} />
+          <SettingsTab address={address} onChanged={() => void load.retry()} />
         )}
       </ScrollView>
     </View>

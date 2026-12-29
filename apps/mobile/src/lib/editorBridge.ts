@@ -25,11 +25,12 @@ export interface BridgeFile {
 export interface BridgeOptions {
   path: string;
   /** Where to put the cursor on opening: a line, or text whose first line is meant. */
-  at?: { line?: number; find?: string };
+  at?: { line?: number; find?: string; top?: number };
   send(command: PageCommand): void;
   /** The text changed: `source` reads it. */
   edit(source: () => string): void;
   onCursor(position: { line: number; col: number }): void;
+  onScroll(top: number): void;
   onChunks(count: number): void;
   onError(message: string): void;
 }
@@ -68,7 +69,7 @@ export class EditorBridge {
         doc,
         baseline: null,
         readOnly: false,
-        ...this.lineToOpen(doc),
+        ...this.placeToOpen(doc),
       });
     } else if (!file.dirty && file.content !== this.mirror) {
       this.mirror = file.content;
@@ -91,11 +92,15 @@ export class EditorBridge {
         this.mirror = msg.text;
         this.unsent = false;
         if (msg.id === 0) this.o.edit(() => this.mirror);
-        this.waiting.get(msg.id)?.();
-        this.waiting.delete(msg.id);
+        // Text that arrives after a flush asked holds every change known when it asked, whichever sent it.
+        for (const done of this.waiting.values()) done();
+        this.waiting.clear();
         return;
       case 'cursor':
         this.o.onCursor(msg);
+        return;
+      case 'scroll':
+        this.o.onScroll(msg.top);
         return;
       case 'chunks':
         this.o.onChunks(msg.count);
@@ -134,9 +139,9 @@ export class EditorBridge {
     return this.unsent;
   }
 
-  private lineToOpen(text: string): { line?: number } {
-    const { line, find } = this.o.at ?? {};
-    if (line !== undefined) return { line };
+  private placeToOpen(text: string): { line?: number; top?: number } {
+    const { line, find, top } = this.o.at ?? {};
+    if (line !== undefined) return { line, ...(top !== undefined && { top }) };
     const at = find ? text.indexOf(find) : -1;
     return at < 0 ? {} : { line: text.slice(0, at).split('\n').length };
   }

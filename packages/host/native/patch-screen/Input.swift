@@ -65,6 +65,7 @@ func mouseEvent(_ req: [String: Any]) throws {
     case "up": type = button == .right ? .rightMouseUp : .leftMouseUp
     case "drag": type = .leftMouseDragged
     case "scroll":
+        try refuse(req, .point(at))
         let dy = clampedWheel(req["scrollY"])
         let dx = clampedWheel(req["scrollX"])
         try post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: -dy, wheel2: -dx, wheel3: 0))
@@ -73,6 +74,7 @@ func mouseEvent(_ req: [String: Any]) throws {
     }
     let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: button)
     e?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
+    try refuse(req, .point(at))
     try post(e, release: kind == "up")
 }
 
@@ -85,11 +87,13 @@ func keyEvent(_ req: [String: Any]) throws {
     }
     let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
     e?.flags = try flags((req["modifiers"] as? [String]) ?? [])
+    try refuse(req, .keyboard)
     try post(e, release: !down)
 }
 
 func charEvent(_ req: [String: Any]) throws {
     guard let text = req["text"] as? String else { throw Failure(code: "screen_error", message: "char needs text") }
+    try refuse(req, .keyboard)
     let units = Array(text.utf16)
     for down in [true, false] {
         let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)

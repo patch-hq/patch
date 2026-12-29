@@ -7,6 +7,7 @@ import type { LinkPort } from './linkPort.js';
 import { PendingRequests } from './pendingRequests.js';
 import type { WireEvent } from '@patch/wire';
 import { PatchAccountsResponseEvent, type ProviderBackendId } from '@patch/wire';
+import { throwIfSensitive, type Asking } from './permission/asking.js';
 
 export type AccountsRequest =
   | { op: 'list' }
@@ -17,7 +18,11 @@ export type AccountsRequest =
       strategy: 'priority' | 'round-robin' | 'soonest-reset' | 'least-used';
     };
 
-export type AccountsRpc = (req: AccountsRequest) => Promise<unknown>;
+/** `chatId`: the chat whose agent asks; absent for a person at this host's own terminal. */
+export type AccountsRpc = (
+  req: AccountsRequest & { chatId?: string },
+  asking: Asking,
+) => Promise<unknown>;
 
 /** The server refused: carries its code (`invalid_order`, `unknown_backend`, ...). */
 export class AccountsRpcError extends Error {
@@ -54,6 +59,7 @@ export class AccountsClient {
     if (!parsed.success) return false;
     return this.pending.settle(parsed.data.requestId, () => {
       if (parsed.data.ok) return parsed.data.result;
+      throwIfSensitive(parsed.data.sensitive);
       throw new AccountsRpcError(
         parsed.data.error?.code ?? 'internal',
         parsed.data.error?.message ?? 'the accounts request failed on the server',
@@ -61,9 +67,10 @@ export class AccountsClient {
     });
   }
 
-  request: AccountsRpc = (input) =>
+  request: AccountsRpc = (input, asking) =>
     this.pending.send(
-      (requestId) => ({ type: 'patch.accounts.request', requestId, ...input }) as WireEvent,
+      (requestId) =>
+        ({ type: 'patch.accounts.request', requestId, ...input, ...asking }) as WireEvent,
       {
         offline: () =>
           new AccountsRpcError('link_offline', 'accounts: host→server link is offline'),
@@ -99,7 +106,7 @@ export class AccountRefError extends Error {
   override readonly name = 'AccountRefError';
 }
 
-export interface ServerApiCall {
+export interface ServerApiCall extends Asking {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   body?: unknown;

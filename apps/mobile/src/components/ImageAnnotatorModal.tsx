@@ -18,6 +18,7 @@ import {
   sketchName,
   parseAnnotatorMessage,
 } from '../lib/imageAnnotator';
+import { heldTo } from '../lib/heldWebView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PendingAttachment } from '../stores/composerAttachmentStore';
 import { useUiStore } from '../stores/uiStore';
@@ -154,7 +155,7 @@ export function ImageAnnotatorModal({
           <WebView
             testID="annotator-webview"
             source={{ html }}
-            originWhitelist={['*']}
+            {...heldTo(null)}
             javaScriptEnabled
             onMessage={onMessage}
             style={{ flex: 1, backgroundColor: fixed.camera }}

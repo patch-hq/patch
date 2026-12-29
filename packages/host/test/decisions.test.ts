@@ -10,6 +10,8 @@ import { createMetaStore } from '../src/meta.js';
 
 import { PNG_1X1, setup } from './helpers/decisionRig.js';
 import { chatAuth } from './helpers/controlDeps.js';
+import { handleServerEvent } from './helpers/handleServerEvent.js';
+import pino from 'pino';
 
 describe('patch_decide', () => {
   it('posts cards, publishes images and carries the open cards on chat.state', async () => {
@@ -199,6 +201,34 @@ describe('settling a decision', () => {
       await expect(
         t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'dismiss' }),
       ).rejects.toThrow(/already answered/);
+    } finally {
+      await t.app.close();
+      t.daemon.shutdown();
+    }
+  });
+
+  it('an answer arriving for a card already settled is ignored, not sent back as a chat error', async () => {
+    const t = await setup();
+    try {
+      const { ids } = (await t.post([{ kind: 'yesno', title: 'Go?' }])).json() as {
+        ids: string[];
+      };
+      vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
+      await t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'dismiss' });
+      const sent: WireEvent[] = [];
+      await handleServerEvent(
+        {
+          type: 'chat.decision_request',
+          chatId: t.chatId,
+          decisionId: ids[0]!,
+          action: 'answer',
+          picks: ['Yes'],
+        },
+        t.daemon,
+        (e) => sent.push(e),
+        pino({ level: 'silent' }),
+      );
+      expect(sent).toEqual([]);
     } finally {
       await t.app.close();
       t.daemon.shutdown();

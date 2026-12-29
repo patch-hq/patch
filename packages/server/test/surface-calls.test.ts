@@ -14,6 +14,34 @@ const record: CallRecord = {
   rev: 1,
 };
 
+describe('an audio session', () => {
+  it('holds its chat from when it opens to when its socket closes, and tells who follows', () => {
+    const calls = new SurfaceCalls({ now: () => 1_000 });
+    const told: string[] = [];
+    calls.onChange((surfaceId) => told.push(surfaceId));
+    const close = calls.openSession('phone', 'a');
+    const again = calls.openSession('phone', 'a');
+    close();
+    close();
+    expect([...calls.chatsHeldBy('phone')]).toEqual(['a']);
+    again();
+    expect([...calls.chatsHeldBy('phone')]).toEqual([]);
+    expect(told).toEqual(Array(4).fill('phone'));
+  });
+
+  it('tells a surface whose call record has gone', () => {
+    let records: CallRecord[] = [record];
+    const calls = new SurfaceCalls({ now: () => 1_000 });
+    calls.readRecordsFrom(() => records);
+    calls.recordsChanged();
+    const told: string[] = [];
+    calls.onChange((surfaceId) => told.push(surfaceId));
+    records = [];
+    calls.recordsChanged();
+    expect(told).toEqual(['phone']);
+  });
+});
+
 describe('a direct call held by a surface that may only make calls', () => {
   it('follows the call to its new chat, so its end is still taken once the record has gone', () => {
     let records: CallRecord[] = [record];

@@ -2,16 +2,31 @@ import { createContext } from 'react';
 import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { ASK_USER_QUESTION, toolLabel } from '@patch/wire';
 
-// How many unresolved, sweepable permission requests this chat has right now.
-export const PendingApprovalCountContext = createContext(0);
+export interface ApprovalSweep {
+  /** How many requests Approve all would answer now. */
+  count: number;
+  /** A request's card has been read to its end, so Approve all may answer it. */
+  onRead: (requestId: string) => void;
+}
+export const ApprovalSweepContext = createContext<ApprovalSweep>({
+  count: 0,
+  onRead: () => undefined,
+});
 
 /** A chat's name from the store, for tool rows that name another chat. */
 export function chatNameOf(chatId: string): string | undefined {
   return useChatStore.getState().chats[chatId]?.name || undefined;
 }
 
-export function isSweepablePermission(e: ChatEventEntry): boolean {
-  return Boolean(e.requestId) && !e.permissionResolved && e.tool !== ASK_USER_QUESTION;
+/** One that Approve all may answer: ordinary, and one of those `read` to the end. */
+export function isSweepablePermission(e: ChatEventEntry, read: ReadonlySet<string>): boolean {
+  return (
+    e.requestId !== undefined &&
+    read.has(e.requestId) &&
+    !e.permissionResolved &&
+    e.tool !== ASK_USER_QUESTION &&
+    e.permissionSensitive === undefined
+  );
 }
 
 // A fresh `[]` from a Zustand selector re-renders forever, so share one.

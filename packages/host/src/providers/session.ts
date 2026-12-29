@@ -53,6 +53,8 @@ export interface Takes {
 
 export interface ProviderSession {
   readonly takes: Takes;
+  /** The messages the runner's record shows an earlier host gave this process; empty for one started fresh. */
+  readonly given: ReadonlySet<string>;
   /** The chat's id for the session, when the provider names it itself as the process opens it. */
   readonly sessionId?: string | undefined;
   /** Subscribe once, before the first `send`. */

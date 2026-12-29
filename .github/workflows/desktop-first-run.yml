@@ -11,15 +11,13 @@
 # checks the download's digest, not its signature, and nothing built here is
 # published. No secrets are needed.
 #
-# Part of the release gate: test.yml calls it in every release run on main, so
-# no commit is published until the first run passes on it. Never on a PR: a macOS
-# runner is the scarce kind in the account's shared pool, and main's runs
-# queue one at a time. Runs by hand too, to try a branch before it merges.
+# Run by hand, to try a branch before it merges: a macOS runner is the scarce kind in
+# the account's shared pool, so no PR waits for one. On main mac-app.yml runs the same
+# test on each Mac app it builds, before that app is signed.
 
 name: desktop-first-run
 
 on:
-  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -31,13 +29,13 @@ jobs:
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Build what the app carries
         run: pnpm turbo build --filter=@patch/desktop... --filter=@patch/host... --filter=@patch/server... --filter=@patch/web --output-logs=errors-only
@@ -65,6 +63,10 @@ jobs:
         run: |
           for t in claude node npm brew; do printf '%s: ' "$t"; command -v "$t" || echo none; done
           ls /usr/local/bin/claude /opt/homebrew/bin/claude 2>/dev/null || true
+      - name: The sign-in moves into the key store
+        run: pnpm --filter @patch/desktop smoke:carry
+      - name: As shipped, it cannot be debugged
+        run: node packages/desktop/scripts/smoke-refuses-debugging.mjs packages/desktop/release/mac-arm64/Patch.app/Contents/MacOS/Patch
       - name: First run, both paths
         env:
           PATCH_E2E_THIS_COMPUTER: '1'
@@ -72,7 +74,7 @@ jobs:
         run: |
           mkdir -p "$PATCH_E2E_SHOTS"
           pnpm --filter @patch/desktop e2e:first-run
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: first-run-screens

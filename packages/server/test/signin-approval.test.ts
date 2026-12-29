@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { SignInContext } from '@patch/wire';
+import type { FastifyInstance } from 'fastify';
 import { buildAll } from '../src/app.js';
-import { Registry } from '../src/registry.js';
+import { Registry, TERMINALS_RECORDED_FILE } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { SignInRequestStore, SIGNIN_REQUEST_TTL_MS } from '../src/signin-requests.js';
 
@@ -150,7 +151,7 @@ describe('sign-in by approval', () => {
       const reqRes = await app.inject({
         method: 'POST',
         url: '/api/auth/signin/request',
-        payload: { clientType: 'surface-web', deviceId: 'device-18', label: 'Chrome on Mac' },
+        payload: { clientType: 'surface-web', deviceId: 'device-18', label: 'patch-cli' },
       });
       expect(reqRes.statusCode).toBe(200);
       const { id, secret } = reqRes.json() as { id: string; secret: string };
@@ -161,7 +162,8 @@ describe('sign-in by approval', () => {
         headers: auth,
       });
       expect((pending.json() as { requests: { id: string; label: string }[] }).requests).toEqual([
-        expect.objectContaining({ id, label: 'Chrome on Mac' }),
+        // An app is asked about as one, whatever it calls itself.
+        expect.objectContaining({ id, label: 'Web app: patch-cli' }),
       ]);
 
       const state1 = await app.inject({
@@ -209,6 +211,93 @@ describe('sign-in by approval', () => {
         payload: { secret, code },
       });
       expect(again.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  /** Signs a terminal in by approval, and says what its credential then opens. */
+  const mayDo = async (app: FastifyInstance, credential: string) => {
+    const headers = { authorization: `Bearer ${credential}` };
+    const reads = await app.inject({ method: 'GET', url: '/api/chats', headers });
+    const pairs = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pair/start',
+      headers,
+      payload: {},
+    });
+    return [reads.statusCode, pairs.statusCode];
+  };
+
+  it("a terminal that signs in by approval gets a terminal's credential, not an app's", async () => {
+    const { app, registry, auth } = await setup();
+    try {
+      const { id, secret } = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/auth/signin/request',
+          payload: { clientType: 'surface-cli', deviceId: 'device-cli', label: 'patch-cli' },
+        })
+      ).json() as { id: string; secret: string };
+      const approve = await app.inject({
+        method: 'POST',
+        url: `/api/auth/signin/${id}/approve`,
+        headers: auth,
+      });
+      const redeem = await app.inject({
+        method: 'POST',
+        url: `/api/auth/signin/${id}/redeem`,
+        payload: { secret, code: (approve.json() as { code: string }).code },
+      });
+      const { credential, surfaceId } = redeem.json() as { credential: string; surfaceId: string };
+      expect(registry.getSurface(surfaceId)?.surfaceKind).toBe('terminal');
+      expect(await mayDo(app, credential)).toEqual([200, 403]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("a terminal on record as a web app keeps its credential, with a terminal's rights", async () => {
+    const first = await setup();
+    await first.app.close();
+    const key = generateUserKeypair().publicKey;
+    const rows = [
+      { surfaceId: 'cli-id', label: 'renamed', deviceId: key, kind: 'terminal' },
+      { surfaceId: 'cli-name', label: 'patch-cli', kind: 'terminal' },
+      { surfaceId: 'browser', label: 'Chrome', deviceId: crypto.randomUUID(), kind: 'web' },
+      { surfaceId: 'computer', label: 'Mac', deviceId: 'a1'.repeat(32), kind: 'web' },
+    ];
+    for (const { kind: _kind, ...row } of rows) {
+      first.registry.upsertSurface({ ...row, surfaceKind: 'web', issuedAt: 1 });
+    }
+    // The data folder of a server that has not looked for them yet.
+    rmSync(join(dir, TERMINALS_RECORDED_FILE));
+    Registry.load(dir).upsertSurface({
+      surfaceId: 'later',
+      surfaceKind: 'web',
+      label: 'patch-cli',
+      issuedAt: 1,
+    });
+    const registry = Registry.load(dir);
+    // A connection names itself, so a name given since makes no terminal of an app at a later start.
+    expect(registry.getSurface('later')?.surfaceKind).toBe('web');
+    const { app } = await buildAll({
+      logger: false,
+      registry,
+      hostLink: new InProcessHostLink(),
+    });
+    try {
+      for (const { surfaceId, label, kind } of rows) {
+        expect(registry.getSurface(surfaceId)?.surfaceKind, surfaceId).toBe(kind);
+        const credential = await mintSurfaceCredential({
+          userPrivateKey: registry.getAccountPrivateKey()!,
+          surfaceId,
+          surfaceKind: 'web',
+          label,
+        });
+        const expected = kind === 'terminal' ? [200, 403] : [200, 200];
+        expect(await mayDo(app, credential), surfaceId).toEqual(expected);
+      }
     } finally {
       await app.close();
     }
@@ -346,22 +435,27 @@ describe('sign-in by approval', () => {
 describe('SignInRequestStore', () => {
   it('expires requests and caps how many wait', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', CTX, 'direct|a', 1000).request;
-    expect(store.stateFor(r.id, r.secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
+    const { request: r, secret } = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000);
+    expect(store.stateFor(r.id, secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
     expect(store.approve(r.id, 1000 + SIGNIN_REQUEST_TTL_MS)).toBeUndefined();
     const later = 1000 + SIGNIN_REQUEST_TTL_MS + 5000;
-    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, CTX, 'direct|a', later);
-    expect(() => store.create('z', 'devz', CTX, 'direct|a', later)).toThrow(/too many/);
+    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, 'web', CTX, 'direct|a', later);
+    expect(() => store.create('z', 'devz', 'web', CTX, 'direct|a', later)).toThrow(/too many/);
   });
 
-  it('a new request from a device cancels its earlier pending ones', () => {
+  it('a new request from a device cancels its earlier pending ones, and nobody else’s', () => {
     const store = new SignInRequestStore();
-    const a = store.create('x', 'dev', CTX, 'direct|a', 1000).request;
-    const b = store.create('x', 'other', CTX, 'direct|a', 1000).request;
-    const c = store.create('x', 'dev', CTX, 'direct|a', 2000);
+    const { request: a, secret } = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000);
+    const b = store.create('x', 'other', 'web', CTX, 'direct|a', 1000).request;
+    // A stranger who names the device ends nothing of its.
+    expect(store.create('x', 'dev', 'web', CTX, 'direct|b', 1500).superseded).toEqual([]);
+    expect(store.stateFor(a.id, secret, 1500)).toBe('pending');
+    const c = store.create('x', 'dev', 'web', CTX, 'direct|a', 2000);
     expect(c.superseded).toEqual([a.id]);
-    expect(store.stateFor(a.id, a.secret, 2000)).toBe('denied');
-    expect(store.pending(2000).map((r) => r.id)).toEqual([b.id, c.request.id]);
+    expect(store.stateFor(a.id, secret, 2000)).toBe('denied');
+    expect(store.pending(2000).map((r) => r.id)).toEqual(
+      expect.arrayContaining([b.id, c.request.id]),
+    );
   });
   it("pending lists how the address relates to the account's devices", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-signin-ctx-'));
@@ -419,11 +513,11 @@ describe('SignInRequestStore', () => {
 
   it('an approved request can be denied, and its code then stops working', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', CTX, 'direct|a', 1000).request;
-    store.approve(r.id, 1000);
+    const { request: r, secret } = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000);
+    const { code } = store.approve(r.id, 1000)!;
     expect(store.deny(r.id, 1000)?.state).toBe('denied');
-    expect(store.stateFor(r.id, r.secret, 1000)).toBe('denied');
-    expect(store.redeem(r.id, r.secret, r.code, 1000)).toEqual({ ok: false, reason: 'denied' });
+    expect(store.stateFor(r.id, secret, 1000)).toBe('denied');
+    expect(store.redeem(r.id, secret, code, 1000)).toEqual({ ok: false, reason: 'denied' });
     expect(store.deny(r.id, 1000)).toBeUndefined();
   });
 });

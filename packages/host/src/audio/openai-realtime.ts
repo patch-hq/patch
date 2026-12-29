@@ -21,7 +21,6 @@
 // is cut to the same point.
 
 import { requireKey, type KeySource } from './keySource.js';
-import type { SpeakerStamp } from '@patch/wire';
 import { lowerStamp } from './deviceVoice.js';
 import { ProviderLimitError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
@@ -43,8 +42,9 @@ import {
   SWITCH_CHAT_TOOL_NAME,
 } from './voiceAgent.js';
 import type { CallCarry, DeclaredTool } from './voiceAgentCall.js';
-import type { CallDeps, EngineAdapter } from './engineAdapter.js';
+import type { CallDeps, EngineAdapter, ReplyFor } from './engineAdapter.js';
 import { pcmFromBase64, VoiceCall } from './voiceCall.js';
+import { either, type Said } from './whoseReply.js';
 
 function realtimeUrl(model: string): string {
   return `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
@@ -109,10 +109,10 @@ export function upsample16kTo24k(pcm: Int16Array): Int16Array {
   return out;
 }
 
-/** A response.create, and who the reply was asked for. */
-interface ResponseRequest {
+/** A response.create, and what the reply was asked for by. */
+interface ResponseRequest extends ReplyFor {
+  spoken: Said;
   msg: Record<string, unknown>;
-  asked: SpeakerStamp | undefined;
 }
 
 class OpenAIRealtimeAdapter implements EngineAdapter {
@@ -140,8 +140,6 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   private lastReplyItemId?: string;
   /** The reply in flight was cut off: what is still streaming of it was never heard. */
   private replyCut = false;
-  /** The user is mid-utterance or its transcript has not landed yet. */
-  private awaitingUserWords = false;
   /** Reply text that arrived before the user's words were written. */
   private heldReply = '';
   /** From the moment a response.create is sent until its response.done: Realtime allows one. */
@@ -150,8 +148,12 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   private responseQueue: ResponseRequest[] = [];
   /** The response.create sent and not yet answered by response.created, to requeue if refused. */
   private unconfirmed?: ResponseRequest;
-  /** Who the reply now going was asked for, on a shared device: its tool calls are judged by it. */
-  private replyAsked?: SpeakerStamp;
+  /** The request the reply now going answers; none when the server's own turn detection started it. */
+  private reply?: ResponseRequest | undefined;
+  /** Whether the reply now going is the user's: OpenAI says when each one begins and ends. */
+  private spoken: Said = false;
+  /** Whether the last sound taken for speech had words in it. */
+  private lastSound: Said = false;
 
   constructor(
     private readonly host: VoiceCall,
@@ -292,7 +294,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
 
   speakAbout(text: string): void {
     this.sendJson(userText(text));
-    this.askForReply();
+    this.askForReply({ spoken: false });
   }
 
   isIdle(): boolean {
@@ -300,7 +302,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     return (
       !this.responseInFlight &&
       this.responseQueue.length === 0 &&
-      !this.awaitingUserWords &&
+      !this.host.awaitingWords &&
       state !== 'speaking' &&
       state !== 'transcribing'
     );
@@ -338,14 +340,15 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
           ev.audio_end_ms ?? 0,
           () => this.updateSession(),
           () => {
-            if (this.speakers.gate && !this.host.closed) this.askForReply();
+            if (this.speakers.gate && !this.host.closed)
+              this.askForReply({ spoken: this.lastSound });
           },
         );
         return;
       }
       case 'input_audio_buffer.speech_started':
         this.speakers.speechStarted(ev.audio_start_ms ?? 0);
-        this.awaitingUserWords = true;
+        this.lastSound = this.host.userSpeaking();
         // The server has already cancelled its reply (interrupt_response).
         if (this.host.replyAudible) this.bargeIn();
         return;
@@ -367,7 +370,10 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
         return;
       case 'conversation.item.input_audio_transcription.failed':
         this.partialByItem.delete(ev.item_id ?? '');
-        this.settleTurn(ev.item_id ?? '');
+        this.turnByItem.get(ev.item_id ?? '')?.finish();
+        this.turnByItem.delete(ev.item_id ?? '');
+        this.host.wordsLost();
+        this.releaseHeldReply();
         this.host.failure.report(
           `OpenAI Realtime could not transcribe what was said: ${ev.error?.message ?? 'unknown'}`,
         );
@@ -376,6 +382,9 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
         return;
       case 'response.created':
         this.responseInFlight = true;
+        if (!this.unconfirmed) this.reply = undefined;
+        this.host.whose.ended();
+        this.spoken = this.host.whose.began();
         this.unconfirmed = undefined;
         if (this.host.getState() !== 'speaking') this.host.setState('thinking');
         return;
@@ -394,7 +403,10 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       case 'response.function_call_arguments.done':
         if (ev.call_id && ev.name) {
           this.responseHadToolCall = true;
-          void this.handleToolCall(ev.call_id, ev.name, ev.arguments ?? '{}', this.replyAsked);
+          void this.handleToolCall(ev.call_id, ev.name, ev.arguments ?? '{}', {
+            spoken: this.spoken,
+            asked: this.reply?.asked,
+          });
         }
         return;
       case 'response.done':
@@ -420,7 +432,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       // What we asked for goes again when it finishes; the call carries on.
       this.host.log('response.create refused, one is active; requeued', {}, 'warn');
       this.responseInFlight = true;
-      if (this.unconfirmed) this.responseQueue.unshift(this.unconfirmed);
+      if (this.reply) this.responseQueue.unshift(this.reply);
+      this.reply = undefined;
       this.unconfirmed = undefined;
       return;
     }
@@ -436,8 +449,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   }
 
   /** Ask for the reply to what was just said. One response at a time: with one still going, this one follows it. */
-  private askForReply(asked?: SpeakerStamp): void {
-    this.requestResponse({ type: 'response.create' }, asked);
+  private askForReply(by: Omit<ResponseRequest, 'msg'>): void {
+    this.requestResponse({ type: 'response.create' }, by);
   }
 
   /**
@@ -447,7 +460,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
    */
   private requestResponse(
     msg: Record<string, unknown>,
-    asked: SpeakerStamp | undefined = this.host.gate.stamp(),
+    { spoken, asked = this.host.gate.stamp() }: Omit<ResponseRequest, 'msg'>,
   ): void {
     if (this.host.closed) return;
     if (this.responseInFlight) {
@@ -455,18 +468,23 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       const waiting = plain
         ? this.responseQueue.find((q) => q.msg['response'] === undefined)
         : undefined;
-      if (!waiting) this.responseQueue.push({ msg, asked });
-      // One reply answers both, so it may do what the lesser of the two may.
-      else if (waiting.asked && asked) waiting.asked = lowerStamp(waiting.asked, asked);
+      if (!waiting) {
+        this.responseQueue.push({ msg, spoken, asked });
+        return;
+      }
+      waiting.spoken = either(waiting.spoken, spoken);
+      // One reply answers both speakers, so it may do what the lesser of the two may.
+      if (waiting.asked && asked) waiting.asked = lowerStamp(waiting.asked, asked);
       return;
     }
-    this.send({ msg, asked });
+    this.send({ msg, spoken, asked });
   }
 
   private send(request: ResponseRequest): void {
     this.responseInFlight = true;
     this.unconfirmed = request;
-    this.replyAsked = request.asked;
+    this.reply = request;
+    this.host.whose.heard(request.spoken);
     this.sendJson(request.msg);
   }
 
@@ -480,7 +498,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     if (this.replyCut) return;
     // The voice's words about an agent's answer are written too: what it said of them
     // is a separate thing the user heard and should be able to read.
-    if (this.awaitingUserWords) {
+    if (this.host.awaitingWords) {
       this.heldReply += delta;
       return;
     }
@@ -518,9 +536,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     this.bargeIn();
   }
 
-  /** The user's words are settled (written, or dropped): release any held reply. */
+  /** The user's words are settled (written, or dropped): write the reply held for them. */
   private releaseHeldReply(): void {
-    this.awaitingUserWords = false;
     const held = this.heldReply;
     this.heldReply = '';
     if (held) this.onReplyText(held);
@@ -537,12 +554,6 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     turn.set(text);
   }
 
-  /** The words of an item that will not change any more. */
-  private settleTurn(itemId: string): void {
-    this.turnByItem.get(itemId)?.finish();
-    this.turnByItem.delete(itemId);
-  }
-
   private onTranscript(itemId: string, text: string): void {
     // Recognising speakers: who said it is settled before the words are written.
     // The reply waits for the same thing, so nothing reorders.
@@ -552,24 +563,14 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       return;
     }
     this.partialByItem.delete(itemId);
-    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
-    if (text.length === 0) {
-      this.settleTurn(itemId);
-      this.releaseHeldReply();
-      if (this.host.getState() === 'transcribing') this.host.setState('listening');
-      return;
-    }
-    this.host.countTurn();
-    this.speakers.words(itemId, text);
-    const turn =
-      this.turnByItem.get(itemId) ?? this.deps.timeline.beginTurn(this.host.call.chatId, 'user');
+    if (text !== '') this.speakers.words(itemId, text);
+    const turn = this.turnByItem.get(itemId);
     this.turnByItem.delete(itemId);
-    turn.set(this.speakers.label(text));
-    turn.finish();
-    // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.host.answerPermission(text);
+    this.host.userSaid(text, { finished: true, turn, written: this.speakers.label(text) });
     this.releaseHeldReply();
-    if (this.host.getState() === 'transcribing') this.host.setState('thinking');
+    if (this.host.getState() === 'transcribing') {
+      this.host.setState(text === '' ? 'listening' : 'thinking');
+    }
   }
 
   private onResponseDone(response: NonNullable<RealtimeServerEvent['response']>): void {
@@ -586,7 +587,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       this.host.log('context', { contextTokens: response.usage.input_tokens ?? 0 });
     }
     // Reply text still held for words that never settled is written anyway, rather than lost.
-    if (!this.awaitingUserWords) this.finishReply();
+    if (!this.host.awaitingWords) this.finishReply();
     if (response.status === 'failed') {
       const detail =
         response.status_details?.error?.message ?? response.status_details?.reason ?? 'no detail';
@@ -617,7 +618,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     callId: string,
     name: string,
     rawArgs: string,
-    asked: SpeakerStamp | undefined,
+    { spoken, asked }: Omit<ResponseRequest, 'msg'>,
   ): Promise<void> {
     let args: Record<string, unknown> = {};
     try {
@@ -640,7 +641,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     const { result } = await this.host.callTool(
       name,
       led === null ? args : { ...args, request: led },
-      asked,
+      { spoken, asked },
     );
     if (this.host.closed) return;
     this.sendJson({
@@ -648,7 +649,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       item: { type: 'function_call_output', call_id: callId, output: JSON.stringify({ result }) },
     });
     // The reply to a result is still the asker's.
-    this.askForReply(this.host.gate.judge(asked));
+    this.askForReply({ spoken, asked: this.host.gate.judge(asked) });
   }
 
   // --- the end ----------------------------------------------------------------------------
@@ -668,19 +669,22 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   async injectTranscript(text: string): Promise<void> {
     if (!this.host.live) return;
     this.sendJson(userText(text));
-    this.askForReply();
+    this.askForReply({ spoken: true });
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */
   async speak(text: string): Promise<void> {
     if (!this.host.live) return;
-    this.requestResponse({
-      type: 'response.create',
-      response: {
-        conversation: 'none',
-        instructions: `Say exactly the following out loud, verbatim, and nothing else: ${text}`,
+    this.requestResponse(
+      {
+        type: 'response.create',
+        response: {
+          conversation: 'none',
+          instructions: `Say exactly the following out loud, verbatim, and nothing else: ${text}`,
+        },
       },
-    });
+      { spoken: false },
+    );
   }
 
   engineCosting(): EngineCosting {

@@ -183,6 +183,8 @@ interface PresenceState {
   /** Account / surface info, populated after `auth.ok`. */
   accountId: string | null;
   surfaceId: string | null;
+  /** The wire protocol the server greeted with; null before the first greeting. */
+  serverProtocol: number | null;
 
   /** The one writer of the link: state, updating and dialFailed change together. */
   setConnection(
@@ -212,6 +214,7 @@ interface PresenceState {
   /** A socket closed (or a connect attempt failed): records why, counts it. */
   noteWsClose(info: WsCloseInfo): void;
   setIdentity(accountId: string | null, surfaceId: string | null): void;
+  setServerProtocol(protocol: number): void;
 }
 
 /**
@@ -291,6 +294,7 @@ export const usePresenceStore = createDeviceStore<PresenceState>(
     },
     accountId: null,
     surfaceId: null,
+    serverProtocol: null,
     setAuthRejected(reason) {
       set({ authRejected: reason });
     },
@@ -401,6 +405,16 @@ export const usePresenceStore = createDeviceStore<PresenceState>(
     setIdentity(accountId, surfaceId) {
       set({ accountId, surfaceId });
     },
+    setServerProtocol(serverProtocol) {
+      set({ serverProtocol });
+    },
   }),
-  { hosts: {}, hostOnline: false, hostsSeeded: false, accountId: null, surfaceId: null },
+  {
+    hosts: {},
+    hostOnline: false,
+    hostsSeeded: false,
+    accountId: null,
+    surfaceId: null,
+    serverProtocol: null,
+  },
 );

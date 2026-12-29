@@ -8,13 +8,11 @@
 
 import {
   CLAUDE_BACKEND_ID,
-  HARNESS_PERMISSION_MODES,
   isEndpointModel,
   providerForModel,
   providerForSessionId,
   type ChatErrorCode,
   type HarnessId,
-  type PermissionMode,
 } from '@patch/wire';
 import { CodexTurnError } from './codexTranslate.js';
 import { CODEX_BACKEND_ID } from './codexAccounts.js';
@@ -26,7 +24,7 @@ import {
   prepareClaudeSession,
   soundsLikeLostSession,
 } from './claudeAdapter.js';
-import { chatClaudeDir } from './claudeSessionStore.js';
+import { chatClaudeDir, restrictedClaudeConfig } from './claudeSessionStore.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import { toolsPromptForCodex } from './toolsPrompt.js';
 
@@ -81,6 +79,8 @@ export interface HarnessTraits {
   readonly prepareSession: (ctx: SessionContext) => Promise<void>;
   /** The private config dir the provider runs under for a chat, if it keeps one. */
   readonly configDir: (chatDir: string) => string | undefined;
+  /** The one it runs a restricted process under instead, made afresh for each. */
+  readonly restrictedConfig?: typeof restrictedClaudeConfig;
   /**
    * How a host with no probe of its own (tests, mostly) tells whether a
    * session still exists, for the default provider: the host wiring passes a
@@ -103,6 +103,8 @@ export interface HarnessTraits {
    * `codex`, the host runs the command in Codex's own; `none`, there is nothing to run it in.
    */
   readonly watchSandbox: 'refused-when-on' | 'codex' | 'none';
+  /** Does a refused call tell the agent why? Where it cannot, the reason is sent to the chat as a message. */
+  readonly refusalSaysWhy: boolean;
   /** Can a chat's session move to another host with the chat? */
   readonly sessionMovable: boolean;
   /** Does the host build this provider's account report itself, rather than a bare connected flag? */
@@ -131,6 +133,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     turnRetrySafe: () => true,
     prepareSession: prepareClaudeSession,
     configDir: chatClaudeDir,
+    restrictedConfig: restrictedClaudeConfig,
     defaultSessionProbe: (root) =>
       createClaudeSessionProbe(root !== undefined ? { claudeProjectsRoot: root } : {}),
     sessionLost: isClaudeSessionInvalidError,
@@ -145,6 +148,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionBoundToAccount: true,
     hostCreditAggregate: true,
     watchSandbox: 'refused-when-on',
+    refusalSaysWhy: true,
     sessionMovable: true,
     buildsAccountReport: true,
     signedOutMessage: (hostId) =>
@@ -177,6 +181,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionBoundToAccount: false,
     hostCreditAggregate: false,
     watchSandbox: 'codex',
+    refusalSaysWhy: false,
     sessionMovable: false,
     buildsAccountReport: false,
     signedOutMessage: (_hostId, reason) => reason,
@@ -209,6 +214,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionBoundToAccount: false,
     hostCreditAggregate: false,
     watchSandbox: 'none',
+    refusalSaysWhy: false,
     sessionMovable: false,
     buildsAccountReport: false,
     signedOutMessage: (_hostId, reason) => reason,
@@ -235,17 +241,6 @@ export function harnessTraitsForModel(model: string | null | undefined): Harness
   return harness === 'claude' && isEndpointModel(model)
     ? CLAUDE_ON_ENDPOINT
     : HARNESS_TRAITS[harness];
-}
-
-/**
- * Can the model's provider run this mode at all? (The per-model refinement is
- * `permissionModesFor`; this is the provider-level table a chat is stamped from.)
- */
-export function harnessModesInclude(
-  model: string | null | undefined,
-  mode: PermissionMode,
-): boolean {
-  return HARNESS_PERMISSION_MODES[providerForModel(model)].includes(mode);
 }
 
 export { providerForModel as harnessOfModel, providerForSessionId as harnessOfSessionId };

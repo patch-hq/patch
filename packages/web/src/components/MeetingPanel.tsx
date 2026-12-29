@@ -9,6 +9,7 @@ import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPi
 import { loggedOf } from '@patch/wire/rows';
 import { OpenableLink } from './OpenableLink.js';
 import { formatDay } from '../lib/formatDateTime.js';
+import { usePinnedScroll } from '../lib/usePinnedScroll.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -79,6 +80,12 @@ import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
 import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
 import { Tag, type TagTone } from './Tag.js';
+import { useHeldMeetingAudio } from '../lib/meetingAudio.js';
+import {
+  discardMeetingAudio,
+  finishMeetingWithoutAudio,
+  retryMeetingAudio,
+} from '../lib/meetingControl.js';
 
 const DECISION = /^Decision:\s*/;
 
@@ -542,12 +549,78 @@ function AlertLine({
 }
 
 /** Everything that has gone wrong with the meeting, under the tabs. */
-function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
+export function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   const capturing = useMeetingStore((s) => s.capturingChatId === chatId);
   const notListening = meeting.status === 'live' && !capturing;
-  if (!meeting.error && !meeting.researchError && !notListening) return null;
+  const held = useHeldMeetingAudio((s) => s.byChat[chatId]);
+  const linked = usePresenceStore((s) => s.connection === 'connected');
+  const unread = meeting.audio?.failed ?? 0;
+  const waiting = meeting.audio?.waiting;
+  if (
+    !meeting.error &&
+    !meeting.researchError &&
+    !notListening &&
+    !held &&
+    unread === 0 &&
+    !waiting
+  )
+    return null;
   return (
     <div className="mm-alerts">
+      {held ? (
+        <AlertLine
+          testid="meeting-audio-held"
+          text={`${Math.max(1, Math.round(held.seconds / 60))} min of audio not sent. ${!meeting.audio ? 'Sends when the host updates' : linked ? 'Sending' : 'Sends when you’re back online'}`}
+        >
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="meeting-audio-discard"
+            onClick={(e) => {
+              e.stopPropagation();
+              void discardMeetingAudio(chatId);
+            }}
+          >
+            Discard
+          </button>
+        </AlertLine>
+      ) : null}
+      {waiting ? (
+        <AlertLine
+          testid="meeting-audio-waiting"
+          text={`Notes wait for ${waiting.clips} ${waiting.clips === 1 ? 'clip' : 'clips'}${waiting.device ? ` from ${waiting.device}` : ''}`}
+        >
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="meeting-audio-finish"
+            onClick={(e) => {
+              e.stopPropagation();
+              finishMeetingWithoutAudio(chatId);
+            }}
+          >
+            Finish without
+          </button>
+        </AlertLine>
+      ) : null}
+      {unread > 0 ? (
+        <AlertLine
+          testid="meeting-audio-unread"
+          text={`${unread} ${unread === 1 ? 'clip' : 'clips'} not read`}
+        >
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="meeting-audio-retry"
+            onClick={(e) => {
+              e.stopPropagation();
+              retryMeetingAudio(chatId);
+            }}
+          >
+            Retry
+          </button>
+        </AlertLine>
+      ) : null}
       {meeting.error ? <AlertLine testid="meeting-error" text={meeting.error} /> : null}
       {meeting.researchError ? (
         <AlertLine testid="meeting-research-error" text={meeting.researchError} />
@@ -1064,40 +1137,6 @@ function Feed({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   );
 }
 
-/** Keeps a scroller at the bottom as content arrives, unless Tom has scrolled up to read. */
-function usePinnedScroll(deps: unknown[], pin = true) {
-  const ref = useRef<HTMLDivElement>(null);
-  const pinned = useRef(pin);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const onScroll = () => {
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-    };
-    el.addEventListener('scroll', onScroll);
-    // Layout settling after mount (fonts, panes) grows the content without a scroll
-    // event; a pinned feed follows it to the bottom.
-    const stick = () => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
-    };
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(stick);
-    ro?.observe(el);
-    for (const child of Array.from(el.children)) ro?.observe(child);
-    return () => {
-      el.removeEventListener('scroll', onScroll);
-      ro?.disconnect();
-    };
-  }, []);
-  useLayoutEffect(() => {
-    pinned.current = pin;
-  }, [pin]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, deps);
-  return ref;
-}
-
 /** The whole transcript, earliest first, with a copy button that stays at the top. */
 function TranscriptList({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   const scroller = usePinnedScroll([meeting.transcript.length]);
@@ -1524,6 +1563,7 @@ function ActionRow({
           checked={done}
           onChange={() => decideAction(chatId, action.id, done ? 'reopen' : 'done')}
         />
+        {/* eslint-disable-next-line no-restricted-syntax -- reads as a name to tap, not a field */}
         <select
           className="mm-act-owner"
           data-testid="meeting-action-owner"

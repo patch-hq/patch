@@ -144,6 +144,10 @@ export class LiveChatState implements ChatState {
     return this.rows.get(chatId)?.row;
   }
 
+  stored(chatId: string): ChatSummary | undefined {
+    return this.rows.get(chatId)?.stored;
+  }
+
   onSectionsMoved(listener: (moved: readonly ChatSummary[]) => void): () => void {
     return this.moves.listen(listener);
   }
@@ -152,7 +156,7 @@ export class LiveChatState implements ChatState {
   private put(next: ChatSummary, turn?: TurnDetails): Promise<ChatSummary> {
     const was = this.rows.get(next.chatId);
     this.moves.note(was?.row, next);
-    this.rows.hold(next.chatId, { row: next, turn: turn ?? was?.turn });
+    this.rows.hold(next.chatId, { ...was, row: next, turn: turn ?? was?.turn });
     return this.rows.write(next);
   }
 
@@ -268,6 +272,11 @@ export class LiveChatState implements ChatState {
     return this.refresh(chatId, facts, { tell: false, own: true });
   }
 
+  async refuseHeldSpawn(chatId: string, message: string): Promise<ChatStateEvent | null> {
+    if (!(await this.edits.releaseHeldSpawn(chatId))) return null;
+    return this.markHeldExpired(chatId, message);
+  }
+
   onStatus(listener: (event: ChatStateEvent) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
@@ -347,7 +356,7 @@ export class LiveChatState implements ChatState {
 
   stateEventFor(chatId: string): ChatStateEvent | null {
     const held = this.rows.get(chatId);
-    return held ? this.eventOf(held.row, held.turn) : null;
+    return held ? this.eventOf(held.stored ?? held.row, held.turn) : null;
   }
 
   private eventOf(row: ChatSummary, turn: TurnDetails | undefined): ChatStateEvent {

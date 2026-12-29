@@ -7,7 +7,6 @@ export const SendToBody = z
   .object({
     chatId: z.string().min(1),
     message: z.string().min(1),
-    voicePrefix: z.string().optional(),
     goal: z.string().min(1).optional(),
     confirmArchived: z.boolean().optional(),
     localId: z.string().min(1).max(128).optional(),
@@ -25,6 +24,8 @@ const ListChatsQuery = z
     limit: z.coerce.number().int().positive().optional(),
     hidden: z.enum(['true', 'false']).optional(),
     jobs: z.enum(['true', 'false']).optional(),
+    /** Only what the caller is shown without a person being asked, for looking one chat up. */
+    unasked: z.literal('true').optional(),
   })
   .strict();
 

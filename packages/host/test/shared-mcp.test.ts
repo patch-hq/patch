@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,10 +18,10 @@ const fixture = fileURLToPath(new URL('./fixtures/echo-mcp-server.mjs', import.m
 const spec = { name: 'echo', command: process.execPath, args: [fixture], env: {} };
 
 /** Connects as an agent does: by running the stdio command the pool hands out. */
-async function connect({ command, args }: SharedMcpEntry): Promise<Client> {
+async function connect({ command, args, env }: SharedMcpEntry): Promise<Client> {
   const c = new Client({ name: 't', version: '1' });
   try {
-    await c.connect(new StdioClientTransport({ command, args }));
+    await c.connect(new StdioClientTransport({ command, args, env }));
   } catch (err) {
     await c.close();
     throw err;
@@ -37,6 +39,7 @@ const newPool = (opts: Partial<SharedMcpOptions> = {}): SharedMcpPool =>
   new SharedMcpPool({
     socketPath: localSocketPath(home, 'mcp'),
     proxy,
+    secret: Buffer.from('the secret of this host'),
     log: () => undefined,
     ...opts,
   });
@@ -122,6 +125,51 @@ describe('SharedMcpPool', () => {
     expect(statSync(socket).isSocket()).toBe(true);
     expect(statSync(socket).mode & 0o777).toBe(0o600);
     expect(statSync(join(home, 'run')).mode & 0o777).toBe(0o700);
+  });
+});
+
+describe('a caller that was not given a server', () => {
+  const ask = (id: string) =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const req = request(
+        { socketPath: localSocketPath(home, 'mcp'), path: `/mcp/${id}`, method: 'POST' },
+        (res) => resolve(res.resume().statusCode),
+      );
+      req.on('error', reject);
+      req.end('{}');
+    });
+  /** The id anyone who knows the server's command could once work out. */
+  const plain = createHash('sha256')
+    .update(JSON.stringify([spec.command, spec.args, spec.env, null]))
+    .digest('hex')
+    .slice(0, 16);
+
+  it('finds no way to it in the process list or in the server itself', async () => {
+    pool = newPool();
+    await pool.listen();
+    const { args, env } = pool.entryFor(spec);
+    const [id] = Object.values(env);
+    expect(await ask(id!)).not.toBe(404);
+    expect(args.join(' ')).not.toContain(id);
+    expect(await ask(plain)).toBe(404);
+  });
+
+  it('takes no id from the saved list, which an earlier version kept them in', async () => {
+    const stateFile = join(home, 'pool.json');
+    writeFileSync(stateFile, JSON.stringify({ v: 2, servers: { [plain]: { spec, cwd: null } } }));
+    pool = newPool({ stateFile });
+    await pool.listen();
+    expect(await ask(plain)).toBe(404);
+  });
+
+  it('gets nothing with the id of a server no chat is given now, until one is again', async () => {
+    pool = newPool();
+    await pool.listen();
+    const id = Object.values(pool.entryFor(spec).env)[0]!;
+    await pool.withdraw(() => false);
+    expect(await ask(id)).toBe(404);
+    pool.entryFor(spec);
+    expect(await ask(id)).not.toBe(404);
   });
 });
 

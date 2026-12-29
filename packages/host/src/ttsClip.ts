@@ -30,6 +30,28 @@ export function pcmToWav(pcm: Int16Array): Buffer {
   return Buffer.concat([header, data]);
 }
 
+/** The whole of `text` in the voice of spoken alerts, as PCM16 mono @ 24 kHz. */
+export async function synthesizeWhole(
+  tts: Pick<TtsSpeaker, 'synthesize'>,
+  text: string,
+): Promise<Int16Array> {
+  const synth = await tts.synthesize(text, undefined, { purpose: 'announce' });
+  const parts: Int16Array[] = [];
+  let total = 0;
+  for await (const chunk of synth.iterator) {
+    parts.push(chunk.pcm);
+    total += chunk.pcm.length;
+  }
+  if (total === 0) throw new Error('the voice engine returned no audio');
+  const pcm = new Int16Array(total);
+  let at = 0;
+  for (const p of parts) {
+    pcm.set(p, at);
+    at += p.length;
+  }
+  return pcm;
+}
+
 export async function handleTtsRequest(
   event: PatchTtsRequestEvent,
   tts: Pick<TtsSpeaker, 'synthesize' | 'isReady'>,
@@ -47,20 +69,7 @@ export async function handleTtsRequest(
     return;
   }
   try {
-    const synth = await tts.synthesize(event.text, undefined, { purpose: 'announce' });
-    const parts: Int16Array[] = [];
-    let total = 0;
-    for await (const chunk of synth.iterator) {
-      parts.push(chunk.pcm);
-      total += chunk.pcm.length;
-    }
-    if (total === 0) throw new Error('the voice engine returned no audio');
-    const pcm = new Int16Array(total);
-    let at = 0;
-    for (const p of parts) {
-      pcm.set(p, at);
-      at += p.length;
-    }
+    const pcm = await synthesizeWhole(tts, event.text);
     sender({ ...base, ok: true, mime: 'audio/wav', data: pcmToWav(pcm).toString('base64') });
   } catch (err) {
     logger.error({ err, requestId: event.requestId }, 'tts clip failed');

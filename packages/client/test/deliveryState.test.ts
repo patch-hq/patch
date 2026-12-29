@@ -1,8 +1,11 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOLD_MS, type QueueEntry } from '@patch/outbox';
 import {
+  ApiError,
+  api,
+  submitChange,
   deliveryIdOf,
   deliveryStateOf,
   uploadingWords,
@@ -85,7 +88,7 @@ describe('deliveryStateOf', () => {
   });
 
   it('at its hour says a handed-over turn was not confirmed, and one never handed over not sent', () => {
-    const later = Date.now() + HOLD_MS + 1;
+    const later = Date.now() + HOLD_MS + 1000;
     expect(deliveryStateOf(turn({ handedAt: now }), false, null, null, later)).toMatchObject({
       phase: 'notSent',
       line: 'Not confirmed within an hour',
@@ -303,6 +306,30 @@ describe('a message behind one that shows a line of its own', () => {
     act(() => outbox.discard('c1', first));
     expect(seen.state.line).not.toBe('Sends after the message above');
     act(() => root.unmount());
+  });
+
+  it('held by a change that was not sent, says so, and Retry sends the change and then the message', async () => {
+    const refuse = vi
+      .spyOn(api, 'pinChat')
+      .mockRejectedValueOnce(new ApiError(400, 'bad', { error: 'bad' }))
+      .mockResolvedValue({ ok: true } as never);
+    await submitChange('chat.pin', { chatId: 'c1', pinned: true });
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure).toBeDefined());
+    const behind = await turnOf('two');
+    const { seen, root } = probe(behind);
+    expect(seen.state).toMatchObject({
+      phase: 'waiting',
+      line: 'Waiting for a change that was not sent',
+      retryable: true,
+    });
+    await act(async () => {
+      outbox.retry('c1', behind);
+      await vi.waitFor(() => expect(outbox.list().map((e) => e.localId)).toEqual([behind]));
+    });
+    expect(refuse).toHaveBeenCalledTimes(2);
+    expect(seen.state.line).not.toBe('Waiting for a change that was not sent');
+    act(() => root.unmount());
+    refuse.mockRestore();
   });
 
   it('says nothing for a message whose neighbour is merely sent at once, and clears when the one above is confirmed', async () => {

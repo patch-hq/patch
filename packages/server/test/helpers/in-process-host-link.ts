@@ -2,7 +2,7 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import { isInboxEvent, type WireEvent } from '@patch/wire';
+import { isInboxEvent, COMMAND_CHAT_PROTOCOL, type WireEvent } from '@patch/wire';
 import type { HostInbox } from '../../src/host-inbox.js';
 import {
   fanOut,
@@ -50,10 +50,12 @@ export class InProcessHostLink implements HostLink {
   }
 
   /** Test helper: the protocol this link's hosts said in their hello. */
-  protocol = 20;
+  protocol = COMMAND_CHAT_PROTOCOL;
+  /** Hosts a frame has come from: linked, whether or not the test said so. */
+  private readonly heardFrom = new Set<string | null>();
 
   protocolOf(hostId: string): number | undefined {
-    return this.isOnline(hostId) ? this.protocol : undefined;
+    return this.isOnline(hostId) || this.heardFrom.has(hostId) ? this.protocol : undefined;
   }
 
   /** Test helper: become a different host. */
@@ -84,9 +86,25 @@ export class InProcessHostLink implements HostLink {
     return this.onlineHostIds().includes(hostId);
   }
 
+  /** Test helper: what a path an agent names comes to on this link's hosts, or the code it is refused with. */
+  realPath: ((path: string) => string | { code: 'permission_denied' }) | undefined;
+
   sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     if (!this.reachable) return false;
     this.sent.push({ surfaceId, event, hostId });
+    if (
+      event.type === 'patch.host_files.request' &&
+      event.forAgent === 'resolve' &&
+      this.realPath
+    ) {
+      const { requestId, path = '/home', to } = event;
+      const [at, into] = [this.realPath(path), to && this.realPath(to)];
+      const answer =
+        typeof at === 'string'
+          ? { ok: true, path: at, ...(typeof into === 'string' ? { to: into } : {}) }
+          : { ok: false, error: { ...at, message: 'refused' } };
+      void this.emit({ type: 'patch.host_files.response', requestId, hostId, ...answer }, hostId);
+    }
     return true;
   }
 
@@ -115,8 +133,18 @@ export class InProcessHostLink implements HostLink {
     if (!this.reachable) return false;
     this.sent.push({ surfaceId, event });
     if (this.inbox && isInboxEvent(event))
-      this.inbox.append(this.attachedHostId ?? 'd1', surfaceId, event);
+      this.inbox.append(this.routedTo(event), surfaceId, event);
     return true;
+  }
+
+  /** The host an unaddressed frame goes to: the one it names, else the one this link stands for. */
+  private routedTo(event: WireEvent): string {
+    const named = (event as { hostId?: unknown }).hostId;
+    return typeof named === 'string' && named !== '' ? named : (this.attachedHostId ?? 'd1');
+  }
+
+  sendRouted(surfaceId: string, event: WireEvent): string | null {
+    return this.send(surfaceId, event) ? this.routedTo(event) : null;
   }
 
   /** Test helper: push an event from the host to the server. */
@@ -131,6 +159,7 @@ export class InProcessHostLink implements HostLink {
 
   emit(event: WireEvent, fromHostId?: string): Promise<void> {
     const from = fromHostId ?? this.attachedHostId;
+    this.heardFrom.add(from);
     const misdirected = from === null ? null : whyNotFromHost(event, from);
     if (misdirected !== null) throw new Error(`the real link refuses this frame: ${misdirected}`);
     const done = this.frames.then(async () => {
@@ -160,8 +189,16 @@ export class InProcessHostLink implements HostLink {
   forgetSpawn(): void {
     /* nothing held */
   }
+  private readonly forgottenHandlers = new Set<(hostId: string) => void>();
+  onHostForgotten(handler: (hostId: string) => void): () => void {
+    this.forgottenHandlers.add(handler);
+    return () => {
+      this.forgottenHandlers.delete(handler);
+    };
+  }
   forget(hostId: string): boolean {
     this.forgotten.push(hostId);
+    for (const h of this.forgottenHandlers) h(hostId);
     const wasOnline = this.isOnline(hostId);
     this.extraOnline.delete(hostId);
     if (wasOnline) for (const h of this.hostStatusHandlers) h(hostId, 'offline');

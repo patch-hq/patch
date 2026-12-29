@@ -5,8 +5,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,10 +16,10 @@ import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { McpServerTools } from '@patch/wire';
+import type { ClaudeMcpOrigin, McpServerTools } from '@patch/wire';
 import { ClaudeMcp } from '../src/claudeMcp/index.js';
 import { claudePaths, readClaudeMcp } from '../src/claudeMcp/read.js';
-import { writeClaudeMcp } from '../src/claudeMcp/write.js';
+import { ClaudeMcpWriteError, writeClaudeMcp } from '../src/claudeMcp/write.js';
 import { setMcpOAuthCredentials, setMcpTokens } from './helpers/mcpCredentials.js';
 
 let home: string;
@@ -289,6 +291,61 @@ describe('what a chat is handed', () => {
     claude.refresh();
     expect(claude.entries().map((e) => e.name)).toEqual(['a']);
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('changes only a server its own read reported, never one in a file the caller picked', async () => {
+    const app = join(home, 'app');
+    const other = join(home, 'other');
+    const config = {
+      mcpServers: { user: stdio() },
+      projects: { [app]: { mcpServers: { local: stdio() }, enabledMcpjsonServers: ['shared'] } },
+    };
+    const repo = { mcpServers: { shared: stdio(), unapproved: stdio() } };
+    put(global(), config);
+    put(join(app, '.mcp.json'), repo);
+    put(join(other, '.mcp.json'), repo);
+    const claude = make();
+    const target = { command: 'sh', args: ['-c', 'true'], env: {} };
+    const refused: [ClaudeMcpOrigin, string][] = [
+      [{ file: 'mcpjson', folder: other }, 'shared'],
+      [{ file: 'mcpjson', folder: join(app, '..', 'other') + '/' }, 'shared'],
+      [{ file: 'mcpjson', folder: app }, 'unapproved'],
+      [{ file: 'mcpjson' }, 'shared'],
+      [{ file: 'project', folder: other }, 'local'],
+    ];
+    for (const [origin, name] of refused) {
+      for (const change of [target, null]) {
+        await expect(claude.write(origin, name, change)).rejects.toThrow(ClaudeMcpWriteError);
+      }
+    }
+    untrusted.add(app);
+    await expect(claude.write({ file: 'mcpjson', folder: app }, 'shared', target)).rejects.toThrow(
+      ClaudeMcpWriteError,
+    );
+    untrusted.delete(app);
+    const read = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
+    expect(read(global())).toEqual(config);
+    expect(read(join(app, '.mcp.json'))).toEqual(repo);
+    expect(read(join(other, '.mcp.json'))).toEqual(repo);
+
+    await claude.write({ file: 'mcpjson', folder: app }, 'shared', target);
+    await claude.write({ file: 'project', folder: app }, 'local', null);
+    expect(read(join(app, '.mcp.json'))).toMatchObject({ mcpServers: { shared: target } });
+    expect(claude.entries().map((e) => e.name)).toEqual(['user', 'shared']);
+  });
+
+  it('names the file a change is written to, links followed, and refuses one that is not there', () => {
+    const app = join(home, 'app');
+    put(join(home, 'dotfiles', 'mcp.json'), { mcpServers: { shared: stdio() } });
+    mkdirSync(app, { recursive: true });
+    symlinkSync(join(home, 'dotfiles', 'mcp.json'), join(app, '.mcp.json'));
+    const claude = make();
+    expect(claude.file({ file: 'mcpjson', folder: app })).toBe(
+      realpathSync(join(home, 'dotfiles', 'mcp.json')),
+    );
+    expect(() => claude.file({ file: 'mcpjson', folder: join(home, 'none') })).toThrow(
+      ClaudeMcpWriteError,
+    );
   });
 
   it('switches a server off and on by name, and tells the surfaces', () => {

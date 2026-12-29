@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import {
   TOOLS_WITHOUT_SSH_KEYGEN,
   embeddedKey,
+  embeddedStableKey,
   pathOf,
   throwawaySigner,
   trusting,
@@ -46,6 +47,21 @@ test('both install scripts, the updaters and the signer pin one release key', ()
   assert.equal(embeddedKey(HOST_INSTALLER), published);
   assert.equal(embeddedKey(SERVER_INSTALLER), published);
   assert.equal(inTypeScript?.[1].split(/\s+/).slice(0, 2).join(' '), published);
+});
+
+test('the server and its install script pin one stable key, and it is the published one', () => {
+  const file = join(root, 'release/patch-stable.pub');
+  const published = existsSync(file)
+    ? readFileSync(file, 'utf8').split(/\s+/).slice(0, 2).join(' ')
+    : '';
+  const inTypeScript = /STABLE_PUBLIC_KEY: string \| null = (?:null|'([^']+)');/.exec(
+    readFileSync(join(root, 'packages/auth/src/release.ts'), 'utf8').replace(/=\s+/g, '= '),
+  );
+  assert.ok(inTypeScript);
+  const pinned = embeddedStableKey(SERVER_INSTALLER);
+  assert.equal(inTypeScript[1] ?? '', pinned);
+  // Published first, so that releases are signed with it before anything asks for it.
+  if (pinned !== '') assert.equal(pinned, published);
 });
 
 const TARGET = `${platform()}-${arch()}`;
@@ -143,6 +159,41 @@ test(
     assert.equal(r.status, 65);
     assert.match(r.stderr, /not signed by the Patch release key; nothing was installed/);
     assert.doesNotMatch(r.stdout, /the host installer ran/);
+  },
+);
+
+test(
+  'an older signed release under the tag a code names is refused; the one it names is installed',
+  { skip: SKIP },
+  async () => {
+    const release = await fakeRelease();
+    const bin = join(release.dir, 'bin');
+    mkdirSync(bin);
+    // GitHub's answer for a file of the release: `curl -fsSL <url> -o <file>`.
+    writeFileSync(
+      join(bin, 'curl'),
+      `#!/bin/sh\nexec cp "${release.assets}/$(basename "$2")" "$4"\n`,
+    );
+    chmodSync(join(bin, 'curl'), 0o755);
+    const joining = (tag) =>
+      spawnSync('sh', [release.script], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          PATCH_JOIN_CODE: `patch-pair://?nonce=N&relay=wss%3A%2F%2Fr.example&rel=${tag}`,
+        },
+      });
+
+    const rolledBack = joining('dev-0.2.0');
+    assert.equal(rolledBack.status, 65, rolledBack.stderr);
+    assert.match(rolledBack.stderr, /dev-0\.2\.0 is signed as 0\.1\.1; nothing was installed/);
+    assert.doesNotMatch(rolledBack.stdout, /the host installer ran/);
+
+    for (const tag of ['dev-0.1.1', 'v0.1.1']) {
+      const named = joining(tag);
+      assert.equal(named.status, 0, named.stderr);
+      assert.match(named.stdout, /the host installer ran/);
+    }
   },
 );
 

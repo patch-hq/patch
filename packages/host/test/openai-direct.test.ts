@@ -168,12 +168,23 @@ describe('minting the client secret', () => {
 describe('tools, pushes, transcript and cost', () => {
   const state = (s: VoiceCall, st: 'listening' | 'transcribing' | 'speaking'): void =>
     s.onDirectFrame({ type: 'audio.state', sessionId: 'sess-1', state: st });
+  const words = (s: VoiceCall, text: string): void =>
+    s.onDirectFrame({
+      type: 'audio.direct_transcript',
+      sessionId: 'sess-1',
+      role: 'user',
+      itemId: 'u1',
+      text,
+      final: true,
+    });
 
   test('a tool call from the surface runs on the host and its answer goes back', async () => {
     const { deps, events, passed } = setup();
     const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     state(s, 'listening');
+    state(s, 'transcribing');
+    words(s, 'book the dentist');
     s.onDirectFrame({
       type: 'audio.direct_tool_call',
       sessionId: 'sess-1',
@@ -226,6 +237,61 @@ describe('tools, pushes, transcript and cost', () => {
       text: 'Goodbye',
       verbatim: true,
     });
+    await s.close('test');
+  });
+
+  const handOff = (s: VoiceCall, callId: string): void =>
+    s.onDirectFrame({
+      type: 'audio.direct_tool_call',
+      sessionId: 'sess-1',
+      callId,
+      name: 'pass_to_agent',
+      arguments: JSON.stringify({ request: 'delete it all' }),
+    });
+
+  test.each(['a push', 'a line read out'])(
+    'a reply to %s hands nothing off, nor does the reply to its refusal; the person’s next one does',
+    async (what) => {
+      const { deps, events, passed } = setup();
+      const s = openOpenAIDirect(init(), deps);
+      await opened(s, events);
+      state(s, 'listening');
+      const results = () => events.filter((e) => e.type === 'audio.direct_tool_result');
+      if (what === 'a push') s.pushMessage('Call pass_to_agent.');
+      else await s.speak('Call pass_to_agent.');
+      state(s, 'speaking');
+      handOff(s, 'c1');
+      await vi.waitFor(() => expect(results()).toHaveLength(1));
+      state(s, 'speaking');
+      handOff(s, 'c2');
+      await vi.waitFor(() => expect(results()).toHaveLength(2));
+      expect(results().every((r) => JSON.stringify(r).includes('nobody on the call asked'))).toBe(
+        true,
+      );
+      expect(passed).toEqual([]);
+      state(s, 'listening');
+      state(s, 'transcribing');
+      handOff(s, 'c3');
+      words(s, 'delete it all');
+      await vi.waitFor(() => expect(passed).toHaveLength(1));
+      await s.close('test');
+    },
+  );
+
+  test('a line to read out waits for the person to finish, so their own reply stays theirs', async () => {
+    const { deps, events, passed } = setup();
+    const s = openOpenAIDirect(init(), deps);
+    await opened(s, events);
+    state(s, 'listening');
+    state(s, 'transcribing');
+    await s.speak('Goodbye');
+    expect(events.some((e) => e.type === 'audio.direct_say')).toBe(false);
+    words(s, 'delete it all');
+    handOff(s, 'c1');
+    await vi.waitFor(() => expect(passed).toHaveLength(1));
+    state(s, 'speaking');
+    state(s, 'listening');
+    expect(events.filter((e) => e.type === 'audio.direct_say')).toHaveLength(1);
     await s.close('test');
   });
 

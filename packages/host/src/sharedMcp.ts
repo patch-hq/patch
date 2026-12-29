@@ -7,7 +7,9 @@
 // is spawned once, lazily, and chats reach it through a streamable-HTTP endpoint
 // the host serves on a Unix socket in a folder only its user can open. The chat
 // sees an ordinary `stdio` MCP server: a forwarder (`mcpPoolProxy.ts`), since no
-// agent dials a socket itself. There is no port to take first and no token.
+// agent dials a socket itself. There is no port to take first. A server's id is
+// what lets a caller reach it: it cannot be worked out from the server, and only
+// the forwarders of the chats given that server hold it, in their environment.
 //
 // How it works: one upstream MCP `Client` per shared server talks to the stdio
 // child. Every chat that connects gets its own MCP session on our HTTP server
@@ -36,7 +38,6 @@
 // see the same browser. That is the cost of sharing, and the reason a server
 // with different env or cwd is a separate instance.
 
-import { createHash } from 'node:crypto';
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import { resolveMcpSpec } from './mcpClient.js';
@@ -54,7 +55,9 @@ import {
   ReadResourceRequestSchema,
   type ServerCapabilities,
 } from '@modelcontextprotocol/sdk/types.js';
+import { hostMark } from './localKey.js';
 import { listenOnSocket } from './localSocket.js';
+import { POOL_ID_ENV } from './mcpPoolProxy.js';
 
 export interface SharedMcpSpec {
   name: string;
@@ -76,6 +79,8 @@ export interface SharedMcpOptions {
   socketPath: string;
   /** How the forwarder is run (`resolveChild('mcp-pool-proxy')`). */
   proxy: { command: string; args: string[] };
+  /** What the ids are made with; the same after a restart, so a forwarder's still works. */
+  secret: Buffer;
   /** Stop an upstream child after this long with no request (ms). */
   idleMs?: number;
   /**
@@ -110,9 +115,14 @@ interface Failure {
 
 /** What survives a restart: enough to answer a chat started earlier. */
 interface PersistedState {
-  /** 2: an account's server is written as its stand-in. Older entries held its environment and are dropped. */
-  v: 2;
-  servers: Record<string, { spec: SharedMcpSpec; cwd: string | null }>;
+  /** An account's server is written as its stand-in. What an earlier version wrote is dropped: a chat has its servers again with its next process. */
+  v: 3;
+  servers: StoredServer[];
+}
+
+interface StoredServer {
+  spec: SharedMcpSpec;
+  cwd: string | null;
 }
 
 const commandKey = (spec: SharedMcpSpec): string =>
@@ -121,10 +131,11 @@ const commandKey = (spec: SharedMcpSpec): string =>
 class Shared {
   upstream: Promise<Upstream> | undefined;
   lastUsed = Date.now();
+  /** No chat of its folder is given it any more, so nothing is served under its id. */
+  withdrawn = false;
   /** POST requests being served: an upstream is never stopped under one. */
   inflight = 0;
   constructor(
-    readonly id: string,
     readonly spec: SharedMcpSpec,
     readonly cwd: string | undefined,
   ) {}
@@ -145,6 +156,8 @@ export class SharedMcpPool {
   private readonly starting = new Map<string, Promise<Upstream>>();
   private readonly socketPath: string;
   private readonly proxy: SharedMcpOptions['proxy'];
+  private readonly secret: Buffer;
+  /** By id. */
   private readonly shared = new Map<string, Shared>();
   private http: HttpServer | undefined;
   private listening: Promise<void> | undefined;
@@ -155,6 +168,7 @@ export class SharedMcpPool {
   constructor(opts: SharedMcpOptions) {
     this.socketPath = opts.socketPath;
     this.proxy = opts.proxy;
+    this.secret = opts.secret;
     this.idleMs = opts.idleMs ?? 30 * 60_000;
     this.stateFile = opts.stateFile;
     this.toolTimeoutMs = opts.toolTimeoutMs ?? 3_660_000;
@@ -173,20 +187,31 @@ export class SharedMcpPool {
    */
   entryFor(spec: SharedMcpSpec, cwd?: string): SharedMcpEntry {
     if (!this.ready) throw new Error('shared MCP pool is not listening: call listen() first');
-    const id = createHash('sha256')
-      .update(JSON.stringify([spec.command, spec.args, spec.env, cwd ?? null]))
-      .digest('hex')
-      .slice(0, 16);
-    if (!this.shared.has(id)) {
-      this.shared.set(id, new Shared(id, spec, cwd));
+    const id = this.idOf(spec, cwd);
+    const known = this.shared.get(id);
+    if (known) known.withdrawn = false;
+    else {
+      this.shared.set(id, new Shared(spec, cwd));
       this.persist();
     }
     return {
       name: spec.name,
       command: this.proxy.command,
-      args: [...this.proxy.args, this.socketPath, id],
-      env: {},
+      args: [...this.proxy.args, this.socketPath],
+      env: { [POOL_ID_ENV]: id },
     };
+  }
+
+  /** The servers chats are given have changed: one `isGiven` no longer names is stopped and answers nobody. */
+  async withdraw(isGiven: (name: string, cwd: string | undefined) => boolean): Promise<void> {
+    for (const sh of this.shared.values()) {
+      sh.withdrawn = !isGiven(sh.spec.name, sh.cwd);
+      if (sh.withdrawn) await this.stopUpstream(sh);
+    }
+  }
+
+  private idOf(spec: SharedMcpSpec, cwd: string | undefined): string {
+    return hostMark(this.secret, 'mcp', spec.command, spec.args, spec.env, cwd ?? null);
   }
 
   /** Start the HTTP endpoint on the socket (idempotent). */
@@ -241,8 +266,9 @@ export class SharedMcpPool {
     }
     try {
       const state = JSON.parse(raw) as PersistedState;
-      for (const [id, e] of state.v === 2 ? Object.entries(state.servers) : []) {
-        this.shared.set(id, new Shared(id, e.spec, e.cwd ?? undefined));
+      if (state.v !== 3) return;
+      for (const { spec, cwd } of state.servers) {
+        this.shared.set(this.idOf(spec, cwd ?? undefined), new Shared(spec, cwd ?? undefined));
       }
     } catch (err) {
       this.shared.clear();
@@ -255,10 +281,11 @@ export class SharedMcpPool {
   private persist(): void {
     if (!this.stateFile) return;
     const state: PersistedState = {
-      v: 2,
-      servers: Object.fromEntries(
-        [...this.shared].map(([id, sh]) => [id, { spec: sh.spec, cwd: sh.cwd ?? null }]),
-      ),
+      v: 3,
+      servers: [...this.shared.values()].map(({ spec, cwd }) => ({
+        spec,
+        cwd: cwd ?? null,
+      })),
     };
     const tmp = `${this.stateFile}.tmp`;
     writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
@@ -277,7 +304,7 @@ export class SharedMcpPool {
   ): Promise<void> {
     const m = /^\/mcp\/([0-9a-f]+)$/.exec(req.url ?? '');
     const sh = m ? this.shared.get(m[1]!) : undefined;
-    if (!sh) {
+    if (!sh || sh.withdrawn) {
       res.writeHead(404).end();
       return;
     }

@@ -5,7 +5,8 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, finishedStatusLine, count, errorCopy } from '@patch/wire';
-import { useChatRow, useChatStore, useHostName } from '@patch/client';
+import { useChatRow, useChatStore, useHostName, waitWords, type LoadView } from '@patch/client';
+import { useQueryView } from '../../lib/useQueryView.js';
 import { api, ApiError } from '../../api/rest.js';
 import { MoveChatModal } from '../../components/MoveChatModal.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -75,6 +76,34 @@ export function ManagerHomeRow(): JSX.Element {
   );
 }
 
+/** A status line with nothing to say yet: loading, waiting, or slow or refused with Retry. */
+function LineWait({
+  view,
+  failed,
+  onRetry,
+  testid,
+}: {
+  view: LoadView;
+  failed: string;
+  onRetry(): void;
+  testid: string;
+}): JSX.Element {
+  const stuck = view === 'failed' || view === 'slow';
+  return (
+    <span
+      className={view === 'failed' ? 'set-sub-error' : undefined}
+      data-testid={view === 'failed' ? testid : undefined}
+    >
+      {view === 'failed' ? failed : waitWords(view)}{' '}
+      {stuck ? (
+        <button type="button" className="set-link" onClick={onRetry}>
+          Retry
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 /** Finished chats → what is waiting and when the last delivery went (spec/06 § Finished chats). */
 function useFinishedStatusLine(): JSX.Element | string {
   const status = useQuery({
@@ -82,15 +111,16 @@ function useFinishedStatusLine(): JSX.Element | string {
     queryFn: () => api.getManagerFinished(),
     refetchInterval: 30_000,
   });
-  if (status.isError) {
-    return (
-      <span className="set-sub-error" data-testid="manager-finished-error">
-        {serverSays(status.error)}
-      </span>
-    );
-  }
-  if (!status.isSuccess) return 'Loading…';
-  return finishedStatusLine(status.data);
+  const { view, retry } = useQueryView(status, MANAGER_FINISHED_QUERY);
+  if (status.data !== undefined) return finishedStatusLine(status.data);
+  return (
+    <LineWait
+      view={view}
+      failed={status.error ? serverSays(status.error) : ''}
+      onRetry={retry}
+      testid="manager-finished-error"
+    />
+  );
 }
 
 /** `today 09:12`, `yesterday 18:40`, `3 Nov 09:12`. */
@@ -116,16 +146,18 @@ export function ManagerSessionRow(): JSX.Element {
     queryFn: () => api.getChat(SPECIAL_THREAD_IDS.manager),
     refetchInterval: 30_000,
   });
+  const { view, retry } = useQueryView(chat, MANAGER_SESSION_QUERY);
   const session = chat.data?.session;
   let sub: JSX.Element | string;
-  if (chat.isError) {
+  if (chat.data === undefined) {
     sub = (
-      <span className="set-sub-error" data-testid="manager-session-error">
-        {serverSays(chat.error)}
-      </span>
+      <LineWait
+        view={view}
+        failed={chat.error ? serverSays(chat.error) : ''}
+        onRetry={retry}
+        testid="manager-session-error"
+      />
     );
-  } else if (!chat.isSuccess) {
-    sub = 'Loading…';
   } else if (session === undefined) {
     sub = 'Not reported by the home host yet';
   } else if (session === null) {

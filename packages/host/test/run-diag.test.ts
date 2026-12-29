@@ -9,6 +9,7 @@ import {
   recordShutdown,
   recordStart,
   restartStorm,
+  tellStopAsker,
 } from '../src/runDiag.js';
 import { redactArgs } from '../src/installer/runLog.js';
 
@@ -123,6 +124,21 @@ describe('did the previous run stop in order (the log tails are offered again un
     writeFileSync(join(home, 'run-state.json'), '{nope');
     expect(() => recordStart(home, '1.0.1')).toThrow();
     expect(previousRunStoppedInOrder(undefined)).toBe(false);
+  });
+
+  it('the chat a stop was allowed to is owed word until a run that finishes starting gives it, once', () => {
+    const told: string[] = [];
+    const tell = () => tellStopAsker(home, (chatId) => void told.push(chatId));
+    recordStart(home, '1.0.1');
+    recordShutdown(home, { via: 'control-stop', caller: 'POST /stop' }, 'c1');
+    recordStart(home, '1.0.1');
+    recordShutdown(home, { via: 'SIGTERM', caller: 'signal received' });
+    recordStart(home, '1.0.1');
+    tell();
+    tell();
+    recordStart(home, '1.0.1');
+    tell();
+    expect(told).toEqual(['c1']);
   });
 
   it('a stop that finishes is carried across a restart onto the next run only', () => {

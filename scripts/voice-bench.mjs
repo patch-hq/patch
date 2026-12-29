@@ -71,10 +71,9 @@ const LOCAL_TTS = arg('local-tts');
 const LOCAL_VOICE = arg('local-voice');
 const NOISE_PEAK = Number(arg('noise', '20'));
 const BUDGET_USD = Number(arg('budget', '5'));
-const CRED = readFileSync(
-  arg('credential', resolve(homedir(), '.patch/credential.jwt')),
-  'utf8',
-).trim();
+const CRED = readFileSync(arg('credential', resolve(homedir(), '.patch/credential.jwt')), 'utf8')
+  .trim()
+  .split('\n')[0];
 const OUT = arg('out');
 const TRACE = process.argv.includes('--trace'); // print each event of each call, for working out a failure
 const t0 = Date.now();

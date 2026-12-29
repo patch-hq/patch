@@ -13,14 +13,15 @@
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { NewChatDraftBody } from '@patch/wire';
-import { hasDraftText } from './composer-drafts.js';
+import { hasDraftText, type EditStamp } from './composer-drafts.js';
+import { editTime, REMOVAL_KEPT_MS, type DraftVerdict } from './draft-order.js';
 import { readDraftFile, writeDraftFile } from './draft-file.js';
 
 export type NewChatDraft = NewChatDraftBody & { updatedAt: number };
 
 export type NewChatDraftChange =
-  | { type: 'set'; draft: NewChatDraft }
-  | { type: 'removed'; id: string; updatedAt: number };
+  | { type: 'set'; draft: NewChatDraft; by?: string }
+  | { type: 'removed'; id: string; updatedAt: number; by?: string };
 
 export class NewChatDraftStore {
   private readonly path: string | null;
@@ -46,7 +47,7 @@ export class NewChatDraftStore {
         typeof d.folder === 'string' &&
         typeof d.text === 'string' &&
         typeof d.updatedAt === 'number' &&
-        hasDraftText(d.text)
+        (hasDraftText(d.text) || (d.text === '' && d.updatedAt > this.nowMs() - REMOVAL_KEPT_MS))
       ) {
         out[id] = {
           id,
@@ -65,6 +66,10 @@ export class NewChatDraftStore {
   }
 
   private persist(): void {
+    const oldest = this.nowMs() - REMOVAL_KEPT_MS;
+    this.drafts = Object.fromEntries(
+      Object.entries(this.drafts).filter(([, d]) => d.text !== '' || d.updatedAt > oldest),
+    );
     writeDraftFile(this.path, 'new-chat-drafts', this.drafts, this.logger);
   }
 
@@ -82,31 +87,45 @@ export class NewChatDraftStore {
   }
 
   list(): NewChatDraft[] {
-    return Object.values(this.drafts);
+    return Object.values(this.drafts).filter((d) => d.text !== '');
+  }
+
+  /** The draft held for `id` where an edit older than it must lose; an empty one is a removal. */
+  private newerThan(id: string, at: number): DraftVerdict | null {
+    const held = this.drafts[id];
+    if (held === undefined || held.updatedAt <= at) return null;
+    return { applied: false, text: held.text === '' ? null : held.text, updatedAt: held.updatedAt };
+  }
+
+  /** The draft as the server holds it, for telling a device whose write lost. */
+  get(id: string): NewChatDraft | undefined {
+    const d = this.drafts[id];
+    return d && d.text !== '' ? d : undefined;
   }
 
   /** Record a draft; whitespace-only text is not a draft and is a remove instead. */
-  set(draft: NewChatDraftBody): void {
-    if (!hasDraftText(draft.text)) {
-      this.remove(draft.id);
-      return;
-    }
-    const stored: NewChatDraft = { ...draft, updatedAt: this.nowMs() };
+  set(draft: NewChatDraftBody, by?: string, edit?: EditStamp): DraftVerdict {
+    if (!hasDraftText(draft.text)) return this.remove(draft.id, by, edit);
+    const updatedAt = editTime(this.nowMs(), edit?.at, edit?.sentAt);
+    const lost = this.newerThan(draft.id, updatedAt);
+    if (lost) return lost;
+    const stored: NewChatDraft = { ...draft, updatedAt };
     this.drafts = { ...this.drafts, [draft.id]: stored };
     this.persist();
-    this.emit({ type: 'set', draft: stored });
+    this.emit({ type: 'set', draft: stored, ...(by ? { by } : {}) });
+    return { applied: true, updatedAt };
   }
 
-  /** Always emits, even when absent, so a surface holding a stale copy drops it. */
-  remove(id: string): void {
-    const updatedAt = this.nowMs();
-    if (id in this.drafts) {
-      const next = { ...this.drafts };
-      delete next[id];
-      this.drafts = next;
-      this.persist();
-    }
-    this.emit({ type: 'removed', id, updatedAt });
+  /** Always emits when it applies, even when absent, so a surface holding a stale copy drops it. */
+  remove(id: string, by?: string, edit?: EditStamp): DraftVerdict {
+    const updatedAt = editTime(this.nowMs(), edit?.at, edit?.sentAt);
+    const lost = this.newerThan(id, updatedAt);
+    if (lost) return lost;
+    // Kept as an empty entry, so an edit made before this removal that arrives after it cannot bring the draft back.
+    this.drafts = { ...this.drafts, [id]: { id, folder: '', text: '', updatedAt } };
+    this.persist();
+    this.emit({ type: 'removed', id, updatedAt, ...(by ? { by } : {}) });
+    return { applied: true, updatedAt };
   }
 
   onChange(handler: (change: NewChatDraftChange) => void): () => void {

@@ -101,6 +101,10 @@ export async function handleSpawnRequest(
       ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
       ...(event.source !== undefined ? { source: event.source } : {}),
       ...(isRestrictedSource(event.source) ? { restricted: true } : {}),
+      // An agent started it over REST, as one does with its own tool.
+      ...(event.source?.kind === 'chat'
+        ? { origin: 'machine' as const, spawnedByChatId: event.source.chatId }
+        : {}),
       ...(event.name !== undefined ? { name: event.name } : {}),
       ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
       ...(event.nextSeq !== undefined ? { nextSeq: event.nextSeq } : {}),
@@ -111,6 +115,7 @@ export async function handleSpawnRequest(
       ...(event.preferredAccountId !== undefined
         ? { preferredAccountId: event.preferredAccountId }
         : {}),
+      ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
     },
     async (spawnedChatId) => {
       if (event.goals !== undefined) {
@@ -171,6 +176,7 @@ export function handleSpawn(
         ...(event.source !== undefined ? { source: event.source } : {}),
         // The asking chat may be on another computer, so the frame says it.
         ...(event.restricted ? { restricted: true } : {}),
+        ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
         ...(event.name !== undefined ? { name: event.name } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         ...(event.hidden ? { hidden: true } : {}),
@@ -218,7 +224,6 @@ export function handleSendTo(
     localId: event.localId,
     origin: 'machine',
     ...(event.source !== undefined ? { source: event.source } : {}),
-    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
     ...(event.revealTarget ? { reveal: true } : {}),
     ...(event.restricted ? { restricted: true } : {}),
   });

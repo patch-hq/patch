@@ -43,10 +43,7 @@ export interface ContextMenuParams {
 export interface ContextMenuDeps {
   /** Open a URL in the user's real browser (shell.openExternal). */
   openExternal: (url: string) => void;
-  /**
-   * Show a URL as a web tab (main.ts `openWebTab`, guarded by the shared link
-   * policy so a `file:`/`javascript:` link is refused rather than loaded).
-   */
+  /** Show a URL in Patch: as a web tab, or in the agent's tab the link is on. */
   openInPatch: (url: string) => void;
   /** Write a string to the system clipboard (clipboard.writeText). */
   writeText: (text: string) => void;
@@ -69,20 +66,15 @@ export function buildContextMenuTemplate(
   // --- Link actions (only when the click landed on a link) ---------------
   if (params.linkURL) {
     const url = params.linkURL;
+    // Only a web page is opened from here: `file:`, `javascript:` and custom schemes would
+    // otherwise reach the OS, or a tab the agent reads.
+    const openWith = (open: (url: string) => void) => () => {
+      const action = routeWindowOpen(url);
+      if (action.kind === 'external') open(action.url);
+    };
     template.push(
-      {
-        label: 'Open Link in Patch',
-        click: () => deps.openInPatch(url),
-      },
-      {
-        label: 'Open Link in Browser',
-        // The same http(s)-only guard as every other way a link leaves the window:
-        // `file:`, `javascript:` and custom schemes would otherwise reach the OS.
-        click: () => {
-          const action = routeWindowOpen(url);
-          if (action.kind === 'external') deps.openExternal(action.url);
-        },
-      },
+      { label: 'Open Link in Patch', click: openWith(deps.openInPatch) },
+      { label: 'Open Link in Browser', click: openWith(deps.openExternal) },
       {
         label: 'Copy Link Address',
         click: () => deps.writeText(url),

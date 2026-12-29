@@ -10,7 +10,7 @@ import { Bell, X } from 'lucide-react';
 import { hostSettingsRef } from '../lib/hostPath.js';
 import { useAppTasksStore, useAnyTaskRunning } from '../stores/appTasksStore.js';
 import { dismissAppTask } from '../lib/appTasks.js';
-import { openPath, openRef } from '../lib/open.js';
+import { openChatCard, openPath, openRef } from '../lib/open.js';
 import { MenuButton } from './MenuButton.js';
 import type { Ref } from '../model/types.js';
 
@@ -172,7 +172,9 @@ export function NotificationBell(): JSX.Element {
                     onClick={() => {
                       void markRead({ ids: [n.id] });
                       close();
-                      openRef(notificationRef(n));
+                      if (n.chatId !== undefined && n.cardId !== undefined)
+                        openChatCard(n.chatId, n.cardId);
+                      else openRef(notificationRef(n));
                     }}
                   >
                     <span className="notif-dot" aria-hidden />

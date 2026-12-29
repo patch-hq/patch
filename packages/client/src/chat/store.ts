@@ -10,7 +10,7 @@ import { optimisticActions, type OptimisticActions } from './optimistic.js';
 import { permissionActions, type PermissionActions } from './permissions.js';
 import { whenConfigured } from '../platform.js';
 import { chatPlatform, savedList } from './persistence.js';
-import { createDraft, emptyLedger, ledgerAdd, type Ledger, type QueueRefusal } from './draft.js';
+import { emptyLedger, type Ledger, type QueueRefusal } from './draft.js';
 import { reduceEvents } from './reduce.js';
 import { newRow, mergeSnapshotRow, sameRow, type RowInput } from './rows.js';
 import { resetChatWindows } from './window.js';
@@ -49,7 +49,7 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   branchGraphs: Record<string, { activeBranchId: string; branches: ChatBranch[] }>;
   /** A side thread's own permission request, keyed `${chatId}::${branchId}`; the main transcript draws only the active track. */
   sideThreadPermissions: Record<string, PendingPermission[]>;
-  /** Chat ids the reducer remembers across batches (retracted spawns, rostered chats). */
+  /** Chat ids the reducer remembers across batches (rostered chats). */
   ledger: Ledger;
   /** Per-chat event timeline, for the chats this surface holds in memory. */
   timelines: Record<string, ChatEventEntry[]>;
@@ -79,8 +79,6 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   /** Drop a chat and everything held for it; returns what was held, to `restoreChat` if the delete is refused. */
   removeChat(chatId: string): ChatSnapshot | null;
   restoreChat(snapshot: ChatSnapshot): void;
-  /** Drop a chat that never came into existence (a refused spawn) and ignore later events naming it. */
-  retractChat(chatId: string): void;
   _reset(): void;
 }
 
@@ -182,6 +180,8 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
     if (evicted.length === 0) return timelines;
     const kept = { ...timelines };
     for (const id of evicted) delete kept[id];
+    // What the server answered about a transcript leaves memory with it: reopened, it is read again.
+    get().forgetAnswered(evicted);
     return kept;
   }
 
@@ -328,6 +328,8 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
         { [chatId]: null },
         {
           timelines: without(s.timelines),
+          answered: without(s.answered),
+          historyError: without(s.historyError),
           providerContext: without(s.providerContext),
           toolRunSummaries: without(s.toolRunSummaries),
           running: without(s.running),
@@ -353,13 +355,6 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
         branchGraphs: put(s.branchGraphs, snap.branchGraph),
         sideThreadPermissions: { ...s.sideThreadPermissions, ...snap.sideThreadPermissions },
       });
-    },
-
-    retractChat(chatId) {
-      const draft = createDraft(get());
-      ledgerAdd(draft, 'retracted', chatId);
-      set({ ledger: draft.ledger });
-      get().removeChat(chatId);
     },
 
     _reset() {

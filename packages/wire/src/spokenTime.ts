@@ -17,9 +17,14 @@ interface Wall {
   zone: string;
 }
 
-function wall(at: number, timeZone: string): Wall {
+/** One formatter per zone: building one costs far more than using it, and a list of chats asks thousands of times. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(timeZone: string): Intl.DateTimeFormat {
+  const held = formatters.get(timeZone);
+  if (held) return held;
   assertValidTimeZone(timeZone);
-  const parts = new Intl.DateTimeFormat('en-GB', {
+  const made = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     hourCycle: 'h23',
     weekday: 'long',
@@ -29,7 +34,13 @@ function wall(at: number, timeZone: string): Wall {
     hour: '2-digit',
     minute: '2-digit',
     timeZoneName: 'short',
-  }).formatToParts(new Date(at));
+  });
+  formatters.set(timeZone, made);
+  return made;
+}
+
+function wall(at: number, timeZone: string): Wall {
+  const parts = formatter(timeZone).formatToParts(new Date(at));
   const get = (t: string): string => parts.find((p) => p.type === t)!.value;
   return {
     year: get('year'),

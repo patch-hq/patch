@@ -17,6 +17,7 @@ import {
   usePreference,
   usePreferencesStore,
   usePresenceStore,
+  usePushWait,
   permissionModeLabel,
 } from '@patch/client';
 import type { JSX } from 'react';
@@ -45,6 +46,8 @@ import {
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { ErrorDetail } from '../components/ErrorDetail.js';
+import { LoadState } from '../components/LoadState.js';
+import { useQueryView } from '../lib/useQueryView.js';
 import { requestInstall } from '../lib/useInstallPickedProviders.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
@@ -481,6 +484,15 @@ export function recommendedModels<T extends { id: string }>(
   };
 }
 
+function ModelsLoading(): JSX.Element {
+  const words = usePushWait('Loading models');
+  return (
+    <>
+      <LoaderCircle className="status-spinner" size={14} aria-hidden /> {words}
+    </>
+  );
+}
+
 function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
   const preferences = usePreference((p) => p);
   const value = preferences.defaultModel;
@@ -541,7 +553,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
       {loading ? (
         <div className="welcome-note" data-testid="welcome-model-loading">
           <p>
-            <LoaderCircle className="status-spinner" size={14} aria-hidden /> Loading models
+            <ModelsLoading />
           </p>
         </div>
       ) : null}
@@ -666,13 +678,15 @@ function PhoneStep({
 }
 
 function PairPhase({ onNext }: { onNext: () => void }): JSX.Element {
-  const { data, error, refetch } = useQuery({
+  const read = useQuery({
     queryKey: ['welcome-pair-nonce'],
     queryFn: () => api.surfacePairStart(),
     // The code lives five minutes; a fresh one before it lapses.
     refetchInterval: 4.5 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read, ['welcome-pair-nonce']);
   const payload = data
     ? (data.uri ?? encodePairingUri({ nonce: data.nonce, server: serverOrigin() }))
     : null;
@@ -682,10 +696,12 @@ function PairPhase({ onNext }: { onNext: () => void }): JSX.Element {
   return (
     <>
       <div className="welcome-phone">
-        {error ? (
+        {!data && (view === 'waiting' || view === 'slow') ? (
+          <LoadState view={view} failed={{ text: '' }} onRetry={retry} />
+        ) : error ? (
           <p className="set-error" role="alert" data-testid="welcome-qr-error">
             Could not make a pairing code: {(error as Error).message}{' '}
-            <button type="button" className="btn" onClick={() => void refetch()}>
+            <button type="button" className="btn" onClick={retry}>
               Retry
             </button>
           </p>

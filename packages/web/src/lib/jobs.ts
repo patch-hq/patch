@@ -3,6 +3,7 @@
 // A job the person created or edited that has not reached the server yet shows as they left it.
 import { useMemo } from 'react';
 import {
+  isApplied,
   jobsCopy,
   outbox,
   submitChange,
@@ -10,7 +11,7 @@ import {
   useOutboxVersion,
   type JobDraft,
 } from '@patch/client';
-import { phaseOf } from '@patch/outbox';
+import { jobIdFromUuid } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { useRefreshOnDrain } from './useRefreshOnDrain.js';
 import { useRefreshWhenUp } from './useRefreshWhenUp.js';
@@ -21,7 +22,8 @@ export interface JobsRead<T> {
   /** Why the latest refresh was refused, only while there is nothing to show. */
   error: Error | null;
   isLoading: boolean;
-  refetch(): Promise<void>;
+  /** Asks again, replacing an ask already out. */
+  retry(): Promise<void>;
 }
 
 type JobRow = { id: string };
@@ -40,9 +42,7 @@ function withChanges<T extends JobRow>(jobs: T[]): T[] {
   };
   for (const e of outbox.list()) {
     if (e.kind !== 'change') continue;
-    // A refused edit is not applied: the row shows the server's copy, with the refusal beside it.
-    // A refused create stays, since there is no server copy to fall back to.
-    if (e.name !== 'job.create' && phaseOf(e) === 'notSent') continue;
+    if (!isApplied(e)) continue;
     if (e.name === 'job.patch') {
       const { id, body } = e.body as { id: string; body: object };
       patch(id, body);
@@ -70,7 +70,7 @@ export async function saveJobChange(draft: JobDraft): Promise<string> {
     await submitChange('job.patch', { id: out.id, body: out.body });
     return out.id;
   }
-  const id = crypto.randomUUID();
+  const id = jobIdFromUuid(crypto.randomUUID());
   await submitChange('job.create', { id, body: out.body });
   return id;
 }
@@ -97,6 +97,6 @@ export function useJobs<T extends JobRow = { id: string; name: string }>(
     data,
     error: value === undefined && refused !== null ? new Error(refused) : null,
     isLoading: value === undefined && refused === null,
-    refetch: copy.refresh,
+    retry: copy.retry,
   };
 }

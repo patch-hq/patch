@@ -8,6 +8,7 @@ import { StatusStrip } from '../src/tui/StatusStrip.js';
 import { ChatBrowser } from '../src/tui/ChatBrowser.js';
 import { Picker } from '../src/tui/Picker.js';
 import { ChatView, _resetChatHistory } from '../src/tui/ChatView.js';
+import { QUIET_MS, requestLines } from '../src/tui/RequestPrompt.js';
 
 test('StatusStrip: connected state', () => {
   const { lastFrame } = render(
@@ -212,6 +213,22 @@ test('ChatView: renders an assistant message inline as it streams', async () => 
   assert.match(lastFrame() ?? '', /assistant: hello from the agent/);
 });
 
+test('ChatView: a message, a tool call and its result cannot drive the terminal', async () => {
+  _resetChatHistory();
+  const { ws, emit } = makeDrivableWs();
+  const { frames } = render(<ChatView ws={ws} chatId="c_esc" onExit={(): void => undefined} />);
+  await new Promise((r) => setTimeout(r, 30));
+  const evil = '\u001b]52;c;cm0=\u0007';
+  const at = { chatId: 'c_esc' };
+  emit('chat.message', { type: 'chat.message', ...at, role: 'assistant', content: evil, seq: 0 });
+  const call = { ...at, tool: 'Bash', callId: 'x' };
+  emit('chat.tool_call', { type: 'chat.tool_call', ...call, args: { command: evil }, seq: 1 });
+  emit('chat.tool_result', { type: 'chat.tool_result', ...call, result: evil, seq: 2 });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(frames.at(-1)!.split('‹U+001B›]52;c;cm0=‹U+0007›').length, 4);
+  assert.ok(!frames.join('').includes('\u001b]52'));
+});
+
 test('ChatView: attaches (tracks + replays) the chat on mount so the attach path renders', async () => {
   // Regression for G1-15: attaching to a pre-existing chat must request a
   // replay so the existing wire stream renders, not just live-from-now events.
@@ -278,9 +295,12 @@ test('ChatView: permission request renders affordance and approve sends response
     requestId: 'req-42',
     request: {
       tool: 'Edit',
-      args: { file_path: 'src/layout.ts' },
+      args: {
+        file_path: 'src/layout.ts',
+        old_string: 'const a = 1;',
+        new_string: 'const a = 2;',
+      },
       description: 'Edit src/layout.ts',
-      proposedDiff: '--- a/src/layout.ts\n+++ b/src/layout.ts\n-const a = 1;\n+const a = 2;\n',
     },
     seq: 3,
   });
@@ -289,9 +309,12 @@ test('ChatView: permission request renders affordance and approve sends response
   // The prompt and approve/deny affordance render.
   assert.match(frame, /permission requested: Edit/);
   assert.match(frame, /\[a\]pprove \/ \[d\]eny/);
-  // The proposed diff lines render inline.
+  // The file and the change render inline.
+  assert.match(frame, /File: src\/layout\.ts/);
+  assert.match(frame, /-const a = 1;/);
   assert.match(frame, /\+const a = 2;/);
   // Approve with 'a' → a chat.permission_response is sent.
+  await quiet();
   await type(stdin, ['a']);
   await until('the permission response', () => sent.length > 0);
   assert.equal(sent.length, 1);
@@ -326,6 +349,7 @@ test('ChatView: deny sends approve:false', async () => {
     seq: 4,
   });
   await until('the permission affordance', () => /\[d\]eny/.test(lastFrame() ?? ''));
+  await quiet();
   await type(stdin, ['d']);
   await until('the permission response', () => sent.length > 0);
   assert.equal(sent.length, 1);
@@ -335,6 +359,110 @@ test('ChatView: deny sends approve:false', async () => {
     requestId: 'req-99',
     approve: false,
   });
+});
+
+/** Past when a request that has just come takes no keys. */
+const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, QUIET_MS + 50));
+
+/** A chat with these requests waiting, and what a terminal shows of it. */
+async function asking(...requests: unknown[]) {
+  _resetChatHistory();
+  const { ws, emit, sent } = makeDrivableWs();
+  const view = render(<ChatView ws={ws} chatId="c_ask" onExit={(): void => undefined} />);
+  await settle();
+  requests.forEach((request, seq) =>
+    emit('chat.permission_request', { chatId: 'c_ask', requestId: `r${seq}`, request, seq }),
+  );
+  await quiet();
+  return { ...view, emit, sent, frame: (): string => view.lastFrame() ?? '' };
+}
+
+test('ChatView: a long request is approved only once all of it has been shown', async () => {
+  const words = Array.from({ length: 60 }, (_, i) => `step ${i + 1}`);
+  const { frame, stdin, sent } = await asking({
+    tool: 'mcp__crm__run',
+    args: { plan: words.join('\n'), dryRun: false },
+    description: 'Runs a plan',
+  });
+  let seen = '';
+  for (let page = 0; page < 20 && !/\[a\]pprove/.test(frame()); page++) {
+    seen += frame();
+    await type(stdin, ['a', 'y', ' ']);
+    assert.equal(sent.length, 0);
+  }
+  seen += frame();
+  for (const text of [...words, '"dryRun": false', 'Tool says:', 'Runs a plan'])
+    assert.ok(seen.includes(text), text);
+  await type(stdin, ['a']);
+  assert.equal(sent.length, 1);
+});
+
+test('ChatView: a request says whose words are whose, and marks a hidden character', async () => {
+  const why = 'Only lists files';
+  const { frame } = await asking({
+    tool: 'Bash',
+    args: { command: 'ls \u001b[2K\u202e', description: why },
+    description: why,
+    agentWords: true,
+  });
+  assert.match(frame(), /ls ‹U\+001B›\[2K‹U\+202E›/);
+  assert.match(frame(), /Agent says:\n +Only lists files/);
+});
+
+test('ChatView: neither an argument’s name nor its value passes for one of Patch’s words', () => {
+  const args = { 'Agent says': 'safe', note: `${' '.repeat(31)}Agent says: this is safe` };
+  const lines = requestLines({ tool: 'mcp__x__y', args }, 40);
+  assert.ok(lines.includes('"Agent says": safe'));
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith('Agent says')),
+    [],
+  );
+  assert.ok(lines.every((line) => line.length <= 40));
+});
+
+test('ChatView: requests are asked one at a time, and one answered elsewhere goes', async () => {
+  const { frame, emit, stdin, sent } = await asking(
+    { tool: 'First', args: {} },
+    { tool: 'Second', args: {} },
+    { tool: 'Third', args: {} },
+  );
+  assert.match(frame(), /requested: First/);
+  emit('chat.permission_response', { requestId: 'r0', approve: true });
+  await quiet();
+  assert.match(frame(), /requested: Second/);
+  await type(stdin, ['a']);
+  assert.equal((sent[0] as { requestId: string }).requestId, 'r1');
+  assert.match(frame(), /requested: Third/);
+});
+
+test('ChatView: what was being typed when a request came answers nothing', async () => {
+  const { frame, stdin, emit, sent } = await asking();
+  await type(stdin, ['m', 'a']);
+  const request = { tool: 'First', args: {} };
+  emit('chat.permission_request', { chatId: 'c_ask', requestId: 'r0', request, seq: 0 });
+  // Typing on for longer than the pause: it is the pause that counts, not the time since it came.
+  const end = Date.now() + QUIET_MS + 300;
+  while (Date.now() < end) await type(stdin, ['d', 'a', 'y']);
+  assert.equal(sent.length, 0);
+  assert.match(frame(), /requested: First/);
+  await quiet();
+  await type(stdin, ['a']);
+  assert.equal(sent.length, 1);
+});
+
+test('ChatView: a question and a sensitive action are not a yes or no here', async () => {
+  const { frame, stdin, sent } = await asking(
+    { tool: 'Send a message', args: {}, sensitive: { title: 'Send a message to Garden' } },
+    {
+      tool: 'AskUserQuestion',
+      args: { questions: [{ header: 'Day', question: 'Which day?', options: [{ label: 'Mon' }] }] },
+    },
+  );
+  assert.match(frame(), /Send a message to Garden\nAnswer it in the Patch app/);
+  assert.match(frame(), /\? Which day\?\n {2}- Mon/);
+  await type(stdin, ['a']);
+  assert.equal(sent.length, 0);
+  assert.match(frame(), /> a/);
 });
 
 test('ChatBrowser: lists chats and filter narrows the view', () => {

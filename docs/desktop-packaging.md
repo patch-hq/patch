@@ -37,10 +37,11 @@ requirement (same bundle id, same team).
   Node (`stage-resources.cjs` copies the version `fetch-vendor.mjs` pins). An agent
   plist written by an older app still names the app's binary; the app rewrites it
   at its first launch after updating.
-- Playwright drives Electron through the Node inspector, which the shipped app
-  refuses. Tests that need it use `scripts/inspectable-copy.cjs`: a temporary copy
-  with that one fuse on. The launch checks over `--remote-debugging-port` run the
-  app as built.
+- The shipped app refuses the Node inspector (by fuse) and every switch but its own, a
+  debugging port included, and ignores the variables tests set (`src/shipped-app.ts`).
+  `scripts/smoke-refuses-debugging.mjs` checks this on the app as built. Tests that drive the app use `scripts/inspectable-copy.cjs`: a
+  temporary copy with the inspector fuse on, started with `--inspect=0`. An app run
+  from source can always be debugged.
 - `latest-mac.yml` carries `minimumSystemVersion: '22.0.0'` (Darwin 22 is
   macOS 13; electron-updater compares it with `os.release()`).
 
@@ -76,7 +77,7 @@ pins the id so it cannot change again by accident.
 
 The id moved from `io.github.tomchambers2.patch` to the product id `dev.patchhq.app`
 everywhere it is derived: electron-builder `appId`, the Mac bundle check in
-`release.yml`, the Android `applicationId`/namespace/Kotlin package, the iOS bundle id
+`mac-app.yml`, the Android `applicationId`/namespace/Kotlin package, the iOS bundle id
 and the Maestro flows. Neither the host (`dev.patch.host`, launchd
 `io.github.patch-hq.host`) nor keychain/service names carried the old id, so they are
 unchanged. The update feeds are unchanged; they are keyed by repository and channel, not by id.

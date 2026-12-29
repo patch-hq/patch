@@ -8,12 +8,14 @@
 // link is down they render disabled with a reason that names the cause.
 
 import React from 'react';
-import { View, type TextInputInstance } from 'react-native';
+import { Text, View, type TextInputInstance } from 'react-native';
+import { answerPlaceholder } from '@patch/wire';
+import { useAnswering } from './chat/decisions/answering';
 import { HookBlockSheet } from './HookBlockSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
 import { ComposerField } from './composer/ComposerField';
-import { DictationWave, RetryClip } from './composer/DictationWave';
+import { DictationWave } from './composer/DictationWave';
 import { QuoteCards } from './composer/QuoteCards';
 import { SendButton } from './composer/SendButton';
 import { SlashMenu } from './composer/SlashMenu';
@@ -30,7 +32,7 @@ import { startDictation } from '../lib/dictation';
 import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
-import { space, useTheme } from '../lib/theme';
+import { space, textMin, useTheme } from '../lib/theme';
 import { isRunning, useChatStore, useLinkDown, useExperimental } from '@patch/client';
 
 export type { NewChatSetup } from './composer/useChatSettings';
@@ -74,6 +76,11 @@ interface Props {
   edit?: ComposerEdit;
   /** The Inbox's reply box (spec/15 § Inbox and reports): only the input, with its + and mic, and Send. */
   minimal?: boolean;
+  /**
+   * The chat's own composer: while a decision card is open it is the one field that answers it (spec/15 § Decision
+   * cards), in the one-row form. `submitRef` is how the card's buttons send what it holds.
+   */
+  answersCards?: { submitRef: React.MutableRefObject<() => void> };
 }
 
 export function Composer({
@@ -89,6 +96,7 @@ export function Composer({
   autoFocus,
   edit,
   minimal = false,
+  answersCards,
 }: Props): React.ReactElement {
   const colors = useTheme();
   const dictationOn = useExperimental('experimentalDictation');
@@ -99,6 +107,9 @@ export function Composer({
   const row = useChatStore((s) => s.chats[chatId]);
   const hostId = setup ? setup.hostId : (row?.hostId ?? null);
   const link = useHostLink();
+  const open = useAnswering(chatId);
+  const answering = answersCards ? open : null;
+  const oneRow = minimal || answering !== null;
 
   const d = useComposerDraft({ chatId, isNewChatDraft, edit });
   const att = useAttachments({ chatId, isNewChatDraft, edit: editing });
@@ -139,9 +150,11 @@ export function Composer({
     wordsHeld: dictation.wordsHeld,
     requestDictationSend: dictation.requestSend,
     chooseModel: settings.chooseModel,
+    answering,
   });
   // The dictation commit sends after an await, so it must see this render's draft and attachments.
   submitRef.current = send.sendDraft;
+  if (answersCards) answersCards.submitRef.current = send.submit;
 
   const { micState, dictModeOn } = dictation;
   const waiting = useLinkDown();
@@ -158,6 +171,15 @@ export function Composer({
         backgroundColor: minimal ? 'transparent' : colors.paper,
       }}
     >
+      {send.answerProblem !== null ? (
+        <Text
+          testID="composer-answer-problem"
+          accessibilityRole="alert"
+          style={{ color: colors.red, fontSize: textMin, paddingHorizontal: space.sm }}
+        >
+          {send.answerProblem}
+        </Text>
+      ) : null}
       {send.hookBlock ? (
         <HookBlockSheet
           results={send.hookBlock.results}
@@ -182,12 +204,6 @@ export function Composer({
       />
       <AttachmentStrip att={att} disabled={send.resolving} />
       <SlashMenu menu={slash} />
-      {dictation.failedClip && micState === 'idle' ? (
-        <RetryClip
-          onRetry={() => void dictation.retryFailedClip()}
-          onDiscard={dictation.discardClip}
-        />
-      ) : null}
       {dictation.lineOn ? (
         <DictationWave
           busy={micState === 'transcribing' || (dictModeOn && dictation.dictPending > 0)}
@@ -205,10 +221,8 @@ export function Composer({
           notice={dictation.notice}
         />
       ) : null}
-      <View
-        style={minimal ? { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm } : null}
-      >
-        <View style={minimal ? { flex: 1 } : null}>
+      <View style={oneRow ? { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm } : null}>
+        <View style={oneRow ? { flex: 1 } : null}>
           <ComposerField
             chatId={chatId}
             inputRef={inputRef}
@@ -220,18 +234,18 @@ export function Composer({
             autoFocus={autoFocus ?? isNewChatDraft}
             resolving={send.resolving}
             placeholder={
-              minimal
-                ? 'Reply'
-                : (row?.decisions?.length ?? 0) > 0
-                  ? 'Answer, or say what to change'
+              answering !== null
+                ? answerPlaceholder(answering.card.kind)
+                : minimal
+                  ? 'Reply'
                   : 'Message'
             }
             dictationOn={dictationOn}
           />
         </View>
-        {minimal ? <SendButton send={send} edit={edit} /> : null}
+        {oneRow ? <SendButton send={send} edit={edit} /> : null}
       </View>
-      {minimal ? null : (
+      {oneRow ? null : (
         <View
           testID="composer-actions-row"
           style={{
@@ -248,7 +262,6 @@ export function Composer({
               setup={setup}
               chatHostId={row?.hostId ? row.hostId : null}
               running={isRunning(row)}
-              linkDown={link.linkDown}
             />
           )}
           <View testID="composer-actions-spacer" style={{ flex: 1, minWidth: space.xs }} />

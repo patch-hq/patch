@@ -7,7 +7,7 @@ import React from 'react';
 import { compactModelLabel } from '@patch/wire';
 import { useHostModels } from '@patch/client';
 import { ModelList } from './ModelList';
-import { ModelPill } from './ModelPill';
+import { ModelPill, type ModelPillVariant } from './ModelPill';
 import { Popover, SEARCH_LIST_WIDTH, usePopover } from './ui/Popover';
 
 export function ModelPicker({
@@ -20,6 +20,7 @@ export function ModelPicker({
   pending = false,
   note,
   highlighted = false,
+  lead,
 }: {
   /** The host this chat will run on — the catalogue is that host's. */
   hostId: string | null;
@@ -27,7 +28,7 @@ export function ModelPicker({
   selected: string | null;
   onSelect: (modelId: string) => void;
   disabled?: boolean;
-  variant?: 'full' | 'compact';
+  variant?: ModelPillVariant;
   testID?: string;
   /** A change has been asked for and the host has not confirmed it yet. */
   pending?: boolean;
@@ -35,6 +36,8 @@ export function ModelPicker({
   note?: string;
   /** Fill the pill solid: a model has been chosen and it should read at a glance. */
   highlighted?: boolean;
+  /** A first choice that stores no model, ticked while `selected` is null (a job's "Job default"). */
+  lead?: { label: string; onPick: () => void };
 }): React.ReactElement {
   const pill = usePopover();
   const compact = variant === 'compact';
@@ -47,10 +50,10 @@ export function ModelPicker({
     selected === null ? undefined : catalog.models.find((m) => m.id === selected)?.label;
   const label =
     selected === null
-      ? 'Choose a model…'
-      : compact
-        ? compactModelLabel(selected, catalogueLabel)
-        : (catalogueLabel ?? selected);
+      ? (lead?.label ?? 'Choose a model…')
+      : variant === 'full'
+        ? (catalogueLabel ?? selected)
+        : compactModelLabel(selected, catalogueLabel);
 
   return (
     <>
@@ -58,7 +61,7 @@ export function ModelPicker({
         ref={pill.ref}
         testID={testID}
         label={label}
-        compact={compact}
+        variant={variant}
         disabled={disabled}
         pending={pending}
         highlighted={highlighted}
@@ -79,6 +82,17 @@ export function ModelPicker({
           catalog={catalog}
           reload={catalog.reload}
           selected={selected}
+          {...(lead === undefined
+            ? {}
+            : {
+                lead: {
+                  label: lead.label,
+                  onPick: () => {
+                    pill.close();
+                    lead.onPick();
+                  },
+                },
+              })}
           {...(note === undefined ? {} : { note })}
           onPick={(id) => {
             pill.close();

@@ -9,6 +9,7 @@
 // Open to a person and to any host of the account, for any host (spec/10 § Callers).
 // NO FALLBACK — missing/invalid/revoked → 401.
 
+import { posix } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -17,13 +18,15 @@ import type { FolderRegistry } from './folder-registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { called } from './http/authed.js';
-import { senderOf } from './caller/caller.js';
+import { isAgents, senderOf, type KnownCaller } from './caller/caller.js';
+import type { HostFilesClient } from './host-files-routes.js';
 
 export interface FolderRoutesDeps {
   logger: Logger;
   registry: Registry;
   folderRegistry: FolderRegistry;
   hostLink: HostLink;
+  hostFiles: Pick<HostFilesClient, 'ask'>;
   idGenerator: () => string;
 }
 
@@ -64,6 +67,31 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
     clearTimeout(w.timeout);
     w.resolve(event);
   });
+  /**
+   * The same for an agent, through the file service, which reaches only the folder the request was judged by
+   * (spec/02 § Files), whatever its name leads to by now.
+   */
+  async function browseAsJudged(caller: KnownCaller, hostId: string, dir: string, create: boolean) {
+    const ask = (op: 'list' | 'mkdir', path: string) =>
+      deps.hostFiles.ask(hostId, senderOf(caller), { op, path, forAgent: 'run' });
+    const make = async (path: string): ReturnType<typeof ask> => {
+      const made = await ask('mkdir', path);
+      if (!('refusal' in made) || made.status !== 404) return made;
+      const above = await make(posix.dirname(path));
+      return 'refusal' in above ? above : ask('mkdir', path);
+    };
+    let found = await ask('list', dir);
+    if (create && 'refusal' in found && found.status === 404) {
+      const made = await make(dir);
+      found = 'refusal' in made ? made : await ask('list', dir);
+    }
+    if ('refusal' in found) return found;
+    const entries = (found.entries ?? [])
+      .filter(({ type, name }) => type === 'dir' && !name.startsWith('.'))
+      .map(({ name }) => ({ name, path: posix.join(dir, name) }));
+    return { hostId, dir, parent: found.parent ?? null, entries };
+  }
+
   const handleBrowse = (create: boolean) =>
     called(
       async (
@@ -89,6 +117,12 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
         const dir = (req.query?.dir ?? '').toString().trim();
         if (create && !dir) {
           return reply.code(400).send({ error: 'invalid query', message: 'dir is required' });
+        }
+        if (dir && isAgents(caller)) {
+          const answer = await browseAsJudged(caller, hostId, dir, create);
+          return 'refusal' in answer
+            ? reply.code(answer.status).send(answer.refusal)
+            : reply.code(200).send(answer);
         }
         const requestId = deps.idGenerator();
         const result = await new Promise<

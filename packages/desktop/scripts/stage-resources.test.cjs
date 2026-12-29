@@ -24,9 +24,13 @@ function repo(files) {
   writeFileSync(path.join(nodeDir, 'LICENSE'), 'MIT');
   return { repoRoot: path.join(root, 'repo'), desktopDir: path.join(root, 'desktop'), nodeDir };
 }
+// Where build-server.mjs puts the server's modules in a release.
+const MODULES = path.join('server', 'node_modules', '.pnpm');
 const fakeRelease = (out) => {
   const dir = path.join(out, 'patch-server-1');
-  mkdirSync(path.join(dir, 'server'), { recursive: true });
+  for (const platform of ['darwin-arm64', 'linux-x64', 'linuxmusl-x64']) {
+    mkdirSync(path.join(dir, MODULES, `@img+sharp-${platform}@1`), { recursive: true });
+  }
   writeFileSync(path.join(dir, 'patch-server'), '#!/bin/sh');
   return dir;
 };
@@ -34,7 +38,7 @@ const fakeRelease = (out) => {
 test('carries the manifest, the installer and only this Mac’s host build', () => {
   const r = repo([
     'host-latest.json',
-    'install.sh',
+    'install-host.sh',
     'patch-host-1-darwin-arm64.tar.gz',
     'patch-host-1-darwin-arm64.tar.gz.sig',
     'patch-host-1-linux-x64.tar.gz',
@@ -43,11 +47,14 @@ test('carries the manifest, the installer and only this Mac’s host build', () 
   const staged = stage({ ...r, buildServer: fakeRelease, target: 'darwin-arm64' });
   assert.deepEqual(readdirSync(path.join(staged, 'host')).sort(), [
     'host-latest.json',
-    'install.sh',
+    'install-host.sh',
     'patch-host-1-darwin-arm64.tar.gz',
     'patch-host-1-darwin-arm64.tar.gz.sig',
   ]);
   assert.deepEqual(readdirSync(path.join(staged, 'server')).sort(), ['patch-server', 'server']);
+  assert.deepEqual(readdirSync(path.join(staged, 'server', MODULES)), [
+    '@img+sharp-darwin-arm64@1',
+  ]);
   assert.deepEqual(readdirSync(staged).sort(), ['host', 'node', 'server']);
   // The Node that runs the local server: the app's own binary cannot be one.
   assert.ok(existsSync(path.join(staged, 'node', 'bin', 'node')));
@@ -56,7 +63,7 @@ test('carries the manifest, the installer and only this Mac’s host build', () 
 test('the AppImage carries the linux-x64 host build and nothing else', () => {
   const r = repo([
     'host-latest.json',
-    'install.sh',
+    'install-host.sh',
     'patch-host-1-darwin-arm64.tar.gz',
     'patch-host-1-linux-x64.tar.gz',
     'patch-host-1-linux-x64.tar.gz.sig',
@@ -65,7 +72,7 @@ test('the AppImage carries the linux-x64 host build and nothing else', () => {
   const staged = stage({ ...r, buildServer: fakeRelease, target: 'linux-x64' });
   assert.deepEqual(readdirSync(path.join(staged, 'host')).sort(), [
     'host-latest.json',
-    'install.sh',
+    'install-host.sh',
     'patch-host-1-linux-x64.tar.gz',
     'patch-host-1-linux-x64.tar.gz.sig',
   ]);
@@ -92,12 +99,12 @@ test('refuses a host directory with no installer for the host', () => {
   const r = repo(['host-latest.json', 'patch-host-1-linux-x64.tar.gz']);
   assert.throws(
     () => stage({ ...r, buildServer: fakeRelease, target: 'linux-x64' }),
-    /no install\.sh/,
+    /no install-host\.sh/,
   );
 });
 
 test('refuses a host directory that has nothing for this Mac', () => {
-  const r = repo(['host-latest.json', 'install.sh', 'patch-host-1-linux-x64.tar.gz']);
+  const r = repo(['host-latest.json', 'install-host.sh', 'patch-host-1-linux-x64.tar.gz']);
   assert.throws(
     () => stage({ ...r, buildServer: fakeRelease, target: 'darwin-arm64' }),
     /no darwin-arm64/,
@@ -105,7 +112,7 @@ test('refuses a host directory that has nothing for this Mac', () => {
 });
 
 test('wanted() keeps non-tarballs and darwin-arm64 tarballs', () => {
-  assert.equal(wanted('install.sh'), true);
+  assert.equal(wanted('install-host.sh'), true);
   assert.equal(wanted('x-darwin-arm64.tar.gz'), true);
   assert.equal(wanted('x-linux-x64.tar.gz'), false);
   assert.equal(wanted('x-linux-x64.tar.gz', 'linux-x64'), true);
@@ -113,14 +120,14 @@ test('wanted() keeps non-tarballs and darwin-arm64 tarballs', () => {
 });
 
 test('does not carry the folder the host tarball was made from', () => {
-  const r = repo(['host-latest.json', 'install.sh', 'patch-host-1-darwin-arm64.tar.gz']);
+  const r = repo(['host-latest.json', 'install-host.sh', 'patch-host-1-darwin-arm64.tar.gz']);
   mkdirSync(path.join(r.repoRoot, 'dist', 'host', 'patch-host-1-darwin-arm64', 'node_modules'), {
     recursive: true,
   });
   const staged = stage({ ...r, buildServer: fakeRelease, target: 'darwin-arm64' });
   assert.deepEqual(readdirSync(path.join(staged, 'host')).sort(), [
     'host-latest.json',
-    'install.sh',
+    'install-host.sh',
     'patch-host-1-darwin-arm64.tar.gz',
   ]);
 });
@@ -153,4 +160,5 @@ test('prunes sharp builds for other platforms, with their links, and keeps this 
     'sharp-libvips-darwin-arm64',
   ]);
   assert.equal(existsSync(path.join(pnpm, '@img+sharp-darwin-arm64@1', 'x.node')), true);
+  assert.throws(() => pruneNativeModules(server, 'darwin-arm64'), /no other platform's sharp/);
 });

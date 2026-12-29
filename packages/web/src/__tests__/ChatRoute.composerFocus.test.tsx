@@ -137,21 +137,27 @@ describe('ChatRoute — composer focus on chat open', () => {
     elsewhere.remove();
   });
 
-  // A pending approval card focuses itself on mount so its documented 1/2/3
-  // chords work immediately. Its effect runs before the composer's (it is
-  // earlier in the tree), and the composer must leave that claim alone.
-  it('leaves the cursor on a pending permission card', () => {
-    const permission: ChatEventEntry = {
+  it.each(['Write', 'AskUserQuestion'])('keeps the cursor when a %s card is waiting', (tool) => {
+    const waiting: ChatEventEntry = {
       seq: 1,
       kind: 'permission',
-      tool: 'Write',
+      tool,
       requestId: 'req-1',
+      toolArgs: {
+        questions: [
+          {
+            header: 'H',
+            question: 'Q?',
+            multiSelect: false,
+            options: [{ label: 'A' }, { label: 'B' }],
+          },
+        ],
+      },
     };
-    seed(['c-perm'], { 'c-perm': [permission] });
+    seed(['c-perm'], { 'c-perm': [waiting] });
     renderAt('c-perm');
-
-    expect(document.activeElement).toBe(screen.getByTestId('permission'));
-    expect(document.activeElement).not.toBe(composer());
+    screen.getByTestId(tool === 'Write' ? 'permission' : 'question-card');
+    expect(document.activeElement).toBe(composer());
   });
 
   it('takes nothing while the connection is down', () => {

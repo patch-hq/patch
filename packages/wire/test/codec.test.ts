@@ -12,6 +12,7 @@ import {
   isWireEvent,
   assertValidPermissionResponse,
   EVENT_SCHEMAS,
+  NotifyActions,
   WireDecodeError,
   type WireEvent,
   type WireEventType,
@@ -831,6 +832,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'chat.pin_request': { type: 'chat.pin_request', chatId: 'c1', pinned: true },
   'meeting.control_request': { type: 'meeting.control_request', chatId: 'c1', action: 'start' },
   'meeting.get_request': { type: 'meeting.get_request', chatId: 'c1' },
+  'meeting.audio_retry_request': { type: 'meeting.audio_retry_request', chatId: 'c1' },
   'meeting.audio': { type: 'meeting.audio', chatId: 'c1', source: 'mic', audioBase64: 'AA==' },
   'meeting.notes_request': {
     type: 'meeting.notes_request',
@@ -1256,6 +1258,12 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'r1',
     op: 'list',
   },
+  'patch.jobs.run.request': {
+    type: 'patch.jobs.run.request',
+    requestId: 'r1',
+    op: 'run',
+    jobId: 'j1',
+  },
   'patch.jobs.response': {
     type: 'patch.jobs.response',
     requestId: 'r1',
@@ -1578,6 +1586,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'patch.host_search.cancel': { type: 'patch.host_search.cancel', searchId: 'hs1' },
   'patch.host_search.close': { type: 'patch.host_search.close', hostId: 'host-a', indexId: 'ix1' },
+  'patch.host_files.open': {
+    type: 'patch.host_files.open',
+    hostId: 'host-a',
+    paths: ['/home/dev/project/a.ts'],
+  },
   'patch.host_file_changed': {
     type: 'patch.host_file_changed',
     hostId: 'host-a',
@@ -2128,6 +2141,8 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'auth.revoked': { type: 'auth.revoked', reason: 'user-action' },
   'auth.expired': { type: 'auth.expired', reason: 'credential expired', protocol: 15 },
+  'auth.challenge': { type: 'auth.challenge', challenge: 'a-random-challenge' },
+  'auth.proof': { type: 'auth.proof', signature: 'a-signature' },
   'auth.ok': {
     type: 'auth.ok',
     protocol: 15,
@@ -2525,6 +2540,13 @@ describe('codec', () => {
       actions: { kind: 'message', quickReplies: ['a', 'b', 'c'] },
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
+  });
+
+  test('a phone or Mac app from before restricted replies offers only the Reply box', () => {
+    const NotifyActionsBefore = NotifyActions.omit({ restrictedReplies: true }).strip();
+    expect(NotifyActionsBefore.parse({ kind: 'message', restrictedReplies: ['Yes'] })).toEqual({
+      kind: 'message',
+    });
   });
 
   test('decode rejects notify with more than 3 question options', () => {

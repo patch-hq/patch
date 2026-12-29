@@ -5,20 +5,24 @@
 
 import type { JSX } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { errorCopy, screenPermissionSteps, type ScreenUseStatus } from '@patch/wire';
+import {
+  errorCopy,
+  SCREEN_CONTROL_TOOL,
+  screenPermissionSteps,
+  type ScreenUseStatus,
+} from '@patch/wire';
 import { api } from '../../api/rest.js';
 import {
   type ChatEventEntry,
   sendScreenDrive,
   useChatStore,
   useScreenSession,
+  notApprovedWord,
 } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { sendBrowser } from '../../lib/browserView.js';
+import { EndMark } from '../../components/EndMark.js';
 import { Tag } from '../../components/Tag.js';
-
-/** The host's SCREEN_CONTROL_TOOL: the card this file draws. */
-export const SCREEN_CONTROL_TOOL = 'Screen control';
 
 /** One host's Screen control status, fetched once: what the system still needs before the first approval. */
 function useHostScreen(hostId: string): ScreenUseStatus | undefined {
@@ -93,7 +97,7 @@ export function ScreenControlCardBody({
   } else if (resolved) {
     tag = (
       <Tag tone="waiting" data-testid="screen-control-tag">
-        Denied
+        {notApprovedWord(entry)}
       </Tag>
     );
   }
@@ -112,6 +116,7 @@ export function ScreenControlCardBody({
           {note}
         </p>
       ) : null}
+      <EndMark />
       {waitingFor ? (
         <div className="permission-buttons sc-waiting">
           <button

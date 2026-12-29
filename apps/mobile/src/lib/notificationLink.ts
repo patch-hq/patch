@@ -1,7 +1,7 @@
 // Pure helper: resolve what a tapped notification should open.
 //
-// Spec/09 § `### push`: a push payload may carry a `deepLink` — an installed
-// app's own URI (custom scheme or https) — which the tap opens instead of the
+// Spec/09 § `### push`: a push payload may carry a `deepLink` — an https link
+// or one of Patch's own — which the tap opens instead of the
 // source chat. Spec/15 § Push notifications states the condition on that: the
 // link is only followed when the notification's own text NAMES where it goes.
 // Both the text and the link come from the same `patch_notify` call, so a link
@@ -16,6 +16,7 @@
 // Kept as a standalone pure function so it is unit-testable without a React
 // Native renderer (the root layout calls it from useLastNotificationResponse).
 
+import { isOpenableLink } from '@patch/wire';
 import { chatScreen } from './linkRouter';
 
 interface NotificationData {
@@ -49,6 +50,8 @@ type NotificationAction =
   | { type: 'report'; reportId: string };
 
 type DeepLinkRejectionReason =
+  /** Another app's own scheme (`tel:`, `intent:`): the sender does not get to drive other apps. */
+  | 'link-is-not-web-or-patch'
   /** The URI yielded no word distinctive enough to look for in the text. */
   | 'link-has-no-identifying-words'
   /** None of the link's words appear in the notification's title or body. */
@@ -147,7 +150,11 @@ export function deepLinkMatchesText(url: string, text: NotificationText): boolea
 
 function chatAction(data: NotificationData): NotificationAction | null {
   const chatId = data['chatId'];
-  const route = typeof chatId === 'string' ? chatScreen(chatId) : null;
+  const cardId = data['cardId'];
+  const route =
+    typeof chatId === 'string'
+      ? chatScreen(chatId, typeof cardId === 'string' ? cardId : null)
+      : null;
   return route === null ? null : { type: 'chat', route };
 }
 
@@ -192,15 +199,17 @@ export function resolveNotificationAction(
   const deepLink = data['deepLink'];
   if (typeof deepLink === 'string' && deepLink.length > 0) {
     const words = deepLinkWords(deepLink);
-    if (deepLinkMatchesText(deepLink, text)) {
+    const openable = isOpenableLink(deepLink);
+    if (openable && deepLinkMatchesText(deepLink, text)) {
       return { action: { type: 'external', url: deepLink } };
     }
     return {
       action: chatAction(data),
       rejectedDeepLink: {
         url: deepLink,
-        reason:
-          words.length === 0
+        reason: !openable
+          ? 'link-is-not-web-or-patch'
+          : words.length === 0
             ? 'link-has-no-identifying-words'
             : 'link-not-named-in-notification-text',
         words,

@@ -56,6 +56,13 @@ export function fireText(
   };
 }
 
+/** Who a job's script or gate calls Patch as: the chat that wrote it, or nothing for a person's. */
+export const runAs = ({
+  commandChatId: chatId,
+  restricted,
+}: Pick<Job, 'commandChatId' | 'restricted'>): Pick<JobExecRequestEvent, 'runAs'> =>
+  chatId === undefined ? {} : { runAs: { chatId, ...(restricted ? { restricted } : {}) } };
+
 export interface WireFacts {
   chatKnown: boolean;
   /** Where the record of a chat this fire may create ends; absent for a chat with a new id. */
@@ -97,6 +104,7 @@ export function wireFor(
       command: d.command,
       timeoutMs: d.timeoutMs,
       payload: d.view,
+      ...(d.runAs !== undefined ? { runAs: d.runAs } : {}),
     };
   }
   const creates = d.create !== undefined && (d.mustCreate === true || !facts.chatKnown);

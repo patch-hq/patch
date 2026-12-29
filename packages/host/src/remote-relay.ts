@@ -12,7 +12,8 @@
 // lived on another registered host — one `patch_list_chats` had just named —
 // 404'd as `chat_not_found`, indistinguishable from a chat that never existed.
 
-import type { WireEvent } from '@patch/wire';
+import type { ApprovalRequired, SensitiveRefusal, WireEvent } from '@patch/wire';
+import { throwIfSensitive } from './permission/asking.js';
 
 /** How long the calling host waits for the owning host's answer. */
 export const REMOTE_RELAY_TIMEOUT_MS = 15_000;
@@ -44,6 +45,7 @@ export interface RemoteRelayCoordinator<TResult> {
     ok: boolean;
     result?: unknown;
     error?: { code: string; message: string };
+    sensitive?: ApprovalRequired | SensitiveRefusal;
   }): boolean;
 }
 
@@ -62,10 +64,8 @@ export function createRemoteRelayCoordinator<TResult = unknown>(deps: {
   const newRequestId =
     deps.newRequestId ??
     (() => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
-  const waiters = new Map<
-    string,
-    (outcome: { ok: true; result: TResult } | { ok: false; code: string; message: string }) => void
-  >();
+  /** Each settles its call with what the thunk returns or throws. */
+  const waiters = new Map<string, (outcome: () => TResult) => void>();
 
   return {
     async call(build, describeTimeout) {
@@ -81,11 +81,11 @@ export function createRemoteRelayCoordinator<TResult = unknown>(deps: {
         timer?.unref?.();
         waiters.set(requestId, (outcome) => {
           if (timer !== undefined) clearTimeout(timer);
-          if (outcome.ok) {
-            resolve(outcome.result);
-            return;
+          try {
+            resolve(outcome());
+          } catch (err) {
+            reject(err as Error);
           }
-          reject(new RemoteRelayError(outcome.code, outcome.message));
         });
         deps.emit(build(requestId));
       });
@@ -94,7 +94,11 @@ export function createRemoteRelayCoordinator<TResult = unknown>(deps: {
     failAll(code, message) {
       const waiting = [...waiters.values()];
       waiters.clear();
-      for (const waiter of waiting) waiter({ ok: false, code, message });
+      for (const waiter of waiting) {
+        waiter(() => {
+          throw new RemoteRelayError(code, message);
+        });
+      }
     },
 
     resolve(event) {
@@ -104,14 +108,13 @@ export function createRemoteRelayCoordinator<TResult = unknown>(deps: {
         return false;
       }
       waiters.delete(event.requestId);
-      if (event.ok) {
-        waiter({ ok: true, result: event.result as TResult });
-        return true;
-      }
-      waiter({
-        ok: false,
-        code: event.error?.code ?? 'sdk_error',
-        message: event.error?.message ?? 'the owning host refused the call without a reason',
+      waiter(() => {
+        if (event.ok) return event.result as TResult;
+        throwIfSensitive(event.sensitive);
+        throw new RemoteRelayError(
+          event.error?.code ?? 'sdk_error',
+          event.error?.message ?? 'the owning host refused the call without a reason',
+        );
       });
       return true;
     },

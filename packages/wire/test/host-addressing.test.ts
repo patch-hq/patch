@@ -600,6 +600,7 @@ describe('the host-addressed surface set is enumerable, so the gate can be compl
         'host.voice_catalog_refresh',
         'patch.folders.browse.request',
         'patch.host_files.request',
+        'patch.host_files.open',
         'patch.host_search.request',
         'patch.host_search.close',
         'patch.mcp_app.request',

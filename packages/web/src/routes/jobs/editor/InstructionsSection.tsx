@@ -1,15 +1,21 @@
 import type { JSX } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { unknownNames, useChatStore, usePreference, withAction } from '@patch/client';
 import { PromptEditor } from '../../../components/PromptEditor.js';
 import { openRef } from '../../../lib/open.js';
-import { useChatStore, withAction } from '@patch/client';
-import { Field, type SectionProps } from './Field.js';
-import { PromptToolbar } from './PromptToolbar.js';
+import { Row, type SectionProps } from './Field.js';
 import { SkillField } from './SkillField.js';
+import { useValueContext } from './useValueContext.js';
 
 /** The skill and prompt a chat is started with; a script has neither. */
-export function InstructionsSection({ draft, update, problems }: SectionProps): JSX.Element | null {
+export function InstructionsSection({
+  draft,
+  update,
+  problems,
+  last,
+}: SectionProps): JSX.Element | null {
   const { action } = draft;
+  const zone = usePreference((p) => p.timezone);
+  const values = useValueContext(draft, last, zone);
   const recipient = useChatStore((s) =>
     action.type === 'message' ? s.chats[action.chatId] : undefined,
   );
@@ -19,8 +25,14 @@ export function InstructionsSection({ draft, update, problems }: SectionProps): 
       ? { hostId: recipient?.hostId ?? '', folder: recipient?.folder ?? '' }
       : action;
   const jobId = draft.base?.id ?? 'new';
+  // The box already says which name is wrong, under the text; saying it twice would shout.
+  const said = new Set(unknownNames(action.prompt ?? '', values).map((u) => u.message));
+  const problem =
+    problems.instructions !== undefined && !said.has(problems.instructions)
+      ? problems.instructions
+      : undefined;
   return (
-    <section className="je-section" data-testid="group-instructions">
+    <section className="jf-section" data-testid="group-instructions">
       <h2>Instructions</h2>
       <SkillField
         value={action.skill ?? ''}
@@ -29,27 +41,16 @@ export function InstructionsSection({ draft, update, problems }: SectionProps): 
         folder={where.folder}
         hostId={where.hostId}
       />
-      <Field label="Prompt" error={problems.instructions} group>
+      <Row wide field="instructions" error={problem}>
         <PromptEditor
           value={action.prompt ?? ''}
           onChange={(prompt) => update((d) => withAction(d, { prompt }))}
           testid="job-spawn-prompt"
           rows={9}
-          toolbar={(run) => (
-            <PromptToolbar run={run}>
-              <button
-                type="button"
-                aria-label="Open in a tab"
-                title="Open in a tab"
-                data-testid="job-prompt-expand"
-                onClick={() => openRef({ kind: 'jobPrompt', jobId })}
-              >
-                <Maximize2 size={15} aria-hidden />
-              </button>
-            </PromptToolbar>
-          )}
+          values={values}
+          onExpand={() => openRef({ kind: 'jobPrompt', jobId })}
         />
-      </Field>
+      </Row>
     </section>
   );
 }

@@ -181,6 +181,15 @@ describe('jobs REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(del.statusCode).toBe(204);
+
+      // A delete sent again after its answer was lost: the server says it is not there, by its code.
+      const again = await built.app.inject({
+        method: 'DELETE',
+        url: `/api/jobs/${job.id}`,
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(again.statusCode).toBe(404);
+      expect(again.json()).toMatchObject({ code: 'not_found' });
     } finally {
       await built.app.close();
     }
@@ -395,11 +404,11 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('PATCH /api/jobs/:id sets timeoutMinutes, null clears it, and 0 is refused', async () => {
+  it('a time limit from an older app is accepted and ignored, on create and on patch', async () => {
     const { built, jwt } = await bootstrap();
     try {
-      const job = built.jobs.create({
-        name: 'bounded',
+      const body = {
+        name: 'retired',
         trigger: {
           type: 'webhook',
           check: { type: 'token', from: { in: 'header', name: 'x-test' } },
@@ -407,17 +416,25 @@ describe('jobs REST routes', () => {
         },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
         concurrency: 1,
-      });
-      const patch = (body: unknown) =>
+        timeoutMinutes: 30,
+      };
+      const send = (method: 'POST' | 'PATCH', url: string, payload: object) =>
         built.app.inject({
-          method: 'PATCH',
-          url: `/api/jobs/${job.id}`,
+          method,
+          url,
           headers: { authorization: `Bearer ${jwt}` },
-          payload: body as object,
+          payload,
         });
-      expect((await patch({ timeoutMinutes: 30 })).json().timeoutMinutes).toBe(30);
-      expect((await patch({ timeoutMinutes: 0 })).statusCode).toBe(400);
-      expect((await patch({ timeoutMinutes: null })).json().timeoutMinutes).toBeUndefined();
+      const created = await send('POST', '/api/jobs', body);
+      expect(created.statusCode).toBe(201);
+      expect(created.json().timeoutMinutes).toBeUndefined();
+      const id = created.json().id as string;
+      for (const timeoutMinutes of [30, null]) {
+        const patched = await send('PATCH', `/api/jobs/${id}`, { timeoutMinutes });
+        expect(patched.statusCode).toBe(200);
+        expect(patched.json().timeoutMinutes).toBeUndefined();
+        expect(patched.json().concurrency).toBe(1);
+      }
     } finally {
       await built.app.close();
     }

@@ -1,32 +1,12 @@
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
-import { StartRefused } from '../chat/confinement.js';
 import { ChatNotFoundError } from '../chat/errors.js';
 import { AccountsRpcError, type ServerApiCall, type ServerApiRpc } from '../accountsClient.js';
 import { RemoteRelayError } from '../remote-relay.js';
+import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
+import { Refusal, refuse } from './refusal.js';
 
-/** A route's refusal: the status and body the caller is answered with. */
-export class Refusal extends Error {
-  constructor(
-    readonly status: number,
-    readonly body: { error: string; message?: string } & Record<string, unknown>,
-    readonly headers: Record<string, string> = {},
-  ) {
-    super(body.message ?? body.error);
-  }
-  get code(): string {
-    return this.body.error;
-  }
-}
-
-/** The `{error, message}` envelope; `detail` is an error or text. */
-export const refuse = (status: number, code: string, detail?: unknown): Refusal =>
-  new Refusal(status, {
-    error: code,
-    ...(detail === undefined
-      ? {}
-      : { message: detail instanceof Error ? detail.message : String(detail) }),
-  });
+export { Refusal, refuse };
 
 /** The request input as the schema's type; a mismatch is a 400 `invalid_input`. */
 export function parse<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
@@ -49,6 +29,7 @@ export const errorMessage = (err: unknown): string =>
 
 /** A failed call to the server over the link: `link_offline` and `timeout` keep their own status. */
 export function linkFailure(err: unknown, otherStatus: number, timeoutStatus = 504): Refusal {
+  if (err instanceof Refusal) return err;
   const code = err instanceof AccountsRpcError ? err.code : 'internal';
   const status = code === 'link_offline' ? 503 : code === 'timeout' ? timeoutStatus : otherStatus;
   return refuse(status, code, err);
@@ -66,6 +47,7 @@ export async function askServer(serverApi: ServerApiRpc, call: ServerApiCall): P
     throw linkFailure(err, 502);
   }
   if (ans.status < 400) return ans.body;
+  throwIfSensitive(sensitiveIn(ans));
   const said = ans.body as { error?: unknown } | undefined;
   throw typeof said?.error === 'string'
     ? new Refusal(ans.status, said as Refusal['body'])
@@ -76,9 +58,9 @@ export async function askServer(serverApi: ServerApiRpc, call: ServerApiCall): P
       );
 }
 
-/** A request about one of this host's chats that failed: a refused start says so itself, no such chat is a 404, anything else the caller's input. */
+/** A request about one of this host's chats that failed: a refusal is itself, no such chat is a 404, anything else the caller's input. */
 export function chatFailure(err: unknown): Refusal {
-  if (err instanceof StartRefused) return refuse(err.status, err.code, err);
+  if (err instanceof Refusal) return err;
   return err instanceof ChatNotFoundError
     ? refuse(404, 'chat_not_found', err)
     : refuse(400, 'invalid_input', err);
@@ -93,10 +75,7 @@ export async function viaChat<T>(call: () => T | Promise<T>): Promise<T> {
   }
 }
 
-/**
- * The status a refusal relayed from the server is answered with. `forbidden` is the server's reach
- * gate with `agentsControlChats` off, and its message says so. Any other code is a 502.
- */
+/** The status a refusal relayed from the server is answered with. */
 export const relayedStatus = (code: string): number =>
   code === 'chat_not_found'
     ? 404
@@ -108,6 +87,7 @@ export const relayedStatus = (code: string): number =>
 
 /** A failed read of, or request to, a chat on another host. */
 export function relayFailure(err: unknown): Refusal {
+  if (err instanceof Refusal) return err;
   const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
   return refuse(relayedStatus(code), code, err);
 }

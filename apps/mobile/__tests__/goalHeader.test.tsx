@@ -1,4 +1,4 @@
-// spec/04 § Goals — the chat header's goal row and the sheet it opens.
+// spec/04 § Goals — the goal on the chat's status strip and the sheet it opens.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -18,7 +18,8 @@ import { toastText } from './helpers/errorTitle';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
-import { GoalHeaderButton } from '../src/components/goal/GoalHeaderButton';
+import { ChatStatus } from '../src/components/chat/status/ChatStatus';
+import { GoalStripButton } from '../src/components/goal/GoalStripButton';
 import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn(), safeSend: vi.fn() }) }));
@@ -29,7 +30,7 @@ function Harness(): React.ReactElement {
   const row = useChatStore((s) => s.chats['c1']);
   return (
     <>
-      <GoalHeaderButton row={row} />
+      {row ? <GoalStripButton row={row} /> : null}
       <GoalEditorSheet />
     </>
   );
@@ -85,7 +86,7 @@ beforeEach(() => {
 const press = (r: ReturnType<typeof renderRN>, id: string): void =>
   actSync(() => findHost(r.root, byTestId(id)).props.onPress());
 
-describe('the goal row in the header', () => {
+describe('the goal on the status strip', () => {
   it('is absent without a goal', () => {
     seed();
     expect(queryHost(renderRN(<Harness />).root, byTestId('goal-chip'))).toBeNull();
@@ -108,16 +109,32 @@ describe('the goal row in the header', () => {
     [{ phase: 'waiting' }, {}, 'Waiting'],
     [{ phase: 'check_failed' }, {}, 'Check failed'],
     [{ phase: 'complete' }, {}, 'Complete'],
-    [{ phase: 'working' }, { chatStatus: { state: 'waiting_for_user', since: 0 } }, 'Needs you'],
-  ])(
-    'says %j to a screen reader, and keeps the header narrow with no state chip',
-    (set, rowExtra, label) => {
-      seed({ goalSet: goalSetFixture(set), ...rowExtra });
-      const r = renderRN(<Harness />);
-      expect(findHost(r.root, byTestId('goal-chip')).props.accessibilityLabel).toContain(label);
-      expect(queryHost(r.root, byTestId('goal-state'))).toBeNull();
-    },
-  );
+  ])('says %j on the chip and to a screen reader', (set, rowExtra, label) => {
+    seed({ goalSet: goalSetFixture(set), ...rowExtra });
+    const r = renderRN(<Harness />);
+    expect(findHost(r.root, byTestId('goal-chip')).props.accessibilityLabel).toContain(label);
+    expect(hasText(findHost(r.root, byTestId('goal-state')), label)).toBe(true);
+  });
+});
+
+describe('a chat with nothing but a goal', () => {
+  const status = {
+    aware: [],
+    running: [],
+    about: [],
+    artifacts: [],
+    backgroundCount: 0,
+    openArtifact: () => {},
+  };
+  const strip = () =>
+    queryHost(renderRN(<ChatStatus chatId="c1" status={status} />).root, byTestId('status-strip'));
+
+  it('has the strip for it, and none without', () => {
+    seed();
+    expect(strip()).toBeNull();
+    seed({ goalSet: SEQUENCE });
+    expect(hasText(strip()!, '2/3')).toBe(true);
+  });
 });
 
 describe('the goal sheet', () => {

@@ -2,9 +2,10 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { api } from '../../../api/rest.js';
-import { useChatIdIn } from '@patch/client';
-import { openChatFile } from '../../../files/openFile.js';
-import { resolveSkillLink } from './pickers.js';
+import { resolveSkillEditTarget } from '@patch/client';
+import { openFile } from '../../../files/openFile.js';
+import { Select } from '../../../components/Select.js';
+import { Row } from './Field.js';
 
 interface SkillFieldProps {
   value: string;
@@ -23,7 +24,6 @@ export function SkillField({
   folder,
   hostId,
 }: SkillFieldProps): JSX.Element {
-  const chatId = useChatIdIn(hostId, folder);
   const { data: skillsData } = useQuery({
     queryKey: ['skills', folder, hostId],
     queryFn: () => api.skills(folder, hostId),
@@ -32,42 +32,38 @@ export function SkillField({
   const availableSkills = skillsData?.skills ?? [];
   const opts =
     value && !availableSkills.includes(value) ? [value, ...availableSkills] : availableSkills;
-  const target = resolveSkillLink({
-    skill: value,
-    paths: skillsData?.paths,
-    hostId,
-    folder,
-    chatId,
-  });
+  const target = resolveSkillEditTarget({ skill: value, paths: skillsData?.paths, hostId });
   return (
-    <div className="je-field">
-      <label>
-        <span>Skill</span>
-        <div className="je-with-action">
-          <select value={value} onChange={(e) => onChange(e.target.value)} data-testid={testid}>
-            <option value="">None</option>
-            {opts.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          {target === null ? null : (
-            <button
-              type="button"
-              className="btn btn-lg"
-              data-testid={`${testid}-edit`}
-              disabled={'reason' in target}
-              title={'reason' in target ? target.reason : undefined}
-              onClick={() => {
-                if (!('reason' in target)) openChatFile(target.chatId, target.path);
-              }}
-            >
-              <ExternalLink size={15} aria-hidden /> Open
-            </button>
-          )}
-        </div>
-      </label>
-    </div>
+    <Row label="Skill">
+      <div className="jf-with-action">
+        <Select
+          value={value}
+          aria-label="Skill"
+          onChange={(e) => onChange(e.target.value)}
+          data-testid={testid}
+        >
+          <option value="">None</option>
+          {opts.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </Select>
+        {target === null ? null : (
+          <button
+            type="button"
+            className="jf-tb"
+            data-testid={`${testid}-edit`}
+            disabled={'reason' in target}
+            title={'reason' in target ? target.reason : undefined}
+            onClick={() => {
+              if (!('reason' in target)) openFile(target.hostId, target.path, { intent: 'add' });
+            }}
+          >
+            <ExternalLink size={14} aria-hidden /> Open
+          </button>
+        )}
+      </div>
+    </Row>
   );
 }

@@ -410,14 +410,10 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
       this.host.call.flush();
       return;
     }
-    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
-    this.host.countTurn();
+    // Its events do not say which reply a tool call belongs to, so one still going to a push counts as theirs from here.
+    this.host.whose.heard();
     // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
-    const turn = this.deps.timeline.beginTurn(this.host.call.chatId, 'user');
-    turn.set(text);
-    turn.finish();
-    // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.host.answerPermission(text);
+    this.host.userSaid(text, { finished: true });
     this.host.setState('thinking');
   }
 
@@ -453,6 +449,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
    * as far as the user heard.
    */
   private endAudio(bargedIn: boolean): void {
+    this.host.whose.ended();
     if (bargedIn) {
       // What was heard is ElevenLabs' to say (`agent_response_correction`): the
       // message waits for it rather than guessing from the audio.
@@ -557,11 +554,6 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
     if (!this.host.live) return;
     this.suppressReply = false;
     this.sendJson({ type: 'user_message', text });
-  }
-
-  /** ElevenLabs Agents have no say-this-verbatim message; refuse loudly rather than paraphrase. */
-  async speak(): Promise<void> {
-    this.host.failure.report('speak() is not supported on the ElevenLabs Agents backend');
   }
 
   private onWsClose(code: number, reason: Buffer | string): void {

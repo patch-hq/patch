@@ -7,6 +7,7 @@ import { isOptionalAt, limitsAt, schemaAt } from './schema.js';
 import type {
   BooleanPath,
   ChoiceEntry,
+  ChoiceOption,
   ChoicePath,
   CustomEntry,
   ModelEntry,
@@ -39,8 +40,18 @@ export function choice<P extends ChoicePath>(
   e: Spec<ChoiceEntry, 'options' | 'default'> & {
     path: P;
     options:
-      | readonly { value: ValueAt<P>; label: string; hint?: string }[]
-      | ((s: SharedSettings) => readonly { value: ValueAt<P>; label: string; hint?: string }[]);
+      | readonly {
+          value: ValueAt<P>;
+          label: string;
+          hint?: string;
+          confirm?: ChoiceOption['confirm'];
+        }[]
+      | ((s: SharedSettings) => readonly {
+          value: ValueAt<P>;
+          label: string;
+          hint?: string;
+          confirm?: ChoiceOption['confirm'];
+        }[]);
     default?: ValueAt<P>;
   },
 ): ChoiceEntry {

@@ -20,7 +20,9 @@ import {
   conciseReason,
   createCheckRunner,
   diagnoseUpdater,
+  APP_DESCRIPTION,
   downloadVerifiedUpdate,
+  fetchReleaseFile,
   emptyPersisted,
   fetchRelease,
   initialUpdaterState,
@@ -44,6 +46,8 @@ export interface UpdaterDeps {
   ipc: IpcRegistry;
   /** The server this app is connected to, or '' while it has none. */
   serverUrl: string;
+  /** Whether that server is the one this app runs on this computer. */
+  ownServer: boolean;
   /**
    * Puts the "Patch is updating" window up for a restart into this version, before the
    * app quits. Returns what takes it down again if the restart does not go ahead.
@@ -245,14 +249,9 @@ export function startUpdater(deps: UpdaterDeps): void {
   const hasUpdateConfig = existsSync(updateConfig);
   // The feed is wherever the server this app uses publishes it; nothing is built
   // in (spec/05 § Desktop first run). A server only this Mac can see publishes none.
-  const remembered =
-    app.isPackaged && !process.env['PATCH_DESKTOP_SERVER_URL']
-      ? loadFirstRun().remembered(app.getPath('userData'))
-      : null;
-  const noFeedReason =
-    remembered?.connection.mode === 'local'
-      ? 'this app runs its own server on this Mac, which publishes no desktop build — install a newer Patch app to update'
-      : null;
+  const noFeedReason = deps.ownServer
+    ? 'this app runs its own server on this Mac, which publishes no desktop build — install a newer Patch app to update'
+    : null;
   const origin = deps.serverUrl ? serverOrigin(deps.serverUrl) : null;
   const feedUrl =
     app.isPackaged && origin && noFeedReason === null ? `${origin}/api/desktop/` : null;
@@ -380,6 +379,7 @@ export function startUpdater(deps: UpdaterDeps): void {
       handedOver = info.version;
       downloadVerifiedUpdate({
         release: () => fetchRelease(origin, verifier, fetch),
+        description: () => fetchReleaseFile(origin, APP_DESCRIPTION, fetch),
         verifier,
         running: app.getVersion(),
         download: async () => {

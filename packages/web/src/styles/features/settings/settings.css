@@ -286,7 +286,6 @@ button.set-row-open:focus-visible {
   color: var(--ink);
   white-space: nowrap;
 }
-.settings-route select,
 .settings-route input[type='text'],
 .settings-route input[type='time'],
 .settings-route input[type='number'],
@@ -294,7 +293,6 @@ button.set-row-open:focus-visible {
 .settings-route input[type='password'],
 .settings-route input:not([type]),
 .settings-route textarea,
-.mm-settings select,
 .mm-settings input[type='number'],
 .mm-settings textarea {
   font: inherit;
@@ -309,10 +307,8 @@ button.set-row-open:focus-visible {
   min-height: var(--tap-min);
   min-width: 0;
 }
-.settings-route select:focus,
 .settings-route input:focus,
 .settings-route textarea:focus,
-.mm-settings select:focus,
 .mm-settings input[type='number']:focus,
 .mm-settings textarea:focus {
   outline: none;
@@ -337,9 +333,15 @@ button.set-row-open:focus-visible {
 .settings-route .claude-settings-json {
   max-height: 50vh;
 }
-.settings-route select,
-.mm-settings select {
+.settings-route .select,
+.mm-settings .select {
   max-width: 260px;
+  font-size: var(--text-min);
+}
+.settings-route .select > select,
+.mm-settings .select > select {
+  min-height: var(--tap-min);
+  background: var(--bg-panel);
 }
 .set-num {
   width: 88px;

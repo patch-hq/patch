@@ -54,8 +54,16 @@ test('bootstrap wires the permission gate onto session.defaultSession', () => {
   // renderer running under Electron's own defaults. Decision logic is
   // unit-tested in permissions.test.ts; here we assert the wiring + import.
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /import \{ configurePermissions \} from ['"]\.\/permissions['"]/);
+  assert.match(src, /import \{ configurePermissions, .* \} from ['"]\.\/permissions['"]/);
   assert.match(src, /configurePermissions\(session\.defaultSession, SERVER_URL\)/);
+});
+
+test('bootstrap gives every session its rule before any session can exist', () => {
+  // What the rule does in a real Electron: packages/host/test/app-browser.test.ts.
+  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+  const body = src.slice(src.indexOf('export function bootstrap'));
+  const guard = body.indexOf('\n  guardEverySession(app);');
+  assert.ok(guard > 0 && guard < body.indexOf('app.whenReady()'));
 });
 
 test('the gate wired onto the default session grants the clipboard write', () => {

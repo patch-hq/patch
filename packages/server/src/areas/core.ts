@@ -1,4 +1,5 @@
 import { makeRefuseAway, type RefuseAway } from '../host-away-refusal.js';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { ulid } from 'ulid';
@@ -6,9 +7,12 @@ import type { BuildOptions } from '../app.js';
 import { prepareAccountData } from '../account-data.js';
 import { attachRecordImport } from '../chat-record-import.js';
 import { LiveChatState } from '../live-chat-state.js';
+import { registerHealthz } from '../healthz.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
 import { type HostLink, InboundHostLink } from '../host-link.js';
+import { createHostAsks, type HostAsks } from '../host-asks.js';
+import { ModelCatalogues } from '../model-catalogues.js';
 import { ExpoPushBackend } from '../notifications/expo.js';
 import { NotificationLog } from '../notifications/log.js';
 import type { PushBackend } from '../notifications/router.js';
@@ -16,11 +20,13 @@ import { PresenceTracker } from '../presence.js';
 import { ReadMarkStore } from '../read-marks.js';
 import { Registry } from '../registry.js';
 import type { MintVoice } from '../voice/token.js';
-import { mintVoiceToken } from '@patch/auth';
+import { isDeviceSurfaceKind, mintVoiceToken } from '@patch/auth';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
 import { registerCallerAuthority } from '../caller/authority.js';
 import type { InternalCallers } from '../caller/caller.js';
+import { registerChatIdCheck } from '../chat-id.js';
+import { localAdminToken } from '../local-admin.js';
 import type { SealedStore } from '../sealed-store.js';
 import { openServerSecrets } from '../server-secrets.js';
 import { openStore, type Store } from '../store.js';
@@ -63,6 +69,10 @@ export interface CoreArea {
   hostIngest: HostIngest;
   hostInbox: HostInbox;
   hostLink: HostLink;
+  /** The one way to ask a host something and wait for its answer. */
+  hostAsks: HostAsks;
+  /** What each host offers as models, kept for a host that is away. */
+  modelCatalogues: ModelCatalogues;
 }
 
 /** What every other area stands on: identity, the account's data folder, the surfaces and the host link. */
@@ -74,7 +84,11 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const registry = opts.registry ?? Registry.load(serverDir, secrets);
 
   // Before any route is registered: it admits or refuses every request, and checks each route is in its table.
-  const internalCallers = registerCallerAuthority(app, registry);
+  const localAdmin = opts.dataDir ? () => localAdminToken(secrets) : undefined;
+  localAdmin?.(); // made as the server starts: the commands on this machine only read it
+  const internalCallers = registerCallerAuthority(app, registry, localAdmin);
+  registerChatIdCheck(app);
+  registerHealthz(app);
 
   // A data folder still in the old flat layout is moved over before anything opens a file.
   const accountDir = opts.dataDir
@@ -92,7 +106,10 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const mintVoice: MintVoice = async (args) => {
     const privateKey = registry.getAccountPrivateKey();
     if (!privateKey) throw new Error('no account to sign a voice token with');
-    return mintVoiceToken({ ...args, privateKey });
+    const surface = registry.getSurface(args.surfaceId);
+    if (!surface) throw new Error(`no surface ${args.surfaceId} to sign a voice token for`);
+    const shared = isDeviceSurfaceKind(surface.surfaceKind) ? { shared: true as const } : {};
+    return mintVoiceToken({ ...args, ...shared, privateKey });
   };
   const readers = Number(process.env['PATCH_DB_READERS']);
   const store = await openStore({
@@ -173,6 +190,20 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
       hostName: (hostId: string) => registry.hostName(hostId),
     });
   app.addHook('onClose', async () => hostLink.close());
+  const refuseAway = makeRefuseAway(registry, chatState);
+  const hostAsks = createHostAsks({
+    hostLink,
+    idGenerator,
+    logger: log.child({ component: 'host-asks' }),
+    refuseAway,
+  });
+  const modelCatalogues = new ModelCatalogues({
+    dir: join(accountDir, 'model-catalogues'),
+    hostLink,
+    hostAsks,
+    logger: log.child({ component: 'model-catalogues' }),
+    now,
+  });
 
   // First, so every later observer reads the state this event just wrote.
   hostLink.onEvent(async (event) => void (await chatState.observe(event)));
@@ -195,11 +226,13 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     push,
     notificationLog,
     chatState,
-    refuseAway: makeRefuseAway(registry, chatState),
+    refuseAway,
     readMarks,
     store,
     hostIngest,
     hostInbox,
     hostLink,
+    hostAsks,
+    modelCatalogues,
   };
 }

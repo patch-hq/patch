@@ -40,6 +40,7 @@ const INSTALL_POINTERS = [
   'PATCH_HOST_LOCAL_KEY_FILE',
   'PATCH_HOST_NAME',
   'PATCH_CHAT_ID',
+  'PATCH_CHAT_BEARER',
   'PATCH_WORK_SLICE',
 ];
 // PATCH_TURN_TAG stays: it is how the chat that started the run finds what the run left when its turn ends.

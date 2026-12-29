@@ -3,7 +3,12 @@
 // is refused with the reason; nothing is let through for want of a better rule.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { WebhookCheck, WebhookRejection } from '@patch/wire/jobs';
+import type {
+  WebhookAddress,
+  WebhookCheck,
+  WebhookRejection,
+  WebhookSignatureDetail,
+} from '@patch/wire/jobs';
 import { readSource, type WebhookRequest } from './source.js';
 
 /**
@@ -13,17 +18,13 @@ import { readSource, type WebhookRequest } from './source.js';
  */
 export const SIGNATURE_DETAIL_KEEP = 4 * 1024;
 
-export interface SignatureDetail {
-  received: string;
-  expected: string;
-  signedText: string;
-}
-
 export type Verdict =
   | { ok: true }
-  | { ok: false; rejection: WebhookRejection; signature?: SignatureDetail };
+  | { ok: false; rejection: WebhookRejection; signature?: WebhookSignatureDetail };
 
-const refuse = (code: WebhookRejection['code'], field?: string): Verdict => ({
+export type Refusal = Extract<Verdict, { ok: false }>;
+
+const refuse = (code: WebhookRejection['code'], field?: string): Refusal => ({
   ok: false,
   rejection: field === undefined ? { code } : { code, field },
 });
@@ -84,12 +85,11 @@ function sameDigest(candidate: string, expected: Buffer, encoding: 'hex' | 'base
   return got.length === expected.length && timingSafeEqual(got, expected);
 }
 
-function checkSignature(
+/** The signatures a request's header offers, or why there is none to check. */
+function signaturesIn(
   check: Extract<WebhookCheck, { type: 'signature' }>,
-  secret: string,
   req: WebhookRequest,
-  nowMs: number,
-): Verdict {
+): string[] | Refusal {
   const header = req.headers[check.header.toLowerCase()];
   if (header === undefined || header.trim() === '') return refuse('missing', check.header);
   const prefix = check.prefix ?? '';
@@ -97,22 +97,42 @@ function checkSignature(
     .map((e) => e.trim())
     .filter((e) => e.startsWith(prefix))
     .map((e) => e.slice(prefix.length));
-  if (candidates.length === 0) return refuse('malformed', check.header);
+  return candidates.length === 0 ? refuse('malformed', check.header) : candidates;
+}
+
+/** What is wrong with the time a request says it was signed at. */
+function timeRefused(
+  { timestamp, tolerance }: Extract<WebhookCheck, { type: 'signature' }>,
+  req: WebhookRequest,
+  nowMs: number,
+): Refusal | undefined {
+  if (!timestamp) return undefined;
+  const { name } = timestamp.source;
+  const text = readSource(timestamp.source, req);
+  if (text === undefined) return refuse('missing', name);
+  const at = Number(text) * (timestamp.unit === 'seconds' ? 1000 : 1);
+  if (!Number.isFinite(at)) return refuse('malformed', name);
+  const late = tolerance !== undefined && Math.abs(nowMs - at) > tolerance * 1000;
+  return late ? refuse('stale', name) : undefined;
+}
+
+function checkSignature(
+  check: Extract<WebhookCheck, { type: 'signature' }>,
+  secret: string,
+  req: WebhookRequest,
+  nowMs: number,
+): Verdict {
+  const candidates = signaturesIn(check, req);
+  if (!Array.isArray(candidates)) return candidates;
 
   const values: Record<string, Buffer | string> = {
     body: req.raw,
     url: req.url,
     method: req.method,
   };
-  let timestampMs: number | undefined;
-  if (check.timestamp) {
-    const text = readSource(check.timestamp.source, req);
-    if (text === undefined) return refuse('missing', check.timestamp.source.name);
-    const n = Number(text);
-    if (!Number.isFinite(n)) return refuse('malformed', check.timestamp.source.name);
-    timestampMs = check.timestamp.unit === 'seconds' ? n * 1000 : n;
-    values['timestamp'] = text;
-  }
+  const time = timeRefused(check, req, nowMs);
+  if (time && time.rejection.code !== 'stale') return time;
+  if (check.timestamp) values['timestamp'] = readSource(check.timestamp.source, req)!;
   if (check.id) {
     const id = readSource(check.id, req);
     if (id === undefined) return refuse('missing', check.id.name);
@@ -128,19 +148,11 @@ function checkSignature(
       rejection: { code: 'mismatch', field: check.header },
       signature: {
         received: (candidates[0] as string).slice(0, SIGNATURE_DETAIL_KEEP),
-        expected: expected.toString(check.encoding),
         signedText: signed.toString('utf8', 0, SIGNATURE_DETAIL_KEEP),
       },
     };
   }
-  if (
-    timestampMs !== undefined &&
-    check.tolerance !== undefined &&
-    Math.abs(nowMs - timestampMs) > check.tolerance * 1000
-  ) {
-    return refuse('stale', check.timestamp?.source.name);
-  }
-  return { ok: true };
+  return time ?? { ok: true };
 }
 
 export function verifyCheck(
@@ -154,6 +166,35 @@ export function verifyCheck(
   return check.type === 'token'
     ? checkToken(check, secret, req)
     : checkSignature(check, secret, req, nowMs);
+}
+
+/**
+ * Why a request is refused before its body is read: the address has no secret and takes none now, what it offers
+ * is no signature or is out of time, or its token, outside the body, is none of `secrets`. Undefined when only
+ * the body can tell.
+ */
+export function refusedUnread(
+  { check, handshake, handshakeUntil = 0 }: WebhookAddress,
+  secrets: string[],
+  req: WebhookRequest,
+  nowMs: number,
+): Refusal | undefined {
+  if (check.type === 'none') return undefined;
+  if (secrets.length === 0) {
+    if (handshake?.type !== 'saveSecret') return refuse('no-secret');
+    return nowMs < handshakeUntil ? undefined : refuse('handshake-closed');
+  }
+  if (check.type === 'signature') {
+    const offered = signaturesIn(check, req);
+    if (!Array.isArray(offered)) return offered;
+    if (check.id && check.id.in !== 'body' && readSource(check.id, req) === undefined) {
+      return refuse('missing', check.id.name);
+    }
+    return check.timestamp?.source.in === 'body' ? undefined : timeRefused(check, req, nowMs);
+  }
+  if (check.from.in === 'body') return undefined;
+  const verdicts = secrets.map((secret) => checkToken(check, secret, req));
+  return verdicts.some((v) => v.ok) ? undefined : verdicts.find((v) => !v.ok);
 }
 
 /** The header names a check reads its proof from; never shown, stored or passed on. */

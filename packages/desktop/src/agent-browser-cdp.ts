@@ -89,9 +89,9 @@ export function cookieUrl(c: { domain?: string; path?: string; secure?: boolean 
 }
 
 /**
- * Electron's permission names for the DevTools ones Playwright grants. A
- * DevTools permission with no Electron counterpart maps to itself and is
- * simply never asked for.
+ * Electron's permission names for the DevTools ones a tab may be granted. The microphone
+ * and camera are not among them: whoever drives this browser would record as Patch, with
+ * the permission the person gave Patch.
  */
 export function electronPermission(cdp: string): string {
   switch (cdp) {
@@ -103,12 +103,8 @@ export function electronPermission(cdp: string): string {
       return 'geolocation';
     case 'notifications':
       return 'notifications';
-    case 'audioCapture':
-      return 'media';
-    case 'videoCapture':
-      return 'media';
     default:
-      return cdp;
+      throw new Error(`the Patch app's browser does not grant ${cdp}`);
   }
 }
 
@@ -119,9 +115,7 @@ export function permissionGranted(
   permission: string,
 ): boolean {
   return grants.some(
-    (g) =>
-      (g.origin === undefined || g.origin === origin) &&
-      g.permissions.some((p) => electronPermission(p) === permission),
+    (g) => (g.origin === undefined || g.origin === origin) && g.permissions.includes(permission),
   );
 }
 
@@ -142,6 +136,9 @@ export function downloadState(
 export interface AgentBrowserEndpoint {
   /** `ws://127.0.0.1:<port>/devtools/browser/<token>`, absent while the app is not running. */
   endpoint?: string;
+  /** Why the running app has no browser to give, in words for the person. */
+  problem?: string;
+  /** The running app that wrote `endpoint` or `problem`. */
   pid?: number;
   /** The app to start when it is not running (the .app bundle on a Mac); absent for a dev run. */
   appPath?: string;

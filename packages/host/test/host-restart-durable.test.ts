@@ -4,7 +4,16 @@
 // prompt, which is the case that used to be killed at the second.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,6 +27,7 @@ import {
   detachDurableTurns,
   inspectTurn,
   resetDurableTurnsForTest,
+  retireTurn,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
@@ -67,7 +77,10 @@ function restart(): void {
 }
 
 afterEach(() => {
-  resetDurableTurnsForTest();
+  restart();
+  // A runner outlives its host, and so would outlive the test.
+  const turns = join(home, 'turns');
+  if (existsSync(turns)) for (const dir of readdirSync(turns)) retireTurn(join(turns, dir));
 });
 
 describe('a host restart is a blip', () => {
@@ -77,6 +90,7 @@ describe('a host restart is a blip', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -163,7 +177,13 @@ describe('a host restart keeps the other long-running work going', () => {
     const runDir = realpathSync(mkdtempSync(join('/tmp', 'prj-')));
     const results: Wire[] = [];
     const build = (): JobRuns =>
-      new JobRuns({ runDir, emit: (e) => void results.push(e), logger: silent, pollMs: 25 });
+      new JobRuns({
+        runDir,
+        emit: (e) => void results.push(e),
+        logger: silent,
+        chatTokenFor: () => undefined,
+        pollMs: 25,
+      });
     let jobs = build();
     jobs.start({
       type: 'job.exec_request',
@@ -196,6 +216,7 @@ describe('other ways a host goes away', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -231,6 +252,51 @@ describe('other ways a host goes away', () => {
     expect(userMessages).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(createMetaStore(home).read(chatId)?.lastError ?? null).toBeNull();
+  }, 60000);
+
+  it('gives the message to an agent the previous host was killed before reaching', async () => {
+    const { folder, cfg, attached } = setupLive();
+    const first = host(fakeClaudeSessions(attached), cfg);
+    const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
+    await until(() => inspectTurn(cfg, chatId) !== undefined, 'the runner to be started');
+    // The host's event loop is held from here, so it is gone before it can say anything to the agent.
+    const held = new Int32Array(new SharedArrayBuffer(4));
+    while (inspectTurn(cfg, chatId)?.state !== 'live') Atomics.wait(held, 0, 0, 5);
+    const pid = agentPidFor(cfg, chatId);
+    expect(readFileSync(join(cfg.turnsDir, chatId, 'in.jsonl'), 'utf8')).toBe('');
+    restart();
+
+    writeFileSync(join(folder, 'release-long'), '');
+    host(fakeClaudeSessions(attached), cfg).startup.hydrate();
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
+    expect(attached).toEqual([false, true]);
+    expect(agentPidFor(cfg, chatId)).toBe(pid);
+    expect(readFileSync(join(folder, 'received.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+  }, 60000);
+
+  it('closes a card the previous host left open, on an agent it takes over', async () => {
+    const { folder, cfg, attached } = setupLive();
+    const first = host(fakeClaudeSessions(attached), cfg);
+    const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
+    await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
+    first.permissions.raise(chatId, { requestId: 'left-open', tool: 'Bash', args: {} });
+
+    restart();
+    const next = host(fakeClaudeSessions(attached), cfg);
+    next.startup.hydrate();
+    await until(() => attached.length === 2, 'the next host to reattach');
+    expect(events.filter((e) => e.type === 'chat.permission_response')).toMatchObject([
+      { chatId, requestId: 'left-open', approve: false },
+    ]);
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
   }, 60000);
 
   it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
@@ -290,6 +356,7 @@ describe('a process a previous build started', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -346,6 +413,148 @@ describe('a process a previous build started', () => {
   }, 60000);
 });
 
+describe('a restricted process and an ordinary one, taken over', () => {
+  /**
+   * One host runs `turns` (true: restricted) and goes, leaving the last one's process. The next host is sent
+   * `next`. What each process was started or taken over as, and whether `next` ran in the one left.
+   */
+  async function afterRestart(
+    turns: boolean[],
+    next: boolean,
+    { unmarked = false, neverBegan = false } = {},
+  ): Promise<{ opened: string[]; isSame: boolean }> {
+    home = mkdtempSync(join('/tmp', 'pr-'));
+    events = [];
+    const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
+    const cfg: DurableTurnConfig = {
+      turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
+      runner: {
+        command: process.execPath,
+        args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+      },
+    };
+    const opened: string[] = [];
+    const build = (): Daemon => {
+      const backend = fakeClaudeSessions();
+      const { openChatSession } = backend;
+      return host(
+        {
+          ...backend,
+          openChatSession: (opts) => {
+            const how = opts.durableTurn?.attach === undefined ? 'started' : 'taken over';
+            opened.push(`${how} ${opts.patchHomeOnly === undefined ? 'ordinary' : 'restricted'}`);
+            return openChatSession(opts);
+          },
+        },
+        cfg,
+      );
+    };
+    const run = async (d: Daemon, n: number, restricted: boolean): Promise<void> => {
+      writeFileSync(join(folder, `release-m${n}`), '');
+      void d.intake.sendInput({
+        chatId: 'chat-1',
+        message: `m${n} job`,
+        localId: `m${n}`,
+        ...(restricted ? { restricted: true as const } : {}),
+      });
+      const replies = () =>
+        events.filter((e) => e.type === 'chat.message' && e.role === 'assistant').length;
+      await until(() => replies() === n + 1 && !d.sessionTurns.isWorking('chat-1'), `turn ${n}`);
+    };
+
+    const first = build();
+    const chatId = await first.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
+    for (const [n, restricted] of turns.entries()) await run(first, n, restricted);
+    const left = agentPidFor(cfg, chatId);
+    const ledger = first.sessionTurns.ledgerPathOf(chatId, first.events.branchIdFor(chatId));
+    restart();
+    const rewrite = (path: string, change: (json: string) => string): void =>
+      writeFileSync(path, change(readFileSync(path, 'utf8')));
+    if (unmarked) {
+      rewrite(join(cfg.turnsDir, chatId, 'turn.json'), (json) => {
+        const { restricted: _, ...older } = JSON.parse(json) as Record<string, unknown>;
+        return JSON.stringify(older);
+      });
+    }
+    // As when the last message was withdrawn after its process started and before the agent began it.
+    if (neverBegan) {
+      rewrite(ledger, (json) => {
+        const kept = JSON.parse(json) as { entries: Record<string, unknown>[] };
+        const { took: _, ...last } = kept.entries.at(-1)!;
+        return JSON.stringify({
+          ...kept,
+          entries: [...kept.entries.slice(0, -1), { ...last, state: 'cancelled' }],
+        });
+      });
+    }
+
+    const second = build();
+    second.startup.hydrate();
+    await until(() => opened.at(-1)!.startsWith('taken over'), 'the next host to reattach');
+    await run(second, turns.length, next);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+    return { opened: opened.slice(turns.length), isSame: agentPidFor(cfg, chatId) === left };
+  }
+
+  it.each([
+    ['a restricted one takes a restricted message', [false, true], true, true, 'restricted'],
+    [
+      'a restricted one is replaced for an ordinary message',
+      [false, true],
+      false,
+      false,
+      'restricted',
+    ],
+    ['an ordinary one takes an ordinary message', [true, false], false, true, 'ordinary'],
+    [
+      'an ordinary one is replaced for a restricted message',
+      [true, false],
+      true,
+      false,
+      'ordinary',
+    ],
+  ] as const)(
+    '%s',
+    async (_what, turns, next, isSame, was) => {
+      const after = await afterRestart([...turns], next);
+      expect(after).toEqual({
+        opened: [
+          `taken over ${was}`,
+          ...(isSame ? [] : [`started ${next ? 'restricted' : 'ordinary'}`]),
+        ],
+        isSame,
+      });
+    },
+    60000,
+  );
+
+  it.each([true, false])(
+    'an ordinary one whose message never began is known for what it is (next restricted: %s)',
+    async (next) => {
+      const after = await afterRestart([false, true, false], next, { neverBegan: true });
+      expect(after).toEqual({
+        opened: ['taken over ordinary', ...(next ? ['started restricted'] : [])],
+        isSame: !next,
+      });
+    },
+    60000,
+  );
+
+  it.each([
+    ['restricted', [false, true], true, false],
+    ['restricted', [false, true], false, false],
+    ['ordinary', [true, false], true, false],
+    ['ordinary', [true, false], false, true],
+  ] as const)(
+    'one an older build left after a turn that was %s takes no restricted message (%j, then %s)',
+    async (_was, turns, next, isSame) => {
+      expect((await afterRestart([...turns], next, { unmarked: true })).isSame).toBe(isSame);
+    },
+    60000,
+  );
+});
+
 describe('start-up retires a turn directory no owed turn claims', () => {
   it('loads an idle chat whose runner is still on disk, so its session takes the runner back rather than ending it', async () => {
     home = mkdtempSync(join('/tmp', 'pr-'));
@@ -353,6 +562,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: { command: 'unused', args: [] },
     };
     const first = host(withSessions({ async *run() {} }), cfg);

@@ -13,22 +13,23 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { needsPerson } from '@patch/wire';
+import { NOT_FOUND_CODE, needsPerson } from '@patch/wire';
 import rrulePkg from 'rrule';
 import { describeRecurrence } from '@patch/wire';
-import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
+import { JOB_ID_REGEX, jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
-import { WebhookAddressPatch } from '@patch/wire/jobs';
+import { JobGateTestBody, WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
-import { lastShownTo, PERSONS_APP, shownTo } from './outside-access.js';
+import { isPerson } from '../caller/caller.js';
+import { changedBy, lastShownTo, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
-import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
+import { JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
 import { JobValidationError } from './validate.js';
 import type { JobDispatcher } from './dispatcher.js';
@@ -36,6 +37,11 @@ import { limitOf } from './rules.js';
 import { authed } from '../http/authed.js';
 
 const { RRule } = rrulePkg;
+
+/** Whose command it is, only the host of the chat that wrote it says. */
+const CreateBody = JobCreateBody.omit({ commandChatId: true });
+const PatchBody = JobPatchBody.omit({ commandChatId: true });
+const GateTestBody = JobGateTestBody.pick({ gate: true });
 
 export interface JobRoutesDeps {
   logger: Logger;
@@ -92,10 +98,13 @@ export interface JobRoutesDeps {
  * Attach the gate's live counts to a job as it goes out. These are runtime
  * state, not part of the stored job — `JobPatchBody` is strict and would
  * refuse them coming back, so clients build explicit patch bodies.
+ *
+ * `disabledTools` and `commandChatId` stay here: an installed phone app reads a job strictly, and one
+ * key it does not know would stop its editor opening the job.
  */
 function withCounts(
-  job: import('./types.js').Job,
-  counts: JobRoutesDeps['jobCounts'],
+  { disabledTools: _tools, commandChatId: _chat, ...job }: import('./types.js').Job,
+  counts?: JobRoutesDeps['jobCounts'],
 ): import('./types.js').JobWithCounts {
   if (!counts) return job;
   return { ...job, ...counts(job.id) };
@@ -230,9 +239,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
         try {
-          const changed = book.patchAddress(req.params.id, parsed.data, {
-            person: PERSONS_APP.has(auth.surfaceKind),
-          });
+          const changed = book.patchAddress(req.params.id, parsed.data, changedBy(auth));
           return reply.code(200).send(shownTo(changed, auth));
         } catch (err) {
           if (err instanceof JobValidationError) {
@@ -268,8 +275,8 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   app.post(
     '/api/jobs',
     rl,
-    authed(deps.registry, async (req, reply) => {
-      const parsed = JobCreateBody.safeParse(req.body);
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = CreateBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -281,7 +288,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       try {
         // The store is the single semantic gate (cron / JSONata) shared with the
         // host UDS surface — see jobs/validate.ts.
-        job = deps.jobs.create(parsed.data);
+        job = deps.jobs.create(parsed.data, changedBy(auth));
       } catch (err) {
         if (err instanceof JobValidationError) {
           return reply.code(400).send({
@@ -301,7 +308,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         { jobId: job.id, name: job.name, trigger: job.trigger.type, action: job.action.type },
         'jobs: created',
       );
-      return reply.code(201).send(job);
+      return reply.code(201).send(withCounts(job));
     }),
   );
 
@@ -312,7 +319,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!deps.jobs.get(req.params.id)) {
         return reply.code(404).send({ error: 'job not found' });
       }
-      const parsed = JobPatchBody.safeParse(req.body);
+      const parsed = PatchBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -322,9 +329,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       }
       let job;
       try {
-        job = deps.jobs.patch(req.params.id, parsed.data, {
-          person: PERSONS_APP.has(auth.surfaceKind),
-        });
+        job = deps.jobs.patch(req.params.id, parsed.data, changedBy(auth));
       } catch (err) {
         if (err instanceof JobValidationError) {
           return reply.code(400).send({
@@ -340,7 +345,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         }
         throw err;
       }
-      return reply.code(200).send(job);
+      return reply.code(200).send(withCounts(job));
     }),
   );
 
@@ -349,7 +354,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     rl,
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
       const ok = deps.jobs.delete(req.params.id);
-      if (!ok) return reply.code(404).send({ error: 'job not found' });
+      if (!ok) return reply.code(404).send({ error: 'job not found', code: NOT_FOUND_CODE });
       return reply.code(204).send();
     }),
   );
@@ -393,10 +398,10 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       const rawBody = req.body as { draft?: unknown } | undefined | null;
       if (rawBody && rawBody.draft !== undefined) {
         // The draft would run under the saved job's grant, which only a person's words may.
-        if (saved.outsideAccess !== undefined && !PERSONS_APP.has(auth.surfaceKind)) {
+        if (saved.outsideAccess !== undefined && !isPerson(auth)) {
           return reply.code(403).send(needsPerson(`POST /api/jobs/${saved.id}/run with a draft`));
         }
-        const parsed = JobPatchBody.safeParse(rawBody.draft);
+        const parsed = PatchBody.safeParse(rawBody.draft);
         if (!parsed.success) {
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
@@ -442,13 +447,31 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     }),
   );
 
+  // Try a check once, for a job that may not be saved (spec/08 § Gate). It is the same request and the
+  // same reading of the answer a real fire gets, and it is open to exactly who may run a job draft: the
+  // route table gives it the same scope as `POST /api/jobs/:id/run`. A host asks over its link instead
+  // (rpc-bridge.ts), having held its chats to what each may write into a job. No run row, no action,
+  // no fire budget.
+  app.post(
+    '/api/jobs/gate-test',
+    rl,
+    authed(deps.registry, async (req, reply) => {
+      const parsed = GateTestBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const { gate } = parsed.data;
+      const unknownHost = checkRegisteredHost(deps.registry, gate.hostId);
+      if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
+      if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
+      return reply.code(200).send(await deps.dispatcher.testGate(parsed.data));
+    }),
+  );
+
   app.put(
     '/api/jobs/:id/outside-access',
     rl,
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPerson('PUT /api/jobs/:id/outside-access'));
-      }
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
       const parsed = z.object({ full: z.boolean() }).strict().safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });

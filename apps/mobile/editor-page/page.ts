@@ -9,6 +9,8 @@ import { createEditor, type Editor } from '@patch/editor';
 
 /** How long typing pauses before the page sends the text on its own. */
 const SETTLE_MS = 400;
+/** How long scrolling rests before the page says where it is. */
+const SCROLL_SETTLE_MS = 100;
 
 declare global {
   interface Window {
@@ -24,6 +26,7 @@ type Command =
       doc: string;
       baseline: string | null;
       line?: number;
+      top?: number;
       readOnly: boolean;
     }
   | { type: 'set'; doc: string }
@@ -39,12 +42,22 @@ const post = (message: object): void =>
 
 let editor: Editor | null = null;
 let settle: ReturnType<typeof setTimeout> | undefined;
+let scrolled: ReturnType<typeof setTimeout> | undefined;
 
 const sendText = (id: number): void => post({ type: 'text', id, text: editor?.getText() ?? '' });
+
+/** Text typed and not yet sent goes now: a hidden page may be stopped before the pause is over. */
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || settle === undefined) return;
+  clearTimeout(settle);
+  settle = undefined;
+  sendText(0);
+});
 
 function open(c: Extract<Command, { type: 'open' }>): void {
   editor?.destroy();
   clearTimeout(settle);
+  clearTimeout(scrolled);
   const parent = document.getElementById('editor')!;
   parent.textContent = '';
   editor = createEditor(parent, {
@@ -57,10 +70,24 @@ function open(c: Extract<Command, { type: 'open' }>): void {
     onChange() {
       post({ type: 'dirty' });
       clearTimeout(settle);
-      settle = setTimeout(() => sendText(0), SETTLE_MS);
+      settle = setTimeout(() => {
+        settle = undefined;
+        sendText(0);
+      }, SETTLE_MS);
     },
     onCursor: (position) => post({ type: 'cursor', ...position }),
     onChunks: (count) => post({ type: 'chunks', count }),
+  });
+  const scroller = parent.querySelector('.cm-scroller')!;
+  const { top } = c;
+  // After CodeMirror has measured the text: before that the page is not tall enough to scroll.
+  if (top !== undefined) requestAnimationFrame(() => (scroller.scrollTop = top));
+  scroller.addEventListener('scroll', () => {
+    clearTimeout(scrolled);
+    scrolled = setTimeout(
+      () => post({ type: 'scroll', top: scroller.scrollTop }),
+      SCROLL_SETTLE_MS,
+    );
   });
 }
 

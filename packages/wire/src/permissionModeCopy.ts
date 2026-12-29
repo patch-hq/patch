@@ -15,7 +15,7 @@
 // per-provider notes below say exactly that rather than overstating it.
 
 import { PROVIDERS } from './providers.js';
-import { PermissionMode } from './events.js';
+import { PermissionMode } from './permission-mode.js';
 
 export interface PermissionModeCopy {
   /** The full name, in a list or a select. */
@@ -32,7 +32,7 @@ export const PERMISSION_MODE_COPY: Record<PermissionMode, PermissionModeCopy> = 
   default: {
     label: 'Ask first',
     hint: 'Asks before changing files or running commands',
-    notes: { codex: 'Edits inside the project, asks before leaving it' },
+    notes: { codex: 'Edits and runs commands in the project unasked' },
     warns: false,
   },
   acceptEdits: {

@@ -21,10 +21,12 @@ const KEEPS_GRANT: ReadonlySet<string> = new Set([
   'group',
   'archived',
   'concurrency',
+  // Retired; a job saved with it keeps its grant.
   'timeoutMinutes',
   'fireBudget',
   'window',
   'oneOff',
+  // Retired; a job saved with it keeps its grant.
   'wakeHost',
   'ownerChatId',
   'expiresAt',
@@ -33,6 +35,8 @@ const KEEPS_GRANT: ReadonlySet<string> = new Set([
   'createdAt',
   'updatedAt',
   'outsideAccess',
+  // It only takes tools away.
+  'disabledTools',
 ]);
 
 /** The part of a job a grant is for, as text that does not depend on the order of its keys. */

@@ -57,10 +57,25 @@
       "import": "./dist/bridge-key.js",
       "default": "./dist/bridge-key.js"
     },
+    "./local-server": {
+      "types": "./dist/local-server.d.ts",
+      "import": "./dist/local-server.js",
+      "default": "./dist/local-server.js"
+    },
     "./private-dir": {
       "types": "./dist/private-dir.d.ts",
       "import": "./dist/private-dir.js",
       "default": "./dist/private-dir.js"
+    },
+    "./public-fetch": {
+      "types": "./dist/public-fetch.d.ts",
+      "import": "./dist/public-fetch.js",
+      "default": "./dist/public-fetch.js"
+    },
+    "./user-namespaces": {
+      "types": "./dist/user-namespaces.d.ts",
+      "import": "./dist/user-namespaces.js",
+      "default": "./dist/user-namespaces.js"
     },
     "./hooks": {
       "types": "./dist/hooks.d.ts",

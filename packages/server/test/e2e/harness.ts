@@ -33,6 +33,7 @@ import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from '@patch/wire';
 import { Daemon } from '../../../host/src/chatRunner.js';
+import { patchHomeOf } from '../../../host/src/meta.js';
 import { CallRegistry } from '../../../host/src/calls/callRegistry.js';
 import { CallStore } from '../../../host/src/calls/callStore.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/errors.js';
@@ -58,6 +59,7 @@ import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.j
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
 // is its destructive sibling (create / rename / delete — file-ops.e2e.test.ts).
 import { handleHostFilesRequest } from '../../../host/src/hostFiles/handler.js';
+import { OpenFiles } from '../../../host/src/hostFiles/openFiles.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
 import { fakeAccountService, withAvailability } from '../../../host/src/testingAccountService.js';
@@ -127,6 +129,8 @@ export interface HarnessOptions {
    * (refuse a turn with a limit, hold one open). The mock stays the only mock.
    */
   wrapSdk?: (mock: MockSdkBackend) => Pick<SdkBackend, 'run'>;
+  /** The main host refuses every spawn it is asked for, as a host with no model list does. */
+  refuseSpawn?: { code: ChatErrorCode; message: string };
   /**
    * The main host's browser, in place of the real Chromium (which on a Mac takes
    * over the screen). Only for tests of what the host does around a hand-off.
@@ -193,7 +197,7 @@ export interface E2EHarness {
   inputsReceived: Array<
     Pick<
       Extract<WireEvent, { type: 'chat.input' }>,
-      'chatId' | 'localId' | 'message' | 'attachments'
+      'chatId' | 'localId' | 'message' | 'attachments' | 'branchId'
     >
   >;
   /**
@@ -293,6 +297,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     const hostHome = id === hostId ? patchHome : mkdtempSync(join(tmpdir(), 'patch-e2e-home-'));
     const hostClaudeRoot =
       id === hostId ? claudeRoot : mkdtempSync(join(tmpdir(), 'patch-e2e-claude-'));
+    const openFiles = new OpenFiles(id);
     const hostSdk = createMockSdkBackend({
       claudeProjectsRoot: hostClaudeRoot,
       ...(opts.turnDelayMs !== undefined ? { turnDelayMs: opts.turnDelayMs } : {}),
@@ -401,6 +406,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         send({ type: 'folders.list', hostId: id, roots: [], recent: [] });
       },
       onFrame: (event, send) => {
+        if (event.type === 'patch.host_files.open') {
+          openFiles.set(event.paths, send);
+          return;
+        }
         // Flap / server-restart loss simulation: swallow the frame before the
         // host acts on it, so the host never records the localId nor runs the
         // turn (see `dropNextInput`). One-shot per registered localId.
@@ -409,8 +418,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           return;
         }
         if (event.type === 'chat.input') {
-          const { chatId, localId, message, attachments } = event;
-          inputsReceived.push({ chatId, localId, message, attachments });
+          const { chatId, localId, message, attachments, branchId } = event;
+          inputsReceived.push({ chatId, localId, message, attachments, branchId });
         }
         if (event.type === 'call.command') return calls.command(event);
         if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);
@@ -437,6 +446,15 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             outcome: callId === undefined ? 'no_call' : 'ended',
           });
         }
+        if (event.type === 'chat.spawn_request' && opts.refuseSpawn && id === hostId) {
+          send({
+            type: 'chat.error',
+            chatId: event.chatId ?? 'pending-spawn',
+            error: opts.refuseSpawn,
+            seq: hostDaemon.events.allocErrorSeq(event.chatId ?? 'pending-spawn'),
+          });
+          return;
+        }
         routeInboundFrame(event, hostDaemon, transcribe, send);
       },
       // Mirror index.ts: the state a person's change made, said once the position counts as applied.
@@ -444,9 +462,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         const { chatId } = event as { chatId: string };
         if (hostDaemon.chatState.get(chatId)) hostDaemon.emitState(chatId);
       },
-      onDisconnected: () => {
-        /* nothing — the server resolves in-flight chats on its own onStatus */
-      },
+      // The server resolves in-flight chats on its own onStatus.
+      onDisconnected: () => openFiles.clear(),
     });
     hostLink.start();
     return {
@@ -591,7 +608,8 @@ function routeInboundFrame(
       return;
     case 'patch.host_files.request':
       void handleHostFilesRequest(event, send, silent, event.hostId, {
-        projectRoots: () => [],
+        patchHome: patchHomeOf(daemon.metaStore),
+        projects: () => [],
         recentChanges: () => daemon.agentChanges.list(),
         changed: () => {},
         saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),

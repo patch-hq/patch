@@ -11,28 +11,17 @@
 # with a screenshot at each so a visual regression is visible even when
 # nothing throws.
 #
-# Pre-req: same as smoke.yml — device has the dev/preview build installed, the
-# test stack is running, and a valid pairing JWT is supplied via CRED.
-# `permissions` grants the mic up front so the OS consent dialog (which this
-# flow has no step to dismiss) never blocks the walk — the app itself still
-# resolves that permission on its own when the composer mounts (spec/07 §
-# "Dictation into the composer"); priming it here is purely about keeping the
-# emulator's dialog out of the way.
+# Pre-req: same as smoke.yml. ../pair.yml grants the mic up front so the OS
+# consent dialog (which this flow has no step to dismiss) never blocks the walk —
+# the app itself still resolves that permission on its own when the composer
+# mounts (spec/07 § "Dictation into the composer").
 #
 # Usage:
-#   maestro test apps/mobile/maestro/flows/dictation.yml --env CRED=<JWT> --env SERVER=<origin>
+#   maestro test apps/mobile/maestro/flows/dictation.yml --env CODE='<pairing code>'
 
 appId: dev.patchhq.app
 ---
-- launchApp:
-    clearState: true
-    permissions:
-      microphone: allow
-      notifications: allow
-
-- openLink: 'patch://pair?credential=${CRED}&server=${SERVER}'
-- tapOn: 'Pair'
-- assertVisible: 'patch'
+- runFlow: ../pair.yml
 
 # Dictation only exists inside a chat's composer.
 - assertVisible: 'Manager'

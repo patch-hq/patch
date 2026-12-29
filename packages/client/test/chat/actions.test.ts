@@ -12,7 +12,6 @@ import {
   rowsMoved,
   statusOf,
   useChatRow,
-  useChatIdIn,
   useChatList,
   useChatRows,
   useChatRowsOf,
@@ -149,13 +148,6 @@ describe('roster actions', () => {
     expect(store().sideThreadPermissions['c1::other']).toHaveLength(1);
     store().restoreChat({ ...snapshot, chatId: 'bare', row: undefined, timeline: undefined });
     expect(store().chats['bare']).toBeUndefined();
-  });
-
-  it('retractChat drops a refused spawn and ignores what names it later', () => {
-    store().adoptRow(newRow('p', 'h', '/f'));
-    store().retractChat('p');
-    send({ type: 'chat.spawned', chatId: 'p', hostId: 'h', folder: '/f' });
-    expect(store().chats['p']).toBeUndefined();
   });
 
   it('republished artifacts reach the surface', () => {
@@ -372,26 +364,6 @@ describe('reading some rows', () => {
     act(() => tree.unmount());
     expect(seen.at(0)).toEqual(['c1', 'c2']);
     expect(seen.length).toBe(2);
-  });
-
-  it('finds the chat in a folder on the same host, not on another', () => {
-    act(() =>
-      store().hydrate([
-        row('c1', { folder: '/p', hostId: 'd1' }),
-        row('c2', { folder: '/p', hostId: 'd2' }),
-      ]),
-    );
-    const seen: Array<string | undefined> = [];
-    const Probe = () => {
-      seen.push(useChatIdIn('d2', '/p'));
-      return null;
-    };
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(createElement(Probe));
-    });
-    act(() => tree.unmount());
-    expect(seen).toEqual(['c2']);
   });
 });
 

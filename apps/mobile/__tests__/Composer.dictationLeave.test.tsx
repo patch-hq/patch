@@ -14,6 +14,7 @@ import {
   getComposerDraft,
   useComposerDraftStore,
   useNewChatDraftStore,
+  useUnreadReads,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { readingOf } from '@patch/wire/recording-pieces';
@@ -76,10 +77,12 @@ function fakeFactory(outcome: DictationOutcome): {
 function deferredFactory() {
   let resolve!: (o: DictationOutcome) => void;
   const outcome = new Promise<DictationOutcome>((r) => (resolve = r));
-  const factory = vi.fn(
-    (): DictationHandle => ({ finish: vi.fn(async () => outcome) }),
-  ) as unknown as typeof dictationModule.startDictation;
-  return { factory, resolve };
+  let hear!: (words: string) => void;
+  const factory = vi.fn((_chat: string, onPartial: (t: string) => void): DictationHandle => {
+    hear = onPartial;
+    return { finish: vi.fn(async () => outcome) };
+  }) as unknown as typeof dictationModule.startDictation;
+  return { factory, resolve, hear: (words: string) => hear(words) };
 }
 
 const rows = () => useChatStore.getState().timelines['c1'] ?? [];
@@ -99,6 +102,7 @@ beforeEach(async () => {
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+  useUnreadReads.setState({ reads: {} });
   useNewChatDraftStore.setState({ drafts: {}, order: [] });
   usePresenceStore.setState({
     connection: 'connected',
@@ -158,7 +162,12 @@ describe('Composer — a dictation outlives the screen it started on', () => {
 
   it('a failed read keeps the recording for Try again, which lands the words', async () => {
     const kept = readingOf(new Int16Array(16_000));
-    const { factory } = fakeFactory({ kind: 'failed', reading: kept, reason: 'timeout' });
+    const { factory } = fakeFactory({
+      kind: 'failed',
+      reading: kept,
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     const transcribe = vi
       .spyOn(await import('../src/lib/dictation'), 'transcribeReading')
       .mockResolvedValue('second try');
@@ -168,12 +177,14 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     await actAsync(async () => {
       dictationSession.stop();
     });
-    expect(session()?.phase).toBe('error');
-    expect(session()?.reading).toBe(kept);
+    expect(session()).toBeNull();
+    const [entry] = Object.values(useUnreadReads.getState().reads);
+    expect(entry!.state.kind).toBe('refused');
     await actAsync(async () => {
-      dictationSession.retry();
+      entry!.retry();
     });
-    expect(transcribe).toHaveBeenCalledWith(kept);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(getComposerDraft('c1')).toBe('second try');
     expect(session()).toBeNull();
   });
@@ -359,15 +370,15 @@ describe('Composer — Send pressed while dictating', () => {
     checked.mockReset().mockResolvedValue(undefined);
   });
 
-  async function dictateAndSend(r: ReturnType<typeof renderRN>) {
-    await actAsync(() => {
-      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
-    });
-    await actAsync(() => {
+  const pressSend = (r: ReturnType<typeof renderRN>) =>
+    actAsync(() => {
       findHost(r.root, (i) =>
         String(i.props['accessibilityLabel'] ?? '').startsWith('Send message'),
       ).props['onPress']();
     });
+  async function dictateAndSend(r: ReturnType<typeof renderRN>) {
+    await startDictating(r);
+    await pressSend(r);
   }
 
   it('shows the turn as transcribing, and sends it after the composer has gone', async () => {
@@ -384,13 +395,21 @@ describe('Composer — Send pressed while dictating', () => {
     expect(getComposerDraft('c1')).toBe('');
   });
 
-  it('hands the wait to the row: the composer no longer says it is transcribing', async () => {
-    const { factory } = deferredFactory();
+  it('moves the dictation into the row: its live words and its wait leave the composer', async () => {
+    const { factory, hear } = deferredFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
-    await dictateAndSend(r);
+    await startDictating(r);
+    await actAsync(() => hear('yes we'));
+    expect(findAllHost(r.root, byTestId('dictation-preview'))).toHaveLength(1);
+    await pressSend(r);
 
-    expect(rows().filter((e) => e.transcribing)).toHaveLength(1);
+    expect(rows()).toMatchObject([{ transcribing: true, content: 'yes we' }]);
     expect(findAllHost(r.root, byTestId('dictation-line'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('dictation-preview'))).toHaveLength(0);
+
+    await actAsync(() => hear('yes we have everything'));
+    expect(rows()).toMatchObject([{ content: 'yes we have everything' }]);
+    expect(getComposerDraft('c1')).toBe('');
   });
 
   it('can be discarded from the row while it is read', async () => {

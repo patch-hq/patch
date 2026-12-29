@@ -1,4 +1,5 @@
 import type { JoinRelay, JoinStage, relayFetch } from './join.js';
+import type { SandboxProvisioner } from './sandbox.js';
 import type { ServiceOps } from './service/index.js';
 
 export interface InstallerIo {
@@ -21,7 +22,7 @@ export interface InstallerContext {
   /** Service-manager override — test hook, so a unit test registers nothing. */
   serviceOps?: ServiceOps;
   /** Sandbox-provisioning override — test hook, so a unit test installs no packages on the host running the suite. */
-  provisionSandbox?: (platform: NodeJS.Platform, io: { out(line: string): void }) => Promise<void>;
+  provisionSandbox?: SandboxProvisioner;
   /** Self-check override — test hook, so a unit test does not need a runnable bundle. */
   selfCheck?: (installDir: string) => Promise<void>;
   /** Delay between service-state polls — test hook, so a dead service does not make a unit test wait ~20s. */

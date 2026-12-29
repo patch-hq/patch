@@ -7,11 +7,15 @@ import {
   PAIRING_NONCE_TTL_MS,
   verifySurfaceCredential,
   CredentialVerificationError,
+  PairingKindRefusedError,
   PairingNonceExpiredError,
   PairingNonceUnknownError,
   type PairingNonceStore,
   type PairingNonceRecord,
 } from '../src/index.js';
+
+/** What each code below may pair, unless it says. */
+const surfaceKinds = ['mobile', 'web', 'desktop'] as const;
 
 describe('QR pairing flow (server-as-credential-authority)', () => {
   it('createPairingNonce returns a 256-bit base64url nonce that expires in 5min', () => {
@@ -50,7 +54,7 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     });
 
     const store = new InMemoryPairingNonceStore();
-    store.put({ nonce: created.nonce, expiresAt: created.expiresAt });
+    store.put({ nonce: created.nonce, expiresAt: created.expiresAt, surfaceKinds });
 
     const result = await completePairing({
       nonce: created.nonce,
@@ -89,7 +93,7 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     });
 
     const store = new InMemoryPairingNonceStore();
-    store.put({ nonce: created.nonce, expiresAt: created.expiresAt });
+    store.put({ nonce: created.nonce, expiresAt: created.expiresAt, surfaceKinds });
 
     await expect(
       completePairing({
@@ -118,12 +122,31 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     ).rejects.toBeInstanceOf(PairingNonceUnknownError);
   });
 
+  it('a nonce opened for one kind mints no other, and still pairs the kind it was opened for', async () => {
+    const account = generateUserKeypair(() => new Uint8Array(32).fill(14));
+    const device = generateUserKeypair(() => new Uint8Array(32).fill(15));
+    const t0 = 1_700_000_000_000;
+    const store = new InMemoryPairingNonceStore();
+    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS, surfaceKinds: ['voice-app'] });
+    const pairAs = (kind: 'mobile' | 'voice-app') =>
+      completePairing({
+        nonce: 'N',
+        devicePublicKey: device.publicKey,
+        surface: { kind, label: 'b', surfaceId: 's' },
+        accountPrivateKey: account.privateKey,
+        nonceStore: store,
+        nowMs: t0,
+      });
+    await expect(pairAs('mobile')).rejects.toBeInstanceOf(PairingKindRefusedError);
+    expect((await pairAs('voice-app')).surfaceId).toBe('s');
+  });
+
   it('rejects a malformed device public key (does not burn the nonce)', async () => {
     const account = generateUserKeypair(() => new Uint8Array(32).fill(14));
     const t0 = 1_700_000_000_000;
 
     const store = new InMemoryPairingNonceStore();
-    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS });
+    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS, surfaceKinds });
 
     await expect(
       completePairing({
@@ -159,7 +182,7 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     const t0 = 1_700_000_000_000;
 
     const store = new InMemoryPairingNonceStore();
-    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS });
+    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS, surfaceKinds });
 
     const first = await completePairing({
       nonce: 'N',
@@ -185,10 +208,10 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
 
   it('InMemoryPairingNonceStore caps at maxEntries (FIFO drop oldest)', () => {
     const store = new InMemoryPairingNonceStore({ maxEntries: 3, now: () => 0 });
-    store.put({ nonce: 'n1', expiresAt: 1_000_000_000 });
-    store.put({ nonce: 'n2', expiresAt: 1_000_000_000 });
-    store.put({ nonce: 'n3', expiresAt: 1_000_000_000 });
-    store.put({ nonce: 'n4', expiresAt: 1_000_000_000 });
+    store.put({ nonce: 'n1', expiresAt: 1_000_000_000, surfaceKinds });
+    store.put({ nonce: 'n2', expiresAt: 1_000_000_000, surfaceKinds });
+    store.put({ nonce: 'n3', expiresAt: 1_000_000_000, surfaceKinds });
+    store.put({ nonce: 'n4', expiresAt: 1_000_000_000, surfaceKinds });
     expect(store.get('n1')).toBeUndefined();
     expect(store.get('n2')).toBeDefined();
     expect(store.get('n4')).toBeDefined();
@@ -198,9 +221,9 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
   it('InMemoryPairingNonceStore auto-prunes expired entries on put', () => {
     let nowMs = 1000;
     const store = new InMemoryPairingNonceStore({ maxEntries: 100, now: () => nowMs });
-    store.put({ nonce: 'old', expiresAt: 2000 });
+    store.put({ nonce: 'old', expiresAt: 2000, surfaceKinds });
     nowMs = 5000;
-    store.put({ nonce: 'fresh', expiresAt: 10_000 });
+    store.put({ nonce: 'fresh', expiresAt: 10_000, surfaceKinds });
     expect(store.get('old')).toBeUndefined();
     expect(store.get('fresh')).toBeDefined();
   });
@@ -219,9 +242,9 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     // duplicate entry — it should be removed and re-added, moving it to the
     // most-recent end of the FIFO eviction order.
     const store = new InMemoryPairingNonceStore({ maxEntries: 2, now: () => 0 });
-    store.put({ nonce: 'a', expiresAt: 1_000_000_000 });
-    store.put({ nonce: 'a', expiresAt: 2_000_000_000 }); // re-insert, same key
-    store.put({ nonce: 'b', expiresAt: 1_000_000_000 });
+    store.put({ nonce: 'a', expiresAt: 1_000_000_000, surfaceKinds });
+    store.put({ nonce: 'a', expiresAt: 2_000_000_000, surfaceKinds }); // re-insert, same key
+    store.put({ nonce: 'b', expiresAt: 1_000_000_000, surfaceKinds });
     // Still under the cap (2 unique entries) — nothing evicted, and 'a' has
     // the refreshed expiry.
     expect(store.size()).toBe(2);
@@ -238,7 +261,7 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     const device = generateUserKeypair(() => new Uint8Array(32).fill(70));
     const t0 = 1_700_000_000_000;
     const store = new InMemoryPairingNonceStore();
-    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS });
+    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS, surfaceKinds });
 
     // An invalid (wrong-length) accountPrivateKey makes mintSurfaceCredential's
     // internal loadUserIdentity throw AFTER the nonce has already been reserved.
@@ -274,10 +297,15 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
     // of the race must see PairingNonceUnknownError, never proceed to mint.
     const account = generateUserKeypair(() => new Uint8Array(32).fill(72));
     const device = generateUserKeypair(() => new Uint8Array(32).fill(73));
-    const record: PairingNonceRecord = { nonce: 'N', expiresAt: Number.MAX_SAFE_INTEGER };
+    const record: PairingNonceRecord = {
+      nonce: 'N',
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      surfaceKinds,
+    };
     const raceStore: PairingNonceStore = {
       get: () => record,
       take: () => undefined,
+      clear: () => undefined,
       put: () => {
         /* no-op: not reached before the throw */
       },

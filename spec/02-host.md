@@ -167,15 +167,20 @@ provider: Claude, Codex and ACP differ only in the lines they speak. On start th
 host reads each branch's ledger (§ Chat sessions) against those directories. A
 process whose runner is still up, or which finished while no host was attached, is
 reattached: everything it said meanwhile is read back, what the previous host had
-already handled is skipped, and a permission it was waiting on is asked again. A
+already handled is skipped, a permission it was waiting on is asked again, and a message
+the ledger calls handed over that the record of what was said to it does not hold (the
+host went before it was written) is handed over again. A
 directory no ledger entry owes is ended and removed. Until the host has done this
 for a chat (start-up work waits for the server's `host.reconciled`), a message,
 wake or job reaching that chat is written to its ledger and given to the process
 once it is reattached; it never starts a second process beside it. The agent runs
 whether or not a host is attached. The host reads what it said from the runner's
 `out.jsonl` by byte offset, the one record of the process; the runner's socket
-carries only what the host says to it and a nudge that there is more to read. A
-runner the host starts says on its stdout when its socket is up, and the host waits
+carries only what the host says to it and a nudge that there is more to read. Any
+process of the user can open that socket, so the runner takes nothing from a
+connection until it gives the key the runner was handed on its stdin, and drops one
+that does not. The key is made from the runner's directory and a secret of the
+host's, so the next host has it too and it is written nowhere. A runner the host starts says on its stdout when its socket is up, and the host waits
 for that however long a busy machine takes: one that exits first never started the
 agent, and one stopped before it is reached is ended by its own process, taking
 what it started with it. A
@@ -191,7 +196,17 @@ A process's tools server speaks the control-socket contract of the build that st
 when it starts the process; a directory with none is contract 1. It is part of what the
 process was started with (§ Chat sessions), so a reattached process whose contract is not
 the host's finishes the turn it is in and is replaced before its next message. Until then
-its Patch tool calls are refused.
+a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
+agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
+In one before contract 5 an ACP agent may have been told to stop asking, by its own auto-edit mode or an
+allow-always answer (§ Provider adapters). One before contract 6 reads its folder's settings again
+though the folder is no longer trusted (`04-chats-and-folders.md` § Folder trust).
+
+`turn.json` also says whether the process was started for restricted turns
+(`08-triggers-and-jobs.md` § Outside content), and a host that takes it over goes by that, not by the
+chat's messages, since a process may be there for a message that never began. One an older build left
+says nothing: it is never given a restricted message, and takes an ordinary one only when the chat's
+latest turn was ordinary.
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
@@ -235,7 +250,7 @@ A runner on disk is live work however idle it is: its chat is loaded at start an
 session takes the runner back; only the directory of a chat that no longer exists is ended.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
-1). The host speaks protocols 1 to 3 and reattaches to any of them; a runner now lives
+1). The host speaks protocols 1 to 4 and reattaches to any of them (one before 4 asks for no key); a runner now lives
 as long as its process, which closes when idle, so a new protocol is taken up by the
 next process the chat starts and the old runner is left to end its own. A host asked
 to reattach to a runner whose protocol it does not speak fails that session loudly
@@ -279,7 +294,7 @@ other chat's id (`03-wire-protocol.md`). The server's record, not this list,
 decides that a chat exists: a chat the host no longer lists stays on the server,
 and goes only when it is deleted or removed.
 
-Start-up offers the server the last few records of every loaded chat again,
+Start-up loads the chats a slice at a time and gives the event loop back between slices, so the number of chats never sets how long the host holds its main thread. A chat something names while start-up is between slices is loaded by that, and start-up passes it by. Start-up offers the server the last few records of every loaded chat again,
 for a host killed between writing a record and handing it to the outbox; the
 server drops a duplicate. It does so unless the previous run finished an orderly
 stop. A run marks that in its run record as the last act of the stop, after
@@ -315,7 +330,9 @@ host is installed the group goes, and the Mac is a row in the host list.
 A macOS service is given the PATH the user's login shell builds, not the
 installer's own: launchd and whatever launched the installer both start from a
 bare PATH, and a chat needs the user's tools. An installer that cannot read that
-PATH stops rather than registering a service with a guessed one.
+PATH stops rather than registering a service with a guessed one. The host reads the
+PATH again at each start and until then goes by what it read last, which it keeps with a
+mark only it can make: one without it is ignored, and the start waits for the read.
 
 ## Local listeners
 
@@ -332,10 +349,17 @@ but that path.
 - The shared MCP servers (`run/mcp.sock`). Each enabled stdio MCP server runs once
   per host, folder and environment, and a chat's agent reaches it by starting a
   small forwarder (`mcp-pool-proxy`) as an ordinary stdio server, since no agent
-  dials a socket itself. A restart of the host is invisible to a running chat.
+  dials a socket itself. The forwarder holds an id for its server in its environment,
+  made with a secret of the host's, and the socket serves nothing without one, so a
+  chat reaches only the servers it was given. An id is never read from disk. A server switched off or
+  removed stops, and its id opens nothing, for running chats too. A restart of the host is invisible to a running chat.
 
 A path too long for a socket address, or a file there that is not a socket, stops
 the listener with an error; it never moves to a port.
+
+The proxy of a restricted run's throwaway tabs (§ Browser) has to be a port, since
+Chromium takes no socket for one. It carries no credential and connects to public
+addresses only, which any program on the computer can already do.
 
 The relay bridge (§ Installation; `10-auth.md` § Relay) has to be a port, since a
 browser cannot dial a socket. It answers only a request carrying a key made when
@@ -497,9 +521,18 @@ was last sent in memory and asks the agent again when it changes.
   (`nativeRef`): the tool call id, or the message id where the agent gives one,
   else one made from where the message began in the turn's output.
 - A permission request goes through Patch's permission flow. Under bypass every
-  call is allowed and under accept edits every edit, delete and move; otherwise
-  the user is asked, and "allow for the session" picks the agent's allow-always
-  option. A stop is `session/cancel`; an agent that has not finished 15 seconds
+  call is allowed. Under accept edits an edit, delete or move is allowed when every
+  file it says it changes is, through links, inside the chat's folder; one that
+  does not say, or a move that does not give both ends, is asked about. The agent
+  is kept in its own asking mode for this, since its auto-edit mode would ask Patch
+  nothing. Otherwise the user is asked. The agent is only ever given its allow-once
+  option, so it asks about every call, and each is checked for the host's keys
+  (`10-auth.md` § The authority of a turn). The request carries the tool's name after
+  the agent's (`Gemini CLI: Edit`), so no name an agent words is one Patch or an app
+  treats as its own. Patch keeps "Allow all <tool> this
+  session" itself, for that tool by its name and kind, beside the agent process: a
+  host restart keeps it and it ends with the process. An agent that offers no
+  allow-once option has the call refused, under bypass too, and the chat says so. A stop is `session/cancel`; an agent that has not finished 15 seconds
   later is ended.
 - Declared capabilities: interrupt always, resume where the agent advertises
   load or resume. ACP has no edit, rewind, branch, steer, system prompt or native-tool switch,
@@ -562,11 +595,11 @@ version and configuration the user gets in their terminal:
 
 1. Present: use it. The resolved path and version go to surfaces and appear in
    Settings → Hosts.
-2. Absent: install it via the provider's own installer once the user has picked
+2. Absent: install the build this release pins (`11-deployment.md` § Release verification) once the user has picked
    that provider (`host.backend_install`, `03-wire-protocol.md` § Host events),
    never before, reporting progress to surfaces over the same channel as
-   § Optional components. Claude Code's
-   native installer needs only a shell and curl and installs to the user's own
+   § Optional components. Claude Code
+   goes where its own installer puts it, the user's
    `~/.local/bin`, where the host then finds it and keeps it updated.
 3. Present and signed out: the adapter reports the account as signed out, and
    every surface offers sign-in (`10-auth.md`).
@@ -587,6 +620,8 @@ unprovisioned keeps running chats on the others.
 Chat titles, goal drafts, tool-run labels, branch send-back summaries and recurrence translation are small one-shot model queries. They share one ordered model list: the first entry is the set model, and each later entry is tried in order when the one before it fails. The default is `claude-haiku-5-5` then `claude-sonnet-5-5`. The list is the shared setting `smallJobModels` (`01-server.md` § Settings), changed with `patch settings set small-job-models a,b` (set model first), and applies to every host from its next job. An empty list, an empty entry or a model named twice is refused when the setting is written. `PATCH_SMALL_JOB_MODELS` is not read.
 
 Each of these answers through one fixed field, `answer`, a string or null, whose shape the provider enforces (Claude Code's structured output, Codex's `outputSchema`). Null means the job has no answer. What the model says outside the field is never used, and an answer that is missing, longer than the job allows or more than one line is a failure of that model, never trimmed to fit. The text a job reads (a message, a transcript, tool calls) is marked in its prompt as material, not instructions.
+
+A small job, and a prompt hook's check, is text in and text out on every provider: it has none of the folder's settings and no tool, so whatever words its prompt holds have nothing to act with. Meeting research alone may search the web. Claude Code is given an empty tool list. Codex is given no environment (so no shell, patch or image tool), its other tools and the account's own MCP servers switched off, and its read-only sandbox, with nobody to approve leaving it. An ACP agent has no way to run without its tools, so it runs none.
 
 This is separate from account choice (`10-auth.md` § Choosing an account): the account is chosen first, then the models are walked on it. Titles take the account the shared `backgroundAccount` names, that one alone (an account this host does not hold, or one spent, leaves them unchanged), or the order when it is `auto`; the other jobs always take the order. On a Bedrock account the same model ids are used and Claude Code maps them. Each failed model is logged. When every model fails the job fails with an error naming the models tried and the last reason, so a retired or unavailable set model is visible and not covered over. Jobs with their own configured model (goal checks, meeting analysis) and Codex chats, which run on their own model, are not part of this list.
 
@@ -765,7 +800,9 @@ An ordinary tool approval expires too, on a fixed hour rather than the
 question window, and is not configurable: an approval raised in a chat nobody
 is watching wedges an unattended job exactly as a question does, but a chat
 someone is sitting in front of is likelier to want to approve a tool call than
-to answer a question, so it is given more of the doubt.
+to answer a question, so it is given more of the doubt. A sensitive action
+(`10-auth.md` § Callers) is asked for as an ordinary approval, in every
+permission mode.
 
 The host owns the deadline, and it is the same deadline everywhere: the
 request carries the instant it expires (`03-wire-protocol.md`), so every
@@ -798,7 +835,7 @@ rejecting the question, which is the same class of bug as an empty answer.
 
 One host module owns how a running turn ends and what it is parked on. An approval, the agent's own question and a blocking browser hand-off each register with it as something the turn is waiting for, with the way to release it; the chat's open requests (`host.chat_facts`) are exactly that registry, each stating its `kind` and whether a person's message settles it (`answers` a question, `cancels` a hand-off).
 
-A turn ends for a cause the host states, not one it infers from how the stream closed: `stopped` (a stop of any kind: the user's Stop button, a manager, an agent, the CLI, the repeated-call guard, an archive), `interrupted` (a newer message cut it off: a promote, or a message that cancelled what the turn was parked on), `failed`, `cut-off` (the machine went down) or `completed`. A `stopped` end also states `stoppedBy`: `user` or `other`. Every caller of a stop names who is asking (`stopChat(chatId, by)`, `stopBranch` and `stopAllBranches` the same, no default): `user` (the surface's `chat.stop_request`) is `stopped` by the user; `other` (a delegate stop or pause, a stop of everything a chat has in motion, the repeated-call guard, the control routes, a cross-chat `patch_stop`, an archive) is `stopped` by other; `message` is `interrupted`, with no `stoppedBy`. If several are stated for one turn the first stands, except that a stop outranks an interruption and the user's stop outranks another's. The cause and `stoppedBy` travel together unchanged in the turn control's end and last end, `host.chat_facts` `lastEnd`, `chat.stopped`, and the server's `chatStatus.lastEnd`; the history log's `turn.end` record and `chat.turn_ended` carry `stoppedBy` beside the outcome, where the log's `stopped` outcome also covers an interruption, which then reads `stoppedBy: 'other'`. A goal is held only by a stop by the user; an interruption or a stop by other leaves it live. Either way the turn ends at once and releases everything it was parked on; only a stop by the user draws a "Stopped" line. The agent's SDK closes cleanly when aborted, so the way the stream ended says nothing about why the turn ended.
+A turn ends for a cause the host states, not one it infers from how the stream closed: `stopped` (a stop of any kind: the user's Stop button, a manager, an agent, the CLI, the repeated-call guard, an archive), `interrupted` (a newer message cut it off: a promote, or a message that cancelled what the turn was parked on), `failed`, `cut-off` (the machine went down) or `completed`. A `stopped` end also states `stoppedBy`: `user` or `other`. Every caller of a stop names who is asking (`stopChat(chatId, by)`, `stopBranch` and `stopAllBranches` the same, no default): `user` (the surface's `chat.stop_request`) is `stopped` by the user; `other` (a delegate stop or pause, a stop of everything a chat has in motion, the repeated-call guard, the control routes, a cross-chat `patch_stop`, an archive) is `stopped` by other; `message` is `interrupted`, with no `stoppedBy`. If several are stated for one turn the first stands, except that a stop outranks an interruption and the user's stop outranks another's. The agent can have begun a message before the host hears so: a stop or interruption covers every message the agent held when it was asked for, and a turn one of them turns out to have begun ends for that cause as soon as its start is heard. A message sent after it is not covered, and runs as a turn of its own. The cause and `stoppedBy` travel together unchanged in the turn control's end and last end, `host.chat_facts` `lastEnd`, `chat.stopped`, and the server's `chatStatus.lastEnd`; the history log's `turn.end` record and `chat.turn_ended` carry `stoppedBy` beside the outcome, where the log's `stopped` outcome also covers an interruption, which then reads `stoppedBy: 'other'`. A goal is held only by a stop by the user; an interruption or a stop by other leaves it live. Either way the turn ends at once and releases everything it was parked on; only a stop by the user draws a "Stopped" line. The agent's SDK closes cleanly when aborted, so the way the stream ended says nothing about why the turn ended.
 
 Ending a turn is one sequence: the cause is stated, every request it was parked on is released (a stop is not selective, so a question goes too), the run is aborted, and the end is recorded. A turn that ends on its own releases only what is over with it — a hand-off, which is the agent's tool call; an approval or question left open stays, and the chat waits on the person (`12-error-and-offline.md`), with a question keeping its own lifetime (above). A person's message releases only what a message settles, and only on the branch it was sent to. A side branch's turn (`04-chats-and-folders.md` § Parallel branches) is held and ended the same way, keyed by chat and branch: stopping it ends only that branch's turn and releases only what that branch is parked on, and leaves the main track, its goal and its `chat.stopped` alone; stopping or archiving the chat ends every branch.
 
@@ -898,6 +935,12 @@ signed out instead passes `profile: 'logged-out'`, which opens a throwaway,
 in-memory browser context with no `userDataDir` and so no cookies to carry —
 closing its tab leaves nothing on disk.
 
+Addresses. The browser is sent only to `http:` and `https:` pages and `about:blank`,
+whoever asks: the agent, a person typing in the live view, or a tab being reopened. Anything
+else (`file:`, `view-source:`, `chrome:`, `data:`) is refused naming the scheme, since a page
+the browser shows is one the agent can read. Chromium itself stops pages, links and redirects
+from leading to the host's files or the browser's own pages.
+
 Installation. Optional, the same Settings → Hosts pattern as the voice
 weight sets (§ Optional components above) — not installed, the
 `patch_browser_*` tools fail saying exactly how to install it, with no
@@ -907,6 +950,26 @@ present (`npx playwright install chromium`) and, on a headless Linux host
 with no `DISPLAY`, that `Xvfb` is on the `PATH` to open one. A host that
 already has a real display (a desktop Mac, a Linux box someone is logged
 into) uses that one directly and never starts its own Xvfb.
+
+The host's own Xvfb is private to the host's user, since whoever can open a
+display can watch the signed-in browser and type into it. It admits only a
+client holding a random cookie made each time it starts, kept in
+`run/browser.xauth`, readable by its owner alone (§ Local listeners), and handed
+to Chromium through `XAUTHORITY`. Xvfb picks a free display number itself and
+reports it to the host, so nobody can take a known number first. Xvfb exiting
+before it is ready, or a socket folder (`/tmp/.X11-unix`) another user could
+replace sockets in, fails the launch with the reason.
+
+Chromium always runs with its own sandbox on, so a page that breaks out of the
+renderer is still not the host's user. On Linux that needs a host not running
+as root and unprivileged user namespaces; Ubuntu 23.10 and later restrict
+those until an AppArmor profile grants `userns` to the program. The installer
+adds one for Playwright's Chromium, on install and on every update, as it does
+for the agent sandbox's bubblewrap, and whether or not Chromium is there yet.
+Without passwordless sudo it reports the commands to run and the install carries
+on, since the browser is optional. Where the sandbox cannot start, opening a page
+fails with those same commands (`browser_sandbox_unavailable`, 503), never with
+the sandbox off.
 
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user
@@ -957,7 +1020,10 @@ recorded for the agent to read. A download is saved under
 `<patchHome>/browser/downloads/` and listed by `patch_browser_downloads` as a file
 on the host. A file chooser is never opened natively: it is held until
 `patch_browser_upload` fills it (`patch_browser_read` reports `fileChooserOpen`),
-and uploading through the element that opens one does both steps.
+and uploading through the element that opens one does both steps. An upload hands a
+file to a website, so it follows `view_file`'s rule (`14-design-web.md` § Viewing files):
+one that really lies outside the chat's own folders is asked about, on a card with its
+real path. Only files are sent, not folders.
 
 Waiting. `patch_browser_wait` waits for text to appear or vanish, a selector
 or ref to reach a state, the address to contain a string, the network to go idle,
@@ -966,8 +1032,46 @@ or a fixed pause, and fails clearly on timeout rather than carrying on.
 State. `patch_browser_state` reads, writes, saves, loads and clears the
 profile's cookies and localStorage, so an agent can use a saved sign-in. Saving
 writes a mode-600 file on the host and returns only counts, keeping secrets out of
-the conversation; getting returns the values. The `'logged-in'` profile is shared,
-so state set in it is visible to every chat on the host.
+the conversation. A relative path is from the chat's folder, a file outside the chat's
+own asks to write there (`computer.files`), and one the host acts on is refused
+(`10-auth.md` § The authority of a turn); getting returns the values. The `'logged-in'` profile is shared,
+so state set in it is visible to every chat on the host. A chat has the part that
+belongs to the sites its own tabs are on: exactly what a tab there would be sent. `get`,
+`save` and `clear` keep to that and say so (`covers`), unless `sites` names others, as
+addresses or `"all"`; what `set` and `load` hold names its own sites. Using a site is
+free, but taking its sign-in out is not: `get` and `save` of the `'logged-in'` profile
+are a sensitive action (`10-auth.md` § Callers) whatever the site. So is `set`, `load` or
+`clear` for any site beyond the chat's own, and for its own in a restricted chat or turn
+(`08-triggers-and-jobs.md` § Outside content). The card names the sites, the file, and the
+cookies and stored items set, never their values. The file `load` names follows
+`view_file`'s rule (`14-design-web.md` § Viewing files), is read once, before the question,
+and is never quoted in an error. A person's own terminal has the whole profile.
+
+Restricted runs. A restricted chat or turn asks a person before it uses a signed-in
+tab (`10-auth.md` § Callers): to open one, to send one to an address, or to do anything
+with one already open, its own included. The approval lasts: it covers every such call on
+that site by the chat and its subagents until the turn ends. The turn is the one running
+in the outermost chat above the caller; with none running, each call asks by itself. The
+site is where the tab is when the call runs. If the tab has gone elsewhere the call does
+not run, and if it goes elsewhere meanwhile, even to come back, nothing it returned is
+given (`tab_moved`); the next call asks about the new site. A call gives back only what
+its site holds: frames of other sites are left out of a read and blanked in a
+screenshot, and console, network, dialog and download entries of other sites are left
+out. The list of tabs shows a signed-in tab's site without its title. A throwaway tab
+it opens is free, and so is closing any tab, but that tab reaches the public internet
+only: its browser context goes out through a proxy in the host (`publicProxy.ts`), which
+looks each name up, refuses a private, loopback or link-local address, and connects to
+the address it checked. WebRTC, which would send past a proxy, is held to it too. A throwaway tab opened without that limit is the user's place like
+a signed-in one, and asks. `patch_browser_state` asks apart, once a call.
+
+The account's own Patch. Any turn asks a person about each call that opens the address
+this host has for its server, or that acts in a tab already there, exactly as input to
+the Patch app does (§ Screen control — The Patch app). The address is judged as the
+browser resolves it, and is the same server with a closing dot on its name, or over http.
+To a restricted run's approval those are still other sites. Looking there (a read, a
+screenshot, the console) asks nothing more, and neither does handing the tab to the person.
+`patch_browser_state` asks as much, its reads too, when the tab is there, when it names or
+writes that address, and for `"all"`.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
@@ -1010,14 +1114,19 @@ copy and paste are the browser's own — rather than a picture of it.
 
 - The bridge. Electron has no browser-wide DevTools endpoint that is not an
   open, unauthenticated port, so the app serves one: a loopback WebSocket whose
-  path holds a 32-byte random token, written with the app's path and pid to
-  `~/.patch/agent-browser.json` (mode 600). The host connects Playwright to it
+  path holds a 32-byte random token, written with the app's pid to
+  `~/.patch/agent-browser.json` (mode 600). No platform keeps a file from one
+  program of a user and not another, so any process running as this user can read
+  the token and drive the signed-in profile, or write an address of its own there
+  for the host to connect to. The host connects Playwright to it
   (`connectOverCDP`) and drives tabs with the same code as anywhere else, so
   every `patch_browser_*` tool, the live view and hand-off work unchanged.
   Page sessions are relayed to each tab's own debugger; the browser-level
   commands Playwright sends — targets, contexts, cookies, permissions,
   downloads — are answered from Electron's own APIs. A command the bridge does
-  not answer fails naming it.
+  not answer fails naming it. A page can be granted location, notifications and the
+  clipboard, never the microphone or camera: those were given to Patch, not to
+  whoever drives its browser.
 - Profiles. The signed-in profile is the app's own persistent partition,
   shared by every chat; a throwaway profile is an in-memory context of its own.
   The user agent carries no app or Electron token.
@@ -1032,8 +1141,13 @@ copy and paste are the browser's own — rather than a picture of it.
   its to show. The user working a shown tab while the agent is not acting
   takes it over, as in the live view.
 - Starting. The host decides at its first browser launch: the endpoint file exists (the app
-  has run here) means the app's browser. Not running, the host starts it in
-  the background (`open -g -j` on a Mac) and waits up to 30 s. NO FALLBACK:
+  has run here) means the app's browser. Not running, on a Mac the
+  system finds and starts it in the background by its bundle id
+  (`open -g -j -b`), and the host waits up to 30 s; nothing in the endpoint file
+  is ever run. Linux keeps no record of an AppImage, so there the call fails
+  asking for the app to be opened. An app that is open but could not start
+  writes why, with its pid, to the endpoint file, and the call fails at once
+  with that reason. NO FALLBACK:
   an app that does not come up fails the browser call
   (`app_browser_unavailable`, 503) rather than reverting to a separate Chromium.
   The host's disconnecting closes what it opened; the app keeps running.
@@ -1251,6 +1365,48 @@ Disabled stops the next call. While the account has Computer use (the
 its mode, and Disabled still refuses; approving the card is how the account
 turns Computer use on.
 
+A restricted turn (`08-triggers-and-jobs.md` § Outside content). The mode is not
+enough, since outside content could press Approve on its own card. Every call but
+`patch_screen_status` is a sensitive action of its own (`computer.screen`), whatever
+the mode and whatever the chat was allowed before: the card says what that one call
+does (what it opens or types, which keys, which control, where it clicks), a spoken
+yes does not answer it, and approving it allows nothing after it. The chat has the
+screen for that call only; the session ends with it. While the
+host is Disabled, or the account has Computer use off, it is refused unasked.
+
+No agent answers a card for the person. No turn sends input while a sensitive
+action's card (`10-auth.md` § Sensitive actions) this host raised waits, in any chat,
+and a restricted turn sends none while any card or question does. An ordinary turn is
+not held by a tool approval or a question, or one left overnight would stop all screen
+work. It is checked before every key, click and `patch_screen_open`, and the call fails
+with `screen_card_waiting`; reading and screenshots go on.
+
+The Patch app. Its own window is where a person answers cards and changes what agents may
+do, so input to it is a sensitive action every time (`computer.screen` with `patch`,
+`10-auth.md` § Sensitive actions): one card a call, in any turn, whatever the mode, under
+Always allow, and in a chat always allowed the area; Off refuses it. The card says `In the
+Patch app:` and what the call does. As for a restricted turn, the chat has the screen for
+that call only, and nothing is sent while any card or question waits. A session the chat has
+open but idle ends before the person is asked, so answering at this computer is no take over.
+
+- What counts is whose the target is, never its title: the process of a control, the window
+  under each press, scroll and end of a drag, and the app in front for a key or a character.
+  On a Mac the process is known by bundle id, on Linux by its program. Every build of the
+  app is named in one place, `packages/wire/src/desktop-app.ts`. A development build runs
+  in a plain Electron, so another plain Electron counts too.
+- It is judged before anyone is asked, and again in the step that sends each press, key or
+  character. Input nobody allowed there is not sent: the call fails `approval_not_given`,
+  and a drag is dropped back where it began.
+- X11 cannot say what is at a point until the pointer is there. The first such click is
+  refused, and the same click asked for again raises the card. A window that does not say
+  which process it belongs to is not taken for Patch.
+- The app's global shortcuts (a voice note to the Manager, a call with it) are input to it
+  whatever app is in front, and whether it is running or not. A host reads the variables that change them
+  (`PATCH_GLOBAL_HOTKEY`, `PATCH_GLOBAL_CALL_HOTKEY`) from its own environment.
+- Wayland tells no program what is under the pointer or has the keyboard. There only a
+  control's process is judged, and a click, key or character is not.
+- Moving the mouse without pressing, looking, screenshots and `patch_screen_open` are not input.
+
 First use (design/screen-first-use). The card is one line, `Screen control on
 <host>`, with a tag naming a permission the system still needs (`Needs
 Accessibility`), a short note, and the buttons. Once approved, a call that is
@@ -1280,9 +1436,11 @@ none works it out for itself.
 - While a call waits on a system permission the session carries it as
   `waitingFor`.
 
-The person comes first. Any input from this computer's own mouse or keyboard
-during a session, between actions included, takes control (`driver: 'user'`), as
-does Take over in the chat or on the phone.
+The person comes first. Take over, on the computer's banner, in the chat or on
+the phone, gives a person control (`driver: 'user'`). It is always that explicit
+press: using the computer's own mouse or keyboard during a session never takes
+control, because a nudge, a password typed for the agent or another program's
+input looks the same, and would leave the agent locked out by nobody.
 
 - An action in progress stops at once, releasing any button or key it holds,
   and fails `user_was_driving`. With none in progress, the chat's next call
@@ -1290,17 +1448,16 @@ does Take over in the chat or on the phone.
 - Every later call waits until the person hands back. The first one after that
   goes ahead if it only reads (`_look`, `_screenshot`); one that acts fails
   `user_was_driving`, because the refs and coordinates it was chosen from may be
-  out of date. A call that waits 10 minutes fails `user_driving`, telling the
-  agent to say it is waiting and end its turn.
+  out of date. A call that waits 4 minutes fails `user_driving`, telling the
+  agent to say it is waiting and end its turn; an agent can drop a tool call at 5.
 - Hand back is always the person's own choice, from the banner, the chat or the
   phone; nothing hands back on a timer.
-- The agent gets control only once the mouse and keyboard have been still for 1
-  second: at the start of a session, after a permission wait and after Hand
-  back. So the click that approved the card, allowed the permission or pressed
-  Hand back is not taken for a take over. If they are still in use 5 seconds
-  later, the person has control.
-- While the session waits on a system permission the banner is down and input is
-  not a take over: giving the permission takes the mouse.
+- The agent waits for the mouse and keyboard to be still for 1 second before it
+  has control: at the start of a session, after a permission wait and after Hand
+  back. So it does not act under the hand that approved the card, allowed the
+  permission or pressed Hand back. If they are still in use 5 seconds later it
+  goes ahead.
+- While the session waits on a system permission the banner is down.
 - Taking over spends the chat's approval, so under Ask when in use and Always
   ask the next call asks again after the hand back.
 
@@ -1317,8 +1474,7 @@ display, and whether or not the Patch app is open:
 
 - The agent has control: a border in the accent colour round each display, and
   at the top of the main one a banner, `Patch is using this Mac`, the chat's
-  name, `Move the mouse to take over` and Stop. There is no Take over button
-  here: reaching for it already takes over.
+  name, Take over and Stop.
 - The person has control: a thin neutral border, and `You have control`, `Hand
 back` and Stop, with Stop in the place it had.
 
@@ -1328,14 +1484,14 @@ appears in the agent's screenshots, and the agent's own synthetic events cannot
 press the buttons. The banner is drawn by the process that posts the input, so
 one cannot run without the other; if it cannot be drawn, the action fails rather
 than going ahead unseen. With no display attached there is nothing to draw on: the session
-goes ahead, and the banner appears if a display does. Linux has no banner: the chat, the phone and input at
-the computer work the same there.
+goes ahead, and the banner appears if a display does. Linux has no banner: Take over is in the chat and on
+the phone.
 
-Telling a person from the agent. On macOS the helper listens to the input stream
+Telling a person from the agent. Ask when in use and the wait for stillness need
+to know when a person last used the computer. On macOS the helper listens to the input stream
 and reads which process each event came from: any event it did not post itself
 is a person's. Linux reports only when input last happened, so its driver
-compares that with its own last event before each post and at the start of each
-call.
+compares that with its own last event before each post.
 
 Watching. `chat.state` carries the session of the chat that has it (`screen`,
 `03-wire-protocol.md`), so a surface that joins late shows it without asking.
@@ -1363,20 +1519,51 @@ installation), and two parts of it belong to the account, not to one host:
   has not named, so a host's own keys survive. The text a host gets has no `env`
   block: Patch asks for that as it starts a run (`10-auth.md` § Credentials on
   a host).
-- Memory entries: Claude Code's persistent-memory files, one per topic, under
-  each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
-  index. The server holds the account's memories (`memories.jsonl`, append-only,
-  deletions kept as tombstones, a sequence cursor) and every host mirrors them.
-  A memory belongs to a project (the normalised git origin of the folder,
-  else the folder name) or, for `user` and `feedback` types, to the account.
-  A host keeps a manifest (`memory-manifest.json`: cursor, folders, and each
-  file's id, revision and hash). It enrols a folder at connect and on a chat's
-  first turn, sends only files whose hash changed (`host.memory_up`), asks for
-  what is new since its cursor (`host.memory_sync`) and writes what arrives
-  (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
-  last write to reach the server wins; a new file whose name collides is kept
-  as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
-  the server announces a change.
+- Memory entries: Claude Code's persistent-memory files, one per topic, with a
+  `MEMORY.md` index. The server holds the account's memories (`memories.jsonl`,
+  append-only, deletions kept as tombstones, a sequence cursor) and every host
+  keeps a copy. A memory belongs to a project (the normalised git origin of the
+  folder, else the folder name) or, for `user` and `feedback` types, to the
+  account. A host asks for what is new since its cursor (`host.memory_sync`) and
+  keeps what arrives (`memory.changes`) in a manifest (`memory-manifest.json`:
+  cursor, memories, folders, and each file's id and hash).
+  - Each branch of a chat remembers in a folder of its own
+    (`~/.patch/chats/<id>/claude/memory/<branch>/`), which its Claude process is
+    told to use. It is filled with the account's and its project's memories
+    before the process starts and removed when the process ends. After a turn the
+    host sends only the files whose hash changed (`host.memory_up`), and of those
+    only the ones a tool call of that process named before they changed: another
+    agent on the host, a restricted Codex turn included, can write into the
+    folder, and what it leaves is logged, not sent, and goes with the folder. The last
+    write to reach the server wins; a new file whose name collides is kept as
+    `name-2.md`.
+  - A restricted process (`08-triggers-and-jobs.md` § Outside content) runs under
+    a config dir no other process is given
+    (`~/.patch/chats/<id>/claude-restricted/<branch>/`), made afresh each time one
+    starts. Its memory folder is in there and is never reported from, and no other
+    process loads the settings, scripts and `.claude.json` it can change there.
+    An ordinary process is given the user's own settings, skills, agents, commands,
+    plugins and `CLAUDE.md` as links; a restricted one is given a copy, so what it
+    writes to them goes with its folder. The copy shares the disk's blocks where the
+    disk can, follows a link that leads out of what is copied, notes each installed
+    plugin at its copied place, and leaves out the sign-in file (the process is handed
+    the account's credential). Of a marketplace it has the listing, without which
+    Claude Code loads none of its plugins, and the plugins too where it is a folder on
+    this computer, since those are loaded from the folder. One whose listing cannot be
+    read is left out, and the host's log says so. The two share only the chat's
+    transcripts, through a link to `claude/projects`, so each still reads what the
+    other was told.
+  - Every project's `~/.claude/projects/<project>/memory/` is given the memories
+    too, for Claude Code run outside Patch. Nothing is reported from there, since
+    a file does not say who wrote it: a memory made outside Patch stays on its
+    host. A file changed there is never overwritten.
+  - Nothing polls: sync runs on connect, after a turn, and when the server
+    announces a change. A name that is not a plain markdown file name is refused
+    by the server and by the host.
+  - All chats run as the host's user, so a process that sets out to can write into
+    another chat's folder, and that chat then reports it. The refusal of
+    `10-auth.md` § The authority of a turn stops the plain attempt on Claude Code
+    and not on Codex; closing it takes a separate user or a sandbox per chat.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
@@ -1563,7 +1750,7 @@ That one field does three things:
 - Durability. Because a subagent is an ordinary chat, a host restart reattaches its in-flight turn exactly as it would any other chat's, and the delivery above fires whenever that turn settles — there is no separate subagent-restart path to get wrong.
 - Invisibility. Every surface that lists, searches, or notifies about chats excludes a chat carrying `meta.subagent` — not in the sidebar, Hidden, Archived, or search, no badges, no notifications, no needs-attention, never marked unread. The host sends it to the server as an ordinary chat that names its parent (`subagentOf` on `chat.spawned` and `chat.state`): its entries go through the outbox like any chat's, and the server keeps a roster row for it that no section holds. It is opened by its id from the parent's `patch_agent` tool row or the running list, as an ordinary chat with a composer; only the surfaces that have it open are sent its frames, and nothing notifies about it. Spinning it off clears `subagentOf`, and the chat joins the lists. A subagent that existed before this is announced and imported once at the next connect (`01-server.md` § Record import).
 
-Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A subagent itself has no way to reach the user directly: `patch_notify`, `patch_report`, `patch_call`, `patch_speak`, `patch_ask_human` and `patch_artifact` are disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
+Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval for its own tools to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A sensitive action is the exception: its card is shown on the chat a person has open (`10-auth.md` § Callers). A subagent itself has no way to reach the user directly: every tool that notifies, calls, speaks, asks, or puts something on a screen, a TV, the phone or in the chat for them to look at (`DISALLOWED_PATCH_TOOLS` in `chat/delegates.ts`) is disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
 
 Work that genuinely outlives a turn belongs to the host. `patch_watch` starts a command the host owns: it runs in its own process group, its output is retained, and it survives the turn that started it and the chat going idle. `patch_watch_list` reports what is in flight, `patch_watch_output` reads what a run has produced so far, and `patch_watch_stop` ends one and everything it started. When a run finishes the host delivers the outcome into its chat as a turn, the same way a self-wake is delivered.
 
@@ -1588,15 +1775,16 @@ A task with no such process is reported as unmeasured, not as zero: a background
 | Chat                                                                    | What a watch does                                                                                                                                                                 |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Plan mode                                                               | Refused.                                                                                                                                                                          |
+| The shell tool switched off (§ Tools switched off)                      | Refused.                                                                                                                                                                          |
 | Claude, default or accept edits                                         | The user is asked first, on a Bash permission card showing the command, even if a standing rule allows the tool.                                                                  |
-| Claude, auto                                                            | The classifier rules on the call.                                                                                                                                                 |
+| Claude, auto                                                            | The classifier rules on the call. If a standing rule in a settings file allows the tool, which would skip the classifier, the user is asked instead.                              |
 | Claude, with `sandbox.enabled` in its managed, project or user settings | Refused in every mode: the host cannot run a command inside Claude's sandbox.                                                                                                     |
 | Claude, bypass                                                          | Runs unasked.                                                                                                                                                                     |
 | Codex, default or accept edits                                          | Runs inside `codex sandbox` with the `:workspace` profile on the chat's folder: no network, and no writes outside the folder and temporary folders. No user Codex config is read. |
 | Codex, bypass                                                           | Runs unasked.                                                                                                                                                                     |
 | Any other agent                                                         | Bypass only; refused in the other modes.                                                                                                                                          |
 
-A `patch_watch` task must be given a `timeoutSec`; the host kills the task's whole process group when it is exceeded and delivers a `[watch]` message saying it timed out. Whatever the task prints is its progress: the last non-empty line of its output, and when it was written, are reported with each task so a surface can show it beside the elapsed time (`14-design-web.md` § Main chat panel — Background task bar). A task that prints nothing for an hour is flagged amber on the bar. A task may also be started with `wakeOnMatch`, a regular expression: while it keeps running, each complete output line that matches wakes the owning chat with a `[watch]` message carrying the matching lines (batched per poll, at most 20 per message), for monitors that stay up after an alert. Output is scanned incrementally from a persisted offset, a half-written line is never matched, and an invalid expression is refused when the task starts. The exit message is unaffected. At each check-in interval a task is still running (default one hour, a host setting; the agent may give a different `checkInMinutes` when it starts the task, and the user may change it from the bar, which restarts the clock), the host sends the owning chat a `[watch]` check-in asking whether it is still working as intended; the prompt text is a setting too, with `{description}`, `{running}`, `{lastOutput}` and `{taskId}` filled in. Each running task reports when its next check-in is due, and the bar shows it as `next check-in at HH:MM`; clicking it opens a field to change the interval. The interval and the prompt are host settings.
+A `patch_watch` task must be given a `timeoutSec`; the host kills the task's whole process group when it is exceeded and delivers a `[watch]` message saying it timed out. A permission card for one shows its limit, whether it runs again after a restart (as it does unless told not to) and what output wakes the chat. Whatever the task prints is its progress: the last non-empty line of its output, and when it was written, are reported with each task so a surface can show it beside the elapsed time (`14-design-web.md` § Main chat panel — Background task bar). A task that prints nothing for an hour is flagged amber on the bar. A task may also be started with `wakeOnMatch`, a regular expression: while it keeps running, each complete output line that matches wakes the owning chat with a `[watch]` message carrying the matching lines (batched per poll, at most 20 per message), for monitors that stay up after an alert. Output is scanned incrementally from a persisted offset, a half-written line is never matched, and an invalid expression is refused when the task starts. The exit message is unaffected. At each check-in interval a task is still running (default one hour, a host setting; the agent may give a different `checkInMinutes` when it starts the task, and the user may change it from the bar, which restarts the clock), the host sends the owning chat a `[watch]` check-in asking whether it is still working as intended; the prompt text is a setting too, with `{description}`, `{running}`, `{lastOutput}` and `{taskId}` filled in. Each running task reports when its next check-in is due, and the bar shows it as `next check-in at HH:MM`; clicking it opens a field to change the interval. The interval and the prompt are host settings.
 
 ## Running work
 
@@ -1632,7 +1820,7 @@ A chat that runs on Claude, Codex or an ACP agent has one session per branch, an
 
 **Turns and settling.** A turn is the span of the transcript from the agent starting a message to its `result`. Two messages merged into one turn are two messages in one turn with one `result`. The chat settles, once, when the agent reports idle with nothing still handed to it: closing words, title, todos, hooks, goal checks and loops all run then, never between back-to-back turns.
 
-**Stop and cancel.** Stop ends everything: the running turn is interrupted and every message the agent has not started, handed or not, is withdrawn, so nothing runs afterwards until a new message arrives. A message can be cancelled until the agent picks it up. Send-now interrupts the turn and queues the message to run next; after-turn queues it behind everything. A message answering a question or approval is the answer, as before.
+**Stop and cancel.** Stop ends everything: the running turn is interrupted and every message the agent has not started, handed or not, is withdrawn, so nothing runs afterwards until a new message arrives. An agent that does not answer the stop has its process ended, and the message it was on is over with it: it is not owed, and the chat is at rest. A message can be cancelled until the agent picks it up. Send-now interrupts the turn and queues the message to run next; after-turn queues it behind everything. A message answering a question or approval is the answer, as before.
 
 **What a process is started with.** Anything the agent can change live — model, permission mode, MCP servers, flag settings, effort where it can be set live — is applied when a message is sent and differs from what the process has. Anything it cannot is in the process's spec hash and compared on every send: folder, account, disabled tools, system prompt, settings sources, the session resumed or forked, an effort that cannot change live. A message sent with a different hash waits until the agent settles, the process closes, and the next one starts with it. A start that fails withdraws the messages that asked for it and says why in the chat.
 
@@ -1678,7 +1866,7 @@ Keeping the agent on the list. When a turn settles idle with items still incompl
 
 An item already fired that comes back still incomplete is not re-fired — the agent stopped for a reason (usually a question for the user), and re-firing would steamroll the user's turn. A whole turn was spent on it, so the host marks it in_progress rather than leaving it reading pending, which would claim it was never started. The host never marks an item completed: only the agent or the user closes one out.
 
-The user owns the list too. A surface rewrites it — edit an item's text, change its status, add or delete items — with `chat.todos_request`, which carries the whole list; the host adopts it wholesale, emits `chat.state`, and the auto-advance above then fires from the edited list. The agent's own TodoWrite state lives inside its session and cannot be written from outside, so the host tells it instead: the next turn on that chat begins with a visible note, part of the user's message in the chat's record, naming the current list and asking the agent to call TodoWrite to adopt it. Without it the agent's next TodoWrite would silently overwrite the user's edit. The note is one-shot: it goes with the next turn and is then cleared. A task-list item may carry `attachments` (the same refs a composer send carries) beside its `text`: the user queues it from the composer's send menu, "Add to todo list" (`14-design-web.md` § Composer), which uploads the files and appends the item instead of sending, so an item can stand in for a whole prompt. When the item fires, the host sends its attachments with the `[todo]` turn; the agent's own TodoWrite carries none, so when the host mirrors a TodoWrite it keeps the attachments of the previous item with the same text. Surfaces queue new items in a local draft and send them in a single `chat.todos_request` when the user finishes entering them, so the host only ever sees the completed batch; the draft is never on the wire.
+The user owns the list too. A surface rewrites it — edit an item's text, change its status, add or delete items — with `chat.todos_request`, which carries the whole list; the host adopts it wholesale, emits `chat.state`, and the auto-advance above then fires from the edited list. The agent's own TodoWrite state lives inside its session and cannot be written from outside, so the host tells it instead: the next turn on that chat begins with a visible note, part of the user's message in the chat's record, saying whether the user or another agent edited the list, naming the current list and asking the agent to call TodoWrite to adopt it. Without it the agent's next TodoWrite would silently overwrite the user's edit. The note is one-shot: it goes with the next turn and is then cleared. A task-list item may carry `attachments` (the same refs a composer send carries) beside its `text`: the user queues it from the composer's send menu, "Add to todo list" (`14-design-web.md` § Composer), which uploads the files and appends the item instead of sending, so an item can stand in for a whole prompt. When the item fires, the host sends its attachments with the `[todo]` turn; the agent's own TodoWrite carries none, so when the host mirrors a TodoWrite it keeps the attachments of the previous item with the same text. Surfaces queue new items in a local draft and send them in a single `chat.todos_request` when the user finishes entering them, so the host only ever sees the completed batch; the draft is never on the wire.
 
 ## MCP server
 
@@ -1714,13 +1902,29 @@ Patch writes Claude Code's config only when the user edits or removes one of Cla
 
 No tool-surface scoping. Every chat gets every tool. A coding chat can in principle call `patch_spawn` or `patch_job_create`; nothing in its prompt will steer it there.
 
+### Tools switched off
+
+A person can switch tools off for a chat (`14-design-web.md` § Tools panel). The host keeps the list with the chat (`disabledTools` in its `meta.json`), so it survives a restart and holds for every turn, whoever starts it: a wake, a watch, a job, another chat, a subagent's report or a message from another device.
+
+Only a list on a person's own message changes it, and an empty list turns every tool back on. A message that carries no list leaves it as it is, and a list on anything else is ignored. The host reports the list on `chat.state`.
+
+What a chat starts has the chat's list off too: a subagent, and a chat its agent starts, on this host or another, with `patch_spawn` (`disabledTools` on `patch.spawn`) or over the API. A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
+
+A job a chat creates or edits keeps the chat's list with it (`disabledTools` on the job, put there by the host), and every chat the job starts has those tools off. Each such write adds to the job's list and nothing takes from it. A job only a person wrote has none. A chat that continues another (`04-chats-and-folders.md` § Provider switches, § Moving to another host) starts with that chat's list, and the Manager takes its list to the host it moves to; the server sends both from its record of the chat. A host below protocol 25 would start these chats with every tool on, so it is not asked to: the job's run, the new chat or the move fails, saying to update it.
+
+A chat whose shell tool (`Bash`) is off cannot start a command another way: the host refuses it a watch, a `script` job action and a job gate (`403 start_exceeds_parent`). A watch already running when the tool is switched off carries on, but a reboot does not run it again. Jobs already written, and any a person writes, are unaffected.
+
+A tool of Patch's own that a chat does not have is off for its shell too. The host refuses the chat's token every request that only such tools make (`403 forbidden`): on the tool's own control route, on another route of the socket that does the same, and through the relay to the server. This covers the chat's list, a group off for every agent, and the tools a subagent is not given. One table (`control/toolRoutes.ts`) says which requests each tool makes; tools that share a route are told apart by what they send it. A person's own terminal is not held to it.
+
+The limit of this: it stops an agent asking Patch, not doing the work itself. With a shell it can still run a command, wait, fetch a page or start another program by hand. Jobs are no tool, so `patch jobs` still works, within what `10-auth.md` § Callers asks a person, and a job can message or start a chat. To stop those, switch the shell off.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
 
 By default a fresh host adds nothing beyond `patch` itself — Settings → MCP seeds a host with the `playwright` + `chrome-devtools` pair `disabled`, so nothing but `patch` reaches a chat until a user turns one on.
 
-Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeSpawn.ts`) holds only its transcript, trust and links to the user's skills and settings, so it never carried the user's `mcpServers`.
+Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeUserConfig.ts`) holds only its transcript, trust and links to the user's skills and settings (copies, for a restricted process), so it never carried the user's `mcpServers`.
 
 The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`. None of these servers goes on an agent's command line, which anyone on the machine can read and where an address or argument can hold a key: for a Claude chat they are in a private file for as long as its process runs; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
 
@@ -1740,7 +1944,7 @@ A server is switched on or off per host and name (`claudeMcpOff` in `host.json`,
 
 A remote server needs sign-in when the host's read of it was refused (HTTP 401) and Patch holds no credential for its address (`mcpOAuth` or `mcpTokens`). Such a server is not handed to a chat; signing in (a click, never automatic) makes the credential appear in the snapshot and the server joins the next message with no further step. The host reads a remote server's tools with a plain HTTP request; nothing opens a browser.
 
-Editing. The user can change or remove one of these servers. `host.claude_mcp_save` and `host.claude_mcp_remove` name the server, its origin and, for a save, the new command or address. The host reads the file, changes only that server's entry (every other key, and any key of the entry the editor does not own, is kept as it was), and writes it back the way Claude Code does: under Claude Code's own lock (`<file>.lock`, taken with `proper-lockfile`, which Claude Code uses around its writes), to a temporary file in the same directory renamed over it, with the same mode. A file that does not parse is refused and left as it is. A save of an entry that is a bridge keeps the bridge's shape. A failed write is refused to the surface that asked, with why. Adding a server to Claude Code's config is not done from Patch. A chat that is running takes the change with its next message, since its servers are handed to it then.
+Editing. The user can change or remove one of these servers. `host.claude_mcp_save` and `host.claude_mcp_remove` name the server, its origin and, for a save, the new command or address. The host reads the file, changes only that server's entry (every other key, and any key of the entry the editor does not own, is kept as it was), and writes it back the way Claude Code does: under Claude Code's own lock (`<file>.lock`, taken with `proper-lockfile`, which Claude Code uses around its writes), to a temporary file in the same directory renamed over it, with the same mode. A file that does not parse is refused and left as it is. A save of an entry that is a bridge keeps the bridge's shape. A server in a project (its entry in the global config, or the folder's `.mcp.json`) is written only when the host's own read reports that server at that origin, so a request cannot name a folder of its choosing. A failed write is refused to the surface that asked, with why. Adding a server to Claude Code's config is not done from Patch. A chat that is running takes the change with its next message, since its servers are handed to it then.
 
 ## Control IPC (local CLI ↔ host)
 
@@ -1748,8 +1952,6 @@ Editing. The user can change or remove one of these servers. `host.claude_mcp_sa
 
 | Endpoint                         | Verb | Purpose                                                                        |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------ |
-| `/list`                          | GET  | Active chats                                                                   |
-| `/spawn-chat`                    | POST | Spawn a new chat in a folder                                                   |
 | `/stop-chat`                     | POST | SIGTERM a tracked chat                                                         |
 | `/stop`                          | POST | Shut the host down                                                             |
 | `/host`                          | GET  | This host's self-description — the same content as its `host.host` report      |
@@ -1784,13 +1986,15 @@ Every request carries a `Bearer`, and the bearer says who is calling. There are 
 - **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
 - **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
 
-A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+Whose calls they are is decided where a process is started, not by the command line. The host starts everything it launches with `PATCH_CHAT_BEARER` set and empty, which the command line reads as a chat with no token and refuses. A launcher then says otherwise: a chat's agent process, tools and background commands are given that chat's token, and so is a job's command a chat wrote (`08-triggers-and-jobs.md` § Whose command it is). What a person drives or wrote (a terminal session, a job's command, a message hook's script) and the host's own update are started without the variable, and `patch` there is the host caller. So a new kind of process calls as nobody until its launcher names someone.
+
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of four things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; it is a tool a person switched on, asked about only for a restricted caller (`08-triggers-and-jobs.md` § Outside content); or it says what a person must allow, and the host checks with the server before it runs (`10-auth.md` § Callers, `03-wire-protocol.md` § Sensitive actions). A route that asks first settles exactly what it would do, and that is what runs. What the host runs itself for a chat in the caller's lineage (change model, turn off, resume, a subagent's stop, another chat's tab, its call) follows the server's rule for a restricted caller (`10-auth.md` § Sensitive actions): the host remembers which chats such a turn started, and after a restart asks. A chat's own browser tabs, and for a subagent looking at those of the chat it works for, are not held to it: a restricted turn is asked about the site instead (§ Browser). A subagent that acts in such a tab, or closes it, asks. A chat is refused what its switched-off tools ask for (`403 forbidden`, § Tools switched off) before anything is asked, so no approval lifts that. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
 The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
 
-A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
+A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId, epoch)>`. It is derived, so the host keeps no table of tokens. The epoch is the chat's `tokenEpoch` in its `meta.json`, moved on each time the chat is archived or deleted; at 0 the chat id alone is signed. So a leaked token dies with its chat: it is refused while the chat is archived, deleted or not on this host, and an old one stays refused if the chat comes back. A restricted turn's agent process and background commands are given a second token for the chat, whose signature also covers that they are restricted, so their calls are restricted for as long as they run, whatever the chat is doing by then. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
 
-The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. The token confines a chat exactly where the provider's sandbox stops the agent's shell reading those files. For a chat with no sandbox it stops a tool call impersonating another chat, and nothing more (`10-auth.md` § The authority of a turn).
+The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. A tool call that names them is refused in every permission mode, but a shell that hides what it opens is not seen, so the token confines a determined agent only where the provider's sandbox stops it reading those files (`10-auth.md` § The authority of a turn, which says what is refused and what is not). For the same reason a restricted process that reads another process's environment could find the chat's other token.
 
 ## Terminal sessions
 
@@ -1808,7 +2012,8 @@ folder on it from a surface.
   not as a child of the host. The runner is detached and owns the shell.
   Everything the shell prints goes first to an output log in
   `<patchHome>/terminals/<runner>/`, and the host talks to the runner over a
-  unix socket in the same directory, so a host that is not there loses nothing
+  unix socket in the same directory, which answers only a connection that first gives
+  the key the runner was started with, so a host that is not there loses nothing
   (§ Surviving a host restart). A pipe session's log keeps stdout and stderr
   apart, so output replayed after a restart keeps its stream. python3 must be
   installed on the host (macOS without the Xcode command line tools only has an
@@ -1953,6 +2158,7 @@ One file service by absolute path, on the host that owns the disk (`03-wire-prot
 
 - Not confined to the project roots. A surface that can reach this can already open a terminal on the host, which reaches every file the host's user can, so a narrower API would guard nothing.
 - A path must be absolute and already normal (no `.` or `..` segments, no doubled or trailing slash); anything else is `path_invalid`, never resolved against something the surface did not name. A `list` with no path lists the host user's home directory and reports its absolute path.
+- An agent's request is held to the real path (`10-auth.md` § Asking a person). The server first has the host resolve it (`forAgent: 'resolve'`): every link followed, and for `create`, `mkdir`, `rename` and `delete`, which act on a name, every link above that name. That path is what the card shows and all the host is then sent (`forAgent: 'run'`). The host resolves it again as it acts, and acts only on what it judged: it opens the file, or the folder that holds the name, refusing any link on the way, and from then on works on what it opened, whatever the path leads to. macOS refuses the link in the open itself. Linux says where the opened file is only after the open, so there one moved in between is refused too: it looks the same as one reached by a link. If the path leads anywhere else it answers `conflict`. Two things stay open. For a name (`create`, `mkdir`, `rename`, `delete`) the folder is fixed and not what has that name in it, so a file swapped there meanwhile is the one moved or deleted. And on a macOS disk that is not APFS or HFS+ (a USB stick, a network drive) a folder can only be used by its name, straight after that check. A key file of the host (`10-auth.md` § The authority of a turn), or a folder moved with one in it, is `permission_denied` both times. A host below protocol 30 is sent no agent's request (`file_host_too_old`, `03-wire-protocol.md` § Sensitive actions). A person's requests are not resolved.
 - `list` is one level, the whole folder in one answer (a folder of 10,000 entries is a few hundred KB). Every entry is shown, hidden ones included, directories first then A→Z. A symlink is listed as what it points at; a dangling one as `other`. The directory is probed out of process first, because a macOS privacy prompt would otherwise block an in-process read indefinitely.
 - `read` returns UTF-8 text up to 8 MiB with its `version`, the SHA-256 of the bytes on disk. A directory, a binary file or a larger file is refused with its own code rather than opened mangled or truncated.
 - `write` replaces an existing file's whole content and names the `version` it was edited from. If the file on disk no longer matches, nothing is written and the answer is `conflict`. It never creates a file, writes through a symlink to its target, keeps the file's mode, and commits atomically (temp file, fsync, rename), so a reader sees the old file or the new one.
@@ -1960,18 +2166,30 @@ One file service by absolute path, on the host that owns the disk (`03-wire-prot
 - `raw` returns a file's bytes, base64, up to 25 MiB, for previews; the server only serves image and PDF types from it.
 - `head` returns the content of a path at git `HEAD`, the baseline the change view compares against, or `hasBaseline: false` when the path is not in a repository or not in `HEAD`.
 - `status` returns the absolute paths under a root that differ from `HEAD` (modified, added, untracked), for the tree's "changed since the last commit" marks, capped with `truncated`. A root outside a repository answers `repo: false`.
-- `places` answers where a surface can start: Skills (`~/.claude/skills`), Claude settings (`~/.claude`), the host's published project folders (`04-chats-and-folders.md` § Folders), Home and `/`. Pins are the user's, not the host's (`14-design-web.md` § Files).
+- `places` answers where a surface can start: Skills (`~/.claude/skills`), Claude settings (`~/.claude`), the host's project folders (`04-chats-and-folders.md` § Folders) most recently used first, at most twenty and never Home or `/` twice, Home and `/`. Pins are the user's, not the host's (`14-design-web.md` § Files).
 - `tail` returns the last N bytes of a file from a line boundary, exempt from the size cap; it backs `patch logs --host`, whose `daemon.log` outgrows the editor's limit.
 
 Every committed change through the service (`write`, `create`, `mkdir`, `rename`, `delete`) is announced with `patch.host_file_changed`, so other surfaces' trees and open files re-read. A write carries the new version, so the surface that saved does not read its own content back.
+
+### Open files
+
+An open editor follows the disk whoever writes to it: a shell command, git, another editor, a script. Each surface connection says which files it has an editor on (`patch.host_files.open`, its whole list, on every change and on connect); the server keeps the lists by connection, drops one when its connection closes, and tells the host the files open on it across all of them. The host watches those files and no others, and announces a change with `patch.host_file_changed` and the new version. It forgets the list when its link drops, and the server says it again when the host is back.
+
+- A file is announced once when the host starts watching it, so a change that landed between the surface's read and the watch, or while the host was away, is not missed. A surface that holds the announced version reads nothing.
+- The watch compares the file's stat twice a second rather than using filesystem events. It therefore follows a file that is replaced by a rename, reached through a symlink, or in a folder that is removed and made again, and works on a network disk, and a file written continuously is announced at most twice a second.
+- A file that cannot be read (deleted, too large, not text) is announced without a version, and the surface's own read says why.
 
 ### Searching
 
 Both searches run on `rg` (ripgrep), which Patch ships with the host (the `@vscode/ripgrep` prebuilt for the host's platform). The host resolves it at startup and refuses to start if it cannot run it, so there is no host that searches slowly or not at all.
 
 - Both are SESSIONS: the surface mints `searchId`, the host streams `patch.host_search.result` batches and ends with exactly one `patch.host_search.done`; `patch.host_search.cancel` ends one early and the host sends nothing further for it, `done` included. `root` must be absolute and normal, exist and be a directory (`path_invalid`, `not_found`, `not_a_directory`).
-- Content search takes a plain substring, never a regex, case-insensitive unless `caseSensitive` is set. `rg` already honours `.gitignore` and skips binary files. At 500 matches it stops and reports `truncated`.
-- Name search takes a fuzzy query and answers the best 100 paths relative to `root`, best first, with `truncated` when more matched. The list of files under a root comes from one `rg --files --hidden` (`.git` excluded) per index, kept for the surface's name-search session (`indexId`) and used for each following keystroke; it is dropped when the surface closes the index or asks about another root, or when the four-index limit evicts it. It is never kept across sessions: agents also write through a shell, so a long-lived list would go stale unseen. A host keeps at most four indexes, the oldest dropped first.
+- Content search takes a plain substring, never a regex, case-insensitive unless `caseSensitive` is set. `rg` already honours `.gitignore` and skips binary files. At 500 matches, or after 30 s, it stops with what it has and reports `truncated`.
+- Name search takes a fuzzy query and answers the best 100 paths relative to `root`, best first, with `truncated` when more matched. A surface that sets `folders` also gets the best 100 folders (those holding a listed file), ranked the same way, in `folders`. A surface that sets `first` (an absolute folder under `root`) gets the matches under it before every other, even when more than 100 match elsewhere; a `first` that is not inside `root` changes nothing.
+- A root is looked at as UNITS, in this order: its own files first only when the root is a git repository; then the most recently used project folder under it (`04-chats-and-folders.md` § Folders) with the repositories nested in it, then the other project folders with theirs, most recently used first; then repositories found elsewhere in the root; then the rest of the root. A unit that holds other units, and is not a repository, comes after them, so a home that is a project never lets its caches fill the limit ahead of a nested project. Each file is listed once, by the first unit that owns it: a unit is listed without the units below it. A project folder that is the root or holds it is not a unit of its own; one outside the root is a unit only when the request sets `outsideProjects`, and then its files are named by absolute path where the root's are relative. Repositories are found by looking for `.git/HEAD` a few folders down from each project folder and from the root (when it is a repository or a project), with rg (`--no-ignore`); that walk does not enter `node_modules` or hidden folders, so a package checkout is never taken for a project, and a linked worktree or submodule (a `.git` file) is listed by the unit around it unless it is itself a project folder. At most 300 units are kept, the least recently used dropped first, and the answer is `truncated`: files an outer ignore file hides may be missing.
+- A repository, and the root when it is one, is listed by its own ignore rules alone, even where an outer .gitignore ignores it. A project folder that is not a repository keeps the ignore rules of the repository around it (so `dist` stays out of `packages/foo`), but is listed whatever those rules say of the folder itself.
+- Content search covers the same units in the same order. Symlinks are never followed. On macOS the protected folders of the user's home (`Library`, `Pictures`, `Music`, `Movies`, `.Trash`) are left out of a listing that contains them, so reading a home does not raise a permission prompt; a root or project inside one reads it.
+- Each unit is listed with `rg --files --hidden` (`.git` excluded), a few at a time but taken in order, so the 200,000-path limit and the 30 s deadline cut the last units and never an earlier one; `truncated` is set when either did, or when units were dropped. A host runs at most four rg processes at once across all searches; a unit still waiting for one starts when another ends. The list is built once per index, and a name search is answered from the units listed so far and answered again, with a fuller `files` (and `folders`), each time more listing changes the answer — never when it does not, so the first answer for a file in a recent project does not wait for the rest of a large home. The list is kept for the surface's name-search session (`indexId`) and used for each following keystroke; it is dropped when the surface closes the index or asks about another root, or when the four-index limit evicts it, and dropping it stops any listing still running. It is never kept across sessions: agents also write through a shell, so a long-lived list would go stale unseen. A host keeps at most four indexes, the oldest dropped first.
 - A surface may run a name search and a content search at once, each with its own `searchId`; starting another of the same kind cancels the first.
 - A search's frames are per-surface like a terminal's (`forSurfaceId`, stamped by the hub), never fanned out to every surface.
 
@@ -1981,7 +2199,7 @@ The host sees every agent `Edit`, `Write` and `NotebookEdit` tool call. When one
 
 The host keeps the latest 200 paths an agent edited or tried to edit, one entry per path (newest state wins), for a surface to read on load (`recent`). The list is persisted beside the host's other state with an atomic write (temp file, rename). It is re-derivable, so a read that finds it unreadable logs loudly and starts empty rather than stopping the host.
 
-What is not tracked, by decision: a file an agent changes through Bash or an MCP tool (the host sees the command, not what it did to the disk), and a file changed outside Patch. Both show up the next time a surface reads the file, and as "changed since the last commit" in a tree.
+What is not tracked, by decision: a file an agent changes through Bash or an MCP tool (the host sees the command, not what it did to the disk), and a file changed outside Patch. Neither is listed as an agent's change. An open editor follows both (§ Open files); any other surface sees them the next time it reads the file, and as "changed since the last commit" in a tree.
 
 ### Notes to the agent
 
@@ -2000,6 +2218,8 @@ after the last deploy is selectable and a retired one stops being offered. A
 chat's chosen model determines which provider runs it.
 
 The Claude entry is read with a subscription or API-key account only; a Bedrock account has no token, so Anthropic is never asked with none, and a host whose only Claude accounts are on Bedrock has no Claude catalogue and says so: its Claude entry is the error that no account can read it, never an empty list or a built-in one. A missing or expired credential, or a non-2xx from a provider, is returned as an error against that provider, and the surface shows that error in the picker (`14-design-web.md` § Model selector) while models from the providers that answered stay selectable. A cached catalogue is served for its TTL even if a later refresh fails.
+
+The server keeps each host's latest good catalogue (`01-server.md` § Responsibilities), so a host that is asleep still has a model menu. It asks a host for its catalogue each time the host reports its accounts (on every link and whenever an account changes, which is when the list changes) and on every read while the host is online. An answer replaces the saved list, except one of errors alone: that one's errors go to the reader beside the saved models and their `fetchedAt`. A host that is offline, or online and not answering, is read from the saved list, which `fetchedAt` dates; the silence is logged. A host with nothing saved that cannot be asked is a `504 daemon_timeout`.
 
 ## Self-upgrade
 

@@ -1,27 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickDevTag, STABLE_ALIASES, stableAliases } from './promote.mjs';
+import { checkMacApp, STABLE_ALIASES, stableAliases } from './promote.mjs';
 
-const releases = [
-  { tagName: 'v1.1.10', isDraft: false, createdAt: '2026-10-16T10:00:00Z' },
-  { tagName: 'dev-1.1.12', isDraft: false, createdAt: '2026-10-16T12:00:00Z' },
-  { tagName: 'dev-1.1.11', isDraft: false, createdAt: '2026-10-16T11:00:00Z' },
-  { tagName: 'dev-1.1.13', isDraft: true, createdAt: '2026-10-16T13:00:00Z' },
-];
-
-test('with no version, the newest published dev release', () => {
-  assert.equal(pickDevTag(releases), 'dev-1.1.12');
-});
-
-test('a named version must exist as a published dev release', () => {
-  assert.equal(pickDevTag(releases, '1.1.11'), 'dev-1.1.11');
-  assert.throws(() => pickDevTag(releases, '1.1.13'), /no release dev-1.1.13/);
-  assert.throws(() => pickDevTag(releases, '1.1.10'), /no release dev-1.1.10/);
-});
-
-test('nothing to promote is an error', () => {
-  assert.throws(() => pickDevTag([]), /no dev releases/);
+test('a build whose own Mac app has not landed is not promoted', () => {
+  checkMacApp('1.1.42', { version: '1.1.40', release: '1.1.42' });
+  assert.throws(() => checkMacApp('1.1.42', { release: '1.1.41' }), /wait for mac-app\.yml/);
 });
 
 const release = [
@@ -34,8 +18,6 @@ const release = [
   'patch-1.1.42.apk',
   'install.sh',
   'patch-server.tar.gz',
-  'release.json',
-  'release.json.sig',
 ];
 
 test('a stable release carries every download under its fixed name', () => {
@@ -44,8 +26,6 @@ test('a stable release carries every download under its fixed name', () => {
     { from: 'Patch-1.1.42-x86_64.AppImage', to: 'Patch-linux-x86_64.AppImage' },
     { from: 'patch-1.1.42.apk', to: 'Patch-android.apk' },
     { from: 'install.sh', to: 'install.sh' },
-    { from: 'release.json', to: 'release.json' },
-    { from: 'release.json.sig', to: 'release.json.sig' },
     { from: 'Patch-1.1.42-arm64.dmg', to: 'Patch-mac-arm64.dmg' },
   ]);
 });
@@ -56,12 +36,6 @@ test('a release missing a download the website links to is not promoted', () => 
     /Patch-linux-x86_64\.AppImage/,
   );
   assert.throws(() => stableAliases(release.filter((n) => n !== 'install.sh')), /install\.sh/);
-  for (const signed of ['release.json', 'release.json.sig']) {
-    assert.throws(
-      () => stableAliases(release.filter((n) => n !== signed)),
-      new RegExp(`no file for ${signed.replaceAll('.', '\\.')} `),
-    );
-  }
 });
 
 test('the disk image is optional, and two candidates for one name are refused', () => {

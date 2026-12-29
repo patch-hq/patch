@@ -571,13 +571,20 @@ export async function fetchRelease(
   return verifier.verifyRelease(manifest, Buffer.from(signature).toString('utf8'));
 }
 
+/** The release file that says which app the release carries: its version and file name. */
+export const APP_DESCRIPTION =
+  process.platform === 'darwin' ? 'desktop-latest.json' : 'desktop-linux-latest.json';
+
 /**
- * Downloads the app's update and returns its path once the signed release vouches for it:
- * the release is newer than the running app and names this file with these bytes. Nothing
- * is downloaded for a release that is refused, and a file that is refused is deleted.
+ * Downloads the app's update and returns its path once the signed release vouches for it: the
+ * app it carries, which is often older than the release, is newer than the running one, and the
+ * file is that app. Nothing is downloaded for a release that is refused, and a file that is
+ * refused is deleted.
  */
 export async function downloadVerifiedUpdate(deps: {
   release: () => Promise<ReleaseManifest>;
+  /** The release's APP_DESCRIPTION, as the server gives it. */
+  description: () => Promise<Uint8Array>;
   verifier: ReleaseVerifier;
   /** The running app's version. */
   running: string;
@@ -585,12 +592,24 @@ export async function downloadVerifiedUpdate(deps: {
   download: () => Promise<string>;
 }): Promise<string> {
   const release = await deps.release();
-  deps.verifier.checkReleaseIsNewer(release, deps.running);
+  const description = await deps.description();
+  deps.verifier.checkReleaseFile(
+    release,
+    APP_DESCRIPTION,
+    createHash('sha256').update(description).digest('hex'),
+  );
+  const app = JSON.parse(Buffer.from(description).toString('utf8')) as {
+    version: string;
+    file: string;
+  };
+  deps.verifier.checkReleaseIsNewer(app, deps.running);
   const file = await deps.download();
   try {
+    if (basename(file) !== app.file)
+      throw new Error(`the server offers ${basename(file)}, but the release's app is ${app.file}`);
     const hash = createHash('sha256');
     await pipeline(createReadStream(file), hash);
-    deps.verifier.checkReleaseFile(release, basename(file), hash.digest('hex'));
+    deps.verifier.checkReleaseFile(release, app.file, hash.digest('hex'));
   } catch (err) {
     await rm(file, { force: true });
     throw err;

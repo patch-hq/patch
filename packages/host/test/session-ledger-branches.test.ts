@@ -33,6 +33,32 @@ const owing = (branchId: string): string =>
     ],
   });
 
+describe('a message that goes again', () => {
+  const ledgerWith = (state: 'handed' | 'started') => {
+    const ledger = new Ledger(ledgerPath(chatDir(), 'b0', 'b0'), 'b0', () => 1);
+    ledger.accept({ localId: 'm', uuid: messageUuid('m'), mode: 'normal', content: 'x' });
+    ledger.advance(messageUuid('m'), state);
+    return ledger;
+  };
+
+  it('has a new name each time it was begun, and remembers the ones before', () => {
+    const ledger = ledgerWith('started');
+    ledger.retry(ledger.in('started'));
+    const second = ledger.in('accepted')[0]!.uuid;
+    ledger.advance(second, 'cancelled');
+    expect(ledger.revive()).toMatchObject({ localId: 'm', pastUuids: [messageUuid('m'), second] });
+    expect(new Set([messageUuid('m'), second, ledger.in('accepted')[0]!.uuid]).size).toBe(3);
+  });
+
+  it('keeps its name when it was never begun', () => {
+    const ledger = ledgerWith('handed');
+    ledger.retry(ledger.in('handed'));
+    const [again] = ledger.in('accepted');
+    expect(again!.uuid).toBe(messageUuid('m'));
+    expect(again!.pastUuids).toBeUndefined();
+  });
+});
+
 describe('a branch’s ledger', () => {
   it('is session.json for the root and a file of its own for any other branch', () => {
     expect(ledgerPath('/c', 'b0', 'b0')).toBe('/c/session.json');

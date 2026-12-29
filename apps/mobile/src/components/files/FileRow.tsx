@@ -8,7 +8,9 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/th
 export const ROW_HEIGHT = 52;
 
 export interface FileRowProps {
-  name: string;
+  name: React.ReactNode;
+  /** The name read aloud, when `name` is not plain text. */
+  label?: string;
   /** Right of the name; a second line instead when `stacked`. */
   detail?: string | undefined;
   kind?: 'file' | 'dir';
@@ -34,7 +36,7 @@ export function FileRow(p: FileRowProps): React.ReactElement {
     <Pressable
       testID={p.testID}
       accessibilityRole="button"
-      accessibilityLabel={p.name}
+      accessibilityLabel={p.label ?? String(p.name)}
       onPress={p.onPress}
       style={{
         flexDirection: 'row',

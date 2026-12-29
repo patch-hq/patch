@@ -1,6 +1,8 @@
 // The layout model: one tree whose leaves are groups, each holding tabs, each tab
 // holding its own history of refs. Pure data; behaviour lives in tree/tab/place.
 
+import type { Tab as BaseTab, Workspace as BaseWorkspace } from '@patch/client';
+
 /** Field lists per kind. `id` fields form the ref's identity key, `data` fields
  *  ride along without identifying it. A trailing `?` marks an optional string.
  *  `home` says which subject a ref belongs to: itself, its chat, Jobs, Pads or Artifacts. */
@@ -16,7 +18,6 @@ export const KINDS = {
   jobSequence: { id: ['head'], data: [], home: 'jobs', dirtyAware: true },
   webhook: { id: ['addressId'], data: [], home: 'jobs' },
   webhookGroup: { id: ['groupId'], data: [], home: 'jobs' },
-  webhookAccess: { id: [], data: [], home: 'jobs' },
   settings: { id: [], data: ['page?', 'host?', 'prompt?'], home: 'self' },
   pads: { id: [], data: [], home: 'self' },
   pad: { id: ['padId'], data: [], home: 'pads' },
@@ -53,10 +54,7 @@ export type Ref = {
 
 export type RefOf<K extends Kind> = Extract<Ref, { kind: K }>;
 
-export interface Tab {
-  /** Opaque and stable across navigation and moves; not the ref key. */
-  id: string;
-  ref: Ref;
+export interface Tab extends BaseTab<Ref> {
   /** One-shot jump target for a chat tab, cleared by the tab's content. */
   pendingSeq?: number;
   /** Never persisted. */
@@ -66,12 +64,7 @@ export interface Tab {
 }
 
 /** What a group shows: a subject (any ref) and its tabs. `tabs[0]` is the subject tab and stays. */
-export interface Workspace {
-  id: string;
-  subject: Ref;
-  tabs: Tab[];
-  activeId: string;
-}
+export type Workspace = BaseWorkspace<Ref, Tab>;
 
 /** A window onto one workspace. */
 export interface Group {

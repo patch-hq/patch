@@ -8,7 +8,7 @@ import { folderName } from '@patch/wire';
 import { getSectionOpen, setSectionOpen } from '../../lib/sectionCollapse';
 import type { TasksInput } from '../../lib/chatList';
 import { taskEntryKey, type TaskListEntry } from '../../lib/tasksGrouping';
-import { useChatRow, newTaskId, sendTaskOp, useTasksStore } from '@patch/client';
+import { useChatRow, newTaskId, sendTaskOp, usePushWait, useTasksStore } from '@patch/client';
 import { useTaskDragStore } from '../../stores/taskDragStore';
 import { deriveChatTitle } from '../../lib/labels';
 import { ChatRowItem } from '../ChatRow';
@@ -74,6 +74,10 @@ function UnsortedRow({ chatId }: { chatId: string }): React.ReactElement | null 
 }
 
 /** What the grouping reads, and how to draw an entry of it; `input` is null while the grouping is off. */
+function TasksLoading(): React.ReactElement {
+  return <TasksNote testID="tasks-loading" text={usePushWait('Loading tasks…')} />;
+}
+
 export function useTasksGrouping(enabled: boolean): {
   input: TasksInput | null;
   render: (entry: TaskListEntry) => React.ReactElement;
@@ -222,7 +226,7 @@ export function useTasksGrouping(enabled: boolean): {
             </DragZone>
           );
         case 'tasks-loading':
-          return <TasksNote testID="tasks-loading" text="Loading tasks…" />;
+          return <TasksLoading />;
         case 'tasks-error':
           return <TasksNote testID="tasks-error" error text={`Tasks unavailable: ${e.message}`} />;
       }

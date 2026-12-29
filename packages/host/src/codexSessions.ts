@@ -6,8 +6,17 @@
 // Files live under `<patch home>/openai-history` as `<sessionId>.jsonl.path`,
 // the name older hosts used, so existing threads still resume.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import type { SessionProbe } from './history.js';
 
 export class CodexSessions implements SessionProbe {
@@ -32,6 +41,24 @@ export class CodexSessions implements SessionProbe {
     if (!existsSync(path)) return undefined;
     const value = readFileSync(path, 'utf8');
     return value.length > 0 ? value : undefined;
+  }
+
+  /**
+   * Where Codex, run under `home`, opens the thread. It opens only what its own home holds, and each account
+   * has one, so a thread another account wrote is linked in: one file, whichever of them adds to it.
+   */
+  pathIn(home: string, id: string): string | undefined {
+    const saved = this.providerPath(id);
+    const place = saved?.split('/sessions/').at(-1);
+    if (saved === undefined || place === undefined || place === saved || !existsSync(saved))
+      return saved;
+    const own = join(home, 'sessions', place);
+    if (existsSync(own) && statSync(own).ino === statSync(saved).ino) return own;
+    mkdirSync(dirname(own), { recursive: true, mode: 0o700 });
+    const link = `${own}.${randomUUID()}`;
+    linkSync(saved, link);
+    renameSync(link, own);
+    return own;
   }
 
   hasSession(opts: { sessionId: string }): boolean {

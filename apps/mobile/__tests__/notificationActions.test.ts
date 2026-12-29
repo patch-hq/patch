@@ -249,6 +249,21 @@ describe('decideResponseIntent', () => {
     ).toEqual({ kind: 'ignore' });
   });
 
+  it('a restricted run’s quick replies show as buttons, and a tap is sent as restricted', () => {
+    const actions: NotifyActionsPayload = { kind: 'message', restrictedReplies: ['Yes'] };
+    expect(planActions(actions).map((a) => a.buttonTitle)).toEqual(['Yes', 'Reply']);
+    expect(needsDynamicCategory(actions)).toBe(true);
+    const tap = (actionIdentifier: string) =>
+      decideResponseIntent({ actionIdentifier, chatId: 'c1', actions, userText: 'my own words' });
+    expect(tap('quickreply-0')).toEqual({
+      kind: 'reply',
+      chatId: 'c1',
+      text: 'Yes',
+      restricted: true,
+    });
+    expect(tap('reply')).toEqual({ kind: 'reply', chatId: 'c1', text: 'my own words' });
+  });
+
   it('an unrecognised action identifier is ignored', () => {
     expect(decideResponseIntent({ actionIdentifier: 'something-else', chatId: 'c1' })).toEqual({
       kind: 'ignore',

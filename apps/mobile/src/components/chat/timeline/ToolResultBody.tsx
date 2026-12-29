@@ -1,5 +1,5 @@
 import React from 'react';
-import { type ChatEventEntry, request } from '@patch/client';
+import { type ChatEventEntry, request, useScreenLoad, waitWords } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
@@ -24,9 +24,6 @@ export function ToolResultBody({
 }): React.ReactElement {
   const colors = useTheme();
   const blob = asBlobRef(value);
-  const [loaded, setLoaded] = React.useState<unknown>(undefined);
-  const [error, setError] = React.useState<string | null>(null);
-
   const body = (text: string): React.ReactElement => (
     <Text
       testID="tool-call-result"
@@ -38,17 +35,12 @@ export function ToolResultBody({
   );
 
   const sha = blob?.$blob;
-  const load = React.useCallback((): void => {
-    if (sha === undefined) return;
-    setError(null);
-    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/blob/${sha}`)
-      .then((v) => setLoaded(v))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [chatId, sha]);
-
-  React.useEffect(() => {
-    if (sha !== undefined) load();
-  }, [sha, load]);
+  const read = useScreenLoad(sha === undefined ? null : `${chatId}:${sha}`, () =>
+    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/blob/${sha}`),
+  );
+  const loaded = read.value;
+  const error = read.view === 'failed' ? read.error : null;
+  const load = (): void => void read.retry();
 
   if (!blob) return body(JSON.stringify(value, null, 2));
   if (loaded !== undefined) return body(JSON.stringify(loaded, null, 2));
@@ -77,9 +69,14 @@ export function ToolResultBody({
           testID="tool-blob-load"
           style={{ ...typography.meta, color: colors.ink3, marginTop: space.xs }}
         >
-          Loading {formatBytes(blob.bytes)}…
+          {waitWords(read.view, `Loading ${formatBytes(blob.bytes)}…`)}
         </Text>
       )}
+      {error === null && read.view === 'slow' ? (
+        <Pressable testID="tool-blob-retry" accessibilityRole="button" onPress={load}>
+          <Text style={{ ...typography.meta, color: colors.leaf }}>Retry</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

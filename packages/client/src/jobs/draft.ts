@@ -8,6 +8,7 @@ import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@
 import { parseDateRangeFromFilter } from './dateRangeFilter.js';
 import { blankAddress, type AddressDraft } from './webhookCheck.js';
 import { scheduleUnreadable } from './schedule.js';
+import { blankForm, type FormState } from './formState.js';
 
 /** What a follow-up job waits for: the parent's success, or any outcome. */
 export type FollowCondition = 'success' | 'any';
@@ -44,13 +45,12 @@ export interface JobDraft {
   gate: JobGate | null;
   window: RunWindow | null;
   concurrency: number | null;
-  timeoutMinutes: number | null;
   queueing: Queueing | null;
   /** Disable after the first successful fire. */
   oneOff: boolean;
-  /** Cron only: wake the host ahead of each fire. */
-  wakeHost: boolean;
   carry: JobCarry;
+  /** What the form remembers between choices (see form.ts). Never sent, never an edit. */
+  form: FormState;
 }
 
 export const NEW_JOB_ID = 'new';
@@ -71,11 +71,10 @@ export function draftFromJob(job: Job): JobDraft {
     gate: job.gate ?? null,
     window: job.window ?? null,
     concurrency: job.concurrency ?? null,
-    timeoutMinutes: job.timeoutMinutes ?? null,
     queueing: job.queueing ?? null,
     oneOff: job.oneOff ?? false,
-    wakeHost: job.wakeHost ?? false,
     carry: {},
+    form: blankForm(),
   };
 }
 
@@ -95,11 +94,10 @@ export function newDraft(
     gate: null,
     window: null,
     concurrency: null,
-    timeoutMinutes: null,
     queueing: null,
     oneOff: false,
-    wakeHost: false,
     carry: {},
+    form: blankForm(),
     ...init,
   };
 }
@@ -145,8 +143,8 @@ export function isDirty(draft: JobDraft, fresh?: JobDraft): boolean {
   if (scheduleUnreadable(draft)) return true;
   const from = draft.base ? draftFromJob(draft.base) : fresh;
   if (!from) throw new Error('isDirty: a new job needs the draft it started from');
-  const { schedule: _a, ...mine } = draft;
-  const { schedule: _b, ...theirs } = from;
+  const { schedule: _a, form: _f, ...mine } = draft;
+  const { schedule: _b, form: _g, ...theirs } = from;
   return !deepEqual(mine, theirs);
 }
 

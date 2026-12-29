@@ -132,3 +132,35 @@ test('open in browser opens the page with the link that can save its state', asy
   expect(new URL(opened.url()).pathname).toBe('/api/chats/chat_artifact/artifact/art001');
   expect(new URL(opened.url()).search).toBe('?link=harness-write');
 });
+
+test('what the page asks to send goes only when Send is pressed outside the frame', async ({
+  page,
+}, info) => {
+  const text = 'Step done {"step":"peel"}';
+  await page.route(PAGE_URL, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<script>addEventListener('message',(e)=>{if(e.data.ok)document.title=said.textContent='Sent'});
+        parent.postMessage({type:'patch:artifact-action',id:'x1',at:'2026-01-01T10:00:00+00:00',text:${JSON.stringify(text)}},'*')</script><p id="said">Waiting</p>`,
+    }),
+  );
+  const sent: unknown[] = [];
+  await page.route('**/api/chats/chat_artifact/artifact/art001/action', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto(HARNESS);
+  await page.getByTestId('artifact-card').click();
+  await expect(page.getByTestId('page-ask-text')).toHaveText(text);
+  const send = page.getByTestId('page-ask').getByRole('button', { name: 'Send' });
+  await expect(send).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('ask.png') });
+  expect(sent).toEqual([]);
+  await send.click();
+  await expect(page.getByTestId('page-ask')).toHaveCount(0);
+  expect(sent).toEqual([{ id: 'x1', text }]);
+  await expect(
+    page.frameLocator('[data-testid="artifact-pane-frame"]').locator('#said'),
+  ).toHaveText('Sent');
+});

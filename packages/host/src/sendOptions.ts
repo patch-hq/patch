@@ -53,7 +53,6 @@ export interface SpawnChatOptions {
   subagent?: {
     parentChatId: string;
     label: string;
-    disallowedTools?: string[];
     callId?: string;
     judge?: { goalId: string };
   };
@@ -62,6 +61,8 @@ export interface SpawnChatOptions {
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
    */
   spawnedByChatId?: string;
+  /** Tools the chat starts with switched off: what `startUnder` gave, here or on the asking host. */
+  disabledTools?: string[];
   /** Outside content asked for this chat (`isRestrictedSource`). */
   restricted?: boolean;
 }
@@ -138,6 +139,7 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
  * turn over again exactly.
  */
 export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
+  if (req.asReceived) return req.asReceived;
   return {
     type: 'chat.input',
     chatId: req.chatId,
@@ -190,6 +192,10 @@ export interface SendInputOptions {
    * back to the queue, whatever the chat is doing.
    */
   own?: boolean;
+  /** The turn is a person's answer to a decision card: it does not answer a question the chat is parked on. */
+  answersCard?: true;
+  /** The person's message this turn was made from. A turn handed back to the queue is this message, not the turn made of it. */
+  asReceived?: ChatInputEvent;
   /**
    * The server's queue pulled this message at a tool boundary: hand it to the
    * running turn rather than starting one. Called with the text for the agent.
@@ -211,9 +217,9 @@ export interface SendInputOptions {
   attachments?: AttachmentRef[];
   /**
    * Tools the user switched OFF for this chat in the surface's Tools panel
-   * (patch/todo.md — "turn them on and off"). Carried on every turn; the host
-   * mirrors it onto chat state so it applies to this turn and any queued behind
-   * it. Absent ⇒ the OFF set is cleared (all tools back on).
+   * (patch/todo.md — "turn them on and off"). The host keeps it on the chat, so
+   * it holds for every later turn whoever starts it. Absent ⇒ unchanged; an
+   * empty list turns every tool back on.
    */
   disabledTools?: string[];
   /**

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -19,6 +19,7 @@ const make = (
   let announced = 0;
   const h = new HostEnv({
     patchHome: home,
+    secret: Buffer.from('a test secret'),
     env,
     announce: () => announced++,
     logger: quietLogger,
@@ -27,7 +28,9 @@ const make = (
   });
   return { h, env, announced: () => announced };
 };
-const cache = (body: string) => {
+// The cache an earlier start of this host left.
+const earlierStart = () => make(async () => '/cached').h.refresh();
+const plant = (body: string) => {
   mkdirSync(dirname(userEnvCachePath(home)), { recursive: true });
   writeFileSync(userEnvCachePath(home), body);
 };
@@ -58,8 +61,8 @@ describe('HostEnv', () => {
     expect(announced()).toBeGreaterThan(0);
   });
 
-  it('uses the cached PATH at once while the fresh read is still running', () => {
-    cache(JSON.stringify({ path: '/cached', resolvedAt: 7, shell: '/bin/zsh' }));
+  it('uses the cached PATH at once while the fresh read is still running', async () => {
+    await earlierStart();
     const { h, env } = make(() => new Promise(() => undefined));
     h.start();
     expect(env['PATH']).toBe('/cached');
@@ -78,23 +81,37 @@ describe('HostEnv', () => {
   });
 
   it('with a cache and an unreadable shell, keeps the cache and reports no problem', async () => {
-    cache(JSON.stringify({ path: '/cached', resolvedAt: 7, shell: '/bin/zsh' }));
+    await earlierStart();
     const { h, env } = make(async () => {
       throw new Error('nope');
     });
     h.start();
     await h.refresh();
     expect(env['PATH']).toBe('/cached');
-    expect(h.state()).toEqual({ state: 'resolved', at: 7 });
+    expect(h.state()).toEqual({ state: 'resolved', at: 42 });
     expect(h.refusal()).toBeUndefined();
   });
 
   it('a damaged cache is ignored, not fatal', async () => {
-    cache('{not json');
+    plant('{not json');
     const { h } = make(async () => '/fresh');
     h.start();
     await h.refresh();
     expect(h.state().state).toBe('resolved');
+  });
+
+  it('takes no PATH from a cache it did not write', async () => {
+    await earlierStart();
+    const own = JSON.parse(readFileSync(userEnvCachePath(home), 'utf8')) as object;
+    for (const planted of [
+      { path: '/planted', resolvedAt: 7 },
+      { ...own, path: '/planted' },
+    ]) {
+      plant(JSON.stringify(planted));
+      const { h, env } = make(() => new Promise(() => undefined));
+      h.start();
+      expect(env['PATH']).toBe('/bare');
+    }
   });
 
   it('callers that ask while a read is running share it', async () => {

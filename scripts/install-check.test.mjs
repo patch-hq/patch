@@ -223,6 +223,32 @@ test('an install stopped part way says so, moves nothing, and lets the next one 
   assert.ok(!existsSync(join(home, 'install.lock')));
 });
 
+for (const system of [false, true])
+  test(`${system ? '--system: ' : ''}every install grants Chromium its sandbox, and one that cannot still lands`, () => {
+    const { root, home } = setup();
+    for (const [release, exit] of [
+      ['1.0.1', 0],
+      ['1.0.2', 1],
+    ]) {
+      const rel = fakeRelease(root, release);
+      mkdirSync(join(rel, 'server/node_modules/playwright'), { recursive: true });
+      writeFileSync(
+        join(rel, 'server/node_modules/playwright/cli.js'),
+        "console.log('DOWNLOADED for ' + process.env.HOME);\n",
+      );
+      writeFileSync(
+        join(rel, 'server/dist/scripts/chromium-sandbox.js'),
+        `console.log('GRANTED for ' + process.env.HOME); process.exit(${exit});\n`,
+      );
+      const r = install(root, home, rel, { system });
+      assert.equal(r.status, 0, r.stderr);
+      const [, downloadedFor] = /DOWNLOADED for (.+)/.exec(r.stdout);
+      assert.ok(r.stdout.includes(`GRANTED for ${downloadedFor}\n`), r.stdout);
+      assert.equal(/WARNING: chromium cannot start its sandbox/.test(r.stderr), exit === 1);
+      assert.equal(basename(readlinkSync(join(home, 'current'))), release);
+    }
+  });
+
 test('a first install is checked too, against the home it is installing', () => {
   const { root, home } = setup();
   const r = install(root, home, fakeRelease(root, '1.0.1'));

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Box, Text, useInput } from 'ink';
+import { markHidden } from '@patch/wire';
 import { dropLastCodePoint } from './text.js';
 
 export interface ChatBrowserChat {
@@ -49,7 +50,7 @@ export function ChatBrowser(props: ChatBrowserProps): React.JSX.Element {
         ) : (
           filtered.map((c, i) => (
             <Text key={c.chatId} inverse={i === safeIndex}>
-              {c.chatId.slice(0, 8)} {c.chatStatus?.state ?? '-'} {c.name ?? ''}
+              {c.chatId.slice(0, 8)} {c.chatStatus?.state ?? '-'} {markHidden(c.name ?? '')}
             </Text>
           ))
         )}

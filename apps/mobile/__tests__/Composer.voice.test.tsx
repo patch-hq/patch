@@ -32,10 +32,13 @@ import { routerMock } from './stubs/expo-router';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import {
   isDictatedSend,
+  shownCards,
   useChatStore,
+  useDeckStore,
   usePresenceStore,
   useComposerDraftStore,
   usePreferencesStore,
+  useUnreadReads,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { api } from '../src/api/rest';
@@ -79,7 +82,6 @@ import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
-import { dictationSession } from '../src/lib/dictationSession';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { mockClientApi } from './testUtils/mockClientApi';
 
@@ -95,7 +97,7 @@ interface FakeSession {
   finish: ReturnType<typeof vi.fn>;
 }
 
-function makeDictationFactory(): {
+function makeDictationFactory(kept = false): {
   factory: typeof dictationModule.startDictation;
   sessions: FakeSession[];
 } {
@@ -106,7 +108,10 @@ function makeDictationFactory(): {
       onPartial: (t: string) => void,
       onError: (m: string) => void,
       onPreviewError: (m: string) => void,
+      options?: { onFrame?: (pcm: Int16Array) => void },
     ): DictationHandle => {
+      // What is said is kept on the phone as it is made, so a read that fails can be read again from it.
+      if (kept) options?.onFrame?.(new Int16Array(16_000).fill(3));
       const finish = vi.fn(async (_send: boolean) => ({ kind: 'no-audio' }) as DictationOutcome);
       sessions.push({ onPartial, onError, onPreviewError, finish });
       return { finish };
@@ -124,6 +129,7 @@ beforeEach(() => {
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+  useUnreadReads.setState({ reads: {} });
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,
@@ -297,7 +303,7 @@ describe('Composer — send while dictating', () => {
   });
 
   it('a timed-out transcription keeps the recording and Send pressed; Retry sends it once', async () => {
-    const { factory, sessions } = makeDictationFactory();
+    const { factory, sessions } = makeDictationFactory(true);
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await actAsync(() => {
       findHost(r.root, byLabel('Dictate into message')).props['onPress']();
@@ -306,17 +312,21 @@ describe('Composer — send while dictating', () => {
       kind: 'failed',
       reading: readingOf(new Int16Array(16_000)),
       reason: 'transcription timed out after 45s',
+      cause: new Error('transcription timed out after 45s'),
     });
     await actAsync(() => {
       findHost(r.root, byLabel('Send message')).props['onPress']();
     });
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
-    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('recording kept');
+    expect(useDictationSessionStore.getState().session).toBeNull();
+    const [entry] = Object.values(useUnreadReads.getState().reads);
+    expect(entry).toBeDefined();
     vi.mocked(api.voiceTranscribe).mockResolvedValueOnce({ ok: true, transcript: 'my question' });
     await actAsync(async () => {
-      dictationSession.retry();
+      entry!.retry();
     });
+    await flush();
     await flush();
     expect(api.voiceTranscribe).toHaveBeenCalledTimes(1);
     expect(submitSpy).toHaveBeenCalledTimes(1);
@@ -931,5 +941,55 @@ describe('Composer — dictation never disturbs a pending attachment', () => {
     expect(pending).toHaveLength(1);
     expect(useComposerAttachmentStore.getState().byKey['c1'] ?? []).toHaveLength(0);
     sendMessageSpy.mockRestore();
+  });
+});
+
+describe('Composer — an option tapped while dictating (spec/15 § Decision cards)', () => {
+  it('ends the dictation and sends its words, with the typed ones, as the answer with that pick', async () => {
+    const { factory, sessions } = makeDictationFactory();
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'c1',
+        name: 'Chat',
+        hostId: 'd1',
+        folder: '/p',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        lastUpdated: 1,
+        decisions: [{ id: 'a', kind: 'yesno', title: 'Ship it?', createdAt: 1 }],
+      } as never,
+    ]);
+    useDeckStore.setState({ decks: {} });
+    useDeckStore.getState().received('c1', shownCards('c1'), false);
+    useDeckStore.getState().openCard('c1', 'a');
+    const submitRef = { current: () => {} };
+    const sendMessageSpy = vi.spyOn(outboxModule, 'sendMessage').mockResolvedValue('local');
+    const r = renderRN(
+      <Composer
+        chatId="c1"
+        folder="work"
+        dictationFactory={factory}
+        answersCards={{ submitRef }}
+      />,
+    );
+    findHost(r.root, byType('TextInput')).props['onChangeText']('carefully');
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    sessions[0]!.finish.mockResolvedValueOnce({ kind: 'text', text: 'and soon' });
+    // What the card's option does: the pick is the deck's, then the composer sends.
+    await actAsync(() => {
+      useDeckStore.getState().setPicks('c1', 'a', ['Yes']);
+      submitRef.current();
+    });
+    await flush();
+    expect(sessions[0]!.finish).toHaveBeenCalledWith(true);
+    const [, text, , extra] = sendMessageSpy.mock.calls[0]!;
+    expect(text).toBe('carefully and soon');
+    expect(extra).toMatchObject({ answers: { decisionId: 'a', picks: ['Yes'] } });
+    sendMessageSpy.mockRestore();
+    expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
   });
 });

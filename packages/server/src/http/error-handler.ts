@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 import { AccountConflictError } from '../registry.js';
 import { FilterError } from '../jobs/filter.js';
 import { InvalidJobIdError } from '../jobs/logs.js';
+import { NeedsPersonError } from '../jobs/webhook/addresses.js';
 
 /**
  * Every error reply is `{ error }`. Routes map their own typed errors; this is
@@ -22,6 +23,10 @@ export function registerErrorEnvelope(app: FastifyInstance): void {
       reply.code(400).send({ error: 'filter_error', message: err.message });
       return;
     }
+    if (err instanceof NeedsPersonError) {
+      reply.code(403).send(err.body);
+      return;
+    }
     if (err instanceof InvalidJobIdError) {
       reply.code(400).send({ error: 'invalid jobId' });
       return;
@@ -30,7 +35,8 @@ export function registerErrorEnvelope(app: FastifyInstance): void {
       reply.code(err.statusCode).send({ error: err.message ?? 'request error' });
       return;
     }
-    req.log.error({ err: err.message, stack: err.stack }, 'unhandled-server-error');
+    // The Error itself, not its message: the issue filer takes its message and stack from an Error.
+    req.log.error({ err }, 'unhandled-server-error');
     reply.code(500).send({ error: 'internal' });
   });
   app.setNotFoundHandler((req, reply) => {

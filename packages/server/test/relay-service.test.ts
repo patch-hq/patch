@@ -3,14 +3,15 @@
 // pairing code carries.
 
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { RelayClient } from '@patch/relay';
 import { createRelayServer as createRelay, type RelayServerHandle } from '@patch/relay/server';
+import type * as Auth from '@patch/auth';
 import { generateUserKeypair } from '@patch/auth';
 import {
   decode,
@@ -20,9 +21,31 @@ import {
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { buildAll } from '../src/app.js';
+import { RELAY_PRE_SIGN_IN_BYTES } from '../src/edge/index.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { RelayService } from '../src/relay-service.js';
 import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
+import { publishHostBuild, releaseSigner, type ReleaseSigner } from './helpers/signed-release.js';
+
+// A server trusts one signer, the project. Here that is the one this test signs with.
+const trusted = vi.hoisted(() => ({ publicKey: '' }));
+vi.mock('@patch/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof Auth>();
+  return {
+    ...actual,
+    verifyRelease: (manifest: Uint8Array, signature: string) =>
+      actual.verifyRelease(manifest, signature, trusted.publicKey),
+  };
+});
+
+let signerDir: string;
+let signer: ReleaseSigner;
+beforeAll(() => {
+  signerDir = mkdtempSync(join(tmpdir(), 'patch-relay-signer-'));
+  signer = releaseSigner(signerDir);
+  trusted.publicKey = signer.publicKey;
+});
+afterAll(() => rmSync(signerDir, { recursive: true, force: true }));
 
 let dir: string;
 let downloads: string;
@@ -49,14 +72,7 @@ beforeEach(async () => {
   // A published host build, which a join command is only given for. Outside the
   // data folder, which holds nothing but the account layout.
   downloads = mkdtempSync(join(tmpdir(), 'patch-relay-downloads-'));
-  writeFileSync(
-    join(downloads, 'host-latest.json'),
-    JSON.stringify({ version: '1.2.3', artifacts: [] }),
-  );
-  writeFileSync(
-    join(downloads, 'release-mirror.json'),
-    JSON.stringify({ tag: 'dev-1.2.3', version: '1.2.3', mirroredAt: '2026-12-01T00:00:00Z' }),
-  );
+  await publishHostBuild(downloads, signer);
   process.env['PATCH_DOWNLOADS_DIR'] = downloads;
   relay = await createRelay({ port: 0, host: '127.0.0.1' });
   service = new RelayService({
@@ -105,7 +121,7 @@ describe('RelayService', () => {
 
   it('refuses a sealed value that is not a key, rather than making a new identity under it', () => {
     const secrets = openServerSecrets(dir);
-    secrets.set(RELAY_KEY, 'nope');
+    secrets.set({ [RELAY_KEY]: 'nope' });
     expect(() => new RelayService({ secrets, url: 'ws://x' })).toThrow(/not a relay key/);
   });
 
@@ -131,7 +147,7 @@ describe('a device with only a pairing code', () => {
         [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
       },
       body: JSON.stringify({
-        clientType: 'surface-cli',
+        clientType: 'surface-web',
         deviceId: 'device-23',
         devicePublicKey: owner.publicKey,
       }),
@@ -179,7 +195,9 @@ describe('a device with only a pairing code', () => {
     const seen: WireEvent[] = [];
     sock.onmessage = (e) => {
       const raw = typeof e.data === 'string' ? Buffer.from(e.data) : Buffer.from(e.data);
-      seen.push(decode(raw));
+      const event = decode(raw);
+      seen.push(event);
+      if (event.type === 'auth.challenge') sock.send(encode({ type: 'auth.proof' }));
     };
     await until(() => sock.readyState === 1);
     sock.send(
@@ -212,7 +230,7 @@ describe('a device with only a pairing code', () => {
         [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
       },
       body: JSON.stringify({
-        clientType: 'surface-cli',
+        clientType: 'surface-web',
         deviceId: 'device-25',
         devicePublicKey: owner.publicKey,
       }),
@@ -238,6 +256,18 @@ describe('a device with only a pairing code', () => {
     expect(machine.closed).toBe(false);
     for (const s of strangers) s.close();
     machine.close();
+  });
+
+  it('cannot make the server hold a large message before it signs in', async () => {
+    const stranger = await device();
+    const sock = stranger.openSocket('/ws');
+    let refusal = '';
+    sock.onerror = (e) => (refusal = e.message);
+    await until(() => sock.readyState === 1);
+    sock.send(new Uint8Array(RELAY_PRE_SIGN_IN_BYTES + 1024 * 1024));
+    await until(() => refusal !== '');
+    expect(refusal).toContain(`more than ${RELAY_PRE_SIGN_IN_BYTES} bytes are waiting`);
+    stranger.close();
   });
 
   it('is turned away from the API when it holds no credential — the tunnel adds no access', async () => {

@@ -12,6 +12,7 @@ import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
 import type { ActivityReader } from '../src/activity.js';
+import { permissionsRig } from './helpers/permissions-rig.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -202,7 +203,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
       records: w.records,
       registry: { isRegisteredHost: () => true } as unknown as Registry,
       activity: {} as ActivityReader,
-      agentsControlChats: () => true,
+      permissions: permissionsRig((id) => w.chatState.open(id)).permissions,
     } as never);
     return {
       sent,
@@ -215,7 +216,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
     b.feed(
       {
         type: 'patch.peek.request',
-        sourceChatId: 'src',
+        sourceChatId: 'cli',
         targetChatId: 'c1',
         requestId: 'r1',
         limit: 1,
@@ -237,7 +238,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
     b.feed(
       {
         type: 'patch.history.request',
-        sourceChatId: 'src',
+        sourceChatId: 'cli',
         targetChatId: 'c1',
         requestId: 'h1',
         fromSeq: 3,
@@ -247,7 +248,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
     b.feed(
       {
         type: 'patch.history.request',
-        sourceChatId: 'src',
+        sourceChatId: 'cli',
         targetChatId: 'missing',
         requestId: 'h2',
       } as WireEvent,
@@ -273,7 +274,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
   it('does not answer an older host’s audit record (no requestId)', async () => {
     const b = await bridge();
     b.feed(
-      { type: 'patch.peek.request', sourceChatId: 'src', targetChatId: 'c1' } as WireEvent,
+      { type: 'patch.peek.request', sourceChatId: 'cli', targetChatId: 'c1' } as WireEvent,
       'host-a',
     );
     expect(b.sent).toEqual([]);

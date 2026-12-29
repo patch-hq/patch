@@ -26,6 +26,7 @@ import {
   emitJson,
   emitText,
   getTransport,
+  findInChats,
   listAccountChats,
   parseBoolFlag,
   requireCallerChat,
@@ -121,8 +122,7 @@ export function registerChatsCommands(program: Command): void {
         let res: unknown;
         if (t.kind === 'uds') {
           requireCallerChat('chats get');
-          const { chats } = await listAccountChats(t, 'include');
-          res = chats.find((c) => c.chatId === id);
+          res = await findInChats(t, (chats) => chats.find((c) => c.chatId === id));
           if (!res) throw new Error(`no chat ${id} on this account`);
         } else {
           res = await t.get<unknown>(`/api/chats/${id}`);

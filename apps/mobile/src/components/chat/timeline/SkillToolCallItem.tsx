@@ -1,14 +1,12 @@
 import React from 'react';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, resolveSkillEditTarget, useChatStore } from '@patch/client';
 import { ExternalLink } from 'lucide-react-native';
 import { Pressable, Text } from 'react-native';
 import { ToolBox, boxTime } from '../../ToolBox';
 import { api } from '../../../api/rest';
-import { fileRoute } from '../../../lib/filesRoutes';
-import { resolveSkillEditTarget } from '../../../lib/skillEditTarget';
+import { useOpenFile } from '../../../lib/workspace';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { toolCallSummary } from '@patch/wire/rows';
-import { useRouter } from 'expo-router';
 
 /**
  * A `Skill` call's row: tapping opens the skill's SKILL.md in the file editor. A skill the host
@@ -26,7 +24,7 @@ export function SkillToolCallItem({
   result?: ChatEventEntry;
 }): React.ReactElement {
   const colors = useTheme();
-  const router = useRouter();
+  const openFile = useOpenFile();
   const folder = useChatStore((s) => s.chats[chatId]?.folder ?? '');
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   const [paths, setPaths] = React.useState<Record<string, string> | undefined>(undefined);
@@ -68,7 +66,7 @@ export function SkillToolCallItem({
       {link ? (
         <Pressable
           testID="tool-call-skill-link"
-          onPress={() => router.push(fileRoute(link.hostId, link.path))}
+          onPress={() => openFile(link.hostId, link.path)}
           accessibilityLabel={`Open skill ${skill}`}
           style={{ flexDirection: 'row', alignItems: 'center' }}
         >

@@ -38,6 +38,13 @@ on:
         description: sha256 of the tarball that was installed over the previous release
         value: ${{ jobs.proof.outputs.tarball_sha256 }}
 
+# A download that slows to nothing is dropped after 20 seconds and tried again by the checkout
+# step. One in 250 hangs before it starts, which this does not see, so each checkout also has
+# two minutes (it takes up to 35 seconds) and one more try.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   proof:
     runs-on: ubuntu-latest
@@ -51,19 +58,25 @@ jobs:
     env:
       URL: http://127.0.0.1:3970
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
         timeout-minutes: 2
-        with:
+        continue-on-error: true
+        with: &proof-code
           ref: ${{ inputs.ref }}
           persist-credentials: false
           sparse-checkout: |
             scripts
             .nvmrc
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *proof-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         timeout-minutes: 2
         with:
           node-version-file: .nvmrc
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         timeout-minutes: 3
         with:
           name: server

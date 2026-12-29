@@ -7,7 +7,7 @@ import { useRouter } from 'expo-router';
 import { chatLinkRoute } from '../../lib/linkRouter';
 import { openLink } from '../../lib/openLink';
 import { ChatHostContext, fileLinkTarget } from '../../lib/fileLink';
-import { fileRoute, type FileAt } from '../../lib/filesRoutes';
+import { useOpenFile, type FileAt } from '../../lib/workspace';
 import { copyMessageText } from '../MessageActions';
 import { SKILL_HREF_PREFIX, SkillChip } from '../SkillChip';
 import { space } from '../../lib/theme';
@@ -42,12 +42,12 @@ function FileLinkText({
   style: unknown;
   children: React.ReactNode;
 }): React.ReactElement {
-  const router = useRouter();
+  const openFile = useOpenFile();
   const hostId = React.useContext(ChatHostContext);
   return (
     <Text
       style={style as never}
-      onPress={hostId === null ? undefined : () => router.push(fileRoute(hostId, path, at))}
+      onPress={hostId === null ? undefined : () => openFile(hostId, path, at)}
     >
       {children}
     </Text>

@@ -19,7 +19,7 @@ import { updateRecord } from '../update/record.js';
 import { installRuntime, selfCheck, type BuildInfo } from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
 import { wsAddressOf } from '../serverAddress.js';
-import { SECRET_ENV, type MachineSettings } from './machineSettings.js';
+import type { MachineSettings } from './machineSettings.js';
 import { installerLog } from './runLog.js';
 import {
   hostLogSize,
@@ -55,8 +55,6 @@ export function buildDefinition(
     Pick<MachineSettings, 'env' | 'relay'>,
 ): ServiceDefinition {
   const home = ctx.env['HOME'] as string;
-  const machineEnv = settings.env ?? {};
-  const secret = (k: string): boolean => (SECRET_ENV as readonly string[]).includes(k);
   const { relay } = settings;
   return {
     nodePath: stableNode,
@@ -86,11 +84,7 @@ export function buildDefinition(
       SDK_BACKEND: 'real',
       // End-of-utterance detection and barge-in use the voice component, fetched on first use.
       VAD_BACKEND: 'silero',
-      // spec/11 § Env: credentials travel with the install command and are carried into the unit.
-      ...Object.fromEntries(Object.entries(machineEnv).filter(([k]) => !secret(k))),
-    },
-    secretEnv: {
-      ...Object.fromEntries(Object.entries(machineEnv).filter(([k]) => secret(k))),
+      ...settings.env,
     },
   };
 }

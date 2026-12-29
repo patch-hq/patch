@@ -1,22 +1,16 @@
 // A timer going off reaches a put-away phone by push (spec/16 § Timers and
-// alarms). A phone that rings timers natively is sent the ring data only: its
-// own receiver posts a notification that repeats the timer sound until the
-// timer is stopped, and a `timer_ended` push takes it down when the timer stops
-// anywhere else. An older phone is sent an ordinary notification on the timer
-// channel, which plays the sound once.
+// alarms). A phone that rings timers natively is sent data only: the push wakes
+// it, and it rings, or stops ringing, as the server's own list of timers says.
+// An older phone is sent an ordinary notification on the timer channel, which
+// plays the sound once.
 
-import type { Timer } from '@patch/wire';
+import { timerRingText, type Timer } from '@patch/wire';
 import type { PushPayload } from './policy.js';
 
-/** What the ring says: the same words on every phone. */
-export function timerRingText(t: Pick<Timer, 'kind' | 'label'>): { title: string; body: string } {
-  return {
-    title: t.kind === 'alarm' ? 'Alarm' : 'Timer',
-    body: t.label !== '' ? `${t.label} is done` : 'Time is up',
-  };
-}
-
-/** The ring for a phone that rings timers natively: data only, strings only (FCM). */
+/**
+ * The ring for a phone that rings timers natively: data only, strings only (FCM). Apps
+ * from before 0.3.35 ring from the push itself, so it carries the words.
+ */
 export function nativeTimerRingPayload(t: Pick<Timer, 'id' | 'kind' | 'label'>): PushPayload {
   const { title, body } = timerRingText(t);
   return {

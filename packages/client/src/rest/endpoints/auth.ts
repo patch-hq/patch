@@ -29,6 +29,7 @@ export const authApi = {
   revoke: (id?: string) =>
     request<{ ok: true }>('/api/auth/revoke', {
       method: 'POST',
+      repeatable: true,
       ...(id ? { body: { id } } : {}),
     }),
   // PUT /api/auth/folders — replace the account's configured launch-folder list.
@@ -57,7 +58,10 @@ export const authApi = {
       method: 'POST',
     }),
   signInDeny: (id: string) =>
-    request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, { method: 'POST' }),
+    request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, {
+      method: 'POST',
+      repeatable: true,
+    }),
   // Settings → Add a voice device or a screen: a long-lived device token, shown once.
   addDevice: (kind: 'voice-device' | 'screen' | 'tv', label: string) =>
     request<{ surfaceId: string; label: string; token: string; serverUrl: string | null }>(
@@ -84,6 +88,12 @@ export const authApi = {
       '/api/auth/pair/start',
       short ? { method: 'POST', body: { short: true } } : { method: 'POST' },
     ),
+  /** A code only Patch Voice can redeem (spec/10 § Surface linking). */
+  voiceAppPairStart: () =>
+    request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {
+      method: 'POST',
+      body: { clientType: 'surface-voice-app' },
+    }),
 };
 
 /** The sign-in approval's calls (`useSignInStore`'s `allow` / `deny` / `cancel` / `refresh`). */

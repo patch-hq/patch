@@ -19,7 +19,7 @@ export const DEFAULT_AREA_NAME = 'Tasks';
 
 /**
  * Create a task from a name, in `areaId` or — when there is no area at all — a
- * new area called `Tasks`. Returns the new task's id, or null when nothing was sent.
+ * new area called `Tasks`. Returns the new task's id, or null for a blank name.
  */
 export function createTask(name: string, areaId: string | null): string | null {
   const trimmed = name.trim();
@@ -31,10 +31,11 @@ export function createTask(name: string, areaId: string | null): string | null {
   }
   if (target === null) {
     target = newTaskId('area');
-    if (!sendTaskOp({ kind: 'area.create', id: target, name: DEFAULT_AREA_NAME })) return null;
+    sendTaskOp({ kind: 'area.create', id: target, name: DEFAULT_AREA_NAME });
   }
   const id = newTaskId('task');
-  return sendTaskOp({ kind: 'task.create', id, areaId: target, name: trimmed }) ? id : null;
+  sendTaskOp({ kind: 'task.create', id, areaId: target, name: trimmed });
+  return id;
 }
 
 /** Move a chat to a task, chosen in the choice modal (spec/14 § Tasks view). */

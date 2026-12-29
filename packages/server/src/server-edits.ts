@@ -54,10 +54,19 @@ export class ServerEdits {
     folder: string;
     localId: string | undefined;
   }): Promise<ChatStateEvent> {
-    const row = spawnedRow(spawn, null, this.t.now());
+    const row = { ...spawnedRow(spawn, null, this.t.now()), spawnHeld: true as const };
     return this.t.eventOf(
       await this.t.put(spawn.localId === undefined ? row : { ...row, spawnLocalId: spawn.localId }),
     );
+  }
+
+  /** A held spawn the host has now refused is the host's no more: false when the chat was not waiting on one. */
+  async releaseHeldSpawn(chatId: string): Promise<boolean> {
+    const row = await this.t.open(chatId);
+    if (row?.spawnHeld !== true) return false;
+    const { spawnHeld: _held, ...released } = row;
+    await this.t.put(released);
+    return true;
   }
 
   async recordSpawnLocalId(chatId: string, localId: string): Promise<void> {

@@ -38,6 +38,7 @@ describe('a message the agent takes into the turn running', () => {
     const events: WireEvent[] = [];
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -101,6 +102,7 @@ describe('a message the agent takes into the turn running', () => {
       ...withAvailability(fakeAccountService()),
       durableTurns: {
         turnsDir: join(home, 'turns'),
+        secret: Buffer.from('a test secret'),
         runner: {
           command: process.execPath,
           args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -149,6 +151,7 @@ describe('a webhook delivery the agent takes into the turn running', () => {
       ...withAvailability(fakeAccountService()),
       durableTurns: {
         turnsDir: join(home, 'turns'),
+        secret: Buffer.from('a test secret'),
         runner: {
           command: process.execPath,
           args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -212,6 +215,7 @@ describe('an agent process left idle', () => {
       ...withAvailability(fakeAccountService()),
       durableTurns: {
         turnsDir: join(home, 'turns'),
+        secret: Buffer.from('a test secret'),
         runner: {
           command: process.execPath,
           args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],

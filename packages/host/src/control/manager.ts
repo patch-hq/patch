@@ -2,9 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { SPECIAL_THREAD_IDS, type ManagerFinishedStatus } from '@patch/wire';
 import { hostsList, managerSet, managerStatus } from '@patch/wire/control';
 import type { ServerApiCall, ServerApiRpc } from '../accountsClient.js';
-import { hostOnly } from './caller.js';
+import { askingChat } from './caller.js';
 import { askServer, refuse } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { serverDecides, switchedOn, type RouteKit } from './kit.js';
 
 export interface ManagerDeps {
   /** One REST call to the server over the link; hosts, settings and the Manager's state all live there. */
@@ -42,36 +42,50 @@ export function registerManager(app: FastifyInstance, kit: RouteKit, deps: Manag
     };
   };
 
-  kit.route(app, hostsList, async () => {
-    const body = (await call({ method: 'GET', path: '/api/hosts' })) as {
-      hosts: {
-        hostId: string;
-        hostName: string | null;
-        online: boolean;
-        hostVersion?: string;
-        updateAvailable?: boolean;
-        compat?: string;
-      }[];
-    };
-    return {
-      hosts: body.hosts.map(({ hostVersion, ...h }) => ({
-        ...h,
-        ...(hostVersion !== undefined ? { version: hostVersion } : {}),
-      })),
-    };
-  });
+  kit.route(
+    app,
+    hostsList,
+    switchedOn(() => ({
+      run: async () => {
+        const body = (await call({ method: 'GET', path: '/api/hosts' })) as {
+          hosts: {
+            hostId: string;
+            hostName: string | null;
+            online: boolean;
+            hostVersion?: string;
+            updateAvailable?: boolean;
+            compat?: string;
+          }[];
+        };
+        return {
+          hosts: body.hosts.map(({ hostVersion, ...h }) => ({
+            ...h,
+            ...(hostVersion !== undefined ? { version: hostVersion } : {}),
+          })),
+        };
+      },
+    })),
+  );
 
-  kit.route(app, managerStatus, () => state());
+  kit.route(
+    app,
+    managerStatus,
+    switchedOn(() => ({ run: state })),
+  );
 
   kit.route(
     app,
     managerSet,
-    async ({ body: { autoManager } }) => {
-      await call({
-        method: 'POST',
-        path: `${MANAGER_PATH}/disable`,
-        body: { disabled: !autoManager },
-      });
+    serverDecides(async ({ body: { autoManager }, req, attempt }) => {
+      await attempt((asking) =>
+        call({
+          method: 'POST',
+          path: `${MANAGER_PATH}/disable`,
+          body: { disabled: !autoManager },
+          ...askingChat(req),
+          ...asking,
+        }),
+      );
       // The server relays the switch to the Manager's home host, which confirms it on the chat row: wait for that,
       // so the answer is what is true now, and say so when the host never confirms.
       const deadline = Date.now() + APPLY_WAIT_MS;
@@ -87,7 +101,6 @@ export function registerManager(app: FastifyInstance, kit: RouteKit, deps: Manag
         }
         await new Promise((r) => setTimeout(r, APPLY_POLL_MS));
       }
-    },
-    hostOnly,
+    }),
   );
 }

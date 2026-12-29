@@ -2,10 +2,12 @@
 // long it is held, and that the memory stays bounded however many arrive.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createHmac } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webhookPreset, replayOf, type WebhookCheck } from '@patch/wire/jobs';
+import { verifyCheck } from '../src/jobs/webhook/check.js';
 import { DELIVERY_MEMORY_CAP, DeliveryMemory, deliveryOf } from '../src/jobs/webhook/deliveries.js';
 import type { WebhookRequest } from '../src/jobs/webhook/source.js';
 
@@ -59,6 +61,50 @@ describe('what names a delivery', () => {
     expect(deliveryOf(unsignedId, request({ 'x-ts': '5000', 'x-id': 'other' }))?.key).toBe(a?.key);
   });
 
+  it.each(['slack', 'stripe'])(
+    'is the same for a captured %s request sent again with another query, host or method',
+    (preset) => {
+      const check = webhookPreset(preset)!.check;
+      const raw = '{"a":1}';
+      const mac = (text: string) => createHmac('sha256', 'k').update(text).digest('hex');
+      const captured = request(
+        preset === 'slack'
+          ? {
+              'x-slack-request-timestamp': '1000',
+              'x-slack-signature': `v0=${mac(`v0:1000:${raw}`)}`,
+            }
+          : { 'stripe-signature': `t=1000,v1=${mac(`1000.${raw}`)}` },
+        raw,
+      );
+      const key = deliveryOf(check, captured)?.key;
+      expect(key).toBeDefined();
+      const copies: WebhookRequest[] = [
+        { ...captured, url: `${captured.url}?x=1`, query: { x: '1' } },
+        { ...captured, url: 'https://other.test/api/webhooks/a_1' },
+        { ...captured, method: 'PUT' },
+      ];
+      for (const copy of copies) {
+        // The sender's signature still holds, so only the memory can turn the copy away.
+        expect(verifyCheck(check, 'k', copy, 1_000_000)).toEqual({ ok: true });
+        expect(deliveryOf(check, copy)?.key).toBe(key);
+      }
+    },
+  );
+
+  it('includes the URL or the method only when the signature covers it', () => {
+    const base = request({ 'x-ts': '5000', 'x-id': 'e' });
+    const otherUrl = { ...base, url: `${base.url}?x=1` };
+    const otherMethod = { ...base, method: 'PUT' };
+    const same = (content: string, other: WebhookRequest) => {
+      const check: WebhookCheck = { ...signedId, content };
+      return deliveryOf(check, other)?.key === deliveryOf(check, base)?.key;
+    };
+    expect(same('{url}.{timestamp}.{body}', otherUrl)).toBe(false);
+    expect(same('{url}.{timestamp}.{body}', otherMethod)).toBe(true);
+    expect(same('{method}.{timestamp}.{body}', otherMethod)).toBe(false);
+    expect(same('{method}.{timestamp}.{body}', otherUrl)).toBe(true);
+  });
+
   it('is nothing for a check that cannot tell a copy from a new request, and the address says so', () => {
     const { tolerance: _t, ...noAge } = signedId;
     const cases: WebhookCheck[] = [
@@ -97,7 +143,9 @@ describe('an address’s memory of deliveries', () => {
     expect(m.remember('a_1', { key: 'k', until: 2_000 })).toBe('new');
     expect(m.remember('a_1', { key: 'k', until: 2_000 })).toBe('duplicate');
     expect(m.remember('a_2', { key: 'k', until: 2_000 })).toBe('new');
-    now = 2_000;
+    now = 2_000; // the last moment the check still takes it
+    expect(m.remember('a_1', { key: 'k', until: 2_000 })).toBe('duplicate');
+    now = 2_001;
     expect(m.remember('a_1', { key: 'k', until: 3_000 })).toBe('new');
   });
 
@@ -120,7 +168,7 @@ describe('an address’s memory of deliveries', () => {
       expect(m.remember('a_1', { key: `k${i}`, until: 2_000 })).toBe('new');
     }
     expect(m.remember('a_1', { key: 'one-more', until: 2_000 })).toBe('full');
-    now = 2_000;
+    now = 2_001;
     expect(m.remember('a_1', { key: 'one-more', until: 3_000 })).toBe('new');
   });
 

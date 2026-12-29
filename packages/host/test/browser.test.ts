@@ -5,7 +5,7 @@
 // about the thing this module actually promises (real input events, a real
 // persistent profile, a real "no automation" fingerprint).
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -197,26 +197,42 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     tmpDirs = [];
   });
 
-  function newManager(virtualDisplay: string): BrowserManager {
+  function newManager(): BrowserManager {
     const root = mkdtempSync(join(tmpdir(), 'patch-browser-'));
     tmpDirs.push(root);
-    const m = new BrowserManager({ root, logger: silent, virtualDisplay });
+    const m = new BrowserManager({ root, runDir: join(root, 'run'), logger: silent });
     managers.push(m);
     return m;
   }
 
   it('opens a page and reads its snapshot', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':91');
+    const manager = newManager();
     const { tabId, title } = await manager.open({ url: `${fixture.baseUrl}/form/step1` });
     expect(title).toBe('');
     const { snapshot } = await manager.read(tabId);
     expect(textOf(snapshot, 'Full name')).toBe('Full name');
   }, 30_000);
 
+  // chrome://sandbox is Chromium's own report of the sandbox it is running under; only Linux has it.
+  it.skipIf(process.platform !== 'linux')(
+    'runs pages inside Chromium’s sandbox, in both profiles',
+    async () => {
+      const manager = newManager();
+      for (const profile of ['logged-in', 'logged-out'] as const) {
+        const { tabId } = await manager.open({ url: 'about:blank', profile });
+        // The manager itself opens only web pages.
+        await manager.requireTab(tabId).page.goto('chrome://sandbox');
+        const { value } = await manager.evaluate(tabId, 'document.body.innerText');
+        expect(value).toContain('You are adequately sandboxed.');
+      }
+    },
+    30_000,
+  );
+
   it('honest by design: navigator.webdriver reads undefined, same as a human-driven Chrome', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':90');
+    const manager = newManager();
     const { tabId } = await manager.open({ url: `${fixture.baseUrl}/webdriver` });
     const { snapshot } = await manager.read(tabId);
     expect(snapshot.find((n) => n.role === 'status')?.name).toBe('undefined');
@@ -224,7 +240,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('drives a real multi-step form end-to-end with real clicks and keystrokes', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':92');
+    const manager = newManager();
     const { tabId } = await manager.open({ url: `${fixture.baseUrl}/form/step1` });
 
     let snap = (await manager.read(tabId)).snapshot;
@@ -263,7 +279,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('uploads a real local file and the page observes its name', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':93');
+    const manager = newManager();
     const uploadDir = mkdtempSync(join(tmpdir(), 'patch-browser-upload-'));
     tmpDirs.push(uploadDir);
     const filePath = join(uploadDir, 'hello.txt');
@@ -282,7 +298,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('takes a real PNG screenshot', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':77');
+    const manager = newManager();
     const { tabId } = await manager.open({ url: `${fixture.baseUrl}/form/step1` });
     const shot = await manager.screenshot(tabId);
     expect(shot.mimeType).toBe('image/png');
@@ -304,7 +320,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('clicks, double-clicks and right-clicks at screenshot coordinates', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':71');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       await manager.pointer(tabId, { action: 'click', x: 250, y: 200 });
       await manager.pointer(tabId, { action: 'double_click', x: 250, y: 200 });
@@ -318,7 +334,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('a click outside the box does not hit it', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':72');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       await manager.pointer(tabId, { action: 'click', x: 600, y: 600 });
       expect(await logOf(manager, tabId)).not.toContain('click\n');
@@ -326,7 +342,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('moves (hover) and drags between coordinates', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':73');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       await manager.pointer(tabId, { action: 'move', x: 250, y: 200 });
       expect(await logOf(manager, tabId)).toContain('mouseenter');
@@ -336,7 +352,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('scrolls the page by a wheel delta at a point', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':74');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       await manager.pointer(tabId, { action: 'scroll', x: 250, y: 200, scrollY: 400 });
       await pageOf(manager, tabId).waitForFunction('scrollY >= 400');
@@ -345,7 +361,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('rejects a missing or out-of-viewport coordinate loudly', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':75');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       await expect(manager.pointer(tabId, { action: 'click' })).rejects.toThrow(/x and y/);
       await expect(manager.pointer(tabId, { action: 'click', x: 99999, y: 5 })).rejects.toThrow(
@@ -358,7 +374,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('presses single keys and chords into the focused element', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':76');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       await manager.pointer(tabId, { action: 'click', x: 450, y: 20 });
       await manager.pressKeys(tabId, ['h', 'i', 'Control+a', 'Backspace', 'o', 'k']);
@@ -369,7 +385,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
     it('viewport() reports the size the screenshot coordinates live in', async () => {
       fixture = await startFixtureServer();
-      const manager = newManager(':78');
+      const manager = newManager();
       const { tabId } = await manager.open({ url: `${fixture.baseUrl}/pointer` });
       const vp = await manager.viewport(tabId);
       expect(vp.width).toBeGreaterThan(300);
@@ -379,7 +395,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('tabs() lists every open tab, and close() removes it', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':85');
+    const manager = newManager();
     const a = await manager.open({ url: `${fixture.baseUrl}/form/step1` });
     const b = await manager.open({ url: `${fixture.baseUrl}/login` });
 
@@ -393,7 +409,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('a stale ref fails clearly instead of clicking the wrong thing', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':86');
+    const manager = newManager();
     const { tabId } = await manager.open({ url: `${fixture.baseUrl}/form/step1` });
     await expect(manager.click(tabId, 'e999')).rejects.toThrow(RefNotFoundError);
   }, 30_000);
@@ -407,8 +423,8 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     // (dispose = the host restarting).
     const managerA = new BrowserManager({
       root: sharedRoot,
+      runDir: join(sharedRoot, 'run'),
       logger: silent,
-      virtualDisplay: ':87',
     });
     managers.push(managerA);
     const loginTab = await managerA.open({ url: `${fixture!.baseUrl}/login` });
@@ -438,8 +454,8 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     // persistent profile should still carry the session cookie.
     const managerB = new BrowserManager({
       root: sharedRoot,
+      runDir: join(sharedRoot, 'run'),
       logger: silent,
-      virtualDisplay: ':88',
     });
     managers.push(managerB);
     const acct = await managerB.open({ url: `${fixture!.baseUrl}/account` });
@@ -458,8 +474,8 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     tmpDirs.push(root);
     const manager = new BrowserManager({
       root,
+      runDir: join(root, 'run'),
       logger: silent,
-      virtualDisplay: ':89',
       loadPlaywright: async () =>
         ({
           chromium: { executablePath: () => '/nonexistent/chrome-binary' },
@@ -474,7 +490,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('closes only the tabs owned by a completed chat', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':74');
+    const manager = newManager();
     const a = await manager.open({ url: `${fixture.baseUrl}/account`, chatId: 'chat-a' });
     const b = await manager.open({ url: `${fixture.baseUrl}/account`, chatId: 'chat-b' });
     const a2 = await manager.open({ url: `${fixture.baseUrl}/form/step1`, chatId: 'chat-a' });
@@ -488,7 +504,7 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
 
   it('keeps a tab that is in a hand-off when its chat completes', async () => {
     fixture = await startFixtureServer();
-    const manager = newManager(':75');
+    const manager = newManager();
     const handed = await manager.open({ url: `${fixture.baseUrl}/account`, chatId: 'chat-h' });
     const other = await manager.open({ url: `${fixture.baseUrl}/form/step1`, chatId: 'chat-h' });
     manager.beginHandoff(handed.tabId);
@@ -516,8 +532,8 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     });
     const manager = new BrowserManager({
       root,
+      runDir: join(root, 'run'),
       logger: silent,
-      virtualDisplay: ':89',
       loadPlaywright: async () =>
         ({
           chromium: {
@@ -586,8 +602,8 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     };
     const manager = new BrowserManager({
       root,
+      runDir: join(root, 'run'),
       logger: silent,
-      virtualDisplay: ':89',
       loadPlaywright: async () =>
         ({
           chromium: {
@@ -619,6 +635,44 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
   });
 });
 
+describe('BrowserManager — a host that cannot sandbox Chromium', () => {
+  it.each([
+    'Chromium sandboxing failed!',
+    'Running as root without --no-sandbox is not supported.',
+  ])('refuses to open a page in either profile: %s', async (refusal) => {
+    const root = mkdtempSync(join(tmpdir(), 'patch-browser-unsandboxed-'));
+    const launch = async (o: { chromiumSandbox?: boolean }): Promise<never> => {
+      throw new Error(o.chromiumSandbox ? refusal : 'launched without a sandbox');
+    };
+    const manager = new BrowserManager({
+      root,
+      runDir: join(root, 'run'),
+      logger: silent,
+      loadPlaywright: async () =>
+        ({
+          chromium: {
+            executablePath: () => process.execPath,
+            launchPersistentContext: (_dir: string, o: object) => launch(o),
+            launch,
+          },
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        }) as any,
+    });
+    vi.stubEnv('DISPLAY', ':fake');
+    try {
+      for (const profile of ['logged-in', 'logged-out'] as const) {
+        await expect(manager.open({ url: 'http://a.invalid/', profile })).rejects.toThrow(
+          'cannot start its sandbox',
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await manager.dispose();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('BrowserManager — concurrent first opens', () => {
   it('launches the logged-in browser once when two tabs are opened at the same time', async () => {
     const root = mkdtempSync(join(tmpdir(), 'patch-browser-race-'));
@@ -631,8 +685,8 @@ describe('BrowserManager — concurrent first opens', () => {
     };
     const manager = new BrowserManager({
       root,
+      runDir: join(root, 'run'),
       logger: silent,
-      virtualDisplay: ':89',
       loadPlaywright: async () =>
         ({
           chromium: {

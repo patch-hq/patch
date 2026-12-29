@@ -17,6 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { CLIENT_CRASH_LIMITS as LIMIT } from '@patch/wire';
+import { isPerson, senderOf } from './caller/caller.js';
 import { authed } from './http/authed.js';
 import type { Registry } from './registry.js';
 import type { IssueFiler } from './issue-filer.js';
@@ -49,7 +50,7 @@ export interface ClientCrashRoutesDeps {
   registry: Registry;
   /** Where `client-crashes.jsonl` lives. */
   dataDir: string;
-  /** Files each report as a GitHub issue while "Share bug reports" is on. */
+  /** Files a person's app's report as a GitHub issue while "Share bug reports" is on. */
   issueFiler?: IssueFiler;
 }
 
@@ -58,17 +59,22 @@ export function registerClientCrashRoutes(app: FastifyInstance, deps: ClientCras
 
   app.post(
     '/api/client-crashes',
-    authed(deps.registry, async (req, reply, { surfaceId }) => {
+    authed(deps.registry, async (req, reply, caller) => {
       const parsed = ClientCrashBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid crash report', issues: parsed.error.issues });
       }
-      const stored: StoredClientCrash = { ...parsed.data, receivedAt: Date.now(), surfaceId };
+      const stored: StoredClientCrash = {
+        ...parsed.data,
+        receivedAt: Date.now(),
+        surfaceId: senderOf(caller),
+      };
       mkdirSync(dirname(file), { recursive: true });
       appendFileSync(file, `${JSON.stringify(stored)}\n`);
       deps.logger.error({ clientCrash: stored }, 'client crash reported');
-      // A stall is a diagnostic for the host log, not a bug report to file.
-      if (stored.source !== 'stall')
+      // An agent acts on an issue's words, so only a person's app writes one. A stall is a
+      // diagnostic for the host log, not a bug report to file.
+      if (stored.source !== 'stall' && isPerson(caller))
         deps.issueFiler?.reportAuto({
           kind: 'client-crash',
           message: stored.message,

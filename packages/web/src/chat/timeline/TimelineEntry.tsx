@@ -1,12 +1,10 @@
 import type { JSX } from 'react';
 import { memo } from 'react';
-import { Link } from 'react-router-dom';
-import { isTurnFailureCode, ASK_USER_QUESTION, type TrackNav } from '@patch/wire';
+import { requestCard, type TrackNav } from '@patch/wire';
 import { inboundOf } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
-import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
-import { TurnFailure } from './TurnFailure.js';
-import { type ChatEventEntry, type VoiceHandoffView } from '@patch/client';
+import { TurnError } from './TurnError.js';
+import { askedOf, type ChatEventEntry, type VoiceHandoffView } from '@patch/client';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';
@@ -14,6 +12,7 @@ import { MessageEntry } from './MessageEntry.js';
 import { InboundRow } from './InboundRow.js';
 import { stripVoiceTag } from './NoticeLines.js';
 import { PermissionCard } from './PermissionCard.js';
+import { SensitivePermission } from './SensitivePermission.js';
 import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
@@ -152,7 +151,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   // (attachments render inline within the message branch above)
   if (entry.kind === 'permission') {
     // The agent asking the user to choose is not an approval, and gets the question card instead of Approve/Deny.
-    if (entry.tool === ASK_USER_QUESTION) {
+    if (requestCard(askedOf(entry)) === 'question') {
       return (
         <QuestionCard
           entry={entry}
@@ -161,6 +160,9 @@ export const TimelineEntry = memo(function TimelineEntry({
           onActivity={onQuestionActivity}
         />
       );
+    }
+    if (entry.permissionSensitive) {
+      return <SensitivePermission chatId={chatId} entry={entry} card={entry.permissionSensitive} />;
     }
     return (
       <PermissionCard
@@ -172,29 +174,14 @@ export const TimelineEntry = memo(function TimelineEntry({
     );
   }
   if (entry.kind === 'error') {
-    if (entry.errorCode !== undefined && isTurnFailureCode(entry.errorCode)) {
-      return (
-        <TurnFailure
-          chatId={chatId}
-          failure={entry.turnFailure ?? { code: entry.errorCode, message: entry.content ?? '' }}
-          {...(onContinueTurn
-            ? { onRetry: () => onRetryTurn?.(entry), onContinue: onContinueTurn }
-            : {})}
-        />
-      );
-    }
-    // Any other failure, in the transcript where the missing reply is.
     return (
-      <div className="turn-error" role="alert" data-testid="turn-error">
-        <span className="turn-error-body">{entry.content}</span>
-        {entry.errorCode === 'chatgpt_login_required' ? (
-          <Link className="turn-error-action" to={CONNECT_PATH} data-testid="turn-error-sign-in">
-            Sign in
-          </Link>
-        ) : entry.errorCode !== undefined ? (
-          <code className="turn-error-code">{entry.errorCode}</code>
-        ) : null}
-      </div>
+      <TurnError
+        chatId={chatId}
+        entry={entry}
+        {...(onContinueTurn
+          ? { onRetry: () => onRetryTurn?.(entry), onContinue: onContinueTurn }
+          : {})}
+      />
     );
   }
   return <ToolResult entry={entry} />;

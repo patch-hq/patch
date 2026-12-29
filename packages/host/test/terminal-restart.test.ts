@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
@@ -37,7 +38,12 @@ describe('PTY sessions across a host restart', { timeout: 30_000 }, () => {
   const hosts: TerminalSessions[] = [];
 
   const host = (s: ReturnType<typeof sink>, extra: { orphanSeconds?: number } = {}) => {
-    const h = new TerminalSessions({ runDir, emit: s.emit, ...extra });
+    const h = new TerminalSessions({
+      runDir,
+      secret: Buffer.from('a test secret'),
+      emit: s.emit,
+      ...extra,
+    });
     hosts.push(h);
     return h;
   };
@@ -82,6 +88,42 @@ describe('PTY sessions across a host restart', { timeout: 30_000 }, () => {
     process.env.SHELL = prev.shell as string;
     process.env.HOME = prev.home as string;
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('types nothing for a connection that is not the host’s', async () => {
+    const first = sink();
+    const h1 = host(first);
+    open(h1);
+    await ready(first);
+    await h1.shutdown();
+    const type64 = Buffer.from('touch planted\r').toString('base64');
+    const stranger = connect(join(runDir, readdirSync(runDir)[0]!, 'sock'));
+    const dropped = new Promise((r) => stranger.once('close', r));
+    stranger.on('error', () => undefined);
+    stranger.write(`A 0\nI ${type64}\n`);
+    await dropped;
+    const second = sink();
+    const h2 = host(second);
+    expect(await h2.adopt()).toBe(1);
+    type(h2, 'echo after-$((3+4))\r');
+    await until(second, 'after-7');
+    expect(existsSync(join(dir, 'planted'))).toBe(false);
+  });
+
+  it('tells a connection without the key nothing, and leaves the host attached', async () => {
+    const out = sink();
+    const h = host(out);
+    open(h);
+    await ready(out);
+    const stranger = connect(join(runDir, readdirSync(runDir)[0]!, 'sock'));
+    let heard = '';
+    stranger.on('data', (d) => (heard += String(d))).on('error', () => undefined);
+    await new Promise<void>((r) => stranger.once('connect', () => r()));
+    await sleep(200);
+    type(h, 'echo still-$((3+4))\r');
+    await until(out, 'still-7');
+    expect(heard).toBe('');
+    stranger.destroy();
   });
 
   it('keeps the same shell running: its state is still there and it still answers', async () => {
@@ -265,7 +307,7 @@ describe('pipe sessions across a host restart', { timeout: 30_000 }, () => {
   const hosts: TerminalSessions[] = [];
 
   const host = (s: ReturnType<typeof sink>) => {
-    const h = new TerminalSessions({ runDir, emit: s.emit });
+    const h = new TerminalSessions({ runDir, secret: Buffer.from('a test secret'), emit: s.emit });
     hosts.push(h);
     return h;
   };

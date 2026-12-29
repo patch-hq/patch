@@ -27,6 +27,8 @@ export interface RunRecord {
   version: string;
   startedAt: string;
   shutdown?: ShutdownRecord;
+  /** The chat that was allowed to stop this host, carried from run to run until it is told the host is back. */
+  stopAskedBy?: string;
   /** Written as the last act of an orderly stop: everything the run logged had reached the outbox and the outbox was on disk. */
   finishedAt?: string;
 }
@@ -125,6 +127,7 @@ export function recordStart(
       pid: process.pid,
       version,
       startedAt: new Date(now).toISOString(),
+      ...(previous?.stopAskedBy !== undefined ? { stopAskedBy: previous.stopAskedBy } : {}),
     } satisfies RunRecord),
   );
   const starts = [...(readJson<number[]>(startsPath(patchHome)) ?? []), now].slice(
@@ -135,13 +138,30 @@ export function recordStart(
 }
 
 /** Amend this run's record with the stop request. First request wins. */
-export function recordShutdown(patchHome: string, shutdown: Omit<ShutdownRecord, 'at'>): void {
+export function recordShutdown(
+  patchHome: string,
+  shutdown: Omit<ShutdownRecord, 'at'>,
+  askedBy?: string,
+): void {
   const current = readJson<RunRecord>(runStatePath(patchHome));
   if (!current || current.pid !== process.pid || current.shutdown) return;
   writeAtomic(
     runStatePath(patchHome),
-    JSON.stringify({ ...current, shutdown: { ...shutdown, at: new Date().toISOString() } }),
+    JSON.stringify({
+      ...current,
+      shutdown: { ...shutdown, at: new Date().toISOString() },
+      ...(askedBy !== undefined ? { stopAskedBy: askedBy } : {}),
+    }),
   );
+}
+
+/** Hands `tell` the chat owed word that this host is back after the stop it asked for, once. */
+export function tellStopAsker(patchHome: string, tell: (chatId: string) => void): void {
+  const current = readJson<RunRecord>(runStatePath(patchHome));
+  if (current?.stopAskedBy === undefined || current.pid !== process.pid) return;
+  const { stopAskedBy, ...rest } = current;
+  tell(stopAskedBy);
+  writeAtomic(runStatePath(patchHome), JSON.stringify(rest));
 }
 
 /** Mark this run's stop as finished. Called last, once everything the run owed the server is on disk. */

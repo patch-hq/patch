@@ -210,7 +210,7 @@ describe('Composer — daemon-offline / link-down controls (spec/12)', () => {
     expect(send.props['disabled']).toBe(false);
     send.props['onPress']();
     await flushMicrotasks();
-    expect(outbox.list()).toHaveLength(1);
+    expect(outbox.list().filter((e) => e.kind === 'turn')).toHaveLength(1);
   });
 
   it.each([

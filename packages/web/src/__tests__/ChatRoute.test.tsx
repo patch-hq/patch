@@ -1453,7 +1453,7 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(card.querySelectorAll('button')).map((b) => b.textContent);
     expect(labels).toEqual([
       'Approve 1',
-      'Yes, allow all Bash during this session 2',
+      'Allow all Bash this session 2',
       'Deny 3',
       'Approve & resume bypass 5',
     ]);
@@ -1494,10 +1494,10 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
       (b) => b.textContent,
     );
-    expect(labels).toEqual(['Approve 1', 'Yes, allow all Edit during this session 2', 'Deny 3']);
+    expect(labels).toEqual(['Approve 1', 'Allow all Edit this session 2', 'Deny 3']);
   });
 
-  it('omits "allow all <tool> during this session" under bypass, where a card is only a safety check', () => {
+  it('omits "Allow all <tool> this session" under bypass, where a card is only a safety check', () => {
     seedChat('c-perm-bypass', [{ seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-bp' }]);
     renderChat('c-perm-bypass');
     expect(screen.queryByTestId('permission-approve-session')).toBeNull();
@@ -1518,7 +1518,7 @@ describe('ChatRoute regression', () => {
     expect(labels).toEqual(['Approve 1', 'Always allow 2', 'Deny 3']);
   });
 
-  it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', async () => {
+  it('offers "Allow all <tool> this session" and sends approve_with_session_allow', async () => {
     seedChat(
       'c-perm-sess',
       [
@@ -1599,25 +1599,6 @@ describe('ChatRoute regression', () => {
     // the remaining card is back to a plain Approve / Deny.
     clickApprove(screen.getAllByTestId('permission')[0]!);
     expect(screen.queryByTestId('permission-approve-all')).toBeNull();
-  });
-
-  it('auto-focuses the permission card so 1/2/3 chords fire without a click (spec/14 § Keyboard shortcuts, "Permission shown")', async () => {
-    seedChat('c-perm-focus', [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Edit',
-        requestId: 'req-focus',
-        permissionDescription: 'edit src/a.ts',
-      },
-    ]);
-    const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws'];
-    renderChat('c-perm-focus', ws);
-    const card = screen.getByTestId('permission');
-    // The card grabs focus on mount so the documented shortcuts work immediately.
-    await waitFor(() => expect(document.activeElement).toBe(card));
   });
 
   it('resolves a permission via the 1 (approve) keyboard chord on the focused card (spec/14)', () => {
@@ -3928,6 +3909,15 @@ describe('ChatRoute regression', () => {
         expect(screen.queryByTestId('voice-handoff-state')).toBeNull();
       });
     });
+  });
+
+  it('renders the empty state for a chat that exists with nothing in it yet, when only the feed answered it', () => {
+    seedChat('c-new', []);
+    // The feed's catch-up answers the chat's first page; the screen never asked, so nothing was "replaying".
+    useChatStore.getState().setReplaying('c-new', false);
+    renderChat('c-new');
+    expect(screen.getByTestId('empty-chat')).toBeInTheDocument();
+    expect(screen.queryByTestId('load-loading')).toBeNull();
   });
 
   it('shows the "thinking…" indicator whenever running, hiding it only while a message actively streams', async () => {

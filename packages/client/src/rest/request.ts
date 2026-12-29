@@ -1,10 +1,18 @@
 // The one REST request layer. A non-2xx answer is thrown as an ApiError; nothing is swallowed.
 // A call whose credential ran out renews it once and asks again. A request that got no answer at all holds
-// until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
+// until the link returns and goes again (`holdUntilReached`), except a POST that is not marked `repeatable`; the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
 import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
-import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
+import {
+  DEVICE_PROOF_HEADER,
+  NEEDS_PROOF_ERROR,
+  NOT_FOUND_CODE,
+  SESSION_EXPIRED,
+  isExpiredAnswer,
+  sendRenewing,
+} from '@patch/wire';
+import { requestProof } from '../lib/deviceProof.js';
 import {
   credentialPlatform,
   platform,
@@ -29,6 +37,11 @@ export class ApiError extends Error {
   get code(): string {
     return errorFields(this.body, this.status).code;
   }
+  /** The thing asked about does not exist: the server said so by its code, which a proxy's bare 404 never carries. */
+  get isNotFound(): boolean {
+    const body = this.body as Record<string, unknown> | null;
+    return this.status === 404 && typeof body === 'object' && body?.['code'] === NOT_FOUND_CODE;
+  }
   /** The server's own sentence, when it sent one. */
   get detail(): string | null {
     return errorFields(this.body, this.status).detail;
@@ -51,6 +64,8 @@ export interface RequestOptions {
   body?: unknown;
   /** Sent as well as the credential. */
   headers?: Record<string, string>;
+  /** Asked of this server and not the paired one: it is sent no credential. */
+  to?: { origin: string; fetch: typeof fetch };
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
   signal?: AbortSignal | undefined;
@@ -60,6 +75,8 @@ export interface RequestOptions {
   stream?: boolean;
   /** The request outlives the page that sent it (a save on the way out). */
   keepalive?: boolean;
+  /** A POST that is safe to send again when it got no answer: it names what it makes by an id the device chose, or sets an absolute value. */
+  repeatable?: boolean;
   /** Bytes handed over so far, of the whole body. The attempt's ceiling then counts from the last movement, not from the start. */
   onProgress?: (sent: number, total: number) => void;
 }
@@ -176,7 +193,7 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
     });
   return attemptOnce(path, { ...init, signal: abort.signal, ...(onProgress ? { onProgress } : {}) })
     .catch((e: unknown) => {
-      throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
+      throw abort.signal.aborted ? noAnswer(new Error(`no answer within ${ms / 1000}s`)) : e;
     })
     .finally(() => clearTimeout(timer));
 }
@@ -263,8 +280,15 @@ function attemptWatched<T>(
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers(init.headers);
-  const credential = credentialPlatform().load();
-  if (credential) headers.set('authorization', `Bearer ${credential}`);
+  // The address and the credential are read together, so one server's never goes to another.
+  const url = init.to ? `${init.to.origin}${path}` : platform().serverUrl(path);
+  const credential = init.to ? null : credentialPlatform().load();
+  if (credential) {
+    headers.set('authorization', `Bearer ${credential}`);
+    const proving = requestProof(credential);
+    const proof = proving && (await proving);
+    if (proof) headers.set(DEVICE_PROOF_HEADER, proof);
+  }
   let body: RequestBody | null = null;
   if (init.form) {
     const made = await restPlatform().multipart(init.form.fields ?? {}, init.form.parts);
@@ -278,10 +302,10 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
     ? restPlatform().streamFetch
     : init.onProgress && restPlatform().reportsUploads()
       ? progressFetch(init.onProgress)
-      : fetch;
+      : (init.to?.fetch ?? fetch);
   let res: Response;
   try {
-    res = await send(platform().serverUrl(path), {
+    res = await send(url, {
       method: init.method ?? 'GET',
       headers,
       body,
@@ -307,14 +331,25 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
  * and ask again. A renewal the server refuses signs out like any refusal. A 401 otherwise signs
  * nothing out: only the socket's verdict does, since a REST 401 cannot tell a revoked credential
  * from an expired one on a server too old to name it.
+ *
+ * A call made before the server had asked this app for proof of its key is asked again once it has.
  */
 function renewing<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const credential = credentialPlatform();
+  let unproved = false;
   return sendRenewing<T>({
     loadCredential: credential.load,
     send: run,
-    isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
+    isExpired: (e) => {
+      if (!(e instanceof ApiError)) return false;
+      unproved = (e.body as { error?: unknown } | null)?.error === NEEDS_PROOF_ERROR;
+      return unproved || isExpiredAnswer(e.status, e.message);
+    },
     renew: async () => {
+      if (unproved) {
+        await untilConnected(signal);
+        return { kind: 'renewed' };
+      }
       const outcome = await credential.renew();
       if (outcome.kind !== 'failed') return outcome;
       await untilConnected(signal);
@@ -331,12 +366,18 @@ function send<T>(
   init: RequestOptions,
   consume: (res: Response) => Promise<T>,
 ): Promise<T> {
-  const read = (init.method ?? 'GET') === 'GET' && init.timeoutMs === undefined;
+  const method = init.method ?? 'GET';
+  const read = method === 'GET' && init.timeoutMs === undefined;
+  // A POST nothing names by an id may have gone through before the link broke: sending it again could do it twice.
+  // It fails as not reached, and whoever sent it says so, or holds it itself under an id (the outbox).
+  const again = method !== 'POST' || init.repeatable === true;
   return renewing(
     async () =>
       read
         ? holdUntilReached(() => attemptWatched(path, init, consume), init.signal)
-        : consume(await holdUntilReached(() => attempt(path, init), init.signal)),
+        : again
+          ? consume(await holdUntilReached(() => attempt(path, init), init.signal))
+          : consume(await attempt(path, init)),
     init.signal,
   );
 }

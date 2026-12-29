@@ -19,15 +19,18 @@ import {
   lastAssistantMessage,
   openChat,
   relativeTime,
+  useChatHistoryView,
   useChatRows,
+  shownCards,
   useChatStore,
+  useOutboxVersion,
   useExperimental,
   useReportsStore,
   visibleReports,
 } from '@patch/client';
 import { useShallow } from 'zustand/react/shallow';
 import { useUiStore } from '../stores/uiStore.js';
-import { openRef } from '../lib/open.js';
+import { openChatCard, openRef } from '../lib/open.js';
 import { type InboxMode, loadHandled, loadMode, saveHandled, saveMode } from '../lib/inboxState.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
@@ -35,8 +38,9 @@ import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
-import { DecisionCard, useDecisionSettling, type DeckEntry } from './DecisionCards.js';
+import { InboxDecision } from './decisions/InboxDecision.js';
 import { HookBlockCard } from './HookBlockCard.js';
+import { LoadState } from './LoadState.js';
 
 export function InboxPage({ ws }: { ws: Connection | null }): JSX.Element {
   const on = useExperimental('experimentalInbox');
@@ -53,13 +57,30 @@ export function InboxPage({ ws }: { ws: Connection | null }): JSX.Element {
 }
 
 /** What the chat left you, in full: its open reports, or else its last message. */
-function Left({ chatId, reports }: { chatId: string; reports: ReportView[] }): JSX.Element {
+function Left({
+  chatId,
+  reports,
+  ws,
+}: {
+  chatId: string;
+  reports: ReportView[];
+  ws: Connection | null;
+}): JSX.Element {
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const message = lastAssistantMessage(timeline);
+  const history = useChatHistoryView(chatId);
   return (
     <div className="msg msg-assistant inbox-message" data-testid="inbox-message">
       {reports.length === 0 && message === null ? (
-        <p className="inbox-loading">{timeline ? 'No message from the agent yet.' : 'Loading…'}</p>
+        history.view === 'shown' ? (
+          <p className="inbox-loading">No message from the agent yet.</p>
+        ) : (
+          <LoadState
+            view={history.view}
+            failed={{ text: history.error ?? '' }}
+            onRetry={() => ws?.requestHistory(chatId, { force: true })}
+          />
+        )
       ) : (
         <div className="msg-content-row">
           <div className="content md">
@@ -194,7 +215,7 @@ function ChatCard({
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>
       </header>
-      <Left chatId={chatId} reports={item.reports} />
+      <Left chatId={chatId} reports={item.reports} ws={ws} />
       {row ? (
         <Reply row={row} ws={ws} autoFocus={autoFocus} onSent={() => onHandled(chatId)} />
       ) : null}
@@ -230,23 +251,17 @@ function Inbox({ ws }: { ws: Connection | null }): JSX.Element {
     () => inboxQueue(chats, reports, handled, shownThisSession),
     [chats, reports, handled],
   );
-  const entries = useMemo<DeckEntry[]>(
+  // A card an answer was sent for leaves at once, and is back if that answer did not go.
+  const timelines = useChatStore((st) => st.timelines);
+  const sent = useOutboxVersion();
+  const stillOpen = useMemo(
     () =>
-      queue.flatMap((i) =>
-        i.kind === 'decision'
-          ? [
-              {
-                chatId: i.chatId,
-                card: i.card,
-                chatName: deriveChatTitle(chats[i.chatId]?.name ?? null),
-              },
-            ]
-          : [],
+      new Set(
+        queue.flatMap((i) => (i.kind === 'decision' ? shownCards(i.chatId) : [])).map((c) => c.id),
       ),
-    [queue, chats],
+    [queue, timelines, sent],
   );
-  const deciding = useDecisionSettling(entries);
-  const items = queue.filter((i) => i.kind === 'chat' || !deciding.settled.has(i.card.id));
+  const items = queue.filter((i) => i.kind === 'chat' || stillOpen.has(i.card.id));
   // A report's card goes with the report, wherever it was dealt with, so only a message's is kept.
   for (const i of items)
     if (i.kind === 'chat' && i.reports.length === 0) shownThisSession.add(i.chatId);
@@ -385,21 +400,14 @@ function Inbox({ ws }: { ws: Connection | null }): JSX.Element {
               />
             );
           }
-          const entry = entries.find((e) => e.card.id === item.card.id)!;
           return (
-            <DecisionCard
+            <InboxDecision
               key={item.key}
-              entry={entry}
-              listed={{ when: relativeTime(item.at) }}
-              position={one ? { index, count: items.length } : undefined}
-              onPrev={() => step(-1)}
-              onNext={() => step(1)}
-              onSettle={(action) => {
-                leaving(item.key);
-                void deciding.settle(entry, action, () => setCurrent(item.key));
-              }}
-              ticking={deciding.ticking}
-              error={deciding.errors[item.card.id]}
+              chatId={item.chatId}
+              chatName={deriveChatTitle(chats[item.chatId]?.name ?? null)}
+              card={item.card}
+              when={relativeTime(item.at)}
+              onOpenChat={() => openChatCard(item.chatId, item.card.id, 'beside')}
             />
           );
         })}

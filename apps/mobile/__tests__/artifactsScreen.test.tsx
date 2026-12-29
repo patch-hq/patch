@@ -132,7 +132,7 @@ describe('Artifacts', () => {
   it('says why the list was refused', async () => {
     lib.listArtifacts.mockRejectedValue(new Error('refused'));
     const r = await mount(<ArtifactsScreen />);
-    expect(hasText(get(r, 'artifacts-error'), 'refused')).toBe(true);
+    expect(hasText(get(r, 'not-loaded'), 'refused')).toBe(true);
   });
 });
 

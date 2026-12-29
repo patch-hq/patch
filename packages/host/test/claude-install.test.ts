@@ -1,62 +1,75 @@
 // Provisioning Claude Code on a host that has none (spec/02 § Agent backends).
 
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
-import { describe, expect, it } from 'vitest';
-import type { spawn } from 'node:child_process';
-import { installClaudeCode, installFailure } from '../src/claudeInstall.js';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PINS } from '@patch/auth';
+import { resolveClaudeExecutable } from '../src/claudeExecutable.js';
+import { installClaudeCode } from '../src/claudeInstall.js';
 import { claudeBackendEntry } from '../src/host.js';
 
-function fakeSpawn(
-  script: (child: EventEmitter & { stdout: PassThrough; stderr: PassThrough }) => void,
-) {
-  const calls: Array<{ cmd: string; args: string[]; env: Record<string, string> }> = [];
-  const impl = ((cmd: string, args: string[], opts: { env: Record<string, string> }) => {
-    calls.push({ cmd, args, env: opts.env });
-    const child = Object.assign(new EventEmitter(), {
-      stdout: new PassThrough(),
-      stderr: new PassThrough(),
-      kill: () => true,
-    });
-    setImmediate(() => script(child));
-    return child;
-  }) as unknown as typeof spawn;
-  return { impl, calls };
-}
-
 describe('installClaudeCode', () => {
-  it('runs Claude Code’s own installer, fetched whole before it runs', async () => {
-    const { impl, calls } = fakeSpawn((c) => {
-      c.stdout.write('Claude Code successfully installed!\n');
-      c.emit('close', 0);
+  const PINNED = '#!/bin/sh\necho pinned claude\n';
+  const pins = {
+    version: '1.2.3',
+    targets: {
+      'test-x64': {
+        url: 'https://claude.test/1.2.3/claude',
+        bytes: PINNED.length,
+        sha256: createHash('sha256').update(PINNED).digest('hex'),
+      },
+    },
+  };
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'patch-claude-install-'));
+  });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+  const installFrom = (answer: () => Response) =>
+    installClaudeCode({
+      home,
+      target: 'test-x64',
+      pins,
+      fetchImpl: (async () => answer()) as unknown as typeof fetch,
     });
-    const r = await installClaudeCode({ home: '/home/x', spawnImpl: impl });
-    expect(r.ok).toBe(true);
-    expect(calls[0]!.cmd).toBe('/bin/sh');
-    expect(calls[0]!.args[1]).toContain('script=$(curl -fsSL');
-    expect(calls[0]!.args[1]).toContain('| bash');
-    expect(calls[0]!.env['CLAUDE_INSTALL_SCRIPT_URL']).toBe('https://claude.ai/install.sh');
-    expect(calls[0]!.env['HOME']).toBe('/home/x');
+  const found = () => resolveClaudeExecutable({ home, pathEnv: '', wellKnown: [] });
+
+  it('installs the pinned build where the host looks for it, over an earlier one', async () => {
+    for (const attempt of ['first', 'again']) {
+      const r = await installFrom(() => new Response(PINNED));
+      expect(r, attempt).toEqual({ ok: true, output: '' });
+    }
+    expect(execFileSync(found()!, { encoding: 'utf8' })).toBe('pinned claude\n');
   });
 
-  it('says a failed download in plain words, with no curl in it', async () => {
-    const { impl } = fakeSpawn((c) => {
-      c.stderr.write('curl: (6) Could not resolve host: claude.ai\n');
-      c.emit('close', 6);
-    });
-    const r = await installClaudeCode({ home: '/h', spawnImpl: impl });
+  it('installs nothing when what is served is not the pinned build', async () => {
+    const r = await installFrom(() => new Response('#!/bin/sh\necho something else\n'));
     expect(r.ok).toBe(false);
-    expect(installFailure(r)).toBe(
-      "Couldn't download Claude Code. Check your internet connection.",
-    );
-    expect(installFailure(r)).not.toMatch(/curl|\(6\)/);
+    expect(r.problem).toBe("Claude Code couldn't be installed on this computer.");
+    expect(r.output).toMatch(/does not match the pin/);
+    expect(found()).toBeUndefined();
+    expect(existsSync(join(home, '.local/share/claude/versions/1.2.3'))).toBe(false);
   });
 
-  it('says so when the installer cannot start at all', async () => {
-    const { impl } = fakeSpawn((c) => c.emit('error', new Error('spawn /bin/sh ENOENT')));
-    const r = await installClaudeCode({ home: '/h', spawnImpl: impl });
-    expect(r).toMatchObject({ ok: false, exitCode: null });
-    expect(installFailure(r)).toBe("Claude Code couldn't be installed on this computer.");
+  it('says a failed download in plain words, and keeps the cause for the log', async () => {
+    const r = await installFrom(() => {
+      throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') });
+    });
+    expect(r).toEqual({
+      ok: false,
+      problem: "Couldn't download Claude Code. Check your internet connection.",
+      output: 'fetch failed: Error: getaddrinfo ENOTFOUND',
+    });
+  });
+
+  it('pins a build for every platform a host is built for', () => {
+    expect(Object.keys(PINS.claude.targets)).toEqual(
+      expect.arrayContaining(['darwin-arm64', 'linux-arm64', 'linux-x64']),
+    );
   });
 });
 

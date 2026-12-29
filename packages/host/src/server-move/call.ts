@@ -26,7 +26,8 @@ export interface ServerCall {
 export interface CallOptions {
   /** The server's HTTP address as this host reaches it now. */
   base: () => string;
-  daemonKey: string;
+  /** What shows a call is from this host, made for each one. */
+  authHeaders: () => Record<string, string>;
   fetchImpl?: typeof fetch;
   /** How long a call may keep trying through a restart or a dropped link. */
   budgetMs?: number;
@@ -52,7 +53,7 @@ export function createServerCall(o: CallOptions): ServerCall {
         res = await fetchImpl(`${o.base().replace(/\/+$/, '')}${path}`, {
           method: init.method ?? 'GET',
           headers: {
-            authorization: `Bearer ${o.daemonKey}`,
+            ...o.authHeaders(),
             ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
           },
           ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),

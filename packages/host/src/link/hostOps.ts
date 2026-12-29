@@ -44,7 +44,7 @@ export interface HostOpsDeps {
   hostId: string;
   folderRegistry: FolderRegistry;
   hostStateStore: Pick<HostStateStore, 'update'>;
-  claudeMcp: Pick<ClaudeMcp, 'write'>;
+  claudeMcp: Pick<ClaudeMcp, 'file' | 'write'>;
   logger: { info: (obj: object, msg: string) => void };
 }
 
@@ -66,6 +66,7 @@ export function createHostOps(deps: HostOpsDeps) {
 
   return {
     claudeMcp: {
+      file: (origin: ClaudeMcpOrigin) => deps.claudeMcp.file(origin),
       save: (origin: ClaudeMcpOrigin, name: string, server: ClaudeMcpTarget) =>
         claudeMcpWrite(origin, name, server),
       remove: (origin: ClaudeMcpOrigin, name: string) => claudeMcpWrite(origin, name, null),

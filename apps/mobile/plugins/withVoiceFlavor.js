@@ -7,8 +7,8 @@
 //
 // Both run ONE JavaScript bundle; the bundle reads the application id and shows the
 // voice-only screens in Patch Voice (src/lib/appVariant.ts). So everything native stays
-// in src/main and the voice flavour only SUBTRACTS (a manifest overlay) and re-skins
-// (name, icons). `namespace` stays dev.patchhq.app, so the Kotlin classes keep their
+// in src/main; the voice flavour SUBTRACTS (a manifest overlay), re-skins (name, icons)
+// and opens VoiceHandoverActivity, where the phone app hands it a pairing code. `namespace` stays dev.patchhq.app, so the Kotlin classes keep their
 // package; only the installed application id differs.
 //
 // (The flavour cannot be called `main`: that is the name of the default source set,
@@ -16,9 +16,17 @@
 
 const fs = require('fs');
 const path = require('path');
-const { withAppBuildGradle, withDangerousMod } = require('expo/config-plugins');
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
+} = require('expo/config-plugins');
+const withNativeModule = require('./withNativeModule');
 
 const VOICE_ID = 'dev.patchhq.voice';
+// Granted only to apps signed with the key of the app that declares it. Both apps declare it,
+// so it exists whichever is installed first.
+const HANDOVER_PERMISSION = 'dev.patchhq.app.permission.PAIR_VOICE';
 const RES = path.join(__dirname, 'res-voice');
 
 const FLAVORS = `
@@ -45,11 +53,11 @@ const VOICE_MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/
     <receiver android:name="dev.patchhq.app.UnreadWidgetProvider" tools:node="remove"/>
     <!-- The incoming-call ringing: Patch Voice never rings (spec/07 § Voice-only app). -->
     <service android:name="dev.patchhq.app.PatchMessagingService" tools:node="remove"/>
-    <service android:name="dev.patchhq.app.CallDeclineTaskService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.RingWakeTaskService" tools:node="remove"/>
     <activity android:name="dev.patchhq.app.IncomingCallActivity" tools:node="remove"/>
     <activity android:name=".MainActivity">
       <meta-data android:name="android.app.shortcuts" tools:node="remove"/>
-      <!-- The patch:// scheme: Patch Voice answers patch-voice:// only. -->
+      <!-- The patch:// scheme: Patch Voice answers no link. -->
       <intent-filter tools:node="remove">
         <action android:name="android.intent.action.VIEW"/>
         <category android:name="android.intent.category.DEFAULT"/>
@@ -67,13 +75,8 @@ const VOICE_MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/
         <category android:name="android.intent.category.DEFAULT"/>
         <data android:mimeType="*/*"/>
       </intent-filter>
-      <intent-filter>
-        <action android:name="android.intent.action.VIEW"/>
-        <category android:name="android.intent.category.DEFAULT"/>
-        <category android:name="android.intent.category.BROWSABLE"/>
-        <data android:scheme="patch-voice"/>
-      </intent-filter>
     </activity>
+    <activity android:name="dev.patchhq.app.VoiceHandoverActivity" android:exported="true" android:permission="${HANDOVER_PERMISSION}" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay"/>
   </application>
 </manifest>
 `;
@@ -114,4 +117,23 @@ const withFiles = (config) =>
     },
   ]);
 
-module.exports = (config) => withFiles(withGradle(config));
+const named = (name, more) => ({ $: { 'android:name': name, ...more } });
+
+const withHandover = (config) =>
+  withNativeModule(
+    withAndroidManifest(config, (cfg) => {
+      const { manifest } = cfg.modResults;
+      manifest.permission = [
+        named(HANDOVER_PERMISSION, { 'android:protectionLevel': 'signature' }),
+      ];
+      manifest['uses-permission'].push(named(HANDOVER_PERMISSION));
+      // Unlisted, Patch Voice looks uninstalled to the phone app.
+      manifest.queries.push({ package: [named(VOICE_ID)] });
+      return cfg;
+    }),
+    'PatchVoiceHandover',
+    ['VoiceHandoverActivity.kt'],
+    ['VoiceHandoverTest.kt'],
+  );
+
+module.exports = (config) => withHandover(withFiles(withGradle(config)));

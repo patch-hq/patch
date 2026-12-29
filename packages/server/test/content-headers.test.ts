@@ -268,4 +268,17 @@ describe('content routes', () => {
     expect(res.headers['content-security-policy']).toBe(policy.sandbox ? CONTENT_CSP : undefined);
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
+
+  it('is no script of the app’s own pages, only of a page in its own sandbox', async () => {
+    const contentType = 'text/javascript';
+    const url = await publish({ raw: { contentType, base64: BYTES.toString('base64') } });
+    const asked = async (site: string, dest: string) => {
+      const as = { 'sec-fetch-site': site, 'sec-fetch-dest': dest };
+      return (await app.inject({ url, headers: { ...auth, ...as } })).statusCode;
+    };
+    for (const dest of ['script', 'worker', 'sharedworker', 'serviceworker', 'audioworklet'])
+      expect([dest, await asked('same-origin', dest)]).toEqual([dest, 403]);
+    expect(await asked('cross-site', 'script')).toBe(200);
+    expect(await asked('same-origin', 'empty')).toBe(200);
+  });
 });

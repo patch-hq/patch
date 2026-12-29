@@ -148,19 +148,12 @@ describe('NotLoaded', () => {
     expect(hasText(findHost(r.root, byTestId('not-loaded')), 'Loading…')).toBe(true);
   });
 
-  it('says it is loading, not offline, while the link is down but the device has internet', () => {
-    usePresenceStore.setState({ connection: 'offline', hasInternet: true });
-    const r = renderRN(<NotLoaded />);
-    expect(hasText(findHost(r.root, byTestId('not-loaded')), 'Loading…')).toBe(true);
-  });
-
-  it('says it opens when back online while the device has no internet', () => {
-    usePresenceStore.getState().setConnection('offline');
-    usePresenceStore.setState({ hasInternet: false });
-    const r = renderRN(<NotLoaded />);
+  it('says it opens when back online for a waiting view, with no Retry', () => {
+    const r = renderRN(<NotLoaded view="waiting" onRetry={() => undefined} />);
     expect(hasText(findHost(r.root, byTestId('not-loaded')), "Opens when you're back online")).toBe(
       true,
     );
+    expect(queryHost(r.root, byTestId('not-loaded-retry'))).toBeNull();
   });
 
   it('says Still loading with a Retry once the wait is slow, and Retry asks again', () => {
@@ -180,18 +173,7 @@ describe('NotLoaded', () => {
     expect(queryHost(waiting.root, byTestId('not-loaded-retry'))).toBeNull();
   });
 
-  it('prefers the offline words to Still loading when the device has no internet', () => {
-    usePresenceStore.getState().setConnection('offline');
-    usePresenceStore.setState({ hasInternet: false });
-    const r = renderRN(<NotLoaded view="slow" onRetry={() => undefined} />);
-    expect(hasText(findHost(r.root, byTestId('not-loaded')), "Opens when you're back online")).toBe(
-      true,
-    );
-    expect(queryHost(r.root, byTestId('not-loaded-retry'))).toBeNull();
-  });
-
-  it("says the server's refusal in place of either", () => {
-    usePresenceStore.setState({ connection: 'offline' });
+  it("says the server's refusal in place of the loading words", () => {
     const r = renderRN(<NotLoaded error="forbidden" />);
     expect(hasText(findHost(r.root, byTestId('not-loaded')), 'forbidden')).toBe(true);
   });

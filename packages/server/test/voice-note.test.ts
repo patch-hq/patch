@@ -21,6 +21,7 @@ import type { WireEvent } from '@patch/wire';
 import pino from 'pino';
 import { buildAll } from '../src/app.js';
 import { createServer } from '../src/http/create-server.js';
+import { createHostAsks } from '../src/host-asks.js';
 import { registerVoiceNoteRoute } from '../src/voice/note.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -33,32 +34,53 @@ class FakeTranscribeHost extends InProcessHostLink {
   mode: 'ok' | 'unsupported' | 'failed' = 'ok';
   transcript = 'buy oat milk';
 
-  override send(surfaceId: string, event: WireEvent): void {
-    super.send(surfaceId, event);
+  /** Hosts a clip was asked of, in order. */
+  readonly asked: string[] = [];
+  /** Hosts that go the moment they are asked, before they can answer. */
+  readonly leaveWhenAsked = new Set<string>();
+
+  override send(surfaceId: string, event: WireEvent): boolean {
+    const sent = super.send(surfaceId, event);
+    const to = this.hostId();
+    if (to !== null) this.answer(event, to);
+    return sent;
+  }
+
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    this.answer(event, hostId);
+    return sent;
+  }
+
+  private answer(event: WireEvent, from: string): void {
     if (event.type !== 'patch.voice_note.transcribe_request') return;
+    this.asked.push(from);
+    if (this.leaveWhenAsked.has(from)) {
+      this.forget(from);
+      return;
+    }
     this.lastRequest = event;
-    if (this.mode === 'ok') {
-      this.emit({
-        type: 'patch.voice_note.transcribe_response',
-        requestId: event.requestId,
-        ok: true,
-        transcript: this.transcript,
-      });
-    } else if (this.mode === 'unsupported') {
-      this.emit({
-        type: 'patch.voice_note.transcribe_response',
-        requestId: event.requestId,
+    const reply = (
+      body:
+        | { ok: true; transcript: string }
+        | { ok: false; error: { code: string; message: string } },
+    ): void => {
+      void this.emit(
+        {
+          type: 'patch.voice_note.transcribe_response',
+          requestId: event.requestId,
+          ...body,
+        } as WireEvent,
+        from,
+      );
+    };
+    if (this.mode === 'ok') reply({ ok: true, transcript: this.transcript });
+    else if (this.mode === 'unsupported') {
+      reply({
         ok: false,
         error: { code: 'unsupported_format', message: 'local backend cannot decode m4a' },
       });
-    } else {
-      this.emit({
-        type: 'patch.voice_note.transcribe_response',
-        requestId: event.requestId,
-        ok: false,
-        error: { code: 'transcription_failed', message: 'groq 500' },
-      });
-    }
+    } else reply({ ok: false, error: { code: 'transcription_failed', message: 'groq 500' } });
   }
 }
 
@@ -158,6 +180,12 @@ describe('POST /api/voice/note', () => {
       registry: { getSurface: () => ({ surfaceKind: 'mobile' }) } as unknown as Registry,
       roster: { get: async (id: string) => (chats.has(id) ? { chatId: id } : undefined) } as never,
       hostLink,
+      hostAsks: createHostAsks({
+        hostLink,
+        idGenerator: () => `ask-${++n}`,
+        logger: pino({ level: 'silent' }),
+        refuseAway: (hostId) => ({ error: 'host_offline', message: 'away', hostId }),
+      }),
       idGenerator: () => `id-${++n}`,
       ...(opts.timeoutMs !== undefined ? { transcribeTimeoutMs: opts.timeoutMs } : {}),
       surfaceCalls: { startDirect: () => true, endDirect: () => true, holdsDirect: () => true },
@@ -198,6 +226,54 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  // A clip has no home: when the host asked leaves, another linked host reads it, once each, with no wait for the device.
+  it('a clip whose host leaves is read by the other linked host, and the turn is sent once', async () => {
+    const host = new FakeTranscribeHost();
+    host.addOnlineHost('d2');
+    host.leaveWhenAsked.add('d1');
+    const { built, hostLink } = await makeApp({ host });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: 'note-9' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.asked).toEqual(['d1', 'd2']);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      expect(inputs).toHaveLength(1);
+      expect((inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId).toBe(
+        'note-9',
+      );
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('with every linked host gone, says host_offline once each has been tried', async () => {
+    const host = new FakeTranscribeHost();
+    host.addOnlineHost('d2');
+    host.leaveWhenAsked.add('d1');
+    host.leaveWhenAsked.add('d2');
+    const { built, hostLink } = await makeApp({ host });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/transcribe',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error).toBe('host_offline');
+      expect([...hostLink.asked].sort()).toEqual(['d1', 'd2']);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('uses the localId the surface minted, so a note sent again is the same turn to the host', async () => {
     const { built, hostLink } = await makeApp();
     try {
@@ -213,6 +289,34 @@ describe('POST /api/voice/note', () => {
       expect((inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId).toBe(
         'note-123',
       );
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('is not told as sent when nobody took the turn, so the surface keeps the recording', async () => {
+    const { built, hostLink } = await makeApp();
+    const send = hostLink.send.bind(hostLink);
+    let takes = false;
+    hostLink.send = (surfaceId, event) =>
+      event.type === 'chat.input' && !takes ? false : send(surfaceId, event);
+    const post = () => {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: 'note-7' });
+      return built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+    };
+    try {
+      const refused = await post();
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json().error).toBe('host_offline');
+      takes = true;
+      expect((await post()).statusCode).toBe(200);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      expect(inputs.map((s) => (s.event as { localId: string }).localId)).toEqual(['note-7']);
     } finally {
       await built.app.close();
     }
@@ -601,6 +705,46 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('says at once that the host is offline when the clip could not be sent', async () => {
+    const host = new InProcessHostLink();
+    vi.spyOn(host, 'sendTo').mockReturnValue(false);
+    const { built } = await makeApp({ host });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(503);
+      expect((res.json() as { error: string }).error).toBe('host_offline');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('says so at once when the host leaves while it is reading the clip', async () => {
+    const host = new InProcessHostLink();
+    host.addOnlineHost('d2');
+    host.setHostId('d2');
+    const { built } = await makeApp({ host });
+    try {
+      const body = multipartBody({ audio: Buffer.from('x') });
+      const res = built.app.inject({
+        method: 'POST',
+        url: '/api/voice/transcribe',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      await vi.waitFor(() => expect(host.sent).toHaveLength(1), { timeout: 5000 });
+      host.dropOnlineHost('d2');
+      expect((await res).statusCode).toBe(503);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('returns 504 when the host never replies to the transcribe request', async () => {
     // A plain InProcessHostLink (unlike FakeTranscribeHost) never replies to the transcribe request.
     const { built } = await makeApp({ host: new InProcessHostLink(), timeoutMs: 50 });
@@ -657,11 +801,11 @@ describe('POST /api/voice/note', () => {
 
   it('host transcription failure defaults code/message to internal when `error` is omitted', async () => {
     const hostLink = new InProcessHostLink();
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, event) => {
-      origSend(surfaceId, event);
+    const origSend = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId, surfaceId, event) => {
+      const went = origSend(hostId, surfaceId, event);
       if (event.type === 'patch.voice_note.transcribe_request') {
-        await hostLink.emit({
+        void hostLink.emit({
           type: 'patch.voice_note.transcribe_response',
           requestId: event.requestId,
           ok: true,
@@ -670,6 +814,7 @@ describe('POST /api/voice/note', () => {
           // `error` payload.
         });
       }
+      return went;
     };
     const { built } = await makeApp({ host: hostLink });
     try {
@@ -1008,11 +1153,16 @@ class FakeTurnHost extends InProcessHostLink {
   answer: 'ok' | 'missing' | 'silent' = 'ok';
   probability = 0.87;
 
-  override send(surfaceId: string, event: WireEvent): void {
-    super.send(surfaceId, event);
-    if (event.type !== 'patch.voice.turn_check_request') return;
+  /** A frame addressed to the host reaches it as one the server routes there. */
+  override sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
+    return this.send(surfaceId, event);
+  }
+
+  override send(surfaceId: string, event: WireEvent): boolean {
+    const sent = super.send(surfaceId, event);
+    if (event.type !== 'patch.voice.turn_check_request') return sent;
     this.lastRequest = event;
-    if (this.answer === 'silent') return;
+    if (this.answer === 'silent') return sent;
     this.emit(
       this.answer === 'ok'
         ? {
@@ -1028,6 +1178,7 @@ class FakeTurnHost extends InProcessHostLink {
             error: { code: 'model_unavailable', message: 'no smart_turn.onnx' },
           },
     );
+    return sent;
   }
 }
 

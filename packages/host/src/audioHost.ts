@@ -75,10 +75,6 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
       emit({ type: 'device.session', deviceId, name: deviceId, active });
     },
     submitUserTurn: (turn) => chatVoice.submitUserTurn(turn),
-    // A spoken yes/no mid-call resolves the focused chat's outstanding permission.
-    getPendingPermission: (chatId) => daemon.permissions.pendingFor(chatId),
-    resolvePermission: (requestId, approve) =>
-      daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' }),
     // Read per utterance, so a settings change applies to the next one in an open session.
     getTtsVoice: () => speech.tts.voice(requireKnownTtsBackend(settings.ttsBackend)),
     getVoiceConfig: () => settings.voiceConfig,

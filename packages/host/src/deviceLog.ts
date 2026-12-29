@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEVICE_LOG_SINCE } from '@patch/wire/control';
 import type { ServerApiRpc } from './accountsClient.js';
+import { sensitiveIn, throwIfSensitive, type Asking } from './permission/asking.js';
 
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
@@ -18,7 +19,9 @@ export function sinceToMs(since: string | undefined, now: number): number {
 export interface DeviceLogPuller {
   pull(
     device: string,
-    since: string | undefined,
+    /** The start of the window, epoch ms: fixed once, so asking again with an approval is the same request. */
+    sinceMs: number,
+    asker?: { chatId?: string } & Asking,
   ): Promise<{ device: string; path: string; lines: number }>;
 }
 
@@ -34,13 +37,14 @@ export function createDeviceLogPuller(deps: {
 }): DeviceLogPuller {
   const now = deps.now ?? Date.now;
   return {
-    async pull(device, since) {
-      const at = now();
+    async pull(device, sinceMs, asker) {
       const answer = await deps.serverApi({
         method: 'POST',
         path: '/api/devices/log-pull',
-        body: { device, sinceMs: sinceToMs(since, at) },
+        body: { device, sinceMs },
+        ...asker,
       });
+      throwIfSensitive(sensitiveIn(answer));
       const body = answer.body as
         | { device?: string; content?: string; message?: string }
         | undefined;
@@ -54,7 +58,7 @@ export function createDeviceLogPuller(deps: {
         body.device.replace(/[^A-Za-z0-9._-]/g, '_'),
       );
       mkdirSync(dir, { recursive: true });
-      const path = join(dir, `${new Date(at).toISOString().replace(/[:.]/g, '-')}.jsonl`);
+      const path = join(dir, `${new Date(now()).toISOString().replace(/[:.]/g, '-')}.jsonl`);
       writeFileSync(path, body.content);
       return { device: body.device, path, lines: body.content.split('\n').filter(Boolean).length };
     },

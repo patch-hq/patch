@@ -6,11 +6,9 @@
 # ./data/patch + ./data/claude) the host metadata + Claude Code's native chat
 # history. Backing up ./data therefore covers everything stateful.
 #
-# The key to data/accounts/*/secrets.json is NOT in ./data (it is in the Keychain
-# or a systemd credential under the server's home, spec/01-server.md § Settings),
-# so this backup alone cannot be read for secrets. A restore onto a machine
-# without the key is not an error: the server says so, and accounts and keys are
-# signed in again. Nothing here is meant to export the key.
+# The keys to the locked secrets are NOT in ./data (spec/01-server.md § Settings),
+# and nothing here exports them. The server's own secrets still have plain copies
+# in it, so keep the repository as private as the server (spec/11 § Backup).
 #
 # Installed as a nightly cron by deploy/install-backup-cron.sh. NO FALLBACKS:
 # any failed step aborts non-zero so the cron's MAILTO / wrapper surfaces it.

@@ -34,7 +34,8 @@ traced across phone, host and server with one grep.
 to upload its developer log for that window to the host it is talking to, saved
 under `~/.patch/logs/devices/<device>/`. It is refused while `developerLogging`
 is off. This CLI is the only way agents read a developer log; there is no
-Patch tool for it.
+Patch tool for it. A chat needs Let agents reach other chats, folders and
+computers for it.
 
 ## Report a problem
 
@@ -71,7 +72,8 @@ Ticking a log collects it straight away, so Preview is ready; a device that
 fails or does not answer shows why on its row and is unticked. Versions start
 ticked; logs start unticked. The server collects every item
 (`GET /api/problem-report` lists them, `POST /api/problem-report/log` collects
-one), using the same pull as `patch logs pull`. Each log is scrubbed: fields
+one), using the same pull as `patch logs pull`. A person is asked before an agent collects one here,
+as for any other log (`10-auth.md` § Callers). Each log is scrubbed: fields
 that carry names or content (hostname, chat name, text, prompt, folder and the
 like) are dropped, as are keys that are not field names; a line that is not
 JSON goes only if it is a timestamped desktop `ui.log` line or a stack frame,

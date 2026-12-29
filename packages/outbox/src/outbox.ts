@@ -51,6 +51,8 @@ export interface OutboxPorts {
   sendChange(entry: ChangeEntry, signal: AbortSignal): Promise<void>;
   /** The entry has left the outbox: drop what the surface kept for it (blobs). */
   release?(entry: OutboxEntry): void | Promise<void>;
+  /** A storage write or delete failed. It belongs to its own entry; the outbox goes on. Defaults to the console. */
+  writeFailed?(error: Error): void;
   now?: () => number;
 }
 
@@ -62,6 +64,8 @@ export interface ChangeInput {
   localId?: string;
   /** Replaces the waiting change of this name in the lane: the value is absolute, so only the last matters. */
   replaces?: boolean;
+  /** Not something the person did (a draft kept on the server): it is held and sent like any change, but not counted among what waits or is not sent. */
+  background?: boolean;
 }
 
 const PREFIX = 'outbox/';
@@ -87,6 +91,8 @@ export class Outbox {
   private readonly listeners = new Set<(change: OutboxChange) => void>();
   private readonly changesWaiting: ChangeEntry[] = [];
   private changesActive = 0;
+  private loaded = false;
+  private readonly loadedWaiters: (() => void)[] = [];
   private writes: Promise<void> = Promise.resolve();
   private version = 0;
 
@@ -129,6 +135,11 @@ export class Outbox {
       .sort((a, b) => a.at - b.at);
   }
 
+  /** The entries of one lane, in no order, read without scanning the rest. */
+  inLane(lane: string): QueueEntry[] {
+    return [...(this.lanes.get(lane)?.values() ?? [])];
+  }
+
   list(): QueueEntry[] {
     return [...this.lanes.values()].flatMap((lane) => [...lane.values()]);
   }
@@ -157,6 +168,9 @@ export class Outbox {
     const entries = this.lanes.get(lane);
     entries?.delete(entry.localId);
     this.parked.delete(mapKey(lane, entry.localId));
+    // An entry that leaves the outbox leaves the queue for a slot with it: nothing is sent that is not here.
+    const at = this.changesWaiting.indexOf(entry as ChangeEntry);
+    if (at !== -1) this.changesWaiting.splice(at, 1);
     if (entries?.size === 0) this.lanes.delete(lane);
   }
 
@@ -203,6 +217,7 @@ export class Outbox {
       name: input.name,
       lane: input.lane,
       body: input.body,
+      ...(input.background ? { background: true as const } : {}),
       localId: input.localId ?? nextId('c', now),
       at: nextAt(now),
     };
@@ -220,8 +235,29 @@ export class Outbox {
     }
   }
 
-  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
+  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked or refused one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
   async resume(): Promise<void> {
+    try {
+      await this.reload();
+    } finally {
+      this.loaded = true;
+      for (const wake of this.loadedWaiters.splice(0)) wake();
+    }
+  }
+
+  /** True once `resume` has finished: what was stored is here to be read. */
+  isResumed(): boolean {
+    return this.loaded;
+  }
+
+  /** Resolves when `resume` has finished; a surface that must not judge by the outbox before then waits on it. */
+  resumed(): Promise<void> {
+    return this.loaded
+      ? Promise.resolve()
+      : new Promise((resolve) => this.loadedWaiters.push(resolve));
+  }
+
+  private async reload(): Promise<void> {
     const stored: QueueEntry[] = [];
     for (const [key, value] of await this.ports.storage.entries(PREFIX)) {
       try {
@@ -233,7 +269,7 @@ export class Outbox {
     }
     stored.sort((a, b) => a.at - b.at);
     for (const entry of stored) {
-      if (entry.failure?.stage !== 'blocked') delete entry.failure;
+      if (entry.failure?.stage !== 'blocked' && !entry.failure?.refused) delete entry.failure;
       this.add(entry);
       this.emit({ type: 'upsert', entry });
     }
@@ -249,7 +285,7 @@ export class Outbox {
   /** The chat refused turn `localId` (`chat.error` naming it): it is not sent, for `message`, until the user sends it again or discards it. False when the outbox holds no such turn. */
   refuse(lane: string, localId: string, message: string, detail?: string): boolean {
     const entry = this.turn(lane, localId);
-    if (entry) this.fail(entry, 'send', message, detail);
+    if (entry) this.fail(entry, 'send', message, detail, true);
     return entry !== undefined;
   }
 
@@ -294,11 +330,17 @@ export class Outbox {
 
   /**
    * Send an entry again. A turn the server has not answered goes again under the same id, which the server and the host dedup;
-   * one that is not sent also gets a new hour. Retrying a blocked turn sends it anyway.
+   * one that is not sent also gets a new hour. Retrying a blocked turn sends it anyway. A change ahead of a turn that was
+   * not sent goes again with it: the turn cannot go without it, and nothing beside the turn shows it.
    */
   retry(lane: string, localId: string): void {
     const entry = this.get(lane, localId);
     if (!entry) return;
+    if (entry.kind === 'turn') {
+      for (const e of this.ahead(lane, localId)) {
+        if (e.kind === 'change') this.retry(lane, e.localId);
+      }
+    }
     const stuck = entry.failure !== undefined || isExpired(entry, this.now());
     if (!stuck && entry.kind === 'change') return;
     if (entry.kind === 'turn' && entry.failure?.stage === 'blocked') delete entry.held;
@@ -343,7 +385,7 @@ export class Outbox {
     if (this.preparing.has(key)) return;
     const hold = new AbortController();
     this.preparing.set(key, hold);
-    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const timer = this.endAt(entry, hold);
     let sentAgain = false;
     const isGone = (): boolean => this.get(entry.chatId, entry.localId) !== entry;
     try {
@@ -416,6 +458,17 @@ export class Outbox {
     this.changed(entry);
   }
 
+  /** Ends `hold` when the entry's hour does; an entry with no end has no timer. */
+  private endAt(
+    entry: QueueEntry,
+    hold: AbortController,
+  ): ReturnType<typeof setTimeout> | undefined {
+    const at = expiresAt(entry);
+    return Number.isFinite(at)
+      ? setTimeout(() => hold.abort(), Math.max(0, at - this.now()))
+      : undefined;
+  }
+
   private sendChange(entry: ChangeEntry): void {
     if (this.changesActive >= CHANGES_IN_FLIGHT) {
       this.changesWaiting.push(entry);
@@ -424,7 +477,7 @@ export class Outbox {
     this.changesActive += 1;
     const hold = new AbortController();
     this.holds.set(mapKey(entry.lane, entry.localId), hold);
-    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const timer = this.endAt(entry, hold);
     this.ports.sendChange(entry, hold.signal).then(
       () => this.finishChange(entry, timer, null),
       (err: Error) =>
@@ -438,7 +491,7 @@ export class Outbox {
 
   private finishChange(
     entry: ChangeEntry,
-    timer: ReturnType<typeof setTimeout>,
+    timer: ReturnType<typeof setTimeout> | undefined,
     failure: Error | null,
   ): void {
     clearTimeout(timer);
@@ -472,11 +525,17 @@ export class Outbox {
     stage: NonNullable<QueueEntry['failure']>['stage'],
     message: string,
     detail?: string,
+    refused = false,
   ): void {
-    entry.failure = { stage, message, ...(detail !== undefined ? { detail } : {}) };
+    entry.failure = {
+      stage,
+      message,
+      ...(detail !== undefined ? { detail } : {}),
+      ...(refused ? { refused: true as const } : {}),
+    };
     if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
     this.emit({ type: 'failed', entry });
-    void this.persist(entry);
+    this.persistQuietly(entry);
   }
 
   private fail(
@@ -484,8 +543,9 @@ export class Outbox {
     stage: NonNullable<QueueEntry['failure']>['stage'],
     message: string,
     detail?: string,
+    refused = false,
   ): void {
-    this.markFailed(entry, stage, message, detail);
+    this.markFailed(entry, stage, message, detail, refused);
     this.pump(laneOf(entry));
   }
 
@@ -502,26 +562,49 @@ export class Outbox {
         if (e.kind === 'turn' && !e.failure) void this.prepare(e);
       }
     }
-    this.writes = this.writes
-      .then(() => this.ports.storage.delete(storageKey(lane, entry.localId)))
-      .then(() => (entry.kind === 'turn' ? this.ports.release?.(entry) : undefined));
+    // The delete is queued behind earlier writes of the same entry; what the surface kept for a turn (blobs) is let go
+    // off that queue, so a slow release never holds up another lane's save.
+    this.queueWrite(async () => {
+      await this.ports.storage.delete(storageKey(lane, entry.localId));
+      if (entry.kind === 'turn') {
+        void Promise.resolve()
+          .then(() => this.ports.release?.(entry))
+          .catch((e: unknown) => this.reportWrite(e));
+      }
+    }).catch((e: unknown) => this.reportWrite(e));
     this.pump(lane);
   }
 
   private changed(entry: QueueEntry): void {
     this.emit({ type: 'upsert', entry });
-    void this.persist(entry);
+    this.persistQuietly(entry);
+  }
+
+  /** Writes happen in order. A failure rejects its own write only; the next one starts clean. */
+  private queueWrite(op: () => void | Promise<void>): Promise<void> {
+    const write = this.writes.then(op);
+    this.writes = write.catch(() => undefined);
+    return write;
+  }
+
+  private reportWrite(e: unknown): void {
+    const error = e instanceof Error ? e : new Error(String(e));
+    if (this.ports.writeFailed) this.ports.writeFailed(error);
+    else console.error('[outbox] storage write failed:', error);
   }
 
   private persist(entry: QueueEntry): Promise<void> {
     const lane = laneOf(entry);
-    const write = this.writes.then(() =>
+    return this.queueWrite(() =>
       this.get(lane, entry.localId) === entry
         ? this.ports.storage.set(storageKey(lane, entry.localId), JSON.stringify(entry))
         : undefined,
     );
-    this.writes = write.catch(() => undefined);
-    return write;
+  }
+
+  /** A save nobody awaits: its failure is said, not lost. */
+  private persistQuietly(entry: QueueEntry): void {
+    this.persist(entry).catch((e: unknown) => this.reportWrite(e));
   }
 
   private emit(change: OutboxChange): void {

@@ -4,18 +4,28 @@
 // land in group 19 (the Monaco editor right-rail).
 import { useChatRow } from '../lib/chatRows.js';
 import type { JSX } from 'react';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  answerPlaceholder,
+  modelHasCapability,
+  needsYouWords,
+  errorCopy,
+  stopWarning,
+} from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import {
   type ChatRow,
   type Connection,
   submitChange,
+  useChatHistoryView,
   useChatStore,
   useReadEverything,
+  waitingCards,
 } from '@patch/client';
+import { LoadState } from '../components/LoadState.js';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
@@ -50,7 +60,8 @@ import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
-import { ChatDecisionCards } from '../components/DecisionCards.js';
+import { DecisionDock } from '../components/decisions/DecisionDock.js';
+import { useAnswering, type Answerer } from '../components/decisions/deckView.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
@@ -64,7 +75,7 @@ import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
 import { rowsOf, rowsStateOf, type AttemptSelection } from '@patch/wire/rows';
 import { LoadEarlier, WakeHoldBubble } from '../chat/timeline/TurnStatus.js';
 import { ProviderContextPanel } from '../chat/timeline/messageParts.js';
-import { EMPTY_TIMELINE, PendingApprovalCountContext } from '../chat/timeline/timelineShared.js';
+import { EMPTY_TIMELINE, ApprovalSweepContext } from '../chat/timeline/timelineShared.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
@@ -120,14 +131,15 @@ function ChatPane({
   const pushError = useUiStore((s) => s.pushError);
   const callLive = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
   useReadEverything(useReadAloud, chatId, timeline, callLive);
-  const replaying = useChatStore((s) => s.replaying[chatId] === true);
+  const history = useChatHistoryView(chatId);
 
   // A turned-off Speakers thread loses its composer (spec/06); the Manager's flag leaves its chat usable.
   const disabledThread: boolean = (row.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
   const composerBlocked: boolean = disabledThread;
 
   const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row.snoozeRecords);
-  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, onSeqConsumed });
+  const waiting = useMemo(() => waitingCards(row, timeline), [row, timeline]);
+  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, waiting, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
   const meeting = useMeetingStore((s) => s.byChat[chatId]);
@@ -136,7 +148,7 @@ function ChatPane({
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row.model, editedToBranchRef);
-  const { promoteHover, pendingApprovalCount } = actions;
+  const { promoteHover, approvalSweep } = actions;
   const { turnEdit, handleFork, endTurnEdit } = turns;
 
   // spec/14 § Attempt pager — which attempt each re-sent turn's pager is parked
@@ -147,6 +159,8 @@ function ChatPane({
   }, []);
   const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
     useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
+  const answering = useAnswering(chatId);
+  const answerRef = useRef<Answerer | null>(null);
 
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
     try {
@@ -242,7 +256,7 @@ function ChatPane({
       <OutOfUsageBanner hostId={row.hostId} model={row.model ?? undefined} chatId={chatId} />
       <MeetingLayout chatId={chatId}>
         <BlobChatIdContext.Provider value={chatId}>
-          <PendingApprovalCountContext.Provider value={pendingApprovalCount}>
+          <ApprovalSweepContext.Provider value={approvalSweep}>
             <section
               className="chat-stream"
               data-testid="chat-stream"
@@ -251,14 +265,17 @@ function ChatPane({
             >
               <div className="chat-stream-content" ref={contentRef}>
                 {timeline.length === 0 && !showThinking ? (
-                  <EmptyChat
-                    title={replaying ? 'Loading…' : undefined}
-                    line={
-                      !replaying && chatId === SPECIAL_THREAD_IDS.manager
-                        ? MANAGER_EMPTY_LINE
-                        : undefined
-                    }
-                  />
+                  history.view === 'shown' ? (
+                    <EmptyChat
+                      line={chatId === SPECIAL_THREAD_IDS.manager ? MANAGER_EMPTY_LINE : undefined}
+                    />
+                  ) : (
+                    <LoadState
+                      view={history.view}
+                      failed={{ text: history.error ?? '' }}
+                      onRetry={() => ws?.requestHistory(chatId, { force: true })}
+                    />
+                  )
                 ) : (
                   <>
                     <ContinuationDivider row={row} edge="start" />
@@ -290,10 +307,11 @@ function ChatPane({
                     chrome it was one more permanent-looking strip among six. */}
                 <RateLimitCard row={row} />
                 <WakeHoldBubble row={row} />
+                <DecisionDock chatId={chatId} answerer={answerRef} />
               </div>
-              <ScrollControls scroll={scroll} />
+              <ScrollControls scroll={scroll} request={needsYouWords(row)} />
             </section>
-          </PendingApprovalCountContext.Provider>
+          </ApprovalSweepContext.Provider>
         </BlobChatIdContext.Provider>
         <div className="chat-foot">
           <TaskBar key={`tasks-${row.chatId}`} row={row} />
@@ -316,7 +334,6 @@ function ChatPane({
                   onSendAnyway={handleHookSendAnyway}
                 />
               ) : null}
-              <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
               <AgentRow agents={status.agents} />
               <NotSentChanges lane={chatId} />
               <Composer
@@ -333,10 +350,12 @@ function ChatPane({
                 // Opening a chat puts the cursor in the composer; the key above re-runs the mount effect on every navigation.
                 autoFocus
                 onSend={handleSend}
-                {...(meetingShown
-                  ? { placeholder: 'Ask about the meeting…' }
-                  : (row.decisions?.length ?? 0) > 0
-                    ? { placeholder: 'Answer, or say what to change' }
+                answering={answering}
+                answerRef={answerRef}
+                {...(answering
+                  ? { placeholder: answerPlaceholder(answering.card.kind) }
+                  : meetingShown
+                    ? { placeholder: 'Ask about the meeting…' }
                     : {})}
                 {...(modelHasCapability(row.model, 'interrupt')
                   ? { onStop: () => void handleStop() }

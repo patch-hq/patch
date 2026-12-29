@@ -122,10 +122,11 @@ home_node() {
   [ "${SYSTEM}" = 0 ] || { [ -O "${HOME_DIR}/node" ] && [ -O "${HOME_DIR}/node/bin/node" ]; }
 }
 if home_node; then NODE="${HOME_DIR}/node/bin/node"; else NODE=$(command -v node || true); fi
-[ -n "${NODE}" ] || die "node is not on PATH — install Node 22.13 or newer"
-# node:sqlite, which the search index uses, is unflagged from Node 22.13.
-[ "$("${NODE}" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ] \
-  || die "node $("${NODE}" -v) at ${NODE} is too old — need 22.13 or newer"
+[ -n "${NODE}" ] || die "node is not on PATH — install Node 22.14 or newer"
+# The launcher starts the server with this flag. Every Node that has it also has
+# the unflagged node:sqlite the search index uses.
+[ "$("${NODE}" -p 'process.allowedNodeEnvironmentFlags.has("--disable-sigusr1")')" = true ] \
+  || die "node $("${NODE}" -v) at ${NODE} is too old — need 22.14 or newer"
 
 info() { "${NODE}" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))[process.argv[2]] ?? ''" "${REL}/build-info.json" "$1"; }
 RELEASE=$(info release)
@@ -315,13 +316,11 @@ switch_current() {
 PW_CLI="${TARGET}/server/node_modules/playwright/cli.js"
 if [ -f "${PW_CLI}" ]; then
   echo "installing playwright chromium"
-  if [ "${SYSTEM}" = 1 ]; then
-    su -s /bin/sh "${RUN_USER}" -c "'${NODE}' '${PW_CLI}' install chromium-headless-shell" \
-      || echo "WARNING: playwright chromium install failed — pad pictures and thumbnails will not work" >&2
-  else
-    "${NODE}" "${PW_CLI}" install chromium-headless-shell \
-      || echo "WARNING: playwright chromium install failed — pad pictures and thumbnails will not work" >&2
-  fi
+  as_run_user "'${NODE}' '${PW_CLI}' install chromium-headless-shell" \
+    || echo "WARNING: playwright chromium install failed — pad pictures and thumbnails will not work" >&2
+  # Its sandbox needs a grant only root can give, for the folder that user's Chromium is in.
+  HOME=$(as_run_user 'printf %s "$HOME"') "${NODE}" "${TARGET}/server/dist/scripts/chromium-sandbox.js" \
+    || echo "WARNING: chromium cannot start its sandbox — pad pictures and thumbnails will not work until the commands above are run" >&2
 fi
 
 # systemd would make the log as root, and the server could not then rotate it.

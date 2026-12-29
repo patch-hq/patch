@@ -1,4 +1,4 @@
-import type { ChatFileRoots } from './artifacts.js';
+import type { ChatFileRoots } from './chatFiles.js';
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
 import { mcpHttpHeaders, resolveMcpSpec } from './mcpClient.js';
@@ -40,7 +40,10 @@ import type { ChatContext, ChatOpts } from './chat/context.js';
 import type { AppendedPiece } from './chat/appendedPrompt.js';
 import { ContextCapture } from './context/capture.js';
 import { prompts } from './promptStore.js';
+import { ChatPanels } from './chat/panels.js';
 import { ChatPermissions } from './chat/permissions.js';
+import { restrictedPatchHome } from './chat/restriction.js';
+import { reaches } from './keyGuard.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
 import { ChatSnooze } from './chat/snooze.js';
 import { GoalRunner } from './chat/goalRunner.js';
@@ -51,13 +54,14 @@ import { PendingWork } from './chat/pendingWork.js';
 import { WakeScheduler } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { BranchGraph } from './chat/branchGraph.js';
-import { Delegates } from './chat/delegates.js';
+import { DISALLOWED_PATCH_TOOLS, Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
 import { ChatNotFoundError, refuseUnlessCapable } from './chat/errors.js';
 import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
 import { VoiceBridge } from './chat/voiceBridge.js';
 import { WatchScheduler } from './watch.js';
+import { asChat } from './launchEnv.js';
 import { StrayProcesses } from './strayProcesses.js';
 import { RunningWork } from './chat/running.js';
 import { agentDisabledToolIds } from '@patch/wire';
@@ -77,6 +81,7 @@ import { TurnRun } from './chat/turnRun.js';
 import { AmbientEvents } from './chat/ambientEvents.js';
 import { TurnOrigins } from './chat/turnRequest.js';
 import { BrowserService } from './browserService.js';
+import { ScreenCardWaitingError } from './screen/errors.js';
 import { ScreenService } from './screen/service.js';
 import { createUnsupportedScreenDriver } from './screen/none.js';
 import { stoppedChats } from './screen/stopped.js';
@@ -182,7 +187,6 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
-      agentsControlChats: options.agentsControlChats ?? (() => false),
       // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
       emit: (event) => {
         const chatId = (event as { chatId?: unknown }).chatId;
@@ -267,16 +271,15 @@ export class Daemon implements ChatContext {
       deliver: (chatId, message, restricted) => this.watches.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
-      chatEnv: (chatId) => {
-        const token = this.chatTokenFor(chatId);
-        return {
-          PATCH_CHAT_ID: chatId,
-          ...(token !== undefined ? { PATCH_CHAT_BEARER: token } : {}),
-        };
-      },
+      chatEnv: (chatId, restricted) => ({
+        PATCH_CHAT_ID: chatId,
+        ...asChat(this.chatTokenFor(chatId, restricted)),
+      }),
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
-      confine: (chatId, command, cwd) => this.watches.confine(chatId, command, cwd),
+      confine: (chatId, command, cwd, restricted, approvedMode) =>
+        this.watches.confine(chatId, command, cwd, restricted, approvedMode),
+      outsideWork: (cwd) => this.folderTrust.outsideWork(cwd),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,
@@ -291,6 +294,7 @@ export class Daemon implements ChatContext {
     this.browser = new BrowserService(this, {
       ...(options.browser ? { manager: options.browser } : {}),
       root: join(patchHomeOf(this.metaStore), 'browser'),
+      runDir: join(patchHomeOf(this.metaStore), 'run'),
       ...(options.webBotAuth ? { webBotAuth: options.webBotAuth } : {}),
       ...(options.appBrowser ? { appBrowser: options.appBrowser } : {}),
       ...(options.computerUse ? { computerUse: options.computerUse } : {}),
@@ -308,6 +312,9 @@ export class Daemon implements ChatContext {
       chatName: (chatId) => this.chatState.get(chatId)?.name?.trim() || 'New chat',
       sessionChanged: (chatId) => this.emitState(chatId),
       stopped: stoppedChats(this.metaStore),
+      mayInput: ({ once }) => {
+        if (this.permissions.heldFromScreen(once)) throw new ScreenCardWaitingError();
+      },
     });
     this.attachments = new ChatAttachments(this);
     this.agentChanges = new AgentChanges({
@@ -364,8 +371,14 @@ export class Daemon implements ChatContext {
     };
   }
 
-  chatTokenFor(chatId: string): string | undefined {
-    return this.opts.chatToken?.(chatId);
+  /**
+   * The chat's control-socket token, or the one for what a restricted turn starts; a chat that is archived,
+   * deleted or not here has none.
+   */
+  chatTokenFor(chatId: string, restricted: boolean): string | undefined {
+    const meta = this.metaStore.read(chatId);
+    if (!meta || meta.status === 'archived' || meta.status === 'deleted') return undefined;
+    return this.opts.chatToken?.(chatId, meta.tokenEpoch ?? 0, restricted);
   }
 
   readonly accounts = new AccountRoute();
@@ -383,6 +396,7 @@ export class Daemon implements ChatContext {
   readonly goals: GoalRunner;
   readonly todos: ChatTodos;
   readonly decisions: ChatDecisions;
+  readonly panels = new ChatPanels(this);
   readonly agentHooks: AgentResponseHooks;
   readonly browser: BrowserService;
   /** Screen control on the computer this host runs on (spec/02 § Screen control). */
@@ -403,23 +417,42 @@ export class Daemon implements ChatContext {
   harnessConfig: NonNullable<HostOptions['harnessConfig']> = {};
 
   /**
-   * The tools a chat's agent loses this turn: what the user switched off for
-   * the chat, plus every tool of a group whose Agent switch is off on this
-   * host (spec/07 § Voice tools). A group off is a ceiling: a chat can switch
-   * more off, never a tool of an off group back on.
+   * The tools a chat's agent loses this turn: what is switched off for the chat, every tool of a
+   * group whose Agent switch is off on this host (spec/07 § Voice tools), and for a subagent the
+   * ones that talk to the user, which is its parent's job. A group off is a ceiling: a chat can
+   * switch more off, never a tool of an off group back on.
    */
-  private effectiveDisabledTools(chatOff: string[] | undefined): string[] | undefined {
-    const groupOff = agentDisabledToolIds(this.harnessConfig.agentToolGroupsOff ?? []);
-    if (groupOff.length === 0) return chatOff;
-    return [...new Set([...(chatOff ?? []), ...groupOff])];
+  disabledTools(chatId: string): string[] | undefined {
+    const chat = this.chatState.get(chatId);
+    const off = new Set([
+      ...(chat?.disabledTools ?? []),
+      ...agentDisabledToolIds(this.harnessConfig.agentToolGroupsOff ?? []),
+      ...(chat?.subagent ? DISALLOWED_PATCH_TOOLS : []),
+    ]);
+    return off.size > 0 ? [...off] : undefined;
+  }
+
+  private mcpServersOf(folder: string, from?: { repo: boolean }): McpServerConfig[] {
+    return [
+      ...this.opts.discoverMcpServers(folder, from),
+      ...(this.harnessConfig.mcpServers ?? []),
+    ];
+  }
+
+  /** The servers chats are given have changed: a running one's way into a server that is gone ends too. */
+  mcpServersChanged(): void {
+    const given = new Map<string, Set<string>>();
+    const namesIn = (folder: string): Set<string> => {
+      const names = given.get(folder) ?? new Set(this.mcpServersOf(folder).map((s) => s.name));
+      given.set(folder, names);
+      return names;
+    };
+    void this.opts.sharedMcp?.withdraw((name, folder) => namesIn(folder ?? '').has(name));
   }
 
   /** What the next turn starts with besides the chat's own settings: the host's extra MCP servers, shared or remote. */
   extraMcpServers(folder: string, from = { repo: true }): Promise<ExtraMcpServer[]> {
-    return this.shareMcp(
-      [...this.opts.discoverMcpServers(folder, from), ...(this.harnessConfig.mcpServers ?? [])],
-      folder,
-    );
+    return this.shareMcp(this.mcpServersOf(folder, from), folder);
   }
 
   /** Whether the chat runs without its folder's own settings, hooks, skills and instructions. */
@@ -450,13 +483,10 @@ export class Daemon implements ChatContext {
     }
   }
 
-  disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined {
-    return this.delegates.disabledTools(chatId, this.effectiveDisabledTools(chatOff));
-  }
-
   /** Update the per-host harness config — applies to the next turn. */
   setHarnessConfig(config: NonNullable<HostOptions['harnessConfig']>): void {
     this.harnessConfig = config;
+    this.mcpServersChanged();
   }
 
   /** Set once the host starts going down; see `beginShutdown`. */
@@ -708,6 +738,7 @@ export class Daemon implements ChatContext {
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    restricted: boolean,
     dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'> {
     const config = this.opts.durableTurns;
@@ -729,6 +760,7 @@ export class Daemon implements ChatContext {
         chatId,
         ...(dirName !== undefined ? { dirName } : {}),
         localId,
+        restricted,
         ...(this.accounts.ranOn.has(chatId) ? { accountId: this.accounts.ranOn.get(chatId) } : {}),
         ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),
         log: this.opts.logger,
@@ -742,9 +774,9 @@ export class Daemon implements ChatContext {
    * doing" control, and a message stalled behind a tool call that never returns).
    * The queue keeps its order; this only ends the turn in the way.
    */
-  async promoteInput(chatId: string): Promise<void> {
+  async promoteInput(chatId: string, localId: string): Promise<void> {
     if (this.refuseUnlessCapable(chatId, 'interrupt')) return;
-    await this.stopChat(chatId, 'message');
+    await this.stopChat(chatId, 'message', localId);
   }
 
   /** True when the chat's provider lacks `capability`: the refusal has been said to every surface. */
@@ -757,14 +789,15 @@ export class Daemon implements ChatContext {
    * surface's Stop button) and `other` (a manager, agent, CLI, loop-guard stop or
    * an archive) end it `stopped`, with `stoppedBy` saying which; only the user's
    * holds the goal. `message` (a newer message cutting it off) ends it
-   * `interrupted`. The turn control releases whatever the turn was parked on and
+   * `interrupted`, and names it when it is known: that message is never what is cut
+   * off. The turn control releases whatever the turn was parked on and
    * aborts it (spec/04 § Stopping).
    */
-  async stopChat(chatId: string, by: StopActor): Promise<void> {
+  async stopChat(chatId: string, by: StopActor, message?: string): Promise<void> {
     const sessionStopped =
       by === 'message'
-        ? this.sessionTurns.interrupt(chatId).then(() => 0)
-        : this.sessionTurns.stop(chatId);
+        ? this.sessionTurns.interrupt(chatId, message).then(() => false)
+        : this.sessionTurns.stop(chatId, by);
     // Stated BEFORE the abort it makes, so whichever settling frame the aborted
     // run produces already carries it (spec/09 § A turn the user stopped).
     const ended = this.turnControl.end(chatId, statedEndOf(by));
@@ -772,9 +805,12 @@ export class Daemon implements ChatContext {
       // Idle already. Say so again: the server may still believe this chat is
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
-      // Messages withdrawn before the agent began them are what this stop ended.
-      if ((await sessionStopped) > 0)
-        this.intake.announceStopped(chatId, { turnId: undefined, ...statedEndOf(by) });
+      // Messages withdrawn before the agent began them are what this stop ended, unless it ended a turn heard since.
+      const onlyWithdrew = await sessionStopped;
+      this.intake.announceStopped(
+        chatId,
+        onlyWithdrew ? { turnId: undefined, ...statedEndOf(by) } : undefined,
+      );
       if (!this.intake.pumping.has(chatId)) {
         this.emitState(chatId);
       }
@@ -884,7 +920,18 @@ export class Daemon implements ChatContext {
     const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(
       chatDirOf(this.metaStore, chatId),
     );
-    return { folder: state.folder, extraRoots: configDir ? [configDir] : [] };
+    const { folder } = state;
+    const guard = {
+      patchHome: patchHomeOf(this.metaStore),
+      cwd: folder,
+      only: restrictedPatchHome(this, chatId),
+      own: configDir,
+    };
+    return {
+      folder,
+      extraRoots: configDir ? [configDir] : [],
+      barred: (path, op) => reaches({ [op === 'write' ? 'changes' : 'opens']: [path] }, guard),
+    };
   }
 
   /**
@@ -1012,11 +1059,16 @@ export class Daemon implements ChatContext {
     return this.accounts.ranOn.get(chatId);
   }
 
+  /** The model a new chat runs on: the one named, else the account's default. */
+  newChatModel(named?: string): string | undefined {
+    return named ?? this.opts.defaultModel?.();
+  }
+
   async backendCredential(model?: string, preferredAccountId?: string): Promise<OAuthCheckResult> {
     // A chat that names an account is checked against that account: one with
     // `auto` off runs for the chat locked to it whatever the order holds.
     return await this.opts.accountService.resolveCredential(
-      model ?? this.opts.defaultModel?.(),
+      this.newChatModel(model),
       preferredAccountId !== undefined
         ? { chatId: 'pending-spawn', preferredAccountId, check: true }
         : undefined,

@@ -1093,7 +1093,15 @@ function padFrame(MARKS_CSS) {
     url.search = url.hash = '';
     return url.href + '?' + new URLSearchParams(new FormData(form));
   }
+  function openOutside(url) {
+    say('open', { url: String(url).slice(0, 4000) });
+  }
   function keepInFrame() {
+    // The frame may open no window itself.
+    window.open = function (url) {
+      openOutside(new URL(url || 'about:blank', d.baseURI));
+      return null;
+    };
     addEventListener('click', function (e) {
       if (e.defaultPrevented || !e.target.closest) return;
       var a = e.target.closest('a[href], area[href]');
@@ -1106,7 +1114,7 @@ function padFrame(MARKS_CSS) {
         url = formUrl(submit.form);
       if (url === null) return;
       e.preventDefault();
-      say('open', { url: String(url).slice(0, 4000) });
+      openOutside(url);
     });
   }
 

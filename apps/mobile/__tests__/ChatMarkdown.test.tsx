@@ -19,6 +19,7 @@ import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { ChatHostContext } from '../src/lib/fileLink';
 import { __lastCopied } from './stubs/expo-clipboard';
 import { routerMock } from './stubs/expo-router';
+import { FILES_SUBJECT, openFiles, resetTabs } from './testUtils/tabs';
 import { __parseCallCount, __resetParseCallCount, __lastRenderer } from './stubs/markdown-display';
 
 beforeEach(() => {
@@ -137,14 +138,14 @@ describe('ChatMarkdown — links to files', () => {
   };
 
   it('opens a path on the chat’s host in Files, at the line it names', () => {
-    routerMock.push.mockClear();
+    resetTabs();
     const r = linkTo('/home/tom/a.ts:12', 'h1');
     const label = findAllHost(r.root, (n) => typeof n.props['onPress'] === 'function')[0]!;
     (label.props['onPress'] as () => void)();
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'h1', path: '/home/tom/a.ts', line: '12' },
-    });
+    expect(openFiles(FILES_SUBJECT)).toEqual([
+      { kind: 'file', hostId: 'h1', path: '/home/tom/a.ts', line: 12 },
+    ]);
+    expect(routerMock.navigate).toHaveBeenCalledWith('/(tabs)/files');
   });
 
   it('does nothing without a host to open it on', () => {

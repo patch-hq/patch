@@ -7,7 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatBytes, type ServerMovePreflight } from '@patch/wire';
 import { ApiError, api } from '../../../api/rest.js';
 import { CommandBox, joinProblem } from '../../../components/AddMachine.js';
-import { Group } from '../ui.js';
+import { useQueryView } from '../../../lib/useQueryView.js';
+import { Group, LoadNote } from '../ui.js';
 
 const NEW_DEVICE = 'new';
 
@@ -60,6 +61,7 @@ function NewDevice({ onArrived }: { onArrived: (hostId: string) => void }): JSX.
     staleTime: Infinity,
     gcTime: 0,
   });
+  const load = useQueryView(start, ['move-join-start']);
   const known = useRef(new Set(Object.keys(usePresenceStore.getState().hosts)));
   const arrived = usePresenceStore((s) =>
     Object.values(s.hosts).find((h) => !known.current.has(h.hostId) && h.online && h.host !== null),
@@ -71,11 +73,7 @@ function NewDevice({ onArrived }: { onArrived: (hostId: string) => void }): JSX.
   return (
     <Group testid="move-new-device">
       <div className="srv-block">
-        {start.error ? (
-          <span className="set-error" role="alert">
-            {joinProblem(start.error)}
-          </span>
-        ) : start.data ? (
+        {start.data ? (
           <>
             <span className="set-row-title">Run this on it</span>
             <CommandBox command={start.data.command} />
@@ -85,7 +83,13 @@ function NewDevice({ onArrived }: { onArrived: (hostId: string) => void }): JSX.
               Waiting for it to connect
             </span>
           </>
-        ) : null}
+        ) : (
+          <LoadNote
+            view={load.view}
+            failed={start.error ? joinProblem(start.error) : ''}
+            onRetry={load.retry}
+          />
+        )}
       </div>
     </Group>
   );
@@ -166,20 +170,20 @@ function Choices({
 }
 
 export function MoveChoose({ onClose }: { onClose: () => void }): JSX.Element {
-  const { data, error } = useQuery({
+  const read = useQuery({
     queryKey: ['server-move-preflight'],
     queryFn: () => api.serverMovePreflight(),
     retry: false,
     gcTime: 0,
   });
+  const { data, error } = read;
+  const load = useQueryView(read, ['server-move-preflight']);
   return (
     <div data-testid="settings-server-move">
       <h2 className="set-label">Move server</h2>
-      {error ? (
-        <p className="set-error" role="alert">
-          {refusal(error)}
-        </p>
-      ) : data && !data.eligible ? (
+      {data === undefined ? (
+        <LoadNote view={load.view} failed={error ? refusal(error) : ''} onRetry={load.retry} />
+      ) : !data.eligible ? (
         <>
           <p className="set-error" role="alert" data-testid="move-ineligible">
             {data.reason}
@@ -195,9 +199,9 @@ export function MoveChoose({ onClose }: { onClose: () => void }): JSX.Element {
             </button>
           </div>
         </>
-      ) : data ? (
+      ) : (
         <Choices preflight={data} onClose={onClose} />
-      ) : null}
+      )}
     </div>
   );
 }

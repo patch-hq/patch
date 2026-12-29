@@ -27,7 +27,7 @@ export const DELIVERY_MEMORY_CAP = 10_000;
 
 export interface Delivery {
   key: string;
-  /** Epoch ms after which the check itself refuses this delivery as stale. */
+  /** The last epoch ms at which the check itself takes this delivery. */
   until: number;
 }
 
@@ -38,8 +38,9 @@ type Remembering = Signature & Required<Pick<Signature, 'timestamp' | 'tolerance
 /**
  * What names a request as one delivery, for a check that can tell (`replayOf`).
  * The sender's id when it signs one, so its own retry of an event is the same
- * delivery; otherwise everything else the signature can cover. Only signed
- * values go in: one a caller could change would let a copy pass as new.
+ * delivery; otherwise the timestamp and body, with the method and URL only when
+ * the signature covers them. A value the caller could change would let a copy
+ * pass as new.
  */
 export function deliveryOf(check: WebhookCheck, req: WebhookRequest): Delivery | undefined {
   if (replayOf(check) === 'undetectable') return undefined;
@@ -49,7 +50,11 @@ export function deliveryOf(check: WebhookCheck, req: WebhookRequest): Delivery |
   const signedId = id && content?.includes('{id}') ? readSource(id, req) : undefined;
   const hash = createHash('sha256');
   if (signedId !== undefined) hash.update(`id\n${signedId}`);
-  else hash.update(`${req.method}\n${req.url}\n${stamp}\n`).update(req.raw);
+  else {
+    if (content?.includes('{method}')) hash.update(`method\n${req.method}\n`);
+    if (content?.includes('{url}')) hash.update(`url\n${req.url}\n`);
+    hash.update(`${stamp}\n`).update(req.raw);
+  }
   return { key: hash.digest('base64url'), until: sentAt + tolerance * 1000 };
 }
 
@@ -81,8 +86,8 @@ export class DeliveryMemory {
   remember(addressId: string, delivery: Delivery): 'new' | 'duplicate' | 'full' {
     const held = this.of(addressId);
     const now = this.nowMs();
-    if ((held.live.get(delivery.key) ?? 0) > now) return 'duplicate';
-    for (const [key, until] of held.live) if (until <= now) held.live.delete(key);
+    for (const [key, until] of held.live) if (until < now) held.live.delete(key);
+    if (held.live.has(delivery.key)) return 'duplicate';
     if (held.live.size >= DELIVERY_MEMORY_CAP) return 'full';
     held.live.set(delivery.key, delivery.until);
     if (held.lines >= 2 * held.live.size + 64) {

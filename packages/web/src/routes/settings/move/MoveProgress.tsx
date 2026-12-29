@@ -2,8 +2,9 @@
 
 import type { JSX } from 'react';
 import { Check, X } from 'lucide-react';
-import { formatBytes, type ServerMoveRecord, type ServerMoveStep } from '@patch/wire';
+import { errorCopy, formatBytes, type ServerMoveRecord, type ServerMoveStep } from '@patch/wire';
 import { api } from '../../../api/rest.js';
+import { useUiStore } from '../../../stores/uiStore.js';
 import { Group } from '../ui.js';
 
 const LABEL: Record<ServerMoveStep, string> = {
@@ -31,6 +32,14 @@ const TITLE: Record<ServerMoveRecord['state'], (name: string) => string> = {
   cancelled: () => 'Move cancelled',
 };
 
+/** A move step that fails says so where it was pressed. */
+const said = (call: Promise<unknown>): Promise<void> =>
+  call.then(
+    () => undefined,
+    (e: unknown) =>
+      useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e as Error }),
+  );
+
 export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element {
   const active = move.steps.find((s) => s.step === 'copy')?.status === 'active';
   const fraction = move.copy && move.copy.bytes > 0 ? move.copy.bytesDone / move.copy.bytes : 0;
@@ -42,6 +51,12 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
         {move.state === 'running' ? (
           <div className="srv-state" data-testid="move-unavailable">
             Chats are unavailable until this finishes
+          </div>
+        ) : null}
+        {move.state === 'done' ? (
+          <div className="srv-state" data-testid="move-old-copy">
+            The old computer still has a copy of this server’s data and keys. Delete its data folder
+            once you no longer need it.
           </div>
         ) : null}
         {move.reason && (move.state === 'failed' || move.state === 'cancelled') ? (
@@ -94,7 +109,7 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
             type="button"
             className="btn btn-ghost"
             data-testid="move-cancel"
-            onClick={() => void api.serverMoveCancel()}
+            onClick={() => void said(api.serverMoveCancel())}
           >
             Cancel
           </button>
@@ -104,7 +119,7 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
             type="button"
             className="btn btn-primary"
             data-testid="move-done"
-            onClick={() => void api.serverMoveConfirm()}
+            onClick={() => void said(api.serverMoveConfirm())}
           >
             {move.state === 'done' ? 'Done' : 'Close'}
           </button>

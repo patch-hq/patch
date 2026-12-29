@@ -9,8 +9,8 @@
 declare const window: any, document: any, parent: any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,9 +18,9 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import type { Browser, Page } from 'playwright';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { CONTENT_CSP, CONTENT_SANDBOX, type WireEvent } from '@patch/wire';
+import { CONTENT_CSP, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
-import { renderThumbnails } from '../src/pads/pictures.js';
+import { DrawingQueue, renderThumbnails } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { padWriteUrl } from './helpers/pad-write-url.js';
@@ -149,10 +149,10 @@ describe('a pad design is sandboxed', () => {
   const TARGET = { selector: '#t', label: 'h1 "Credit"', context: '' };
   const settle = (page: Page): Promise<void> => page.waitForTimeout(600);
 
-  it('the frames carry the sandbox the wire names, and only a Pad’s own files are sandboxed by header', async () => {
+  it('a design’s frame opens no window itself, and only a Pad’s own files are sandboxed by header', async () => {
     for (const file of ['editor.html', 'shared.html']) {
       const m = /<iframe[^>]*\ssandbox="([^"]*)"/.exec(readFileSync(join(PUBLIC, file), 'utf8'));
-      expect(m?.[1], file).toBe(CONTENT_SANDBOX);
+      expect(m?.[1], file).toBe('allow-scripts');
     }
     const frameUrl = await newPad(PROBE);
     const design = await fetch(`${frameUrl}f/index.html`);
@@ -164,7 +164,9 @@ describe('a pad design is sandboxed', () => {
     expect(data.headers.get('content-security-policy')).toBe(CONTENT_CSP);
     // Patch's own editor runs in the app's origin, and may frame nothing but this server.
     const editor = await fetch(frameUrl);
-    expect(editor.headers.get('content-security-policy')).toBe("frame-src 'self'");
+    expect(editor.headers.get('content-security-policy')).toBe(
+      "default-src 'self';style-src 'self' 'unsafe-inline';object-src 'none';base-uri 'none';form-action 'none';frame-ancestors 'self' patch:",
+    );
     // The design it frames is not told the editor's address.
     expect(editor.headers.get('referrer-policy')).toBe('no-referrer');
     // Nothing of the editor's is reachable through a Pad's files, and no other file by its name.
@@ -336,6 +338,11 @@ describe('a pad design is sandboxed', () => {
       link.sent.filter((x) => x.event.type === 'chat.input' && x.event.message.includes(name))
         .length;
     expect(delivered()).toBe(0);
+    // ⌘Enter with the list closed shows the list, which is not a Send.
+    await page.locator('#panelClose').click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(() => page.locator('#panel').isVisible()).toBe(true);
+    expect((await state(frameUrl)).batches).toEqual([]);
     // The person's own press does.
     await page.locator('#send').click();
     await expect
@@ -381,16 +388,51 @@ Promise.all([
         res.end(req.url === '/pad/f/index.html' ? design : 'h1 { color: teal }');
       });
       const out = join(dir, 'fenced.png');
-      await renderThumbnails({
-        device: 'desktop',
-        filesUrl: `http://127.0.0.1:${await listen(pad)}/pad/f/`,
-        items: [{ path: 'index.html', out }],
-      });
+      const launch = vi.spyOn((await import('playwright')).chromium, 'launch');
+      const filesUrl = `http://127.0.0.1:${await listen(pad)}/pad/f/`;
+      await new DrawingQueue().add((open) =>
+        renderThumbnails({
+          open,
+          device: 'desktop',
+          filesUrl,
+          items: [{ path: 'index.html', out }],
+        }),
+      );
+      expect(launch).toHaveBeenCalledWith(expect.objectContaining({ chromiumSandbox: true }));
       expect(existsSync(out) && statSync(out).size).toBeGreaterThan(1000);
       expect(seen).toContain('pad /pad/f/index.html');
       expect(seen).toContain('pad /pad/f/look.css');
       expect(seen).toContain('pad /pad/f/report?aborted,aborted,aborted,loaded');
       expect(seen.filter((s) => s.startsWith('elsewhere') || s === 'pad /secret')).toEqual([]);
+    }, 60_000);
+
+    it('is one, however many Pads are made at once', async () => {
+      const { chromium } = await import('playwright');
+      const real = chromium.launch.bind(chromium);
+      let now = 0;
+      let most = 0;
+      const launch = vi.spyOn(chromium, 'launch').mockImplementation(async (o) => {
+        most = Math.max(most, ++now);
+        const b = await real(o);
+        b.on('disconnected', () => void now--);
+        return b;
+      });
+      const urls = await Promise.all([1, 2, 3, 4].map(() => newPad('<h1>x</h1>')));
+      const ids = await Promise.all(
+        urls.map(async (url) => {
+          const { design } = (await (await fetch(`${url}api`)).json()) as {
+            design: { id: string };
+          };
+          return design.id;
+        }),
+      );
+      const drawn = (id: string) => {
+        const thumbs = join(dir, 'pads', id, 'thumbs');
+        return existsSync(thumbs) && readdirSync(thumbs).length > 0;
+      };
+      await expect.poll(() => ids.every(drawn), { timeout: 30_000 }).toBe(true);
+      launch.mockRestore();
+      expect(most).toBe(1);
     }, 60_000);
   });
 });

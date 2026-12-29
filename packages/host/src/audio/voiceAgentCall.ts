@@ -33,6 +33,8 @@ import type { AudioEvent } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
 import {
   callOpening,
+  permissionAsk,
+  permissionOnCard,
   CHAT_STATUS_TOOL_NAME,
   CHECK_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -54,6 +56,7 @@ import {
   refuseUnknownArgs,
   type ToolSchema,
 } from './voiceAgent.js';
+import { SpokenApproval } from './spokenApproval.js';
 import { toolGroupOf } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
 import { spokenTime, VOICE_TOOL_SERVER } from '@patch/wire';
@@ -106,6 +109,8 @@ export interface VoiceAgentCallOptions {
   callReason?: string;
   /** Set when this session carries on a call whose last provider session reached its limit. */
   carry?: CallCarry;
+  /** What addresses the call in hands-free, which may come before a yes. */
+  addressWord?: string | undefined;
 }
 
 /**
@@ -145,6 +150,8 @@ export class VoiceAgentCall {
   /** Patch's own tools' argument schemas, by name, for refusing arguments they do not take. */
   private ownSchemas = new Map<string, ToolSchema>();
   private stopWatching: (() => void) | undefined;
+  /** The permission this call has asked the user about, if any (spec/07 § Permission prompts during voice). */
+  readonly approval: SpokenApproval;
 
   constructor(opts: VoiceAgentCallOptions) {
     this.opts = opts;
@@ -153,6 +160,14 @@ export class VoiceAgentCall {
       this.open = opts.carry.openHandoffs;
       this.pushes.push(...opts.carry.pushes);
     }
+    this.approval = new SpokenApproval({
+      approvals: opts.link,
+      chatId: () => this.chat,
+      gate: opts.gate,
+      log: (event, fields) => this.log(event, fields),
+      addressWord: opts.addressWord,
+      voiceAgent: true,
+    });
   }
 
   /** What the next provider session needs to carry this call on (see {@link CallCarry}). */
@@ -401,8 +416,12 @@ export class VoiceAgentCall {
       w();
       return;
     }
+    if (!this.engine.isIdle()) return;
     const next = this.pushes[0];
-    if (!next || !this.engine.isIdle()) return;
+    if (!next) {
+      this.askApproval(this.engine);
+      return;
+    }
     this.pushes.shift();
     if (next.handoffSettled) this.open = Math.max(0, this.open - 1);
     if (!this.mayPush(next.handoffSettled)) {
@@ -411,6 +430,15 @@ export class VoiceAgentCall {
     }
     this.log('push spoken', { waitedMs: Date.now() - next.queuedAt, chars: next.text.length });
     this.engine.speakAbout(next.text);
+  }
+
+  /** With nothing else to say, put a waiting approval to the owner: the last thing said before they answer. */
+  private askApproval(engine: VoiceAgentEngine): void {
+    const waiting = this.approval.ask();
+    if (!waiting) return;
+    const { requestId, request, onCard } = waiting;
+    this.log('asking for a permission', { requestId, onCard });
+    engine.speakAbout(onCard ? permissionOnCard(request) : permissionAsk(request));
   }
 
   /** Where a hand-off came from, and who spoke it on a shared device. */

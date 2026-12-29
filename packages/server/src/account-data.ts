@@ -37,7 +37,9 @@ export const ACCOUNTS_FILE = 'accounts.json';
 export const SERVER_ENTRIES: ReadonlySet<string> = new Set([
   'registry.json',
   'surface-credentials.json',
+  'proving-surfaces.json',
   'key-binding-grace',
+  'terminals-recorded',
   'server-secrets.json',
   'internal.token',
   'relay.key',

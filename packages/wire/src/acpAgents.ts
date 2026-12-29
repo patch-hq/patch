@@ -70,11 +70,12 @@ export const AcpAgentConfig = z
     /**
      * The agent's own session mode for each Patch permission mode it has one
      * for. Without one, Patch answers the agent's permission requests itself
-     * under that mode.
+     * under that mode. Under accept edits the agent runs in its `default` one.
      */
     modes: z
       .object({
         default: z.string().min(1).optional(),
+        /** Retired: accepted from saved entries and ignored. */
         acceptEdits: z.string().min(1).optional(),
         bypassPermissions: z.string().min(1).optional(),
       })
@@ -123,7 +124,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentConfig[] = [
         },
       ],
     },
-    modes: { default: 'default', acceptEdits: 'autoEdit', bypassPermissions: 'yolo' },
+    modes: { default: 'default', bypassPermissions: 'yolo' },
   },
 ];
 

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { SPECIAL_THREAD_IDS, voiceAppChatRow, type WireEvent } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
 import { replyForbidden } from '../caller/authority.js';
-import { isHostSide, isVoiceOnly } from '../caller/caller.js';
+import { isHostSide } from '../caller/caller.js';
+import { chatRowSentTo } from '../caller/sent.js';
 import { authed, called } from '../http/authed.js';
 import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
@@ -44,9 +45,8 @@ export function registerDetailRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       const row = await knownChat(deps, reply, req.params.id);
       if (!row) return reply;
-      // A voice-only app is shown what its chat list draws and no more (spec/07).
-      if (isVoiceOnly(caller)) return reply.code(200).send(voiceAppChatRow(row));
-      return reply.code(200).send(deps.chatState.withReadSeq(row));
+      const marked = deps.chatState.withReadSeq(row);
+      return reply.code(200).send(chatRowSentTo(caller)?.(marked) ?? marked);
     }),
   );
 

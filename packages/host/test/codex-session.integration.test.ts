@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CodexBackend } from '../src/codexBackend.js';
-import { CodexClient, type CodexRunner } from '../src/codexClient.js';
+import { CodexClient, recoverCodexProcess, type CodexRunner } from '../src/codexClient.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexTurnError } from '../src/codexTranslate.js';
 import {
@@ -53,6 +53,7 @@ beforeEach(() => {
   mkdirSync(home);
   config = {
     turnsDir: join(root, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -162,6 +163,7 @@ const spec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  restricted: false,
   controlContract: 2,
 };
 
@@ -392,6 +394,10 @@ describe('a Codex chat session over a real runner', () => {
     await s1.send({ localId: 'a', content: 'one please' });
     await s1.send({ localId: 'b', content: 'two please' });
     await until(() => ledger.in('started').length === 2, 'both taken');
+    expect([...recoverCodexProcess(join(config.turnsDir, 'chat1')).given]).toEqual([
+      messageUuid('a'),
+      messageUuid('b'),
+    ]);
     const pid = runnerPid();
     detachDurableTurns();
     resetDurableTurnsForTest();
@@ -443,7 +449,7 @@ describe('a Codex chat session over a real runner', () => {
     await current!.close('shutdown');
   }, 30000);
 
-  it('after the process is killed, sends again what the provider never took, under the same uuid, and does not report it cut off', async () => {
+  it('after the process is killed, sends again what the provider never took, and does not report it cut off', async () => {
     const ledger = ledgerAt();
     const s1 = chat(ledger, newSeen());
     await s1.send({ localId: 'a', content: 'one please' });
@@ -462,8 +468,9 @@ describe('a Codex chat session over a real runner', () => {
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
     await until(() => methods().length >= 1, 'the first message at the new app-server');
-    // This provider never named a session, so it holds nothing of "a": it is sent, once, under its own uuid.
-    expect(received()[0]?.params['clientUserMessageId']).toBe(messageUuid('a'));
+    // This provider never named a session, so it holds nothing of "a": it is sent, once, under a new uuid.
+    expect(JSON.stringify(received()[0]?.params)).toContain('one please');
+    expect(received()[0]?.params['clientUserMessageId']).not.toBe(messageUuid('a'));
     expect(runnerPid()).not.toBe(info.pid);
     release('one');
     release('two');

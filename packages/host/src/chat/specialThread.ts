@@ -4,6 +4,7 @@ import {
   isReservedSpecialThread,
   providerDescriptor,
   providerForModel,
+  HOST_CALLER_ID,
   SPECIAL_THREAD_IDS,
   type ChatMovedEvent,
   type ManagerFinishedChat,
@@ -280,6 +281,13 @@ export class SpecialThread {
     }));
   }
 
+  /** The chat's switched-off tools as the server holds them, over any this host kept from before. */
+  takeDisabledTools(chatId: string, off: string[]): void {
+    const disabledTools = off.length > 0 ? off : undefined;
+    this.host.chatState.require(chatId).disabledTools = disabledTools;
+    this.host.metaStore.update(chatId, (m) => ({ ...m, disabledTools }));
+  }
+
   /** Tell the Manager which chats finished: one machine turn with a `Finished · <name>` note per chat. */
   async deliverFinished(
     req: {
@@ -429,11 +437,11 @@ export class SpecialThread {
     chat: ManagerFinishedChat,
     peekFromServer: RemoteHost['peekFromServer'],
   ): Promise<FinishedReply> {
-    const peek = await peekFromServer({
-      sourceChatId: SPECIAL_THREAD_IDS.manager,
-      targetChatId: chat.chatId,
-      limit: 1,
-    });
+    // Patch reads it, for the wake the person switched on: no agent asks.
+    const peek = await peekFromServer(
+      { sourceChatId: HOST_CALLER_ID, targetChatId: chat.chatId, limit: 1 },
+      {},
+    );
     const state = peek.chat_state as {
       lastMessages?: unknown;
       lastMessage?: unknown;

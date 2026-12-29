@@ -1,4 +1,4 @@
-import { usePreferencesStore, requirePreferences } from '@patch/client';
+import { outbox, usePreferencesStore, requirePreferences } from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const send = vi.fn();
@@ -12,9 +12,15 @@ import {
   setMeetingEngine,
   getRecordRaw,
   setRecordRaw,
+  pauseMeeting,
 } from '../lib/meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
+
+const controls = (): unknown[] =>
+  outbox
+    .list()
+    .flatMap((e) => (e.kind === 'change' && e.name === 'meeting.control' ? [e.body] : []));
 
 // A meeting belongs to a real chat. The new-chat screen's placeholder id 'new'
 // has no host, so the server can only drop every frame sent for it.
@@ -52,29 +58,34 @@ describe('meetingControl on the new-chat placeholder', () => {
 });
 
 describe('meeting speeds', () => {
-  it('Normal takes its analysis interval from the account setting; Fast and Slow stay put', () => {
+  it('Normal takes its analysis interval from the account setting; Fast and Slow stay put', async () => {
     const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, meetingAnalyseSeconds: 45 } });
     expect(meetingSpeeds()['normal']!.analyseSeconds).toBe(45);
     expect(meetingSpeeds()['fast']!.analyseSeconds).toBe(8);
-    send.mockReset();
     setMeetingSpeed('c1', 'normal');
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'tune', settings: { clipSeconds: 6, analyseSeconds: 45 } }),
+    await vi.waitFor(() =>
+      expect(controls()).toContainEqual(
+        expect.objectContaining({
+          action: 'tune',
+          settings: { clipSeconds: 6, analyseSeconds: 45 },
+        }),
+      ),
     );
     usePreferencesStore.setState({ preferences: prefs });
   });
 });
 
 describe('meeting engine', () => {
-  it("changes only the engine, keeping the meeting's timing", () => {
-    send.mockReset();
+  it("changes only the engine, keeping the meeting's timing", async () => {
     setMeetingEngine('c1', { clipSeconds: 3, analyseSeconds: 8 }, 'assemblyai');
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'tune',
-        settings: { clipSeconds: 3, analyseSeconds: 8, engine: 'assemblyai' },
-      }),
+    await vi.waitFor(() =>
+      expect(controls()).toContainEqual(
+        expect.objectContaining({
+          action: 'tune',
+          settings: { clipSeconds: 3, analyseSeconds: 8, engine: 'assemblyai' },
+        }),
+      ),
     );
   });
 });
@@ -110,5 +121,16 @@ describe('opt-in raw recording', () => {
       }),
     );
     expect(useMeetingStore.getState().capturingChatId).toBeNull();
+  });
+});
+
+describe('a control keeps the time it was pressed', () => {
+  it('Pause carries the time of the press, however long it waits in the queue', () => {
+    const before = Date.now();
+    pauseMeeting('c1');
+    expect(controls()).toEqual([
+      expect.objectContaining({ action: 'pause', at: expect.any(Number) }),
+    ]);
+    expect((controls()[0] as { at: number }).at).toBeGreaterThanOrEqual(before);
   });
 });

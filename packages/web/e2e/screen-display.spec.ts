@@ -1,6 +1,7 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { liveShim } from '../../server/src/http/content-shim.js';
 import { DEFAULT_SHARED_SETTINGS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { APP_CSP, cspHeader, PAGE_FRAME_CSP } from '@patch/wire/app-csp';
 
 // spec/16 § Screens — Patch's display page, in a real browser. The control
 // socket is played by the test (the real server is covered by the server's own
@@ -16,6 +17,19 @@ test.use({
 });
 
 const PAGE = '/app/screen.html';
+
+// The harness's server sends no policy; a real one serves the display and its page frame under these.
+test.beforeEach(async ({ context, request }) => {
+  for (const [file, policy] of [
+    ['screen.html', cspHeader(APP_CSP)],
+    ['page-frame.html', PAGE_FRAME_CSP],
+  ] as const) {
+    const body = await (await request.get(`/app/${file}`)).body();
+    const headers = { 'content-type': 'text/html', 'content-security-policy': policy };
+    await context.route(`**/app/${file}`, (route) => route.fulfill({ headers, body }));
+  }
+});
+
 const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 const TOKEN = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen' })}.s`;
 
@@ -33,6 +47,24 @@ interface Account {
   sent: Array<Record<string, unknown>>;
   /** Push a frame to the screen's account socket. */
   push(frame: object): void;
+}
+
+/** What the server says on every (re)connect; after a release it names the new build. */
+const greeting = (webBundleHash?: string): object => ({
+  type: 'auth.ok',
+  accountId: 'a',
+  surfaceId: 'scr1',
+  hosts: [],
+  protocol: WIRE_PROTOCOL_VERSION,
+  webBundleHash,
+});
+const NEXT_BUILD = 'assets/index-NEXT.js';
+
+/** How many times the page has loaded, from now on. */
+function countLoads(page: Page): () => number {
+  let loads = 0;
+  page.on('load', () => (loads += 1));
+  return () => loads;
 }
 
 const chatOf = (chatId: string, name: string, state: string, over: object = {}): object => ({
@@ -71,15 +103,7 @@ async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Acc
       const f = JSON.parse(String(m)) as Record<string, unknown>;
       account.sent.push(f);
       if (f.type === 'hello') {
-        ws.send(
-          JSON.stringify({
-            type: 'auth.ok',
-            accountId: 'a',
-            surfaceId: 'scr1',
-            hosts: [],
-            protocol: WIRE_PROTOCOL_VERSION,
-          }),
-        );
+        ws.send(JSON.stringify(greeting()));
       }
       // The Manager's host answers a call command with the call's record, which is what
       // the screen then dials.
@@ -194,6 +218,58 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
   await expect(page.locator('.i-a .time')).toHaveText(/^\d\d:\d\d$/);
   await expect(page.locator('.i-a .day')).toBeVisible();
   await expect(page.locator('.tabs')).toBeHidden();
+});
+
+test('reloads itself, once, when the server serves a newer build than the page came from', async ({
+  page,
+}) => {
+  const s = await open(page);
+  const served = (await (await page.request.get('/app/version.json')).json()) as { bundle: string };
+  // The name the server takes from the app's own page.
+  expect(await (await page.request.get('/app/index.html')).text()).toContain(
+    `src="/app/${served.bundle}"`,
+  );
+  const loads = countLoads(page);
+  s.account.push(greeting(served.bundle));
+  await page.waitForTimeout(1000);
+  expect(loads()).toBe(0);
+  s.account.push(greeting(NEXT_BUILD));
+  await expect.poll(loads).toBe(1);
+  // A server that still names another build does not set the screen reloading for ever.
+  await expect.poll(() => s.account.sent.filter((f) => f.type === 'hello').length).toBe(2);
+  s.account.push(greeting(NEXT_BUILD));
+  await page.waitForTimeout(1000);
+  expect(loads()).toBe(1);
+});
+
+test('opens its control socket with a proof of its key, and a token that ran out is renewed, not dropped', async ({
+  page,
+}) => {
+  await playAccount(page);
+  const fresh = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen', exp: 9_999_999_999 })}.s`;
+  const signedWith: string[] = [];
+  await page.route('**/api/auth/renew', (route) => {
+    signedWith.push((route.request().postDataJSON() as { credential: string }).credential);
+    return route.fulfill({ json: { credential: fresh } });
+  });
+  await page.addInitScript((t) => {
+    if (!localStorage.getItem('patch.screen.token.v1')) {
+      localStorage.setItem('patch.screen.token.v1', t);
+    }
+  }, TOKEN);
+  const dials: string[][] = [];
+  await page.routeWebSocket('**/device/control', (ws) => {
+    dials.push(ws.protocols());
+    if (dials.length === 1) void ws.close({ code: 4401, reason: 'credential expired' });
+  });
+  await page.goto(PAGE);
+  await expect.poll(() => dials.length).toBe(2);
+  expect(signedWith).toEqual([TOKEN]);
+  expect(dials.map(([name, token]) => [name, token])).toEqual([
+    ['patch.device', TOKEN],
+    ['patch.device', fresh],
+  ]);
+  for (const [, , proof] of dials) expect(proof).toMatch(/^\d{10}\.[\w-]{86}$/);
 });
 
 test('a lone timer fills the screen; its buttons act on it', async ({ page }) => {
@@ -512,7 +588,18 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
       },
     };
     w.PatchTvChannel = channel;
+    const signer = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage: () =>
+        signer.onmessage?.({ data: JSON.stringify({ token: 'the-tvs', proof: '1.signed' }) }),
+    };
+    Object.assign(w, { PatchTvCredential: signer });
   }, TOKEN);
+  const asked: Array<Record<string, string>> = [];
+  await page.route('**/api/timers', (route) => {
+    asked.push(route.request().headers());
+    return route.fulfill({ json: { ok: true, message: 'ok' } });
+  });
   await page.goto(PAGE);
   await page.evaluate(
     (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
@@ -528,7 +615,32 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { sentToApp: string[] }).sentToApp))
     .toEqual([JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' })]);
+  // A call of the page's own shows the token and the proof only the app can make.
+  await page.evaluate(
+    (f) => (window as unknown as { patchFrame: (j: string) => void }).patchFrame(f),
+    JSON.stringify({ type: 'timers', serverNow: Date.now(), timers: [timerOf('t1', 'Pasta')] }),
+  );
+  await page.locator('.tchip', { hasText: 'Pasta' }).click();
+  await page.getByRole('button', { name: '+1 min' }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toMatchObject({
+    authorization: 'Bearer the-tvs',
+    'x-patch-device-proof': '1.signed',
+  });
   expect(sockets).toEqual([]);
+
+  // A release restarts the server, so the app says it is connected again.
+  const loads = countLoads(page);
+  const connected = (): Promise<void> =>
+    page.evaluate(() =>
+      (window as unknown as { patchStatus: (t: string) => void }).patchStatus(''),
+    );
+  await connected();
+  await page.waitForTimeout(1000);
+  expect(loads()).toBe(0);
+  await page.route('**/app/version.json', (r) => r.fulfill({ json: { bundle: NEXT_BUILD } }));
+  await connected();
+  await expect.poll(loads).toBe(1);
 });
 
 // --- the tablet design: chats, a chat, day and night, both ways up -----------
@@ -691,7 +803,10 @@ test.describe('dictation', () => {
   test('Dictate listens, shows the live words, and Send puts them into that chat as a message', async ({
     page,
   }) => {
-    const s = await open(page, { chats: chatsOnAccount() });
+    const s = await open(page, {
+      chats: chatsOnAccount(),
+      preferences: { voiceTrustedDevices: ['scr1'] },
+    });
     await page.route('**/api/auth/me', (r) =>
       r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
     );
@@ -745,8 +860,27 @@ test.describe('dictation', () => {
     await expect(page.locator('.m.me').last()).toHaveText('Merge it once the tests pass');
   });
 
-  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+  test('a screen that does not trust everyone says why and opens no session', async ({ page }) => {
     const s = await open(page, { chats: chatsOnAccount() });
+    let minted = 0;
+    await page.route('**/api/voice/token', (r) => {
+      minted += 1;
+      return r.fulfill({ status: 500, json: {} });
+    });
+    s.screen([], null);
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await expect(page.getByText('This screen cannot tell who is using it')).toBeVisible();
+    await expect(page.locator('.dict')).toHaveCount(0);
+    expect(minted).toBe(0);
+  });
+
+  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+    const s = await open(page, {
+      chats: chatsOnAccount(),
+      preferences: { voiceTrustedDevices: ['scr1'] },
+    });
     await page.route('**/api/auth/me', (r) =>
       r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
     );
@@ -766,8 +900,14 @@ test.describe('dictation', () => {
     await page.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Dictate' }).click();
     await expect(page.locator('.dict .tp')).toContainText('Listening');
+    // A release that lands meanwhile waits for the dictation to be over.
+    const loads = countLoads(page);
+    s.account.push(greeting(NEXT_BUILD));
+    await page.waitForTimeout(1000);
+    expect(loads()).toBe(0);
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('.dict')).toHaveCount(0);
+    await expect.poll(loads).toBe(1);
     expect(s.account.sent.some((f) => f.type === 'chat.input')).toBe(false);
   });
 
@@ -1444,4 +1584,54 @@ test('the chat list stays where it was scrolled when a chat changes', async ({ p
   });
   await expect(page.locator('.big-row')).toHaveCount(1);
   expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(600);
+});
+
+test('an artifact puts nothing to its agent until Send is pressed on the screen itself', async ({
+  page,
+}, info) => {
+  const base = '/api/chats/c1/artifact/a1';
+  await page.route(`**${base}/view`, (r) => r.fulfill({ json: { url: `${base}?link=x` } }));
+  await page.route(`**${base}?**`, (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><h1>Plan</h1><script>parent.postMessage({type:'patch:artifact-action',id:'x1',at:'2026-01-01T10:00:00+00:00',text:'Step done'},'*')</script>`,
+    }),
+  );
+  const sent: unknown[] = [];
+  await page.route(`**${base}/action`, (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ status: 204 });
+  });
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    messages: {
+      c1: [
+        { role: 'user', content: 'Make me a plan' },
+        {
+          type: 'chat.artifact',
+          chatId: 'c1',
+          seq: 1,
+          artifactId: 'a1',
+          title: 'Christmas plan',
+          url: base,
+          path: 'plan.html',
+          ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+          updatedAt: Date.now(),
+        } as { type: 'chat.artifact' },
+      ],
+    },
+  });
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.locator('.made', { hasText: 'Christmas plan' }).click();
+  const ask = page.locator('.page-ask');
+  await expect(ask.locator('.page-ask-text')).toHaveText('Step done');
+  const send = ask.getByRole('button', { name: 'Send' });
+  await expect(send).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('ask.png') });
+  expect(sent).toEqual([]);
+  await send.click();
+  await expect(ask).toBeHidden();
+  expect(sent).toEqual([{ id: 'x1', text: 'Step done' }]);
 });

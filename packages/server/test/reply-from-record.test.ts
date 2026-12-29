@@ -5,7 +5,7 @@
 import { goalSet } from './support/goal-set.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import type { SensitiveActionsMode, WireEvent } from '@patch/wire';
 import { replyAfter, replyFromRecord } from '../src/reply-from-record.js';
 import { peekChat } from '../src/agent-reads.js';
 import type { ChatSummary } from '@patch/wire';
@@ -14,6 +14,7 @@ import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
 import type { ActivityReader } from '../src/activity.js';
+import { permissionsRig } from './helpers/permissions-rig.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -118,52 +119,97 @@ describe('replyFromRecord', () => {
   });
 });
 
-describe('the cross-host bridge answers patch.reply.request from its record', () => {
-  async function world() {
-    const { store: records } = await openStore();
-    // The chat lives on host-b; the Manager asking is on host-a.
-    const chat = { chatId: 'c-laptop', hostId: 'host-b', folder: '/work/build' };
-    const chatState = { open: async (id: string) => (id === 'c-laptop' ? chat : undefined) };
-    const sent: { hostId: string; event: WireEvent }[] = [];
-    let onEvent: ((e: WireEvent, from: string | null) => void) | undefined;
-    let onHostStatus: ((id: string, s: 'online' | 'offline') => void) | undefined;
-    const hostLink = {
-      sendTo: (hostId: string, _s: string, event: WireEvent) => sent.push({ hostId, event }),
-      isOnline: () => true,
-      onHostStatus: (h: typeof onHostStatus) => {
-        onHostStatus = h;
-        return () => undefined;
+async function world(mode: SensitiveActionsMode = 'always') {
+  const { store: records } = await openStore();
+  // The chat lives on host-b; the Manager asking is on host-a.
+  const chat = { chatId: 'c-laptop', hostId: 'host-b', folder: '/work/build' } as ChatSummary;
+  const asking = (chatId: string) => ({ chatId, hostId: 'host-a', name: chatId }) as ChatSummary;
+  const chats = new Map([
+    ['c-laptop', chat],
+    ['manager', asking('manager')],
+    ['other', asking('other')],
+  ]);
+  const chatState = { open: async (id: string) => chats.get(id) };
+  const rig = permissionsRig((id) => chatState.open(id), mode);
+  const sent: { hostId: string; event: WireEvent }[] = [];
+  const handlers: ((e: WireEvent, from: string | null) => void)[] = [];
+  const onEvent = (e: WireEvent, from: string) => handlers.forEach((h) => h(e, from));
+  let onHostStatus: ((id: string, s: 'online' | 'offline') => void) | undefined;
+  const hostLink = {
+    sendTo: (hostId: string, _s: string, event: WireEvent) => sent.push({ hostId, event }),
+    isOnline: () => true,
+    onHostStatus: (h: typeof onHostStatus) => {
+      onHostStatus = h;
+      return () => undefined;
+    },
+    onEvent: (h: (typeof handlers)[number]) => {
+      handlers.push(h);
+      return () => undefined;
+    },
+  } as unknown as HostLink;
+  registerCrossHostBridge({
+    logger,
+    hostLink,
+    chatState,
+    records,
+    registry: { isRegisteredHost: () => true } as unknown as Registry,
+    activity: {} as ActivityReader,
+    permissions: rig.permissions,
+  } as never);
+  const fromHostB = (e: WireEvent) => records.append([e]);
+  const ask = (
+    requestId: string,
+    localId: string,
+    targetChatId = 'c-laptop',
+    sourceChatId = 'cli',
+    from = 'host-a',
+  ) =>
+    onEvent(
+      {
+        type: 'patch.reply.request',
+        requestId,
+        sourceChatId,
+        targetChatId,
+        localId,
+      } as WireEvent,
+      from,
+    );
+  const tick = () => new Promise((r) => setTimeout(r, 50));
+  /** `manager` sends the chat a message, and its host answers whether it took it. */
+  const send = async (localId: string, ok = true) => {
+    onEvent(
+      {
+        type: 'patch.send_to',
+        requestId: `s-${localId}`,
+        sourceChatId: 'manager',
+        targetChatId: 'c-laptop',
+        message: 'run the tests',
+        localId,
+        revealTarget: true,
       },
-      onEvent: (h: typeof onEvent) => {
-        onEvent = h;
-        return () => undefined;
+      'host-a',
+    );
+    await vi.waitFor(() => expect(sent.at(-1)?.hostId).toBe('host-b'));
+    onEvent(
+      {
+        type: 'patch.send_to.response',
+        requestId: `s-${localId}`,
+        sourceChatId: 'manager',
+        targetChatId: 'c-laptop',
+        ok,
+        ...(ok ? {} : { error: { code: 'sdk_error', message: 'no' } }),
       },
-    } as unknown as HostLink;
-    registerCrossHostBridge({
-      logger,
-      hostLink,
-      chatState,
-      records,
-      registry: { isRegisteredHost: () => true } as unknown as Registry,
-      activity: {} as ActivityReader,
-      agentsControlChats: () => true,
-    } as never);
-    const fromHostB = (e: WireEvent) => records.append([e]);
-    const ask = (requestId: string, localId: string, targetChatId = 'c-laptop') =>
-      onEvent!(
-        {
-          type: 'patch.reply.request',
-          requestId,
-          sourceChatId: 'thread_manager',
-          targetChatId,
-          localId,
-        } as WireEvent,
-        'host-a',
-      );
-    const tick = () => new Promise((r) => setTimeout(r, 50));
-    return { sent, fromHostB, ask, tick, offline: onHostStatus! };
-  }
+      'host-b',
+    );
+    sent.length = 0;
+  };
+  const setMode = (next: SensitiveActionsMode) => {
+    rig.state.mode = next;
+  };
+  return { sent, fromHostB, ask, send, setMode, tick, offline: onHostStatus! };
+}
 
+describe('the cross-host bridge answers patch.reply.request from its record', () => {
   it('a reply already in the record is answered at once, to the asking host', async () => {
     const w = await world();
     await w.fromHostB(msg(0, 'user', 'run the tests', 'L1'));
@@ -177,7 +223,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
         event: {
           type: 'patch.reply.response',
           requestId: 'r1',
-          sourceChatId: 'thread_manager',
+          sourceChatId: 'cli',
           targetChatId: 'c-laptop',
           ok: true,
           result: { text: 'All 212 pass.' },
@@ -240,6 +286,88 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
     w.offline('host-a', 'offline');
     await w.fromHostB(msg(0, 'user', 'x', 'L1'));
     await w.fromHostB(turn('ended', 't1', 0));
+    await w.tick();
+    expect(w.sent).toEqual([]);
+  });
+});
+
+describe('a reply an agent asks for', () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const FROM = { from: { chatId: 'manager', title: 'manager' } };
+  const put = async (w: World, from: object) => {
+    await w.fromHostB({ ...msg(0, 'user', 'run the tests', 'L1'), ...from } as WireEvent);
+    await w.fromHostB(msg(1, 'assistant', 'All 212 pass.'));
+    await w.fromHostB(turn('ended', 't1', 1));
+  };
+  const answerOf = async (w: World) => {
+    await vi.waitFor(() => expect(w.sent).toHaveLength(1));
+    return w.sent[0]!.event;
+  };
+  const text = { ok: true, result: { text: 'All 212 pass.' } };
+  const card = { ok: false, sensitive: { error: 'approval_required' } };
+
+  it('to a message it sent, still waiting behind a turn: no card, answered when it comes', async () => {
+    const w = await world();
+    await w.send('L1');
+    w.setMode('ask');
+    w.ask('r1', 'L1', 'c-laptop', 'manager');
+    await w.tick();
+    expect(w.sent).toEqual([]);
+    await put(w, FROM);
+    expect(await answerOf(w)).toMatchObject(text);
+  });
+
+  it('to a message the record says it sent: no card', async () => {
+    const w = await world('ask');
+    await put(w, FROM);
+    w.ask('r1', 'L1', 'c-laptop', 'manager');
+    expect(await answerOf(w)).toMatchObject(text);
+  });
+
+  it('to a message somebody else sent, or the server has none of: asks', async () => {
+    for (const [localId, from] of [
+      ['L1', {}],
+      ['L1', { from: { chatId: 'other', title: null } }],
+      ['L-unknown', FROM],
+    ] as const) {
+      const w = await world('ask');
+      await put(w, from);
+      w.ask('r1', localId, 'c-laptop', 'manager');
+      expect(await answerOf(w)).toMatchObject(card);
+    }
+  });
+
+  it('to a message its target refused: asks', async () => {
+    const w = await world();
+    await w.send('L1', false);
+    w.setMode('ask');
+    w.ask('r1', 'L1', 'c-laptop', 'manager');
+    expect(await answerOf(w)).toMatchObject(card);
+  });
+
+  it('by another chat, to a message this one sent: asks', async () => {
+    const w = await world('ask');
+    await put(w, FROM);
+    w.ask('r1', 'L1', 'c-laptop', 'other');
+    expect(await answerOf(w)).toMatchObject(card);
+  });
+
+  it('in the name of a chat its host does not hold: refused', async () => {
+    const w = await world('ask');
+    await put(w, FROM);
+    w.ask('r1', 'L1', 'c-laptop', 'manager', 'host-z');
+    expect(await answerOf(w)).toMatchObject({
+      ok: false,
+      sensitive: { error: 'never_for_agents' },
+    });
+  });
+
+  it('to a message sent under an id somebody else had used: never the reply to theirs', async () => {
+    const w = await world();
+    await put(w, {});
+    await w.send('L1');
+    w.setMode('ask');
+    w.ask('r1', 'L1', 'c-laptop', 'manager');
     await w.tick();
     expect(w.sent).toEqual([]);
   });

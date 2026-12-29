@@ -246,17 +246,35 @@ describe('SharedSettingsService', () => {
   it('starts on a settings file holding keys a release retired, and logs them', () => {
     writeFileSync(
       join(dir, 'settings.json'),
-      JSON.stringify({ cleanupPeriodDays: 2, goalStringency: 'review', experimentalFiles: true }),
+      JSON.stringify({
+        cleanupPeriodDays: 2,
+        goalStringency: 'review',
+        experimentalFiles: true,
+        voiceConfig: {
+          ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          meeting: 'deepgram',
+          handsFree: { followUpSeconds: 30 },
+          call: { backend: 'local' },
+        },
+      }),
     );
     const warn = vi.fn();
     const logger = { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() };
     const settings = make({ logger: logger as never }).changedEvent().settings;
     expect(settings.cleanupPeriodDays).toBe(2);
     expect(settings).not.toHaveProperty('goalStringency');
-    expect(warn).toHaveBeenCalledWith(
-      { keys: ['goalStringency', 'experimentalFiles'] },
-      expect.stringContaining('ignoring keys'),
-    );
+    expect(settings.voiceConfig).toEqual({
+      ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+      meeting: 'deepgram',
+    });
+    const [logged, message] = warn.mock.calls[0]!;
+    expect([...logged.keys].sort()).toEqual([
+      'experimentalFiles',
+      'goalStringency',
+      'voiceConfig.call',
+      'voiceConfig.handsFree',
+    ]);
+    expect(message).toContain('ignoring keys');
   });
 
   it('refuses to start on a settings file with a key that is present and wrong', () => {
@@ -454,19 +472,20 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
   });
 
-  it('a file whose present settings are wrong stops the server, naming them; a retired top-level key does not', () => {
+  it('a file whose present settings are wrong stops the server, naming them and not the retired keys beside them', () => {
     writeFileSync(
       join(dir, 'settings.json'),
       JSON.stringify({
         voiceConfig: {
           ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          meeting: 'nobody',
           call: { backend: 'local', layer: 'direct', handoff: 'auto' },
         },
         retiredSpeechSetting: 'Kore',
       }),
     );
-    expect(() => make()).toThrow(/call/);
-    expect(() => make()).not.toThrow(/retiredSpeechSetting/);
+    expect(() => make()).toThrow(/meeting/);
+    expect(() => make()).not.toThrow(/retiredSpeechSetting|"call"/);
   });
 
   it('never writes a secret in plaintext, and reads it back with the key', async () => {
@@ -633,6 +652,26 @@ describe('SharedSettingsService', () => {
       { hostId: 'd1', appliedVersion: 4 },
       { hostId: 'd2', appliedVersion: 3, error: 'disk full' },
     ]);
+  });
+
+  it('under Always allow, a host too old to say which chat is asking is told to keep its agents to their own chats', () => {
+    const told: Record<string, boolean> = {};
+    const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
+      dataDir: dir,
+      keyStore: memoryKeyStore(dir),
+      sendToHost: (hostId, event) => {
+        if (event.type === 'settings.snapshot') told[hostId] = event.settings.agentsControlChats;
+      },
+      hostProtocol: (id) => Number(id),
+      onlineHostIds: () => ['20', '21', '22'],
+      broadcast: () => undefined,
+      keyCheckFetch: providerAnswers(200),
+    });
+    svc.update({ sensitiveActions: 'always' }, { person: true });
+    expect(told).toEqual({ '20': false, '21': false, '22': true });
+    expect(svc.current().agentsControlChats).toBe(true);
   });
 
   it('a connecting host is sent the snapshot and asked for nothing: it holds no provider key', () => {

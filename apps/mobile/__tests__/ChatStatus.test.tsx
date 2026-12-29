@@ -60,23 +60,15 @@ mockClientApi(apiMocks);
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
 const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
-function StatusHarness({
-  chatId = 'c1',
-  review = () => {},
-}: {
-  chatId?: string;
-  review?: () => void;
-}): React.ReactElement {
+function StatusHarness({ chatId = 'c1' }: { chatId?: string }): React.ReactElement {
   const row = useChatStore((s) => s.chats[chatId]);
-  const status = useChatStatus(chatId, row, review);
+  const status = useChatStatus(chatId, row);
   return <ChatStatus chatId={chatId} status={status} />;
 }
 
 describe('status line and sheet', () => {
-  const review = vi.fn();
-
   function Harness(): React.ReactElement {
-    return <StatusHarness review={review} />;
+    return <StatusHarness />;
   }
 
   function seed(extra: Record<string, unknown> = {}): void {
@@ -144,29 +136,25 @@ describe('status line and sheet', () => {
       expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Running')).toBe(false);
     });
 
-    it('a waiting permission is a full-width line whose action takes the user to the card', () => {
+    it('a request the chat waits on draws no line: the request is its own notice', () => {
       seed({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' } });
       const r = renderRN(<Harness />);
-      expect(hasText(findHost(r.root, byTestId('status-permission')), 'Needs your approval')).toBe(
-        true,
-      );
-      actSync(() => findHost(r.root, byTestId('status-permission-action')).props.onPress());
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(queryHost(r.root, byTestId('status-permission'))).toBeNull();
       expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     });
 
     it('aware lines sit above the icon line, most urgent first', () => {
       seed({
-        chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+        chatStatus: { state: 'waiting_for_sign_in', since: 0 },
         todos: TODOS,
       });
       usePresenceStore.getState().setConnection('offline');
       const r = renderRN(<Harness />);
       const order = findAllHost(
         r.root,
-        (i) => i.props.testID === 'status-permission' || i.props.testID === 'status-strip',
+        (i) => i.props.testID === 'status-signed-out' || i.props.testID === 'status-strip',
       ).map((i) => i.props.testID);
-      expect(order).toEqual(['status-permission', 'status-strip']);
+      expect(order).toEqual(['status-signed-out', 'status-strip']);
     });
   });
 
@@ -942,6 +930,46 @@ describe('Running', () => {
       expect(textOf(findHost(r.root, byTestId('background-task-modal-log-error')))).toContain(
         'daemon_timeout',
       );
+    });
+
+    it('the log has Retry after a refusal, and waits without Retry while the link is down', async () => {
+      apiMocks.watchOutput.mockRejectedValueOnce(new Error('daemon_timeout'));
+      apiMocks.watchOutput.mockResolvedValue({ output: 'compiled' });
+      const r = renderRN(<StatusHarness />);
+      setRunning([watch()]);
+      openRow(r, 'status-task');
+      await tick();
+      expect(queryHost(r.root, byTestId('not-loaded-retry'))).not.toBeNull();
+      actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+      await tick();
+      expect(textOf(findHost(r.root, byTestId('background-task-modal-log-text')))).toBe('compiled');
+
+      apiMocks.watchOutput.mockReturnValue(new Promise(() => {}));
+      usePresenceStore.getState().setConnection('offline');
+      const w = renderRN(<StatusHarness />);
+      setRunning([watch()]);
+      openRow(w, 'status-task');
+      await tick();
+      expect(hasText(w.root, "Opens when you're back online")).toBe(true);
+      expect(queryHost(w.root, byTestId('not-loaded-retry'))).toBeNull();
+    });
+
+    it('a log slower than the poll still arrives: a poll joins the ask under way', async () => {
+      vi.useFakeTimers();
+      try {
+        apiMocks.watchOutput.mockImplementation(
+          () => new Promise((r) => setTimeout(() => r({ output: 'compiled slowly' }), 8_000)),
+        );
+        const r = renderRN(<StatusHarness />);
+        setRunning([watch()]);
+        openRow(r, 'status-task');
+        await act(async () => void (await vi.advanceTimersByTimeAsync(8_500)));
+        expect(textOf(findHost(r.root, byTestId('background-task-modal-log-text')))).toBe(
+          'compiled slowly',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('Stop asks the host to stop that item, whatever its kind', () => {

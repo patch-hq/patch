@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { FrameTable } from '../link/router.js';
+import { VERSION } from '../version.js';
 import { createServerCall } from './call.js';
 import type { ServerEndpoint } from './endpoint.js';
 import { createServerInstaller } from './installer.js';
@@ -13,7 +14,7 @@ export interface ServerMoveDeps {
   hostId: string;
   hostName: string;
   patchHome: string;
-  daemonKey: string;
+  authHeaders: () => Record<string, string>;
   endpoint: ServerEndpoint;
   logger: Logger;
   /** Where a server taken over is installed; `~/.patch-server` unless told otherwise. */
@@ -33,12 +34,16 @@ export function createServerMove(d: ServerMoveDeps): { mover: ServerMover; frame
     logger: d.logger,
     call: createServerCall({
       base,
-      daemonKey: d.daemonKey,
+      authHeaders: d.authHeaders,
       ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}),
     }),
     installer:
       d.installer ??
-      createServerInstaller({ base, ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}) }),
+      createServerInstaller({
+        base,
+        version: VERSION,
+        ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}),
+      }),
   });
   return {
     mover,

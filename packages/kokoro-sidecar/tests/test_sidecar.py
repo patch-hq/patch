@@ -1,8 +1,11 @@
 import asyncio
 import json
+import sys
 import threading
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import websockets
 
 from patch_kokoro_sidecar.sidecar import KokoroSidecar
@@ -88,3 +91,14 @@ def test_requests_stream_in_order_and_in_full(tmp_path):
 
     # Binary frames carry no requestId, so one request's audio must never interleave with the next's.
     assert asyncio.run(run()) == [200, 200, "a", 200, 200, "b"]
+
+
+def test_a_voice_is_one_of_the_installed_ones_never_a_path(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(load=lambda file, weights_only: file))
+    s = KokoroSidecar(model_dir(tmp_path))
+    (tmp_path / "a_elsewhere.pt").write_bytes(b"x")
+    voice = "a/../../a_elsewhere"
+    (tmp_path / "voices" / "a").mkdir()
+    with pytest.raises(RuntimeError) as refused:
+        s._engine._load_voice_pack(voice)
+    assert str(refused.value) == f"Kokoro voice '{voice}' is not installed."

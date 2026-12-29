@@ -24,7 +24,7 @@ function setup() {
     chatId: 'c',
     folder,
     skillsRun: new Set<string>(),
-    todosEditedBySurface: false,
+    todosEditedBy: null,
     hiddenNotice: null,
     goalNotice: null,
     goal: null,

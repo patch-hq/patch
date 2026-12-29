@@ -311,6 +311,7 @@ describe('outbox', () => {
       stage: 'send',
       message: 'Folder not found',
       detail: 'folder_not_found: /x',
+      refused: true,
     });
     expect(changes.some((c) => c.type === 'remove' && c.delivered)).toBe(false);
     expect(phaseOf(box.get('c1', a)!)).toBe('notSent');
@@ -464,6 +465,23 @@ describe('outbox', () => {
     expect(w.sent.map((e) => e.message)).toEqual(['one']);
   });
 
+  it('a refused turn is not sent by a restart, only by the person', async () => {
+    const w = world();
+    const first = w.make();
+    const id = await first.enqueue(turn('c1', 'no'));
+    await settle();
+    first.refuse('c1', id, 'Folder not found');
+    await settle();
+    const second = w.make();
+    await second.resume();
+    await settle();
+    expect(phaseOf(second.get('c1', id)!)).toBe('notSent');
+    expect(w.sent.map((e) => e.localId)).toEqual([id]);
+    second.retry('c1', id);
+    await settle();
+    expect(w.sent.map((e) => e.localId)).toEqual([id, id]);
+  });
+
   it('survives a kill mid-upload: the new outbox uploads and sends what was stored', async () => {
     const w = world();
     w.state.upload = () => new Promise(() => {});
@@ -538,6 +556,18 @@ describe('outbox', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('sends an empty OFF set only when the person changed it here', async () => {
+    const box = world().make();
+    const kept = await box.enqueue(turn('c1', 'x'));
+    const cleared = await box.enqueue({
+      ...turn('c1', 'y'),
+      disabledTools: [],
+      toolsChanged: true,
+    });
+    expect(chatInputEvent(box.turn('c1', kept)!)).not.toHaveProperty('disabledTools');
+    expect(chatInputEvent(box.turn('c1', cleared)!).disabledTools).toEqual([]);
+  });
+
   it('builds the wire event from the entry', async () => {
     const w = world();
     const box = w.make();
@@ -556,6 +586,27 @@ describe('outbox', () => {
       retryOfSeq: 4,
       afterTurn: true,
     });
+  });
+
+  it('keeps the card a turn answers through storage and sends it, and sends nothing for a turn that answers none', async () => {
+    const w = world();
+    const box = w.make();
+    const answers = { decisionId: 'k1', picks: ['A'] };
+    const id = await box.enqueue({ ...turn('c1', 'because'), answers });
+    expect(chatInputEvent(box.turn('c1', id)!)).toMatchObject({ message: 'because', answers });
+    const plain = await box.enqueue(turn('c1', 'hello'));
+    expect(chatInputEvent(box.turn('c1', plain)!)).not.toHaveProperty('answers');
+    const resumed = w.make();
+    await resumed.resume();
+    expect(chatInputEvent(resumed.turn('c1', id)!).answers).toEqual(answers);
+  });
+
+  it('keeps a restricted run’s words marked through storage, and sends them so', async () => {
+    const w = world();
+    const id = await w.make().enqueue({ ...turn('c1', 'Yes'), restricted: true });
+    const resumed = w.make();
+    await resumed.resume();
+    expect(chatInputEvent(resumed.turn('c1', id)!)).toMatchObject({ restricted: true });
   });
 
   it('says on the wire that an MCP app wrote the turn', async () => {

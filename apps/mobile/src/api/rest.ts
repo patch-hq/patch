@@ -1,6 +1,6 @@
 // The phone's REST client: the shared endpoints, and the ones only the phone calls.
 
-import { api as shared, request } from '@patch/client';
+import { api as shared, request, requestUnrenewed, type RequestOptions } from '@patch/client';
 
 export { ApiError, isHostOffline } from '@patch/client';
 
@@ -21,6 +21,8 @@ const own = {
   pushRegister: (token: string, fresh = false, ringsNatively = false, ringsTimers = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
+      // Registering the same token again changes nothing, so a drop is waited out.
+      repeatable: true,
       body: {
         token,
         platform: 'android-expo',
@@ -31,16 +33,20 @@ const own = {
     }),
   /** Drop this device's push token (the master Notifications switch is off). */
   pushUnregister: () => request<unknown>('/api/auth/push/register', { method: 'DELETE' }),
-  pairComplete: (body: {
-    nonce: string;
-    devicePublicKey: string;
-    clientType: 'surface-mobile' | 'surface-voice-app';
-    deviceId: string;
-    label: string;
-  }) =>
-    request<{ credential: string; accountId: string; surfaceId: string }>(
+  /** Asked of the server the code names, `to`, which this phone is not paired to yet. */
+  pairComplete: (
+    body: {
+      nonce: string;
+      devicePublicKey: string;
+      clientType: 'surface-mobile' | 'surface-voice-app';
+      deviceId: string;
+      label: string;
+    },
+    to: NonNullable<RequestOptions['to']>,
+  ) =>
+    requestUnrenewed<{ credential: string; accountId: string; surfaceId: string }>(
       '/api/auth/pair/complete',
-      { method: 'POST', body },
+      { method: 'POST', body, to },
     ),
   /** Report a caught crash to the server (`POST /api/client-crashes`). */
   reportCrash: (report: CrashReport) =>

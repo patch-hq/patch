@@ -13,17 +13,18 @@ import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import {
-  defaultHostId,
   hostNameOf,
   useChatList,
   usePresenceStore,
-  useHostModels,
+  useModelOptions,
   blankHookDraft,
   draftFromHook,
   draftToBody,
   type HookDraft,
 } from '@patch/client';
-import { Group, Note, Row } from './ui.js';
+import { Group, LoadNote, Note, Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Select } from '../../components/Select.js';
 
 function problemText(err: unknown): string {
   if (err instanceof ApiError && err.body && typeof err.body === 'object') {
@@ -36,7 +37,9 @@ function problemText(err: unknown): string {
 export function HooksGroups(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const { data, error } = useQuery({ queryKey: ['hooks'], queryFn: () => api.listHooks() });
+  const hooksQuery = useQuery({ queryKey: ['hooks'], queryFn: () => api.listHooks() });
+  const { data, error } = hooksQuery;
+  const read = useQueryView(hooksQuery, ['hooks']);
   const [editing, setEditing] = useState<HookDraft | null>(null);
 
   const invalidate = (): Promise<void> => qc.invalidateQueries({ queryKey: ['hooks'] });
@@ -95,10 +98,13 @@ export function HooksGroups(): JSX.Element {
           )
         }
       >
-        {error ? (
-          <Note testid="hooks-error">Could not read hooks: {problemText(error)}</Note>
-        ) : !data ? (
-          <Note>Loading…</Note>
+        {!data ? (
+          <LoadNote
+            view={read.view}
+            testid={read.view === 'failed' ? 'hooks-error' : undefined}
+            failed={`Could not read hooks: ${problemText(error)}`}
+            onRetry={read.retry}
+          />
         ) : hooks.length === 0 && !editing ? (
           <Note testid="hooks-empty">No hooks configured</Note>
         ) : null}
@@ -175,9 +181,7 @@ function HookEditor({
   const hosts = usePresenceStore((st) => st.hosts);
   const chats = useChatList();
   const folderData = useProjects();
-  // The first host the hook is gated to, else the account default. No host means no list — said, not guessed.
-  const modelHostId = draft.hosts[0] ?? defaultHostId(hosts);
-  const modelCatalog = useHostModels(draft.kind === 'prompt' ? modelHostId : null);
+  const models = useModelOptions(draft.model);
 
   const hostOptions = Object.values(hosts).flatMap((h) => {
     const label = hostNameOf(h);
@@ -201,10 +205,6 @@ function HookEditor({
     value: c.chatId,
     label: c.name ?? c.folder ?? c.chatId,
   }));
-  const modelOptions = modelCatalog.models.map((m) => ({ value: m.id, label: m.label }));
-  if (draft.model !== '' && !modelOptions.some((m) => m.value === draft.model)) {
-    modelOptions.unshift({ value: draft.model, label: draft.model });
-  }
 
   const canSave =
     draft.name.trim() !== '' &&
@@ -231,14 +231,14 @@ function HookEditor({
       </label>
       <label className="set-field">
         <span className="set-row-title">Kind</span>
-        <select
+        <Select
           value={draft.kind}
           data-testid="hook-editor-kind"
           onChange={(e) => onChange({ ...draft, kind: e.target.value as HookKind })}
         >
           <option value="script">script</option>
           <option value="prompt">prompt</option>
-        </select>
+        </Select>
       </label>
       {draft.kind === 'script' ? (
         <label className="set-field">
@@ -262,26 +262,20 @@ function HookEditor({
           </label>
           <label className="set-field">
             <span className="set-row-title">Model</span>
-            <select
+            <Select
               value={draft.model}
               data-testid="hook-editor-model"
               onChange={(e) => onChange({ ...draft, model: e.target.value })}
             >
               <option value="">Select a model…</option>
-              {modelOptions.map((m) => (
-                <option key={m.value} value={m.value}>
+              {models.options.map((m) => (
+                <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
-            </select>
-            {modelHostId === null ? (
-              <Note testid="hook-editor-model-error">
-                No host to read models from — gate the hook to a host first.
-              </Note>
-            ) : modelCatalog.status === 'error' ? (
-              <Note testid="hook-editor-model-error">
-                Couldn’t load models: {modelCatalog.error ?? 'unknown error'}
-              </Note>
+            </Select>
+            {models.problem ? (
+              <Note testid="hook-editor-model-error">{models.problem.text}</Note>
             ) : null}
           </label>
         </>

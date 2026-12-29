@@ -102,6 +102,7 @@ describe('the open-cards reminder', () => {
     const answered = t.ask('Send it?');
     const other = t.ask('Which one?');
     await t.daemon.decisions.settle(t.chatId, answered, { action: 'answer', picks: ['Yes'] });
+    await until(() => t.prompts.length > 0, 'the answer to reach the agent');
     const last = t.prompts.at(-1)!;
     expect(openCards(last)!.text).toContain(`${other}: Which one?`);
     expect(openCards(last)!.text).not.toContain(answered);

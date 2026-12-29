@@ -21,7 +21,8 @@ import {
   MIN_TEXTS_PER_SCREEN,
   MIN_TEXTS_SOMEWHERE,
   scanLog,
-  pairingLink,
+  pairingUriFor,
+  serverOrigin,
   deviceArg,
   findTap,
   discoverNav,
@@ -35,11 +36,13 @@ import {
   splitDevices,
   runAdb,
   judgeJsThread,
-  voiceSurfacesToRevoke,
+  jsThreadIds,
+  surfacesToRevoke,
   judgeVoiceChats,
   judgeVoiceCall,
   waitForScreen,
   voiceBundleVersion,
+  whyCannotPair,
 } from './mobile-surface-smoke.mjs';
 
 const node = (attrs) => `<node ${attrs} />`;
@@ -325,29 +328,26 @@ test('splitDevices tells an emulator from the phone on the same cable', () => {
   });
 });
 
-test('the pairing link names the server — the app has none built in, so a bare credential crashes every chat screen', () => {
-  const link = pairingLink('a.b.c', 'https://patch.example.test/api/download/patch.apk');
-  const u = new URL(link);
-  assert.equal(u.protocol, 'patch:');
-  assert.equal(u.host, 'pair');
-  assert.equal(u.searchParams.get('credential'), 'a.b.c');
-  assert.equal(u.searchParams.get('server'), 'https://patch.example.test');
+test('the pairing code names the server the APK came from — the app has none built in', () => {
+  const server = serverOrigin('https://patch.example.test/api/download/patch.apk');
+  assert.equal(server, 'https://patch.example.test');
+  assert.equal(pairingUriFor(server, 'n1'), 'patch-pair://patch.example.test?nonce=n1');
+  assert.throws(() => serverOrigin('/tmp/patch.apk'), /pass --server/);
 });
 
-test('the pairing link is quoted for the DEVICE shell — an unquoted & split the command and failed the deploy', () => {
+test('what is typed or opened is quoted for the DEVICE shell — an unquoted & split the command and failed the deploy', () => {
   // `adb shell a b c` does not exec a b c: it joins them and hands the string
-  // to /system/bin/sh on the device. The pairing link carries both a
-  // credential and a server, so it has an `&` in it — unquoted, the device
-  // shell backgrounded the first half and tried to RUN the package name
-  // ("dev.patchhq.app: inaccessible or not found", exit 127). Every
-  // deploy failed at smoke, saying nothing about why.
-  const link = pairingLink('a.b.c', 'https://patch.example.test/api/download/patch.apk');
-  assert.match(link, /&/);
-  const quoted = deviceArg(link);
-  assert.equal(quoted, `'${link}'`);
+  // to /system/bin/sh on the device. The code of a plain-http server has an `&`
+  // in it — unquoted, the device shell backgrounds the first half and tries to
+  // RUN the rest ("inaccessible or not found", exit 127). Every deploy once
+  // failed at smoke that way, saying nothing about why.
+  const code = pairingUriFor('http://10.0.2.2:23000', 'n1');
+  assert.match(code, /&/);
+  const quoted = deviceArg(code);
+  assert.equal(quoted, `'${code}'`);
   // Round-trip through a real POSIX shell: what the device runs must be
-  // exactly the link, metacharacters and all.
-  assert.equal(execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' }), link);
+  // exactly the code, metacharacters and all.
+  assert.equal(execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' }), code);
 });
 
 test('running version comes from This app inside Updates, not another host', () => {
@@ -408,6 +408,14 @@ test('an idle JS thread passes; one pinned at 100% names the render loop', () =>
   assert.match(failure, /render loop/);
 });
 
+test('the JS threads are found under either name React Native gives them', () => {
+  const row = (tid, name) => `u0_a214       5701  ${tid}   368   41241568 320952 0   0 S ${name}`;
+  const ps = [row(5742, 'mqt_v_js'), row(5743, 'mqt_v_native'), row(5750, 'mqt_v_js')].join('\n');
+  assert.deepEqual(jsThreadIds(ps), ['5742', '5750']);
+  assert.deepEqual(jsThreadIds(row(7, 'mqt_js')), ['7']);
+  assert.deepEqual(jsThreadIds(row(7, 'mqt_native_modules')), []);
+});
+
 test('the walk cold-starts on the tab root, not the last open chat', () => {
   const args = homeIntent('app.pkg');
   assert.ok(args.includes('-S'));
@@ -421,7 +429,7 @@ const dump = (...nodes) => `<hierarchy>${nodes.join('')}</hierarchy>`;
 const labelled = (text, id = '') =>
   node(`text="${text}" resource-id="${id}" content-desc="" bounds="[0,0][10,10]"`);
 
-test('only voice-app surfaces paired by this run, under this device name, are revoked', () => {
+test('only surfaces of the app under test paired by this run, under this device name, are revoked', () => {
   const devices = [
     { surfaceId: 'old', surfaceKind: 'voice-app', label: 'emu' },
     { surfaceId: 'new', surfaceKind: 'voice-app', label: 'emu' },
@@ -429,13 +437,18 @@ test('only voice-app surfaces paired by this run, under this device name, are re
     { surfaceId: 'web', surfaceKind: 'web', label: 'emu' },
   ];
   assert.deepEqual(
-    voiceSurfacesToRevoke({ devices, before: new Set(['old', 'phone', 'web']), label: 'emu' }),
+    surfacesToRevoke({
+      devices,
+      before: new Set(['old', 'phone', 'web']),
+      label: 'emu',
+      kind: 'voice-app',
+    }),
     {
       revoke: ['new'],
       leftover: ['old'],
     },
   );
-  assert.deepEqual(voiceSurfacesToRevoke({ devices: [], before: new Set(), label: 'emu' }), {
+  assert.deepEqual(surfacesToRevoke({ devices, before: new Set(), label: 'emu', kind: 'mobile' }), {
     revoke: [],
     leftover: [],
   });
@@ -486,4 +499,16 @@ test('a refused call is named by what the app said, not reported as an empty scr
   );
   assert.equal(v.ok, false);
   assert.match(v.why, /refused to place the call and said "Can’t call direct"/);
+});
+
+test('only a signed-in app pairs Patch Voice: a terminal, a local one and a non-credential are refused up front', () => {
+  const jwt = (claims) => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s\n`;
+  assert.equal(whyCannotPair(jwt({ surface_kind: 'desktop', surface_id: 'S1' })), null);
+  for (const [kind, id] of [
+    ['terminal', 'S1'],
+    ['web', 'local-smoke'],
+  ]) {
+    assert.match(whyCannotPair(jwt({ surface_kind: kind, surface_id: id })), new RegExp(id));
+  }
+  assert.match(whyCannotPair('nonsense'), /not a credential/);
 });

@@ -193,17 +193,24 @@ describe('IssueFiler', () => {
       return json({ number: 9, html_url: 'https://github.com/o/r/issues/9' }, 201);
     });
     const filer = make(f as unknown as typeof fetch);
-    const url = await filer.fileManual({
-      kind: 'manual',
+    const report = {
+      kind: 'manual' as const,
       message: 'Send button dead',
       description: 'tap does nothing, mail me at a@b.co',
       route: 'chat',
-    });
+    };
+    const url = await filer.fileManual(report);
     expect(url).toBe('https://github.com/o/r/issues/9');
     const body = JSON.parse(sent) as { body: string; labels: string[] };
     expect(body.labels).toContain('user-reported');
     expect(body.body).toContain('Send button dead'.slice(0, 4));
     expect(body.body).not.toContain('a@b.co');
+    expect(body.body).toContain('Report a bug button');
+    await filer.fileManual({ ...report, byAgent: true });
+    const agents = JSON.parse(sent) as typeof body;
+    expect(agents.labels).toEqual(['bug', 'agent-reported']);
+    expect(agents.body).toContain('Written by an agent');
+    expect(agents.body).not.toContain('Report a bug button');
   });
 });
 
@@ -243,6 +250,17 @@ describe('hostTurnFailureReport', () => {
         err(
           'sdk_error',
           '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6-astra\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found","subreason":"model_not_in_accessible_catalog"}}',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
+  it('ignores a Claude subscription that has ended or is past due', () => {
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
+          "Claude Code returned an error result: Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at <url> (if you just paid, try again shortly)",
         ),
         'host-1',
       ),

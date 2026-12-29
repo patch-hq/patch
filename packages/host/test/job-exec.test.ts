@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
+import { startAsNobody } from '../src/launchEnv.js';
 import { JobRuns } from '../src/jobExec.js';
 
 const silentLogger = pino({ level: 'silent' });
@@ -38,6 +39,8 @@ function host(runDir: string, extra: { bootTime?: () => number | undefined } = {
       waiters.shift()?.(e);
     },
     logger: silentLogger,
+    chatTokenFor: (chatId, restricted) =>
+      chatId === 'here' ? `chat.here.${restricted ? 'restricted' : 'mac'}` : undefined,
     pollMs: 50,
     ...extra,
   });
@@ -70,6 +73,26 @@ describe('script job runs', () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('marker.txt');
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('calls Patch as the chat that wrote the command, as nobody once that chat cannot act, and as the person for theirs', async () => {
+    const saved = process.env['PATCH_CHAT_BEARER'];
+    startAsNobody();
+    try {
+      const says = async (runAs?: { chatId: string; restricted?: true }) => {
+        const h = host(mkdtempSync(join(tmpdir(), 'patch-exec-runs-')));
+        const command = 'echo "${PATCH_CHAT_BEARER-unset}|${PATCH_CHAT_BEARER:-empty}"';
+        h.runs.start({ ...request(command, tmpdir()), ...(runAs ? { runAs } : {}) });
+        return (await h.next()).stdout.trim();
+      };
+      expect(await says({ chatId: 'here' })).toBe('chat.here.mac|chat.here.mac');
+      expect(await says({ chatId: 'here', restricted: true })).toContain('chat.here.restricted');
+      expect(await says({ chatId: 'gone' })).toBe('|empty');
+      expect(await says()).toBe('unset|empty');
+    } finally {
+      if (saved === undefined) delete process.env['PATCH_CHAT_BEARER'];
+      else process.env['PATCH_CHAT_BEARER'] = saved;
+    }
   });
 
   it('a non-zero exit is a failure carrying the code and stderr', async () => {

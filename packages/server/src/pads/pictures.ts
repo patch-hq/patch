@@ -15,11 +15,12 @@
 // A change whose element is no longer on its screen still gets a picture of
 // the screen, captioned as such, rather than being skipped.
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Change } from './store.js';
 import type { Browser, BrowserContext } from 'playwright';
+import { chromiumSandboxRefusal } from '@patch/wire/user-namespaces';
 import type { Screen } from './screens.js';
 
 const DEFAULT_VIEWPORT = { w: 1280, h: 800 };
@@ -34,16 +35,25 @@ export interface Picture {
   problem?: string;
 }
 
-/** playwright is heavy and only Send and thumbnails need it: load it on demand. */
+/**
+ * playwright is heavy and only Send and thumbnails need it: load it on demand.
+ * It turns Chromium's own sandbox off unless asked for it.
+ */
 async function launch(): Promise<Browser> {
   const { chromium } = await import('playwright');
-  return chromium.launch();
+  try {
+    return await chromium.launch({ chromiumSandbox: true });
+  } catch (err) {
+    const refusal = chromiumSandboxRefusal(err, chromium.executablePath());
+    if (refusal !== undefined) throw new Error(refusal, { cause: err });
+    throw err;
+  }
 }
 
-/** A browser context that can reach `filesUrl` (one Pad's files, ending in `/`) and nothing else. */
+/** A browser context that can reach the addresses `reaches` allows and nothing else. */
 async function fencedContext(
   browser: Browser,
-  filesUrl: string,
+  reaches: (url: string) => boolean,
   size: { width: number; height: number; deviceScaleFactor: number },
 ): Promise<BrowserContext> {
   const ctx = await browser.newContext({
@@ -52,11 +62,17 @@ async function fencedContext(
     serviceWorkers: 'block',
   });
   await ctx.route('**/*', (route) =>
-    route.request().url().startsWith(filesUrl) ? route.continue() : route.abort(),
+    reaches(route.request().url()) ? route.continue() : route.abort(),
   );
   await ctx.routeWebSocket('**', (ws) => ws.close());
   return ctx;
 }
+
+/** One Pad's files; `filesUrl` ends in `/`. */
+const filesUnder =
+  (filesUrl: string) =>
+  (url: string): boolean =>
+    url.startsWith(filesUrl);
 
 function screenUrl(filesUrl: string, path: string, query = ''): string {
   const [file, hash] = path.split('#') as [string, string | undefined];
@@ -91,7 +107,7 @@ export async function renderChangePictures(opts: {
       if (!contexts.has(vkey)) {
         contexts.set(
           vkey,
-          await fencedContext(browser, filesUrl, {
+          await fencedContext(browser, filesUnder(filesUrl), {
             width: vp.w,
             height: vp.h,
             deviceScaleFactor: 2,
@@ -135,8 +151,39 @@ export async function renderChangePictures(opts: {
   }
 }
 
-/** Card thumbnails: each screen at the pad's device size. One browser for the batch. */
+/** Drawing done one piece at a time, with one browser for as long as there is more. */
+export class DrawingQueue {
+  private browser: Promise<Browser> | null = null;
+  private last: Promise<void> = Promise.resolve();
+  private waiting = 0;
+
+  /** `draw` is called when its turn comes, and opens the browser when it is ready for it. */
+  add(draw: (open: () => Promise<Browser>) => Promise<void>): Promise<void> {
+    this.waiting++;
+    const next = this.last
+      .catch(() => undefined)
+      .then(() => draw(() => (this.browser ??= launch())))
+      .finally(async () => {
+        if (--this.waiting === 0) await this.close();
+      });
+    this.last = next;
+    return next;
+  }
+
+  async close(): Promise<void> {
+    const b = this.browser;
+    this.browser = null;
+    // One that did not open has told whoever was drawing.
+    await b?.then(
+      (open) => open.close(),
+      () => undefined,
+    );
+  }
+}
+
+/** Card thumbnails: each screen at the pad's device size. */
 export async function renderThumbnails(opts: {
+  open: () => Promise<Browser>;
   /** Where the pad's files are served, ending in `/`. */
   filesUrl: string;
   /** Each screen's `path` in the pad, and the file its picture goes to. */
@@ -144,10 +191,12 @@ export async function renderThumbnails(opts: {
   device: 'desktop' | 'phone';
 }): Promise<void> {
   if (!opts.items.length) return;
-  const browser = await launch();
+  const vp = opts.device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const ctx = await fencedContext(await opts.open(), filesUnder(opts.filesUrl), {
+    ...vp,
+    deviceScaleFactor: 1,
+  });
   try {
-    const vp = opts.device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
-    const ctx = await fencedContext(browser, opts.filesUrl, { ...vp, deviceScaleFactor: 1 });
     for (const item of opts.items) {
       mkdirSync(dirname(item.out), { recursive: true });
       const page = await ctx.newPage();
@@ -163,47 +212,53 @@ export async function renderThumbnails(opts: {
       }
     }
   } finally {
-    await browser.close();
+    await ctx.close();
   }
 }
 
-/** Small pictures of single pages, one at a time, with one browser for as long as there are more to draw. */
+/** A page that keeps changing, or cannot be drawn, is not drawn again each time its picture is asked for. */
+export const KEEP_THUMB_MS = 5 * 60_000;
+
+/** Small pictures of single pages. */
 export class ThumbDrawer {
-  private browser: Promise<Browser> | null = null;
-  private last: Promise<void> = Promise.resolve();
-  private waiting = 0;
+  readonly queue = new DrawingQueue();
+  /** By where the picture goes: what is being drawn, and what could not be. */
+  private readonly tries = new Map<string, { done: Promise<void>; failedAt?: number }>();
 
-  /** The page may reach its own address and nothing else. */
-  draw(url: string, out: string): Promise<void> {
-    this.waiting++;
-    const next = this.last
-      .catch(() => undefined)
-      .then(async () => {
-        this.browser ??= launch();
-        const ctx = await fencedContext(await this.browser, url.split('?')[0]!, {
-          width: 1280,
-          height: 800,
-          deviceScaleFactor: 0.5,
-        });
-        try {
-          const page = await ctx.newPage();
-          await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
-          await page.waitForTimeout(300);
-          await page.screenshot({ path: out, type: 'jpeg', quality: 80 });
-        } finally {
-          await ctx.close();
-        }
-      })
-      .finally(async () => {
-        if (--this.waiting === 0) await this.close();
-      });
-    this.last = next;
-    return next;
+  /** Whoever asks for a picture that is being drawn waits for that one. `address` is read when its turn comes. */
+  draw(address: () => string, out: string): Promise<void> {
+    const held = this.tries.get(out);
+    if (held && Date.now() - (held.failedAt ?? Infinity) < KEEP_THUMB_MS) return held.done;
+    const tried: { done: Promise<void>; failedAt?: number } = {
+      done: this.queue
+        .add(async (open) => picture(open, address(), out))
+        .then(
+          () => void this.tries.delete(out),
+          (err: unknown) => {
+            tried.failedAt = Date.now();
+            throw err;
+          },
+        ),
+    };
+    this.tries.set(out, tried);
+    return tried.done;
   }
+}
 
-  async close(): Promise<void> {
-    const b = this.browser;
-    this.browser = null;
-    if (b) await (await b).close();
+/** The page is one document with its data inside, so it reaches that and nothing else. */
+async function picture(open: () => Promise<Browser>, url: string, out: string): Promise<void> {
+  const ctx = await fencedContext(await open(), (asked) => asked === url, {
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 0.5,
+  });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${out}.tmp.jpg`, type: 'jpeg', quality: 80 });
+    renameSync(`${out}.tmp.jpg`, out);
+  } finally {
+    await ctx.close();
   }
 }

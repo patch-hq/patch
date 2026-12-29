@@ -10,7 +10,11 @@ function deps(over: Partial<LocalDeps> = {}) {
     freePort: async () => 40123,
     startServer: async ({ port }) => {
       calls.push(`start:${port}`);
-      return { origin: `http://127.0.0.1:${port}`, stop: async () => undefined };
+      return {
+        origin: 'http://127.0.0.1:50999',
+        address: `http://127.0.0.1:${port}`,
+        stop: async () => undefined,
+      };
     },
     localSecret: async () => 'local-secret-value',
     call: async (origin, path, body, auth) => {
@@ -21,7 +25,7 @@ function deps(over: Partial<LocalDeps> = {}) {
         assert.equal((body as { clientType: string }).clientType, 'surface-desktop');
         return { status: 200, json: { credential: 'cred.jwt.value' } };
       }
-      assert.equal(origin, 'http://127.0.0.1:40123');
+      assert.equal(origin, 'http://127.0.0.1:50999');
       assert.equal(bearer, 'cred.jwt.value');
       return { status: 200, json: { nonce: 'hostCode0123456789hostCode0123456789' } };
     },
@@ -133,7 +137,8 @@ test('stops the server it started if setting up fails, so the next try finds the
   let stopped = false;
   const { d } = deps({
     startServer: async ({ port }) => ({
-      origin: `http://127.0.0.1:${port}`,
+      origin: 'http://127.0.0.1:50999',
+      address: `http://127.0.0.1:${port}`,
       stop: async () => void (stopped = true),
     }),
     call: async () => ({ status: 500, json: { error: 'boom' } }),
@@ -150,6 +155,14 @@ test('choosing "on this Mac" again after a switch picks the account up instead o
   const up = await bringUpLocal(null, d);
   assert.equal(up.saved.credential, 'cred.jwt.value');
   assert.ok(!calls.includes('/api/auth/account'));
+});
+
+test('a computer signed out of its own server still opens it, to sign in there', async () => {
+  const { d, calls } = deps();
+  const existing = { connection: { mode: 'local', port: 40123 }, credential: null } as const;
+  const up = await bringUpLocal(existing, d);
+  assert.deepEqual(up.saved, existing);
+  assert.ok(!calls.some((c) => c.startsWith('/api/') || c.startsWith('install:')));
 });
 
 test("the account's device is named with the name the person chose, not the app/host label", async () => {

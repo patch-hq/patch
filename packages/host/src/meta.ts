@@ -324,6 +324,8 @@ export const ChatMeta = z
      * fact quietly; absent/false when the folder exists.
      */
     folderMissing: z.boolean().optional(),
+    /** Moved on by each archive and delete, which ends the token derived from it (spec/02 § Control IPC). */
+    tokenEpoch: z.number().int().positive().optional(),
     /** ms epoch when the chat was archived; cleared on un-archive. */
     archivedAt: z.number().int().nullable().optional(),
     /**
@@ -341,10 +343,14 @@ export const ChatMeta = z
      * as a "started by" banner.
      */
     spawnedByChatId: z.string().min(1).optional(),
+    /** Tools a person switched off for the chat, or its parent had off when it was spawned (spec/02 § Tools switched off). */
+    disabledTools: z.array(z.string().min(1)).optional(),
     /** Outside content created it: its folder's settings are never loaded (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
     /** A restricted turn wrote the todo list: the turns it starts are restricted until it is done. */
     todosRestricted: z.literal(true).optional(),
+    /** The panels a restricted turn wrote (`ChatPanels`): what they send is restricted. */
+    restrictedPanels: z.array(z.string()).optional(),
     /**
      * ms epoch the chat is snoozed until (spec/04 § Snooze), or `null`/absent
      * when it is not snoozed. Persisted so a snooze survives a host restart —
@@ -380,7 +386,7 @@ export const ChatMeta = z
         runStartedAt: z.number().int().optional(),
         /** The current run was a follow-up wake of a settled subagent, not its first run. */
         followUp: z.boolean().optional(),
-        /** Tools the parent withheld from this subagent (patch_delegate `disallowedTools`). */
+        /** Where hosts before this one kept what is now the subagent's own `disabledTools`; read, never written. */
         disallowedTools: z.array(z.string().min(1)).optional(),
         /** The parent's tool-use id for the patch_agent call that created this subagent. */
         callId: z.string().min(1).optional(),

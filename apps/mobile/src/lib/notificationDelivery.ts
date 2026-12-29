@@ -11,8 +11,10 @@
 // discover and the two call shapes diverge enough that sharing would mean a
 // parameter neither caller needs.
 
+import { answerChallenge } from '@patch/client';
 import { helloFrame } from './hello';
 import { loadCredential } from './credential';
+import { signWithDeviceKey } from './deviceKey';
 import { wsUrl } from '../config';
 
 /** How long to wait for the host's ack before giving up. */
@@ -23,19 +25,19 @@ interface NotificationDeliveryOptions {
   timeoutMs?: number;
 }
 
-export type NotificationDeliveryResult = 'sent' | 'failed';
+/** `refused`: the server will not take this answer from a notification, however often it is sent. */
+export type NotificationDeliveryResult = 'sent' | 'failed' | 'refused';
 
 /**
  * Opens one short-lived socket, sends `hello` then `frame`, waits for
  * `isAck` to recognise a reply, and closes. Shared plumbing for every
- * background-delivery function below; not exported — each caller's `frame`/
- * `isAck` shapes are different enough that a shared send-and-wait is all
- * that's worth factoring out of them.
+ * background-delivery function below.
  */
 function sendAndAwaitAck(
   frame: Record<string, unknown>,
   isAck: (msg: Record<string, unknown>) => boolean,
   options: NotificationDeliveryOptions,
+  isRefusal: (msg: Record<string, unknown>) => boolean = () => false,
 ): Promise<NotificationDeliveryResult> {
   const cred = loadCredential();
   if (!cred) {
@@ -78,7 +80,13 @@ function sendAndAwaitAck(
         return;
       }
       if (typeof parsed !== 'object' || parsed === null) return;
-      if (isAck(parsed as Record<string, unknown>)) settle('sent');
+      const msg = parsed as Record<string, unknown>;
+      if (msg['type'] === 'auth.challenge') {
+        void answerChallenge(cred, msg['challenge'] as string, signWithDeviceKey).then((answer) => {
+          if (!settled) ws.send(JSON.stringify(answer));
+        });
+      } else if (isAck(msg)) settle('sent');
+      else if (isRefusal(msg)) settle('refused');
     };
     ws.onerror = (): void => settle('failed');
     ws.onclose = (): void => settle('failed');
@@ -101,11 +109,19 @@ export async function sendBackgroundChatInput(
      * a first attempt that did arrive (only its ack was late) is not run again.
      */
     localId?: string;
+    /** A restricted run wrote the text, so the turn it starts is restricted. */
+    restricted?: true;
   } = {},
 ): Promise<NotificationDeliveryResult> {
   const localId = options.localId ?? newReplyLocalId();
   return sendAndAwaitAck(
-    { type: 'chat.input', chatId, message: text, localId },
+    {
+      type: 'chat.input',
+      chatId,
+      message: text,
+      localId,
+      ...(options.restricted ? { restricted: true } : {}),
+    },
     (msg) =>
       (msg['type'] === 'chat.input_ack' || msg['type'] === 'chat.queued') &&
       msg['chatId'] === chatId &&
@@ -115,25 +131,37 @@ export async function sendBackgroundChatInput(
 }
 
 /**
- * Approve/Deny a pending tool-approval permission request. Carries `chatId`
- * so the server relays the response to the chat's OWNING host — without it a
- * response for a Mac-owned chat lands on the server and is lost.
+ * An answer to a pending request. Carries `chatId` so the server relays it to
+ * the chat's OWNING host, and `notice`, the words of the notification it was
+ * given on, which the server checks against what it says of that request.
  */
+function answerRequest(
+  request: { chatId: string; requestId: string; notice: string },
+  answer: Record<string, unknown>,
+  options: NotificationDeliveryOptions,
+): Promise<NotificationDeliveryResult> {
+  return sendAndAwaitAck(
+    { type: 'chat.permission_response', ...request, ...answer },
+    (msg) => msg['type'] === 'chat.permission_response' && msg['requestId'] === request.requestId,
+    options,
+    (msg) =>
+      msg['type'] === 'chat.error' &&
+      msg['chatId'] === request.chatId &&
+      (msg['error'] as { code?: unknown }).code === 'forbidden',
+  );
+}
+
+/** Approve/Deny a pending tool-approval permission request. */
 export async function sendBackgroundPermissionDecision(
   chatId: string,
   requestId: string,
   decision: 'approve' | 'deny',
+  notice: string,
   options: NotificationDeliveryOptions = {},
 ): Promise<NotificationDeliveryResult> {
-  return sendAndAwaitAck(
-    {
-      type: 'chat.permission_response',
-      chatId,
-      requestId,
-      approve: decision === 'approve',
-      decision,
-    },
-    (msg) => msg['type'] === 'chat.permission_response' && msg['requestId'] === requestId,
+  return answerRequest(
+    { chatId, requestId, notice },
+    { approve: decision === 'approve', decision },
     options,
   );
 }
@@ -149,18 +177,16 @@ export async function sendBackgroundQuestionAnswer(
   requestId: string,
   questionText: string,
   answer: string,
+  notice: string,
   options: NotificationDeliveryOptions = {},
 ): Promise<NotificationDeliveryResult> {
-  return sendAndAwaitAck(
+  return answerRequest(
+    { chatId, requestId, notice },
     {
-      type: 'chat.permission_response',
-      chatId,
-      requestId,
       approve: true,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ [questionText]: answer }),
     },
-    (msg) => msg['type'] === 'chat.permission_response' && msg['requestId'] === requestId,
     options,
   );
 }

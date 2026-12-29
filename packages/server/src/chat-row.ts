@@ -97,14 +97,22 @@ export function lifecycleStamps(
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
 
-/** What a surface is shown of the fields only a person changes: the server's row's word, never the host's raw frame. */
-export function personFieldsOf(
-  row: ChatSummary,
-): Pick<
-  State,
-  'status' | 'archivedAt' | 'deletedAt' | 'pinned' | 'pinnedAt' | 'snoozedUntil' | 'hidden'
-> {
+/** A host's frame with the row's word for every field the server or a person decides, never the host's. */
+export function withServerFields(event: State, row: ChatSummary): State {
+  const {
+    chatStatus: _status,
+    feedPos: _pos,
+    archivedAt: _archived,
+    deletedAt: _deleted,
+    ...facts
+  } = event;
+  void [_status, _pos, _archived, _deleted];
   return {
+    ...facts,
+    ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
+    ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
+    ...(row.continuedFrom !== undefined ? { continuedFrom: row.continuedFrom } : {}),
+    ...(row.continuedIn !== undefined ? { continuedIn: row.continuedIn } : {}),
     status: row.status,
     ...(row.archivedAt !== undefined ? { archivedAt: row.archivedAt } : {}),
     ...(row.deletedAt !== undefined ? { deletedAt: row.deletedAt } : {}),
@@ -134,6 +142,7 @@ export function rowOnState(
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
   const folderUntrusted = e.folderUntrusted ?? was.folderUntrusted;
+  const disabledTools = e.disabledTools ?? was.disabledTools;
   const folderCanUntrust = e.folderCanUntrust ?? was.folderCanUntrust;
   // A subagent that was spun off stops saying so: the frame names its parent while it still is one.
   const { archivedAt: _archived, deletedAt: _deleted, subagentOf: _agent, ...kept } = was;
@@ -161,6 +170,7 @@ export function rowOnState(
     folder: e.folder ?? was.folder,
     ...(folderUntrusted !== undefined ? { folderUntrusted } : {}),
     ...(folderCanUntrust !== undefined ? { folderCanUntrust } : {}),
+    ...(disabledTools !== undefined ? { disabledTools } : {}),
     status,
     ...lifecycleStamps(was, status, now),
     pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
@@ -224,6 +234,7 @@ export function stateEventOf(
     ...(row.folder ? { folder: row.folder } : {}),
     ...(row.folderUntrusted !== undefined ? { folderUntrusted: row.folderUntrusted } : {}),
     ...(row.folderCanUntrust !== undefined ? { folderCanUntrust: row.folderCanUntrust } : {}),
+    ...(row.disabledTools !== undefined ? { disabledTools: row.disabledTools } : {}),
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,

@@ -118,16 +118,6 @@
   border-radius: var(--radius-md);
   background: var(--waiting-tint);
 }
-.stp-permission-tool {
-  font-size: var(--text-min);
-  font-weight: 600;
-  font-family: ui-monospace, monospace;
-}
-.stp-permission-desc {
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  margin-top: 2px;
-}
 .stp-permission-actions {
   display: flex;
   gap: var(--space-sm);
@@ -148,6 +138,8 @@
 .stp-tfoot {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-sm);
   padding: 0 var(--space-lg) var(--space-sm);
 }
@@ -160,6 +152,10 @@
 }
 .stp-send-back {
   color: var(--accent-strong);
+}
+.stp-send:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .stp-send-back:disabled {
   color: var(--ink-faint);
@@ -286,7 +282,7 @@
 }
 
 /* "What the agent received" — the Tools column's frame, with its own rows. */
-.ctx-panel select {
+.ctx-panel .select {
   width: 100%;
   margin-bottom: var(--space-sm);
 }

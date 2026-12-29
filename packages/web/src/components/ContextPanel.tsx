@@ -1,4 +1,6 @@
 import { problemText } from '@patch/client';
+import { LoadState } from './LoadState.js';
+import { useQueryView } from '../lib/useQueryView.js';
 // ContextPanel — "What the agent received": everything a chat's agent was handed, by where it came
 // from, with how much Patch knows about each piece. Opened from the chat's ⋯ menu.
 // It is its own column on the right, like the Tools panel.
@@ -27,6 +29,7 @@ import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { OpenableLink } from './OpenableLink.js';
 import { Tag } from './Tag.js';
+import { Select } from './Select.js';
 
 export function ContextPanel(): JSX.Element | null {
   const target = useUiStore((s) => s.contextPanel);
@@ -94,21 +97,23 @@ function ContextBody({
     refetchInterval: 15_000,
   });
 
-  if (query.error) {
+  const read = useQueryView(query, ['chat-context', chatId, atSeq ?? 'now']);
+  if (!query.data) {
     return (
-      <p className="set-warning" role="alert" data-testid="context-error">
-        Context details unavailable: {problemText(query.error)}
-      </p>
+      <LoadState
+        view={read.view}
+        failed={{ text: `Context details unavailable: ${problemText(query.error)}` }}
+        onRetry={read.retry}
+      />
     );
   }
-  if (!query.data) return <p className="ctx-note">Loading</p>;
   const { context, captures } = query.data;
   const sections = context ? groupContext(context.manifest) : [];
 
   return (
     <div className="tools-scroll" data-testid="context-body">
       {captures.length > 1 || atSeq !== undefined ? (
-        <select
+        <Select
           aria-label="Capture"
           data-testid="context-capture"
           value={atSeq ?? 'now'}
@@ -120,7 +125,7 @@ function ContextBody({
               At {c.seq} · {new Date(c.capturedAt).toLocaleString()}
             </option>
           ))}
-        </select>
+        </Select>
       ) : null}
       {context === null ? (
         <p className="ctx-note" data-testid="context-none">
@@ -236,14 +241,12 @@ function Text({
     staleTime: Infinity,
     retry: false,
   });
-  if (text.error) {
+  const read = useQueryView(text, ['chat-context-text', chatId, hash]);
+  if (text.data === undefined) {
     return (
-      <p className="set-warning" role="alert" data-testid={`${testid}-error`}>
-        {problemText(text.error)}
-      </p>
+      <LoadState view={read.view} failed={{ text: problemText(text.error) }} onRetry={read.retry} />
     );
   }
-  if (text.data === undefined) return <p className="ctx-note">Loading</p>;
   return (
     <pre className="ctx-text" data-testid={testid}>
       {text.data}

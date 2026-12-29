@@ -3,6 +3,8 @@
 // web bundle). One definition, so both run the same policy and the e2e suite can
 // put the page under the one production serves.
 
+import { CONTENT_CSP } from './content-sandbox.js';
+
 /**
  * The app's policy. In a browser the page and its server are one origin, and
  * `'self'` is both. The desktop app's page is the app's own (`patch://app`), so
@@ -47,3 +49,25 @@ export function cspHeader(directives: Record<string, string[]>): string {
     .map(([name, values]) => [name, ...values].join(' '))
     .join(';');
 }
+
+/**
+ * The policy of the frame an agent's page on a screen is written into
+ * (web/public/page-frame.html). It lets the page run its own scripts, show images and
+ * fetch data from anywhere on https, and always in an opaque origin, however it is
+ * opened: whatever is written into it can reach neither the display's token nor the app.
+ */
+export const PAGE_FRAME_CSP = [
+  CONTENT_CSP,
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  'img-src * data: blob:',
+  'media-src * data: blob:',
+  'font-src * data:',
+  "connect-src 'self' ws: wss: https:",
+  "frame-src 'self'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+].join('; ');

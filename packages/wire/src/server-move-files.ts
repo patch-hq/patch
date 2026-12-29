@@ -16,6 +16,7 @@ import {
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { z } from 'zod';
+import { LOCAL_SOCKET } from './local-server.js';
 import type { ServerMoveManifestEntry } from './server-move.js';
 
 /** The move's own marker, never part of the copy. */
@@ -67,7 +68,7 @@ export type ManifestEntry = ServerMoveManifestEntry;
 
 const EMPTY_SHA = createHash('sha256').update('').digest('hex');
 /** What is never carried: the marker is the move's own, and a socket is the old process's. */
-const SKIPPED = new Set([MARKER_FILE]);
+const SKIPPED = new Set([MARKER_FILE, LOCAL_SOCKET]);
 export const SKIP_AT_TOP = SKIPPED;
 /** Files derived from the rest and rebuilt on the target, never carried, at any depth. */
 export const DERIVED_FILE = /^search-index\.db(-wal|-shm)?$/;

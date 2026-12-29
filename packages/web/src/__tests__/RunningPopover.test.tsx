@@ -218,6 +218,20 @@ describe('RunningPopover', () => {
     expect(api.watchCheckIn).toHaveBeenCalledWith('c1', 'w', 300);
   });
 
+  it('says so when the check-in cannot be changed, and keeps the form open', async () => {
+    const { api } = await import('../api/rest.js');
+    vi.mocked(api.watchCheckIn).mockRejectedValueOnce(new Error('refused'));
+    useUiStore.setState({ errors: [] });
+    renderList();
+    publish([watch('w', 'build', { nextCheckInAt: NOW + 60_000, checkInSec: 1200 })]);
+    fireEvent.click(screen.getByTestId('running-checkin'));
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('running-checkin-form'));
+    });
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    expect(screen.getByTestId('running-checkin-form')).toBeInTheDocument();
+  });
+
   it('says what failed rather than showing an empty list', () => {
     render(<RunningProblemsBanner chatId="c1" />);
     publish([], [{ kind: 'process', message: 'ps timed out' }]);

@@ -24,7 +24,7 @@ export interface LocalHostControlsDeps {
   claudeAccounts: Pick<ClaudeAccounts, 'buildReport'>;
   modelCatalog: ModelCatalog;
   components: Pick<ComponentManager, 'install' | 'remove'>;
-  selfUpdate: Pick<UpdateService, 'update'>;
+  selfUpdate: Pick<UpdateService, 'update' | 'updateFor' | 'owes'>;
   logger: Logger;
 }
 
@@ -41,6 +41,7 @@ export function localHostControls(d: LocalHostControlsDeps): HostControls {
       remove: (path) => d.hostOps.folders.remove(path, d.emit, LOCAL_FOLDER_POLICY),
     },
     claudeMcp: {
+      file: (origin) => d.hostOps.claudeMcp.file(origin),
       save: (origin, name, server) => d.hostOps.claudeMcp.save(origin, name, server),
       remove: (origin, name) => d.hostOps.claudeMcp.remove(origin, name),
     },
@@ -53,8 +54,11 @@ export function localHostControls(d: LocalHostControlsDeps): HostControls {
       install: (id) => componentChange(() => d.components.install(id)),
       remove: (id) => componentChange(() => d.components.remove(id)),
     },
-    update: async () => {
-      const result = await d.selfUpdate.update();
+    owesUpdate: (chatId) => d.selfUpdate.owes(chatId),
+    update: async (forChat) => {
+      const result = await (forChat === undefined
+        ? d.selfUpdate.update()
+        : d.selfUpdate.updateFor(forChat));
       // A refused apply (nothing newer, bad digest, bad signature) is reported with the reason.
       if (!result.applied && !result.deferred) {
         d.logger.warn({ reason: result.message }, 'host.update refused');

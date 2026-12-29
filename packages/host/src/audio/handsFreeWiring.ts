@@ -1,5 +1,4 @@
 import type { Logger } from 'pino';
-import type { SpeakerGate } from './deviceVoice.js';
 import { FollowUpWindow } from './follow-up.js';
 import { HandsFreeGate } from './hands-free-gate.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
@@ -9,10 +8,9 @@ import type { SessionIo } from './sessionIo.js';
 import type { HandsFree, SessionTable } from './sessionTable.js';
 import type { WhisperBackend } from './whisper.js';
 
-export type HandsFreeDeps = Pick<
-  AudioServerOptions,
-  'makeVad' | 'makeTimeline' | 'loadTurnDetector' | 'voiceAgentLink'
-> & { transcriber: () => WhisperBackend };
+export type HandsFreeDeps = Pick<AudioServerOptions, 'makeVad' | 'loadTurnDetector'> & {
+  transcriber: () => WhisperBackend;
+};
 
 /**
  * spec/07 § Session modes — the one hands-free gate, for every provider engine:
@@ -26,7 +24,6 @@ export function makeHandsFree(
   table: SessionTable,
   log: Logger,
   onFatal: (message: string) => void,
-  gate: SpeakerGate,
 ): HandsFree {
   const sessionId = init.sessionId;
   const followUp = new FollowUpWindow({
@@ -43,8 +40,6 @@ export function makeHandsFree(
       const load = deps.loadTurnDetector;
       if (load === undefined)
         throw new Error('this host has no Smart Turn to end an utterance with');
-      if (!deps.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
-      const timeline = deps.makeTimeline(init, () => gate.stamp());
       return new HandsFreeGate({
         vad,
         transcriber: deps.transcriber(),
@@ -68,13 +63,10 @@ export function makeHandsFree(
         addressed: (text) => {
           const entry = live();
           if (entry === undefined) return;
-          const chatId = entry.session.getCurrentChatId();
-          const turn = timeline.beginTurn(chatId, 'user');
-          turn.set(text);
-          turn.finish();
-          io.sendAudio({ type: 'audio.transcript_final', sessionId, text });
-          // A spoken yes / no answers a waiting permission.
-          if (gate.acting === 'owner') deps.voiceAgentLink?.answerPermission(chatId, text);
+          if (entry.session.userSaid(text, { finished: true })) {
+            io.sendAudio({ type: 'audio.state', sessionId, state: 'listening' });
+            return;
+          }
           entry.session.injectTranscript(text).catch((err: Error) => {
             log.warn({ err: err.message }, 'audio: hands-free turn could not be handed on');
           });

@@ -1,10 +1,13 @@
+import { HOST_SEARCH_FIELDS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
+  noAnswer,
   registerFileEvents,
   useChangesStore,
   useDirStore,
   useFilesStore,
+  usePresenceStore,
   useSearchStore,
 } from '../../src/index.js';
 import { harness } from '../connection/support.js';
@@ -45,6 +48,44 @@ describe('search', () => {
     search().ingest({ type: 'patch.host_search.result', searchId, files: ['a', 'b'] });
     search().ingest({ type: 'patch.host_search.result', searchId, files: ['b'] });
     expect(search().names.files).toEqual(['b']);
+  });
+
+  it('sends folders and first to a server that takes them, and keeps the folders it hears', () => {
+    usePresenceStore.getState().setServerProtocol(HOST_SEARCH_FIELDS_PROTOCOL);
+    search().start({
+      ...request,
+      kind: 'names',
+      indexId: 'ix',
+      folders: true,
+      first: '/r/p',
+      outsideProjects: true,
+    });
+    const sent = wire.sent[0] as { searchId: string };
+    expect(sent).toMatchObject({ folders: true, first: '/r/p', outsideProjects: true });
+    search().ingest({
+      type: 'patch.host_search.result',
+      searchId: sent.searchId,
+      files: ['p/a'],
+      folders: ['p'],
+    });
+    expect(search().names).toMatchObject({ files: ['p/a'], folders: ['p'] });
+  });
+
+  it('leaves them out for a server that would refuse them, and for one not yet heard from', () => {
+    for (const protocol of [HOST_SEARCH_FIELDS_PROTOCOL - 1, null]) {
+      wire.reset();
+      usePresenceStore.setState({ serverProtocol: protocol });
+      search().start({
+        ...request,
+        kind: 'names',
+        folders: true,
+        first: '/r/p',
+        outsideProjects: true,
+      });
+      expect(wire.sent[0]).not.toHaveProperty('folders');
+      expect(wire.sent[0]).not.toHaveProperty('outsideProjects');
+      expect(wire.sent[0]).not.toHaveProperty('first');
+    }
   });
 
   it('a name search and a content search run side by side', () => {
@@ -188,5 +229,111 @@ describe('file events', () => {
     });
     await vi.waitFor(() => expect(read).toHaveBeenCalled());
     expect(list).toHaveBeenCalled();
+  });
+
+  it('after the link returns, a file and a folder whose read was refused while it was down are read again', async () => {
+    const h = harness();
+    registerFileEvents(h.conn);
+    const socket = h.greeted();
+    read.mockRejectedValueOnce(noAnswer(new TypeError('no link')));
+    list.mockRejectedValueOnce(noAnswer(new TypeError('no link')));
+    await useFilesStore.getState().open('h1', '/p/a');
+    await useDirStore.getState().list('h1', '/p');
+    expect(useFilesStore.getState().files['h1\n/p/a']!.error).not.toBeNull();
+    expect(useDirStore.getState().lists['h1\n/p']).toMatchObject({ loaded: false });
+    expect(useDirStore.getState().lists['h1\n/p']!.error).not.toBeNull();
+    read.mockResolvedValueOnce({ path: '/p/a', content: 'back', size: 4, version: 'v1' });
+    list.mockResolvedValueOnce({ path: '/p', parent: '/', entries: [] });
+    socket.receive({
+      type: 'auth.ok',
+      accountId: 'a',
+      surfaceId: 's',
+      hosts: [],
+      protocol: 100,
+      serverVersion: '1',
+    });
+    await vi.waitFor(() =>
+      expect(useDirStore.getState().lists['h1\n/p']).toMatchObject({ loaded: true, error: null }),
+    );
+    await vi.waitFor(() =>
+      expect(useFilesStore.getState().files['h1\n/p/a']).toMatchObject({ error: null }),
+    );
+  });
+
+  it('a host that comes back is asked once again for what has nothing to show, and for nothing else', async () => {
+    const h = harness();
+    registerFileEvents(h.conn);
+    h.greeted();
+    usePresenceStore.getState().setHostOnline('h1', false);
+    read.mockRejectedValueOnce(new Error('host away'));
+    list.mockRejectedValueOnce(new Error('host away'));
+    await useFilesStore.getState().open('h1', '/p/a');
+    await useDirStore.getState().list('h1', '/p');
+    list.mockResolvedValueOnce({ path: '/q', parent: '/', entries: [] });
+    await useDirStore.getState().list('h1', '/q');
+    read.mockClear();
+    list.mockClear();
+    read.mockResolvedValue({ path: '/p/a', content: 'back', size: 4, version: 'v1' });
+    list.mockResolvedValue({ path: '/p', parent: '/', entries: [] });
+    usePresenceStore.getState().setHostOnline('h1', true);
+    usePresenceStore.getState().setHostOnline('h1', true);
+    await vi.waitFor(() =>
+      expect(useDirStore.getState().lists['h1\n/p']).toMatchObject({ loaded: true }),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith('h1', '/p');
+    await vi.waitFor(() =>
+      expect(useFilesStore.getState().files['h1\n/p/a']!.content).toBe('back'),
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('open files', () => {
+  const said = (socket: { sent: unknown[] }) =>
+    socket.sent
+      .map((e) => (typeof e === 'string' ? JSON.parse(e) : e) as WireEvent)
+      .filter((e) => e.type === 'patch.host_files.open')
+      .map((e) => e.paths);
+  const auth = {
+    type: 'auth.ok',
+    accountId: 'a',
+    surfaceId: 's',
+    hosts: [],
+    protocol: 100,
+    serverVersion: '1',
+  } as const;
+
+  function connected() {
+    const h = harness();
+    registerFileEvents(h.conn);
+    return h.greeted();
+  }
+
+  beforeEach(() => {
+    read.mockResolvedValue({ path: '/p/a', content: 'one', size: 3, version: 'v1' });
+  });
+
+  it('says the whole list as the first editor on a file mounts and its last one goes', async () => {
+    const socket = connected();
+    const files = useFilesStore.getState();
+    await files.open('h1', '/p/a', { mounted: true });
+    await files.open('h1', '/p/a', { mounted: true });
+    await files.open('h1', '/p/b', { mounted: true });
+    await files.open('h1', '/p/only-read');
+    expect(said(socket)).toEqual([['/p/a'], ['/p/a', '/p/b']]);
+    await files.release('h1', '/p/a');
+    expect(said(socket)).toHaveLength(2);
+    await files.release('h1', '/p/a');
+    expect(said(socket).at(-1)).toEqual(['/p/b']);
+    files.forget('h1', '/p/b');
+    expect(said(socket).at(-1)).toEqual([]);
+  });
+
+  it('says it again after the link returns', async () => {
+    const socket = connected();
+    await useFilesStore.getState().open('h1', '/p/a', { mounted: true });
+    socket.receive(auth);
+    expect(said(socket)).toEqual([['/p/a'], ['/p/a']]);
   });
 });

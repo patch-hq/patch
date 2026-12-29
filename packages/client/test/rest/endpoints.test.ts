@@ -31,14 +31,16 @@ const args: Record<string, unknown[]> = {
   uploadAttachment: ['c', FILE],
   uploadNewChatDraftAttachment: ['d', FILE],
   voiceNote: ['c', AUDIO],
+  createPad: [{ name: 'x', device: 'desktop', chatId: 'c' }, 'x-1'],
   voiceTranscribe: [AUDIO],
   voiceTurnCheck: [AUDIO],
   voiceDirect: ['/api/voice/direct/x', {}],
+  directCallEnded: [{}],
   webhookRequests: [{ address: 'a' }],
-  callCommand: [{ requestId: 'r', op: 'end', callId: 'k' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
   settings: [],
+  testGate: [{ gate: { hostId: 'h', folder: '/f', command: 'true' } }],
 };
 
 describe('every endpoint', () => {

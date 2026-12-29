@@ -238,7 +238,7 @@ describe('todo items with attachments', () => {
   });
 
   it('tells the agent an item has files attached in the edit reminder', () => {
-    const out = buildTodoEditNote([{ text: 'x', status: 'pending', attachments: [ref] }]);
+    const out = buildTodoEditNote([{ text: 'x', status: 'pending', attachments: [ref] }], 'person');
     expect(out).toContain('1 attached');
   });
 });

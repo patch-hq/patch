@@ -1,10 +1,10 @@
 // Claude Code's memory files, shared by every host (spec/02 § Memories).
 //
 // Each memory is one markdown file with a frontmatter block (name, description,
-// type). The server holds them all; a host writes them into its own Claude
-// project folders and reports what Claude Code writes there. What this module
-// owns is what both ends must agree on: how a file reads, which project it
-// belongs to, and the frames that carry changes.
+// type). The server holds them all; a host gives them to its chats and reports
+// what the chats change. What this module owns is what both ends must agree on:
+// how a file reads, which project it belongs to, and the frames that carry
+// changes.
 
 import { z } from 'zod';
 
@@ -80,9 +80,9 @@ export function memoryScope(memoryType: string, project: string): string {
   return ACCOUNT_MEMORY_TYPES.has(memoryType) ? ACCOUNT_MEMORY_SCOPE : project;
 }
 
-/** A path-safe file name: no separator, no climb, markdown, and not the index. */
+/** A path-safe file name: no separator, no climb, no control character, markdown, and not the index. */
 export function isMemoryFileName(file: string): boolean {
-  return /^[^/\\]+\.md$/.test(file) && file !== 'MEMORY.md' && !file.startsWith('.');
+  return /^[^/\\\p{Cc}]+\.md$/u.test(file) && file !== 'MEMORY.md' && !file.startsWith('.');
 }
 
 /** One memory as it is stored and carried: the whole file, and where it stands. */
@@ -124,9 +124,8 @@ export const MemoryChangesEvent = z
 export type MemoryChangesEvent = z.infer<typeof MemoryChangesEvent>;
 
 /**
- * Host → server: send me what changed after `since`, or (with `scope`) every
- * memory of that scope: asked when a chat first starts in a project this host
- * holds no memories for.
+ * Host → server: send me what changed after `since`. A host that does not keep
+ * every memory asks with `scope` for one scope's.
  */
 export const HostMemorySyncEvent = z
   .object({
@@ -139,7 +138,7 @@ export const HostMemorySyncEvent = z
 export type HostMemorySyncEvent = z.infer<typeof HostMemorySyncEvent>;
 
 /**
- * Host → server: what Claude Code wrote in one project's memory folder since
+ * Host → server: what a chat in one project changed among its memories since
  * the host last reported it. A file naming an `id` edits that memory; one that
  * does not is new (the server keeps both when the name is taken). `del` lists
  * ids whose files are gone.

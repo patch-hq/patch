@@ -8,7 +8,7 @@ import type { JSX } from 'react';
 import { api } from '../api/rest.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { mediaApi } from '../../../client/dist/rest/endpoints/media.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
@@ -51,6 +51,23 @@ describe('ArtifactPane', () => {
     expect(await screen.findByTestId('artifact-pane-error')).toHaveTextContent('gone');
   });
 
+  it('offers Retry when it cannot, and is waiting, not failed, with the link down', async () => {
+    const get = vi.spyOn(api, 'getChatArtifact').mockRejectedValueOnce(new Error('gone'));
+    render(pane);
+    await screen.findByTestId('artifact-pane-error');
+    act(() => usePresenceStore.getState().setConnection('offline'));
+    expect(screen.getByTestId('load-waiting')).toHaveTextContent("Opens when you're back online");
+    act(() => usePresenceStore.getState().setConnection('connected'));
+    get.mockImplementation(async (c, a) => ({
+      artifactId: a,
+      title: 'Bus times',
+      path: 'out/buses.html',
+      url: `/api/chats/${c}/artifact/${a}?sig=s`,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('artifact-pane-frame')).toBeInTheDocument();
+  });
+
   it('shows title and file, and loads the linked artifact page in a sandboxed frame', async () => {
     render(pane);
     await screen.findByTestId('artifact-pane-frame');
@@ -88,6 +105,48 @@ describe('ArtifactPane', () => {
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
   });
 
+  it('sends what the page asks only when the user presses Send outside the frame', async () => {
+    const act_ = vi.spyOn(mediaApi, 'actOnArtifact').mockResolvedValue(null);
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    const said = {
+      type: 'patch:artifact-action',
+      id: 'x1',
+      text: 'Step done {"step":"peel"}',
+    };
+    const say = (source: Window): void =>
+      act(() => void window.dispatchEvent(new MessageEvent('message', { source, data: said })));
+    say(window);
+    expect(screen.queryByTestId('page-ask')).toBeNull();
+    say(frame.contentWindow as Window);
+    expect(screen.getByTestId('page-ask-text')).toHaveTextContent(said.text);
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    await waitFor(() => expect(send).toBeEnabled());
+    expect(act_).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    const { id, text } = said;
+    await waitFor(() => expect(act_).toHaveBeenCalledWith(chatId, 'abc', { id, text }));
+    await waitFor(() => expect(screen.queryByTestId('page-ask')).toBeNull());
+  });
+
+  it('keeps Send off until the end of a long text has been scrolled into view', async () => {
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const data = { type: 'patch:artifact-action', id: 'x2', text: 'long' };
+    const source = frame.contentWindow;
+    act(() => void window.dispatchEvent(new MessageEvent('message', { source, data })));
+    await act(() => new Promise((done) => setTimeout(done, 700)));
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    const text = screen.getByTestId('page-ask-text');
+    text.scrollTop = 900;
+    fireEvent.scroll(text);
+    expect(send).toBeEnabled();
+    height.mockRestore();
+  });
+
   it('asks for a new link on reload', async () => {
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
@@ -95,6 +154,18 @@ describe('ArtifactPane', () => {
       url: `/api/chats/${chatId}/artifact/abc?link=again`,
     });
     fireEvent.click(screen.getByTestId('artifact-pane-reload'));
+    await waitFor(() => expect(frame.src).toContain('link=again'));
+  });
+
+  it('gives the page a new link when it says its own is running out', async () => {
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    vi.mocked(mediaApi.viewArtifact).mockResolvedValue({
+      url: `/api/chats/${chatId}/artifact/abc?link=again`,
+    });
+    const data = { type: 'patch:artifact-relink' };
+    const source = frame.contentWindow;
+    act(() => void window.dispatchEvent(new MessageEvent('message', { source, data })));
     await waitFor(() => expect(frame.src).toContain('link=again'));
   });
 

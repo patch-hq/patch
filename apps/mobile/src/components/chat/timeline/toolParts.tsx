@@ -2,8 +2,7 @@ import React from 'react';
 import { ExternalLink } from 'lucide-react-native';
 import { Pressable, Text } from 'react-native';
 import { formatStopwatch } from '@patch/wire';
-import { useRouter } from 'expo-router';
-import { fileRoute, type FileAt } from '../../../lib/filesRoutes';
+import { useOpenFile, type FileAt } from '../../../lib/workspace';
 import { openLink } from '../../../lib/openLink';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { StateChip } from '../../ui/StateChip';
@@ -55,10 +54,10 @@ export function OpenFileRow({
   at: FileAt;
 }): React.ReactElement {
   const colors = useTheme();
-  const router = useRouter();
+  const openFile = useOpenFile();
   return (
     <Pressable
-      onPress={() => router.push(fileRoute(hostId, path, at))}
+      onPress={() => openFile(hostId, path, at)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',

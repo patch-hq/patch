@@ -906,6 +906,47 @@ describe('jobs E2E [running server]', () => {
     expect(flushed).toMatchObject({ prompt: 'buffered', ...autonomous });
   });
 
+  // --- A chat's own job (spec/08 § Subscriptions) ----------------------------
+  it('a job a host submits for a chat is only ever its subscription, never a stored job that joins other jobs’ chats', async () => {
+    const action = {
+      type: 'continue',
+      hostId: 'd1',
+      folder: '/work',
+      prompt: 'instructions',
+      key: 'task-1',
+      shareKey: true,
+    };
+    const webhook = { type: 'webhook', check: { type: 'none' } };
+    const person = await jobsRpc(h, 'create', {
+      body: { name: 'person', trigger: webhook, action },
+    });
+    expect(person.result.action).toEqual(action);
+    const own = (trigger: object) =>
+      jobsRpc(h, 'create', { body: { name: 'own', trigger, action, ownerChatId: 'c1' } });
+
+    for (const trigger of [
+      { type: 'cron', expression: '0 0 1 1 *' },
+      { type: 'recurrence', rrule: 'FREQ=DAILY', timezone: 'UTC' },
+      { type: 'follows', jobId: person.result.id },
+    ]) {
+      expect(await own(trigger)).toMatchObject({
+        ok: false,
+        error: {
+          code: 'invalid_input',
+          message: 'a subscription listens on a webhook or a group',
+        },
+      });
+    }
+
+    const intoItself = { ok: true, result: { action: { type: 'message', chatId: 'c1' } } };
+    const made = await own(webhook);
+    expect(made).toMatchObject(intoItself);
+    const { id } = made.result;
+    expect(await jobsRpc(h, 'patch', { jobId: id, body: { action } })).toMatchObject(intoItself);
+    expect(await jobsRpc(h, 'get', { jobId: id })).toMatchObject(intoItself);
+    expect(h.built.jobs.list().map((j) => j.id)).toEqual([person.result.id]);
+  });
+
   // --- Live wall-clock cron (REAL node-cron, no test hook) ------------------
   // The deterministic cron test above uses CronScheduler.fireForTesting. This
   // one proves the GENUINE scheduler path: a 5-field every-minute job is

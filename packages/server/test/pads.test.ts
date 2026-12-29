@@ -5,10 +5,12 @@
 // into the owning chat as a `chat.input` → the agent's reply closes it.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -88,7 +90,7 @@ describe('pads', () => {
       const pad = res.result as { id: string; screens: { id: string; name: string }[] };
       return { ...pad, frameUrl: await padWriteUrl(built.app, bearer, pad.id) };
     };
-    return { built, hostLink, bearer, auth, ask, create };
+    return { built, hostLink, registry, user, bearer, auth, ask, create };
   }
 
   it('an agent creates a Pad; the editor, files and API are served from its signed URL', async () => {
@@ -126,8 +128,8 @@ describe('pads', () => {
     }
   });
 
-  it('every Pad an agent is told of can be read but not written; a surface is given the editor', async () => {
-    const { built, bearer, ask } = await makeApp();
+  it("every Pad an agent is told of can be read but not written; a person's app is given the editor", async () => {
+    const { built, registry, user, bearer, ask } = await makeApp();
     try {
       vi.stubEnv('PATCH_PUBLIC_URL', 'https://patch.test/');
       const files = [{ path: 'index.html', base64: b64(PAGE) }];
@@ -160,6 +162,22 @@ describe('pads', () => {
       expect((await post(surface)).statusCode).toBe(200);
       await readsOnly('collect', (await told({ op: 'collect', padId })).frameUrl);
       await readsOnly('reply', (await told({ op: 'reply', padId, text: 'Done' })).frameUrl);
+
+      // A terminal's credential is a file an agent can read, so it is told what an agent is.
+      const terminal = { surfaceId: 'srf-cli', surfaceKind: 'terminal', label: 'cli' } as const;
+      registry.upsertSurface({ ...terminal, issuedAt: 1 });
+      const cli = await mintSurfaceCredential({ userPrivateKey: user.privateKey, ...terminal });
+      const headers = { authorization: `Bearer ${cli}` };
+      const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
+      await readsOnly('GET pads', (await get('/api/pads')).json().pads[0].frameUrl);
+      await readsOnly('GET pad', (await get(`/api/pads/${padId}`)).json().frameUrl);
+      const renamed = await built.app.inject({
+        method: 'PATCH',
+        url: `/api/pads/${padId}`,
+        headers,
+        payload: { name: 'Links' },
+      });
+      await readsOnly('PATCH pad', renamed.json().frameUrl);
     } finally {
       vi.unstubAllEnvs();
       await built.app.close();
@@ -280,10 +298,14 @@ describe('pads', () => {
             name: 'Source',
             app: 'Patch',
             chatId: 'c1',
-            screens: [{ name: 'Chat', html: PAGE }],
+            screens: [
+              { name: 'Chat', html: `${PAGE}<a href="/pads/p/w.abc.1.${'x'.repeat(43)}/">x</a>` },
+            ],
           },
         })
       ).json();
+      const kept = readFileSync(join(dir, 'pads', src.id, 'files', 'cap-chat.html'), 'utf8');
+      expect(kept).toBe(`${PAGE}<a href="/pads/p//">x</a>`);
       const from = await built.app.inject({
         method: 'POST',
         url: '/api/pads',
@@ -548,7 +570,7 @@ describe('pads', () => {
     }
   }, 60_000);
 
-  it('collect is Send by the agent: nothing pending sends nothing; pending changes arrive as the same [Pad] message', async () => {
+  it('collect: nothing pending sends nothing; pending changes arrive as a [Pad] message that says the user did not send them', async () => {
     const { built, hostLink, create, ask } = await makeApp();
     try {
       const pad = await create();
@@ -584,7 +606,9 @@ describe('pads', () => {
       expect((first.result as { message: string }).message).not.toMatch(/earlier batch/);
       const input = inputs()[0]!.event as Extract<WireEvent, { type: 'chat.input' }>;
       expect(input.chatId).toBe('c1');
-      expect(input.message).toContain('[Pad] The user sent 1 change on "Care screens"');
+      expect(input.message).toContain('[Pad] You collected 1 change on "Care screens"');
+      expect(input.message).toContain('The user has not sent or confirmed these.');
+      expect(input.message).not.toContain('The user sent');
       expect(input.message).toContain('Deleted h1 "Credit"');
       const pic = /picture: https:\/\/patch\.test(\/\S+\.png)/.exec(input.message);
       expect(pic).not.toBeNull();
@@ -608,6 +632,37 @@ describe('pads', () => {
       expect(state.batches.map((b: { status: string }) => b.status)).toEqual(['done', 'sent']);
     } finally {
       vi.unstubAllEnvs();
+      await built.app.close();
+    }
+  }, 60_000);
+
+  it('a message the user types in the chat brings no pending change with it', async () => {
+    const { built, hostLink, bearer, create } = await makeApp();
+    vi.stubEnv('PATCH_PUBLIC_URL', 'https://patch.test/');
+    const { port } = built.app.server.address() as AddressInfo;
+    const client = new WireTestClient({ url: `ws://127.0.0.1:${port}/ws`, auth: bearer });
+    try {
+      const pad = await create();
+      const api = `${pad.frameUrl}api`;
+      const recorded = await built.app.inject({
+        method: 'POST',
+        url: `${api}/changes`,
+        payload: { screen: 'index', kind: 'delete', target: SEL },
+      });
+      expect(recorded.statusCode).toBe(200);
+      await client.connect();
+      client.send({ type: 'chat.input', chatId: 'c1', message: 'hello', localId: 'l1' });
+      const told = () =>
+        hostLink.sent.flatMap((s) => (s.event.type === 'chat.input' ? [s.event.message] : []));
+      await expect.poll(told).toEqual(['hello']);
+      // A batch is drawn in a browser before it is sent, so one on its way takes seconds to show.
+      await new Promise((r) => setTimeout(r, 6000));
+      expect(told()).toEqual(['hello']);
+      const state = (await built.app.inject({ method: 'GET', url: api })).json();
+      expect(state.changes.map((c: { status: string }) => c.status)).toEqual(['pending']);
+    } finally {
+      vi.unstubAllEnvs();
+      await client.close();
       await built.app.close();
     }
   }, 60_000);
@@ -872,12 +927,12 @@ describe('pads', () => {
       await built.app.close();
     }
   }, 30_000);
-  it('a captured screen is stored and an agent reads the newest back; none is an error', async () => {
+  it('a captured screen is read back by the chat it was taken for and by no other; none is an error', async () => {
     const { built, auth, ask } = await makeApp();
     try {
       const none = await ask('c1', { op: 'capture' });
       expect(none.ok).toBe(false);
-      expect(none.error?.message).toContain('no capture yet');
+      expect(none.error?.message).toContain('no capture for this chat yet');
 
       const bad = await built.app.inject({
         method: 'POST',
@@ -895,6 +950,7 @@ describe('pads', () => {
         headers: auth,
         payload: {
           surface: 'web',
+          chatId: 'c1',
           route: '/chat/c1',
           viewport: { width: 1200, height: 800 },
           html: '<h1>Real</h1>',
@@ -917,6 +973,9 @@ describe('pads', () => {
 
       const phone = await ask('c1', { op: 'capture', surface: 'phone' });
       expect(phone.ok).toBe(false);
+      const other = await ask('c2', { op: 'capture' });
+      expect(other.ok).toBe(false);
+      expect(JSON.stringify(other)).not.toContain('Real');
     } finally {
       await built.app.close();
     }

@@ -4,6 +4,7 @@ import {
   HOLD_MS,
   NOT_SENT_IN_AN_HOUR,
   Outbox,
+  laneOf,
   notSentReason,
   phaseOf,
   statsOf,
@@ -139,6 +140,47 @@ describe('changes', () => {
     expect(box.get('c1', id)!.failure?.message).toBe(NOT_SENT_IN_AN_HOUR);
   });
 
+  it('never ends the hold of a background change, however long it waits', async () => {
+    vi.useFakeTimers();
+    const w = world({ now: Date.now() });
+    const box = w.make({ now: () => Date.now() });
+    const id = await box.submit({
+      name: 'draft.sync',
+      lane: 'draft/c1',
+      body: {},
+      background: true,
+    });
+    await vi.advanceTimersByTimeAsync(HOLD_MS * 2);
+    expect(w.calls[0]!.signal.aborted).toBe(false);
+    expect(phaseOf(box.get('draft/c1', id)!, Date.now())).toBe('sending');
+    w.calls[0]!.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.get('draft/c1', id)).toBeUndefined();
+  });
+
+  it('says when what was stored has been reloaded, to those waiting and those who ask after', async () => {
+    const w = world();
+    const box = w.make();
+    expect(box.isResumed()).toBe(false);
+    let woke = false;
+    void box.resumed().then(() => (woke = true));
+    await settle();
+    expect(woke).toBe(false);
+    await box.resume();
+    await settle();
+    expect(woke).toBe(true);
+    expect(box.isResumed()).toBe(true);
+    await expect(box.resumed()).resolves.toBeUndefined();
+  });
+
+  it('reads one lane without the rest', async () => {
+    const box = world().make();
+    await box.submit(pin('c1', true));
+    await box.submit(pin('c2', true));
+    expect(box.inLane('c1').map((e) => laneOf(e))).toEqual(['c1']);
+    expect(box.inLane('none')).toEqual([]);
+  });
+
   it('sending again starts a new hour', async () => {
     const w = world();
     const box = w.make();
@@ -222,6 +264,17 @@ describe('changes', () => {
     expect(w.calls).toHaveLength(1);
   });
 
+  it('does not count a background change among what the person did, held or not sent', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit({ name: 'draft.sync', lane: 'draft/c1', body: {}, background: true });
+    expect(box.stats(false)).toEqual({ waiting: 0, notSent: 0, nextExpiry: null });
+    w.calls[0]!.reject('no');
+    await settle();
+    expect(box.stats(false)).toEqual({ waiting: 0, notSent: 0, nextExpiry: null });
+    expect(box.list()).toHaveLength(1);
+  });
+
   it('reports what waits, what is not sent and when the next hour ends', async () => {
     const w = world();
     const box = w.make();
@@ -251,6 +304,77 @@ describe('changes', () => {
     }
     expect(box.list()).toEqual([]);
     expect(w.store.size).toBe(0);
+  });
+});
+
+describe('a change that leaves the outbox is never sent', () => {
+  const fill = async (box: Outbox): Promise<void> => {
+    for (let i = 0; i < CHANGES_IN_FLIGHT + 2; i++) await box.submit(pin(`c${i}`, true));
+  };
+
+  it('one discarded while it waits for a slot stays unsent when a slot frees', async () => {
+    const w = world();
+    const box = w.make();
+    await fill(box);
+    expect(w.calls).toHaveLength(CHANGES_IN_FLIGHT);
+    const waiting = box.list().filter((e) => !w.calls.some((c) => c.entry === e));
+    box.discard(laneOf(waiting[0]!), waiting[0]!.localId);
+    w.calls[0]!.resolve();
+    await settle();
+    const sent = w.calls.map((c) => c.entry.localId);
+    expect(sent).not.toContain(waiting[0]!.localId);
+    expect(sent).toContain(waiting[1]!.localId);
+  });
+
+  it('everything waiting for a slot when the account is left is never sent', async () => {
+    const w = world();
+    const box = w.make();
+    await fill(box);
+    for (const e of box.list()) box.discard(laneOf(e), e.localId);
+    for (const c of [...w.calls]) c.resolve();
+    await settle();
+    expect(w.calls).toHaveLength(CHANGES_IN_FLIGHT);
+  });
+
+  it('only the later change in the lane is sent when an earlier one waiting was discarded', async () => {
+    const w = world();
+    const box = w.make();
+    await fill(box);
+    const waitingId = box.list().find((e) => !w.calls.some((c) => c.entry === e))!;
+    const lane = laneOf(waitingId);
+    box.discard(lane, waitingId.localId);
+    await box.submit({ name: 'chat.rename', lane, body: { chatId: lane, name: 'x' } });
+    for (const c of [...w.calls]) c.resolve();
+    await settle();
+    const inLane = w.calls.filter((c) => laneOf(c.entry) === lane);
+    expect(inLane.map((c) => c.entry.name)).toEqual(['chat.rename']);
+  });
+});
+
+describe('a failed storage write belongs to its own entry', () => {
+  it('does not fail the next unrelated submit, and says so in the log', async () => {
+    const w = world();
+    let failDelete = true;
+    const logged: unknown[] = [];
+    const box = w.make({
+      storage: {
+        set: (k: string, v: string) => void w.store.set(k, v),
+        delete: (k: string) => {
+          if (failDelete) {
+            failDelete = false;
+            throw new Error('disk gone');
+          }
+          w.store.delete(k);
+        },
+        entries: (prefix: string) => [...w.store].filter(([k]) => k.startsWith(prefix)),
+      },
+      writeFailed: (e: Error) => void logged.push(e),
+    });
+    await box.submit(pin('a', true));
+    w.calls[0]!.resolve();
+    await settle();
+    await expect(box.submit(pin('b', true))).resolves.toBeTypeOf('string');
+    expect(logged).toHaveLength(1);
   });
 });
 

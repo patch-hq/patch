@@ -1,44 +1,23 @@
 #!/usr/bin/env node
-// Mark a development build stable.
+// Checks that a development build can be stable, and adds the website's downloads to it.
 //
-//   node scripts/promote.mjs 1.1.42         # dev-1.1.42 → v1.1.42
-//   node scripts/promote.mjs                # the newest dev release
+//   node scripts/promote.mjs manifest <assets-dir> <version>   prints the manifest to sign
+//   node scripts/promote.mjs downloads <assets-dir>            adds the fixed-name copies
 //
-// Stable is not a rebuild. The files a dev release published — the ones that
-// have been running on the dev channel — are published again, unchanged, as the
-// stable release v<version> on the same commit. Servers on the stable channel
-// pick it up from there.
+// Run by promote.yml over the release's checked files: before the approval, and once signed.
 //
-// The stable release also carries each download under a name that never changes
+// A stable release carries each download under a name that never changes too
 // (`stableAliases`), so the website can link to
 // https://github.com/patch-hq/patch/releases/latest/download/<name> and always
-// hand out the newest stable build. The versioned files stay too: the update
+// hand out the newest stable build. The versioned files stay: the update
 // feeds (latest-mac.yml, latest-linux.yml, android-latest.json) name those.
 // The fixed-name copies are not in release.json; a server never mirrors them
 // (STABLE_ALIAS_ASSETS in packages/server/src/release-mirror.ts skips them by name).
 
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isMain } from './lib/is-main.mjs';
-
-const REPO = 'patch-hq/patch';
-
-const gh = (args, opts = {}) =>
-  execFileSync('gh', [...args, '--repo', REPO], { encoding: 'utf8', ...opts }).trim();
-
-/** The dev release to promote: the one named, or the newest. */
-export function pickDevTag(releases, version) {
-  const dev = releases.filter((r) => r.tagName.startsWith('dev-') && !r.isDraft);
-  if (version) {
-    const want = `dev-${version}`;
-    if (!dev.some((r) => r.tagName === want)) throw new Error(`there is no release ${want}`);
-    return want;
-  }
-  if (dev.length === 0) throw new Error('there are no dev releases to promote');
-  return dev.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0].tagName;
-}
 
 /**
  * The fixed-name copies a stable release publishes, from the release's own file
@@ -49,12 +28,8 @@ export const STABLE_ALIASES = [
   { alias: 'Patch-mac-arm64.zip', from: /^Patch-[\d.]+-arm64-mac\.zip$/, required: true },
   { alias: 'Patch-linux-x86_64.AppImage', from: /^Patch-[\d.]+-x86_64\.AppImage$/, required: true },
   { alias: 'Patch-android.apk', from: /^patch-[\d.]+\.apk$/, required: true },
-  // The server installer already has a fixed name; it must be there, and so must
-  // the signed manifest it and every updater verify the release against. Both
-  // travel unchanged, so the signature made for the dev release still holds.
+  // The server installer already has a fixed name; it must be there.
   { alias: 'install.sh', from: /^install\.sh$/, required: true },
-  { alias: 'release.json', from: /^release\.json$/, required: true },
-  { alias: 'release.json.sig', from: /^release\.json\.sig$/, required: true },
   // The disk image is newer than the zip; a release built before it has none.
   { alias: 'Patch-mac-arm64.dmg', from: /^Patch-[\d.]+-arm64\.dmg$/, required: false },
 ];
@@ -64,7 +39,8 @@ export function stableAliases(names) {
   const out = [];
   for (const { alias, from, required } of STABLE_ALIASES) {
     const hits = names.filter((n) => from.test(n));
-    if (hits.length > 1) throw new Error(`more than one file could be ${alias}: ${hits.join(', ')}`);
+    if (hits.length > 1)
+      throw new Error(`more than one file could be ${alias}: ${hits.join(', ')}`);
     if (hits.length === 0) {
       if (required) throw new Error(`the release has no file for ${alias} (wanted ${from})`);
       continue;
@@ -74,41 +50,40 @@ export function stableAliases(names) {
   return out;
 }
 
-function main() {
-  const releases = JSON.parse(
-    gh(['release', 'list', '--limit', '100', '--json', 'tagName,isDraft,createdAt']),
-  );
-  const devTag = pickDevTag(releases, process.argv[2]);
-  const version = devTag.slice('dev-'.length);
-  const stableTag = `v${version}`;
-  if (releases.some((r) => r.tagName === stableTag)) throw new Error(`${stableTag} already exists`);
-
-  const sha = gh(['release', 'view', devTag, '--json', 'targetCommitish', '--jq', '.targetCommitish']);
-  const work = mkdtempSync(join(tmpdir(), 'patch-promote-'));
-  try {
-    gh(['release', 'download', devTag, '--dir', work], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const names = readdirSync(work);
-    if (names.length === 0) throw new Error(`${devTag} has no assets`);
-    // Fixed names alongside the versioned files (see the top of this file).
-    for (const { from, to } of stableAliases(names)) {
-      if (from !== to) copyFileSync(join(work, from), join(work, to));
-      console.log(`promote: ${to} ← ${from}`);
-    }
-    const assets = readdirSync(work).map((n) => join(work, n));
-    gh(
-      [
-        'release', 'create', stableTag, ...assets,
-        '--target', sha,
-        '--title', `Patch ${version}`,
-        '--generate-notes',
-        '--latest',
-      ],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
+/** A dev release carries the last Mac app until its own lands (mac-app.yml); stable must not. */
+export function checkMacApp(version, feed) {
+  if (feed.release !== version) {
+    throw new Error(
+      `the Mac app in dev-${version} is the one for ${feed.release}: wait for mac-app.yml to finish`,
     );
-  } finally {
-    rmSync(work, { recursive: true, force: true });
   }
-  console.log(`promote: ${devTag} is now stable as ${stableTag} (${sha.slice(0, 8)})`);
 }
 
-if (isMain(import.meta.url)) main();
+/** A development build's release.json, called stable; nothing else it says changes. */
+export function stableManifest(body) {
+  const stable = body.replace(/^ {2}"version": .*\n/m, '$&  "channel": "stable",\n');
+  const { channel, ...rest } = JSON.parse(stable);
+  if (channel !== 'stable' || !isDeepStrictEqual(rest, JSON.parse(body)))
+    throw new Error('release.json is not a development build as sign-release.mjs writes one');
+  return stable;
+}
+
+if (isMain(import.meta.url)) {
+  const [step, dir, version] = process.argv.slice(2);
+  const read = (name) => readFileSync(join(dir, name), 'utf8');
+  const names = readdirSync(dir);
+  const lost = Object.keys(JSON.parse(read('release.json')).files).filter(
+    (n) => !names.includes(n),
+  );
+  if (lost.length > 0) throw new Error(`the release has lost ${lost.join(', ')}`);
+  const copies = stableAliases(names);
+  if (step === 'manifest') {
+    checkMacApp(version, JSON.parse(read('desktop-latest.json')));
+    process.stdout.write(stableManifest(read('release.json')));
+  } else if (step === 'downloads') {
+    for (const { from, to } of copies) {
+      if (from !== to) copyFileSync(join(dir, from), join(dir, to));
+      console.log(`promote: ${to} ← ${from}`);
+    }
+  } else throw new Error(`unknown step: ${step}`);
+}

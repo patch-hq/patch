@@ -9,7 +9,11 @@
 import { usePresenceStore, usePreferencesStore, requirePreferences, api } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { screen, waitFor, fireEvent, act, within, render } from '@testing-library/react';
-import { DEFAULT_MANAGER_PROMPT, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import {
+  DEFAULT_MANAGER_PROMPT,
+  DEFAULT_SHARED_SETTINGS,
+  SENSITIVE_ACTIONS_PROTOCOL,
+} from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { SETTINGS_PAGES } from '@patch/wire/settings';
 import { reportHost } from './presenceHelpers.js';
@@ -343,18 +347,50 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
   });
 
-  describe('Let agents control chats', () => {
-    const TOGGLE = 'agents-control-chats-toggle';
+  describe('Sensitive actions', () => {
+    const SELECT = 'sensitive-actions';
 
-    it('is off by default and turning it on writes agentsControlChats:true', async () => {
+    it('is Ask by default and choosing Off writes sensitiveActions:off', async () => {
       const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      loadShared({ settings: { agentsControlChats: false } });
+      loadShared({ settings: { sensitiveActions: 'ask' } });
       renderSettings('/settings/agent');
-      const toggle = (await screen.findByTestId(TOGGLE)) as HTMLInputElement;
-      expect(toggle.checked).toBe(false);
-      fireEvent.click(toggle);
-      await waitFor(() => expect(server.writes).toContainEqual({ agentsControlChats: true }));
+      const select = (await screen.findByTestId(SELECT)) as HTMLSelectElement;
+      expect(select.value).toBe('ask');
+      fireEvent.change(select, { target: { value: 'off' } });
+      await waitFor(() => expect(server.writes).toContainEqual({ sensitiveActions: 'off' }));
+    });
+
+    it('Always allow opens the warning, and only confirming it saves', async () => {
+      const server = preferencesServer(() => requirePreferences() as never);
+      vi.stubGlobal('fetch', makeFetch({}, server.handler));
+      loadShared({ settings: { sensitiveActions: 'ask' } });
+      renderSettings('/settings/agent');
+      const select = (await screen.findByTestId(SELECT)) as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: 'always' } });
+      expect(await screen.findByTestId('confirm-modal')).toHaveTextContent(
+        'Let agents do anything in Patch?',
+      );
+      expect(screen.getByTestId('confirm-cancel')).toHaveFocus();
+      fireEvent.click(screen.getByTestId('confirm-cancel'));
+      await waitFor(() => expect(screen.queryByTestId('confirm-modal')).toBeNull());
+      expect(select.value).toBe('ask');
+      expect(server.writes).toEqual([]);
+      fireEvent.change(select, { target: { value: 'always' } });
+      fireEvent.click(await screen.findByTestId('confirm-ok'));
+      await waitFor(() => expect(server.writes).toEqual([{ sensitiveActions: 'always' }]));
+    });
+
+    it('says so on a server too old to have it, with no control', async () => {
+      vi.stubGlobal('fetch', makeFetch({}));
+      loadShared({});
+      usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
+      renderSettings('/settings/agent');
+      expect(await screen.findByTestId(`${SELECT}-row`)).toHaveTextContent(
+        'This server is too old to show this.',
+      );
+      expect(screen.queryByTestId(SELECT)).toBeNull();
+      usePresenceStore.setState({ serverProtocol: null });
     });
   });
 

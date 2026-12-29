@@ -77,6 +77,8 @@ export interface ChatSummary {
   folderUntrusted?: boolean;
   /** Untrusting the folder would take effect. */
   folderCanUntrust?: boolean;
+  /** The tools switched off for the chat. Absent from a row no host has said it of. */
+  disabledTools?: string[];
   /**
    * The host this chat is pinned to, from `chat.spawned`, and changed only by
    * moving the chat (`rehome`). The mirror records it because routing a surface event to a chat's
@@ -153,6 +155,8 @@ export interface ChatSummary {
   subagentOf?: string;
   /** The `localId` the spawning surface named; a repeat spawn naming it is answered with this chat. Server-owned. */
   spawnLocalId?: string;
+  /** The server took this chat's spawn for a host that was away and the host has not yet answered it. Server-owned; gone once the host has the chat. */
+  spawnHeld?: true;
   /**
    * ms epoch the server saw the chat become archived / deleted (spec/04 § Chat
    * model). Stamped on a change it observed in a chat it already held and

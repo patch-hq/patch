@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { cronJob, editJob, stubEditor } from './support/jobEditor.js';
 
-// More options → Limits: dates, active hours, concurrency, timeout, queueing and lifecycle.
+// More options: If already running, Active time, and what a one-off keeps.
 
 const open = async (page: import('@playwright/test').Page, job = cronJob()) => {
   const writes = await stubEditor(page, { jobs: [job] });
@@ -10,22 +10,38 @@ const open = async (page: import('@playwright/test').Page, job = cronJob()) => {
   return writes;
 };
 
-test.describe('queueing', () => {
-  test('is the default until a mode is chosen; queue reveals its limit and per-subject key', async ({
+test.describe('if already running', () => {
+  test('starts another by default; Queue reveals how many at a time and what for each', async ({
     page,
   }) => {
     await open(page);
-    const mode = page.getByTestId('job-queue-mode');
-    await expect(mode).toHaveValue('none');
+    await expect(page.getByTestId('job-running-parallel')).toHaveClass(/on/);
     await expect(page.getByTestId('job-queue-limit')).toHaveCount(0);
-    await mode.selectOption('queue');
+    await page.getByTestId('job-running-queue').click();
     await expect(page.getByTestId('job-queue-limit')).toBeVisible();
     await expect(page.getByTestId('job-queue-key')).toBeVisible();
   });
 
-  test('a queue limit and key are posted together', async ({ page }) => {
+  const check = { hostId: 'd1', folder: '/work', command: 'exit 0' };
+
+  test('Skip has nothing to be "for each" of', async ({ page }) => {
+    await open(page, cronJob({ gate: check, queueing: { mode: 'queue', concurrency: 1 } }));
+    await expect(page.getByTestId('job-running-queue')).toHaveText('Skip');
+    await expect(page.getByTestId('job-queue-limit')).toBeVisible();
+    await expect(page.getByTestId('job-queue-key')).toHaveCount(0);
+  });
+
+  test('a stored "for each" still shows under Skip', async ({ page }) => {
+    await open(
+      page,
+      cronJob({ gate: check, queueing: { mode: 'queue', concurrency: 1, key: '{{x}}' } }),
+    );
+    await expect(page.getByTestId('job-queue-key')).toHaveValue('{{x}}');
+  });
+
+  test('a limit and a key are posted together', async ({ page }) => {
     const writes = await open(page);
-    await page.getByTestId('job-queue-mode').selectOption('queue');
+    await page.getByTestId('job-running-queue').click();
     await page.getByTestId('job-queue-limit').fill('2');
     await page.getByTestId('job-queue-key').fill('{{payload.id}}');
     await page.getByTestId('job-save').click();
@@ -34,96 +50,94 @@ test.describe('queueing', () => {
       .toEqual([{ queueing: { mode: 'queue', concurrency: 2, key: '{{payload.id}}' } }]);
   });
 
-  test('append shows its resets, in minutes, and needs a chat that is kept', async ({ page }) => {
+  test('Same chat shows its resets, in minutes', async ({ page }) => {
     const writes = await open(page);
-    await page.getByTestId('job-queue-mode').selectOption('append');
+    await page.getByTestId('job-running-append').click();
     await expect(page.getByTestId('job-append-idle')).toBeVisible();
     await page.getByTestId('job-append-idle').fill('30');
     await page.getByTestId('job-save').click();
-    // Append only works with a chat that is kept: this job's action is a continue, so it saves.
+    // This job's action keeps its chat, so Same chat is allowed.
     await expect
-      .poll(() => writes.patches)
-      .toEqual([{ queueing: { mode: 'append', idleTimeoutMs: 1_800_000 } }]);
+      .poll(
+        () => (writes.patches[0]?.['queueing'] as { mode?: string; idleTimeoutMs?: number })?.mode,
+      )
+      .toBe('append');
+    expect((writes.patches[0]?.['queueing'] as { idleTimeoutMs?: number }).idleTimeoutMs).toBe(
+      1_800_000,
+    );
   });
 
-  test('append on a new chat each run is refused where it is set', async ({ page }) => {
-    const writes = await open(
+  test('Same chat is not offered where every run starts a new chat', async ({ page }) => {
+    await open(
       page,
       cronJob({ action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'p' } }),
     );
-    await page.getByTestId('job-queue-mode').selectOption('append');
-    await page.getByTestId('job-save').click();
-    await expect(page.getByText('Append needs a chat that is kept between runs')).toBeVisible();
-    expect(writes.patches).toEqual([]);
+    await expect(page.getByTestId('job-running-queue')).toBeVisible();
+    await expect(page.getByTestId('job-running-append')).toHaveCount(0);
   });
 
-  test('a limit set both as a queue and as a concurrency limit is refused', async ({ page }) => {
-    await open(page);
-    await page.getByTestId('job-concurrency').fill('2');
-    await page.getByTestId('job-queue-mode').selectOption('queue');
-    await expect(page.getByText(/not both/)).toBeVisible();
-  });
-});
-
-test.describe('lifecycle', () => {
-  test('one-off is for any trigger; wake host only appears for cron', async ({ page }) => {
-    await open(page);
-    await expect(page.getByTestId('job-one-off')).toBeAttached();
-    await expect(page.getByTestId('job-wake-host')).toBeAttached();
-    await page.getByTestId('job-when-webhook').click();
-    await expect(page.getByTestId('job-one-off')).toBeAttached();
-    await expect(page.getByTestId('job-wake-host')).toHaveCount(0);
-  });
-
-  test('both write only when changed, and the closed header says so', async ({ page }) => {
-    const writes = await open(page);
-    await page.getByTestId('job-one-off').evaluate((el) => (el as HTMLInputElement).click());
-    await page.getByTestId('job-wake-host').evaluate((el) => (el as HTMLInputElement).click());
-    await expect(page.getByTestId('job-more-toggle')).toContainText('One-off');
-    await expect(page.getByTestId('job-more-toggle')).toContainText('Wake host');
-    await page.getByTestId('job-save').click();
-    await expect.poll(() => writes.patches).toEqual([{ oneOff: true, wakeHost: true }]);
-  });
-
-  test('a stored wake host on a webhook is shown as the problem it is', async ({ page }) => {
-    await stubEditor(page, {
-      jobs: [cronJob({ trigger: { type: 'webhook', address: 'a_hook' }, wakeHost: true })],
-    });
-    await page.goto(editJob('j_cron'));
-    // The closed section opens itself to show it.
-    await expect(page.getByText('Wake host needs a cron schedule')).toBeVisible();
-  });
-});
-
-test.describe('limits', () => {
-  test('timeout and concurrency post as numbers, and clear with null', async ({ page }) => {
-    const writes = await open(page, cronJob({ timeoutMinutes: 30, concurrency: 2 }));
-    await expect(page.getByTestId('job-timeout-minutes')).toHaveValue('30');
-    await page.getByTestId('job-timeout-minutes').fill('45');
-    await page.getByTestId('job-concurrency').fill('');
-    await page.getByTestId('job-save').click();
-    await expect.poll(() => writes.patches).toEqual([{ timeoutMinutes: 45, concurrency: null }]);
-  });
-
-  test('active hours default to working hours in the account zone, with days to pick', async ({
+  test('a limit stored both ways is refused where it is set, and More opens to show it', async ({
     page,
   }) => {
+    const writes = await stubEditor(page, {
+      jobs: [cronJob({ concurrency: 2, queueing: { mode: 'queue' } })],
+    });
+    await page.goto(editJob('j_cron'));
+    await expect(page.getByTestId('job-more')).toHaveAttribute('data-open', 'false');
+    await page.getByTestId('job-name').fill('x');
+    await page.getByTestId('job-save').click();
+    await expect(page.getByText(/not both/)).toBeVisible();
+    await expect(page.getByTestId('job-more')).toHaveAttribute('data-open', 'true');
+    expect(writes.patches).toEqual([]);
+  });
+});
+
+test.describe('a one-off', () => {
+  test('is chosen in the Job row for any trigger, and written only when changed', async ({
+    page,
+  }) => {
+    const writes = await stubEditor(page, { jobs: [cronJob()] });
+    await page.goto(editJob('j_cron'));
+    await page.getByTestId('job-kind-oneOff').click();
+    await page.getByTestId('job-save').click();
+    await expect
+      .poll(() => (writes.patches[0] as { oneOff?: boolean } | undefined)?.oneOff)
+      .toBe(true);
+  });
+});
+
+test.describe('active time', () => {
+  test('a saved concurrency the form does not draw is kept, and a retired timeout is not sent', async ({
+    page,
+  }) => {
+    const writes = await stubEditor(page, {
+      jobs: [cronJob({ timeoutMinutes: 30, concurrency: 2 })],
+    });
+    await page.goto(editJob('j_cron'));
+    await page.getByTestId('job-name').fill('Renamed');
+    await page.getByTestId('job-save').click();
+    await expect.poll(() => writes.patches).toEqual([{ name: 'Renamed' }]);
+  });
+
+  test('hours default to working hours, with days to pick', async ({ page }) => {
     const writes = await open(page);
     await expect(page.getByTestId('job-window-start')).toHaveCount(0);
-    await page.getByTestId('job-window-on').evaluate((el) => (el as HTMLInputElement).click());
+    await page.getByTestId('job-hours-between').click();
     await expect(page.getByTestId('job-window-start')).toHaveValue('09:00');
+    await page.getByTestId('job-days-some').click();
+    // Some days starts on Monday to Friday; take off Monday and Friday.
     await page.getByTestId('job-window-day-1').click();
     await page.getByTestId('job-window-day-5').click();
     await page.getByTestId('job-save').click();
     await expect
       .poll(() => (writes.patches[0]?.['window'] as { days?: number[] } | undefined)?.days)
-      .toEqual([1, 5]);
+      .toEqual([2, 3, 4]);
   });
 
-  test('an end before the start is refused', async ({ page }) => {
+  test('a last day before the first day is refused', async ({ page }) => {
     const writes = await open(page);
-    await page.getByTestId('job-date-start').fill('2027-06-01 09:00');
-    await page.getByTestId('job-date-stop').fill('2027-05-01 09:00');
+    await page.getByTestId('job-date-start').fill('2027-06-01');
+    await page.getByTestId('job-date-stop').fill('2027-05-01');
     await page.getByTestId('job-save').click();
     await expect(page.getByText('Start is after end')).toBeVisible();
     expect(writes.patches).toEqual([]);
@@ -139,7 +153,7 @@ test.describe('limits', () => {
         filter: 'payload.foo = "bar"',
       }),
     );
-    await page.getByTestId('job-date-start').fill('2027-05-01 16:00');
+    await page.getByTestId('job-date-start').fill('2027-05-01');
     await page.getByTestId('job-save').click();
     await expect
       .poll(() => writes.patches[0]?.['filter'])

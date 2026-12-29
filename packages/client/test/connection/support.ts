@@ -48,6 +48,7 @@ export function harness(
     load: vi.fn(() => credential.value),
     renew: vi.fn(async () => ({ kind: 'renewed' as const })),
     ensureDeviceKey: vi.fn(async () => true),
+    sign: vi.fn(() => null),
     refused: vi.fn(),
   };
   const platform: ConnectionPlatform = {

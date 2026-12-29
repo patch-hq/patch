@@ -12,10 +12,11 @@
 // reseed, strip or annotate a session. What Claude Code wrote is what Claude
 // Code resumes.
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
+import { copyUserConfigInto } from './claudeUserConfig.js';
 import { encodeFolder } from './history.js';
 
 /** `~/.patch/chats/<chatId>/claude` — the chat's own `CLAUDE_CONFIG_DIR`. */
@@ -23,9 +24,41 @@ export function chatClaudeDir(chatDir: string): string {
   return join(chatDir, 'claude');
 }
 
-/** Where Claude Code keeps `sessionId`'s transcript inside the chat's own dir. */
+/**
+ * The config dir of a restricted process (spec/08 § Outside content). Claude Code loads settings, scripts
+ * and memory from wherever it runs, so such a process has one of its own, which no other process is given.
+ */
+export const restrictedClaudeConfig = {
+  dir: (chatDir: string, branchDir: string): string =>
+    join(chatDir, 'claude-restricted', branchDir),
+  /** Nothing an earlier restricted process left is in it. Only the chat's transcripts are shared. */
+  async make(chatDir: string, branchDir: string): Promise<void> {
+    const dir = this.dir(chatDir, branchDir);
+    const transcripts = join(chatClaudeDir(chatDir), 'projects');
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(transcripts, { recursive: true });
+    symlinkSync(transcripts, join(dir, 'projects'));
+    await copyUserConfigInto(dir);
+  },
+  /**
+   * What of the chat's own dir the process may name. Beside the transcripts, only the tool results Claude
+   * Code saves in `<folder>/<sessionId>`: every later process takes a transcript for what was really said.
+   */
+  reach: (chatDir: string): string[] => [
+    join(chatDir, 'claude-restricted'),
+    join(chatClaudeDir(chatDir), 'projects', '*', '*', 'tool-results'),
+  ],
+};
+
+/** Where Claude Code, run under `configDir`, keeps `sessionId`'s transcript. */
+export function transcriptPath(configDir: string, folder: string, sessionId: string): string {
+  return join(configDir, 'projects', encodeFolder(folder), `${sessionId}.jsonl`);
+}
+
+/** Where it keeps it inside the chat's own dir. */
 export function chatTranscriptPath(chatDir: string, folder: string, sessionId: string): string {
-  return join(chatClaudeDir(chatDir), 'projects', encodeFolder(folder), `${sessionId}.jsonl`);
+  return transcriptPath(chatClaudeDir(chatDir), folder, sessionId);
 }
 
 function nonEmpty(path: string): boolean {
@@ -91,6 +124,48 @@ export function createClaudeSessionStore(opts: ClaudeSessionStoreOptions): Claud
       await mkdir(join(chatClaudeDir(opts.chatDir), 'projects'), { recursive: true });
     },
   };
+}
+
+interface LinkedEntry extends SessionStoreEntry {
+  uuid: string;
+  parentUuid?: string | null;
+  isSidechain?: boolean;
+  isApiErrorMessage?: boolean;
+  isMeta?: boolean;
+}
+
+/**
+ * Where to reopen a conversation so that it no longer ends in messages refused unanswered: the last
+ * message before them, or null when nothing came before. Undefined when it does not end in them:
+ * whatever was really said after one stays. Undefined too when what came before is missing from the file, as
+ * starting over would lose the rest of the conversation.
+ */
+export function pointBefore(
+  entries: readonly SessionStoreEntry[],
+  refused: readonly string[],
+): string | null | undefined {
+  const linked = entries.filter((e): e is LinkedEntry => typeof e['uuid'] === 'string');
+  const byUuid = new Map(linked.map((e) => [e.uuid, e]));
+  const above = (e: LinkedEntry) => byUuid.get(e.parentUuid ?? '');
+  const isMessage = (e: LinkedEntry) =>
+    (e.type === 'user' || e.type === 'assistant') && e.isApiErrorMessage !== true;
+
+  let first: LinkedEntry | undefined;
+  for (
+    let at = linked.filter((e) => e.isSidechain !== true).at(-1);
+    at !== undefined;
+    at = above(at)
+  ) {
+    if (refused.includes(at.uuid)) first = at;
+    else if (isMessage(at) && at.isMeta !== true) break;
+  }
+  if (first === undefined) return undefined;
+  for (let at = first; ; ) {
+    if (at.parentUuid == null) return null;
+    const before = above(at);
+    if (before === undefined || isMessage(before)) return before?.uuid;
+    at = before;
+  }
 }
 
 /**

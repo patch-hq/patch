@@ -9,14 +9,14 @@ import { onServerVersion, reloadNow, __resetLiveUpdateForTests } from '../lib/li
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
 function seedRunningBundle(hash: string): void {
-  const s = document.createElement('script');
-  s.type = 'module';
-  s.src = `/app/assets/index-${hash}.js`;
-  document.head.appendChild(s);
+  const named = document.createElement('meta');
+  named.name = 'patch-bundle';
+  named.content = `assets/index-${hash}.js`;
+  document.head.appendChild(named);
 }
 
 beforeEach(() => {
-  document.head.querySelectorAll('script[type="module"]').forEach((s) => s.remove());
+  document.head.querySelector('meta[name="patch-bundle"]')?.remove();
   delete (window as unknown as { patch?: unknown }).patch;
   __resetLiveUpdateForTests();
 });

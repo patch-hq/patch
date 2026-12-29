@@ -211,7 +211,7 @@ describe('bootstrap()', () => {
   it('starts the native ring once the chat list is in', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    const startIncomingRing = vi.fn(() => () => undefined);
+    const startIncomingRing = vi.fn();
     vi.doMock('../src/lib/incomingRing', () => ({ startIncomingRing }));
     const { bootstrap } = await import('../src/lib/bootstrap');
     await bootstrap();
@@ -222,20 +222,15 @@ describe('bootstrap()', () => {
   it('bootstrapping again after a teardown (re-pair) leaves one ring bridge, not two', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    const stops: ReturnType<typeof vi.fn>[] = [];
-    const startIncomingRing = vi.fn(() => {
-      const stop = vi.fn();
-      stops.push(stop);
-      return stop;
-    });
-    vi.doMock('../src/lib/incomingRing', () => ({ startIncomingRing }));
+    const startIncomingRing = vi.fn();
+    const stopIncomingRing = vi.fn();
+    vi.doMock('../src/lib/incomingRing', () => ({ startIncomingRing, stopIncomingRing }));
     const { bootstrap, teardown } = await import('../src/lib/bootstrap');
     await bootstrap();
     teardown();
     await bootstrap();
     expect(startIncomingRing).toHaveBeenCalledTimes(2);
-    expect(stops[0]).toHaveBeenCalledTimes(1);
-    expect(stops[1]).not.toHaveBeenCalled();
+    expect(stopIncomingRing).toHaveBeenCalledTimes(1);
   });
 
   it('asks for no permission on open, even with agent calls on and no full-screen ringing (spec/15 § Ringing full screen)', async () => {
@@ -331,22 +326,21 @@ describe('bootstrap() in Patch Voice', () => {
     expect(apiMocks.listChats).toHaveBeenCalledTimes(1);
   });
 
-  it('aims at the account address once the settings are in, then lists the chats from there', async () => {
+  it('aims at the account address once the person agrees, and lists the chats again from there', async () => {
     await asVoice();
+    const { __getLastAlert } = await import('./stubs/react-native');
     const { setRoute, getRoute } = await import('../src/config');
     setRoute({ kind: 'direct', url: 'https://patch.example' });
     apiMocks.settings.mockResolvedValue({
       preferences: { voiceAppAddress: 'https://voice.example' },
       devices: [],
     });
-    apiMocks.listChats.mockImplementation(async () => {
-      expect(getRoute()).toEqual({ kind: 'direct', url: 'https://voice.example' });
-      return { chats: [] };
-    });
     const { bootstrap } = await import('../src/lib/bootstrap');
     await bootstrap();
+    expect(getRoute()).toEqual({ kind: 'direct', url: 'https://patch.example' });
+    __getLastAlert()!.buttons!.find((b) => b.text === 'Move')!.onPress!();
+    await vi.waitFor(() => expect(apiMocks.listChats).toHaveBeenCalledTimes(2));
     expect(getRoute()).toEqual({ kind: 'direct', url: 'https://voice.example' });
-    expect(apiMocks.listChats).toHaveBeenCalledTimes(1);
   });
 
   it('says when the chats or the settings could not be loaded', async () => {

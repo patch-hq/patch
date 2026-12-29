@@ -173,6 +173,16 @@ export const DecisionAction = z
   .strict();
 export type DecisionAction = z.infer<typeof DecisionAction>;
 
+/** What a `chat.input` that answers a card names; the message text beside it is the note, or on a `text` card the answer. */
+export const DecisionAnswer = z
+  .object({
+    decisionId: z.string().min(1),
+    picks: z.array(z.string().min(1)).max(DECISION_LIMITS.options.max).optional(),
+    draft: z.string().min(1).max(DECISION_LIMITS.draft).optional(),
+  })
+  .strict();
+export type DecisionAnswer = z.infer<typeof DecisionAnswer>;
+
 type Answerable = Pick<DecisionView, 'kind' | 'options' | 'multi' | 'labels' | 'draft' | 'items'>;
 
 /** The two button labels a yesno card shows. */
@@ -184,14 +194,18 @@ export function decisionLabels(card: Pick<DecisionView, 'labels'>): [string, str
  * Why an answer does not fit its card, or null when it does. The host refuses
  * a misfit; a surface uses the same check to decide whether Send is enabled.
  */
-export function decisionAnswerProblem(card: Answerable, a: DecisionAction): string | null {
+export function decisionAnswerProblem(
+  card: Answerable,
+  a: DecisionAction,
+  attached = false,
+): string | null {
   if (a.action === 'dismiss') return null;
-  if (card.kind === 'todo') return todoProblem(card, a);
+  if (card.kind === 'todo') return todoProblem(card, a, attached);
   if (a.action === 'tick') return 'only a todo card has items to tick';
   const picks = a.picks ?? [];
   const text = a.text?.trim() ?? '';
-  // A note on its own is always an answer: none of the options fit.
-  const noteOnly = picks.length === 0 && text === '' && (a.note?.trim() ?? '') !== '';
+  // A note or a file on its own is always an answer: none of the options fit.
+  const noteOnly = picks.length === 0 && text === '' && ((a.note?.trim() ?? '') !== '' || attached);
   if (noteOnly && (card.kind === 'yesno' || card.kind === 'choice')) return null;
   switch (card.kind) {
     case 'yesno':
@@ -215,22 +229,109 @@ export function decisionAnswerProblem(card: Answerable, a: DecisionAction): stri
   }
 }
 
-function todoProblem(card: Pick<Answerable, 'items'>, a: DecisionAction): string | null {
+function todoProblem(
+  card: Pick<Answerable, 'items'>,
+  a: DecisionAction,
+  attached: boolean,
+): string | null {
   if (a.action === 'tick') {
     const item = card.items?.find((i) => i.id === a.item);
     if (item === undefined) return 'tick one of the items on the card';
     return item.done ? 'that item is already ticked' : null;
   }
-  return (a.note?.trim() ?? '') === '' ? 'write a note' : null;
+  return (a.note?.trim() ?? '') === '' && !attached ? 'write a note' : null;
 }
 
-/** Whether settling `card` with `a` sends a turn to the agent. */
-export function decisionSendsTurn(card: Pick<DecisionView, 'kind'>, a: DecisionAction): boolean {
+/** Whether settling `card` with `a` sends a turn to the agent; files sent with it are a reply too. */
+export function decisionSendsTurn(
+  card: Pick<DecisionView, 'kind'>,
+  a: DecisionAction,
+  attached = false,
+): boolean {
   if (a.action === 'dismiss') return false;
   if (card.kind === 'answer' || card.kind === 'todo') {
-    return a.action === 'tick' || (a.note?.trim() ?? '') !== '';
+    return a.action === 'tick' || attached || (a.note?.trim() ?? '') !== '';
   }
   return true;
+}
+
+/** What the user did on a card: the composer's text, what they picked, the draft as edited, and whether files go with it. */
+export interface DecisionTyped {
+  text: string;
+  picks?: readonly string[];
+  draft?: string;
+  attached?: boolean;
+}
+
+export type DecisionAnswerResult =
+  | { ok: true; message: string; answers: DecisionAnswer; action: DecisionAction }
+  | { ok: false; problem: string };
+
+type AnswerCard = Answerable & Pick<DecisionView, 'id'>;
+
+/**
+ * The one set of rules for answering a card with a message: the `answers` part and the message text, or
+ * why it cannot be sent. A surface asks it before it sends (Send is allowed when `ok`), and the host asks it
+ * again, with the wire's message and files, before it settles anything.
+ */
+export function decisionAnswer(card: AnswerCard, typed: DecisionTyped): DecisionAnswerResult {
+  const message = typed.text.trim();
+  const attached = typed.attached === true;
+  const picks = typed.picks ?? [];
+  const bad = (problem: string): DecisionAnswerResult => ({ ok: false, problem });
+  if (message.length > DECISION_LIMITS.note) return bad('that is too long to send');
+  if (typed.draft !== undefined && card.draft === undefined) {
+    return bad('this card has no draft to edit');
+  }
+  if (card.kind === 'answer' && message === '' && !attached) return bad('write a reply');
+  const answers: DecisionAnswer = {
+    decisionId: card.id,
+    ...(picks.length > 0 ? { picks: [...picks] } : {}),
+    ...(typed.draft !== undefined ? { draft: typed.draft } : {}),
+  };
+  const action = decisionActionOf(card, answers, message);
+  const problem = decisionAnswerProblem(card, action, attached);
+  return problem === null ? { ok: true, message, answers, action } : bad(problem);
+}
+
+/** The settle request a message that answers a card stands for: a `text` card's message is the answer, any other's the note. */
+function decisionActionOf(
+  card: Pick<DecisionView, 'kind'>,
+  answers: DecisionAnswer,
+  message: string,
+): DecisionAction {
+  return {
+    action: 'answer',
+    ...(answers.picks ? { picks: answers.picks } : {}),
+    ...(card.kind === 'text' ? { text: message } : { note: message }),
+    ...(answers.draft !== undefined ? { draft: answers.draft } : {}),
+  };
+}
+
+/** The turn a message answering `card` becomes, which a surface draws as the decision record while the host has not settled it. */
+export function decisionTurnText(
+  card: Pick<DecisionView, 'kind' | 'title' | 'draft' | 'context' | 'options'>,
+  answers: DecisionAnswer,
+  message: string,
+): string {
+  const action = decisionActionOf(card, answers, message.trim());
+  return card.kind === 'todo'
+    ? formatTodoReplyTurn(card, action.note ?? '')
+    : formatDecisionTurn(card, action);
+}
+
+/** What the composer's placeholder says while `kind` is the card it answers. */
+export function answerPlaceholder(kind: DecisionViewKind): string {
+  switch (kind) {
+    case 'text':
+      return 'Type an answer';
+    case 'answer':
+      return 'Reply';
+    case 'todo':
+      return 'Add a note';
+    default:
+      return 'Type another answer';
+  }
 }
 
 /** The answer line when the user sent only a note: none of the options fit. */

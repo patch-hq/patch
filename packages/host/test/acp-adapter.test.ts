@@ -306,6 +306,43 @@ describe('AcpTranslator', () => {
   });
 });
 
+describe('what an ACP call would change', () => {
+  const diff = { type: 'diff' as const, path: '/a.ts', oldText: 'x', newText: 'y' };
+  const changes = [{ path: '/a.ts', before: 'x', after: 'y' }];
+
+  it('is in its arguments when the agent sent no input, however late it says it', () => {
+    const t = new AcpTranslator('k');
+    const call = { toolCallId: 'c', title: 'Edit a.ts', kind: 'edit' as const };
+    expect(t.ensureTool(call).args).not.toHaveProperty('changes');
+    expect(t.ensureTool({ ...call, content: [diff] }).args).toEqual({
+      title: 'Edit a.ts',
+      kind: 'edit',
+      changes,
+    });
+    expect(
+      t.ensureTool({ toolCallId: 'new', content: [{ ...diff, oldText: null }] }).args,
+    ).toMatchObject({ changes: [{ path: '/a.ts', before: null, after: 'y' }] });
+  });
+
+  it('is beside the input where there is one, and the input’s own `changes` is not taken for it', () => {
+    const t = new AcpTranslator('k');
+    const ask = (rawInput: object, content?: [typeof diff]) => {
+      const { args, fileChanges } = t.ensureTool({
+        toolCallId: JSON.stringify(rawInput),
+        rawInput,
+        ...(content ? { content } : {}),
+      });
+      return { args, fileChanges };
+    };
+    const path = { path: '/a.ts' };
+    const own = { changes: [{ path: '/b.ts', after: 'z', before: null }] };
+    expect(ask(path)).toEqual({ args: path, fileChanges: false });
+    expect(ask(path, [diff])).toEqual({ args: { ...path, changes }, fileChanges: true });
+    expect(ask(own)).toEqual({ args: own, fileChanges: false });
+    expect(ask(own, [diff])).toEqual({ args: { input: own, changes }, fileChanges: true });
+  });
+});
+
 describe('ACP session ids', () => {
   it('round-trip, hex-encoding ids Patch cannot store as they are', () => {
     const plain = encodeAcpSessionId('gemini', '1b2c-uuid');
@@ -345,6 +382,7 @@ describe('recover', () => {
     expect(r.maxRequestId).toBe(3);
     expect(r.openPrompts).toEqual([{ id: 3, uuid: 'u2' }]);
     expect([...r.answered]).toEqual(['perm-1']);
+    expect([...r.given]).toEqual(['u1', 'u2']);
   });
 
   it('says so when the record is missing, rather than starting over', () => {

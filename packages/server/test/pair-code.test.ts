@@ -413,6 +413,36 @@ describe('POST /api/auth/pair/code/start and /finish', () => {
     }
   });
 
+  it('a code opened without a kind pairs an app, and no terminal or voice device', async () => {
+    const { app, start, redeem } = await setup();
+    try {
+      const { code } = (await start()).json() as { code: string };
+      for (const clientType of ['surface-cli', 'surface-voice-device']) {
+        expect((await redeem(code, { clientType })).status, clientType).toBe(400);
+      }
+      expect((await redeem(code, { clientType: 'surface-mobile' })).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('holds a typed code opened for Patch Voice to that kind', async () => {
+    const { app, start, redeem, registry } = await setup();
+    try {
+      const { code } = (await start({ short: true, clientType: 'surface-voice-app' })).json() as {
+        code: string;
+      };
+      const refused = await redeem(code, { clientType: 'surface-mobile' });
+      expect(refused.status).toBe(400);
+      expect(refused.body['error']).toBe('This pairing code is for another kind of device');
+      const res = await redeem(code, { clientType: 'surface-voice-app', deviceId: 'voice:dev-9' });
+      expect(res.status).toBe(200);
+      expect(registry.getSurface(res.body['surfaceId']!)?.surfaceKind).toBe('voice-app');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('is never sent the code, in either request', async () => {
     const { app, start, post } = await setup();
     try {

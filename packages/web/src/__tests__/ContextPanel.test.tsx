@@ -168,9 +168,7 @@ describe('ContextPanel', () => {
       ]),
     );
     fireEvent.click(await screen.findByTestId('context-item-file.a-toggle'));
-    expect((await screen.findByTestId('context-item-file.a-text-error')).textContent).toBe(
-      'd1 is offline',
-    );
+    expect((await screen.findByTestId('load-failed')).textContent).toContain('d1 is offline');
   });
 
   it('an ACP chat’s panel lists the prompts that were not sent, and why', async () => {
@@ -227,7 +225,7 @@ describe('ContextPanel', () => {
     expect(await screen.findByTestId('context-none')).toBeTruthy();
     cleanup();
     mount(Object.assign(new Error('x'), { body: { message: 'no such chat' } }));
-    expect((await screen.findByTestId('context-error')).textContent).toBe(
+    expect((await screen.findByTestId('load-failed')).textContent).toContain(
       'Context details unavailable: no such chat',
     );
   });

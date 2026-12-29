@@ -18,14 +18,18 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { RELEASE_TEMPLATE, writeInstallChannel } from './build-server.mjs';
 import {
   TOOLS_WITHOUT_SSH_KEYGEN,
+  embeddedKey,
   pathOf,
   throwawaySigner,
   trusting,
@@ -41,15 +45,17 @@ const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest(
  * A signed release under `root`: the server tarball, and a Node build that is this
  * machine's own Node, pinned by `nodeSha256` (its real digest unless one is given).
  */
-async function fakeRelease(root, { release = '0.1.1', nodeSha256 } = {}) {
+async function fakeRelease(
+  root,
+  { release = '0.1.1', nodeSha256, stable = false, stableKey } = {},
+) {
   const signer = throwawaySigner(root);
   const assets = join(root, 'assets');
   const dir = join(root, 'build', `patch-server-${release}`);
   mkdirSync(assets);
   mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
   mkdirSync(join(dir, 'web'), { recursive: true });
-  for (const f of ['patch-server', 'install', 'server.env.example'])
-    cpSync(join(TEMPLATE, f), join(dir, f));
+  for (const f of RELEASE_TEMPLATE) cpSync(join(TEMPLATE, f), join(dir, f));
   // `patch-server key store`: a machine with a key store, unless the test says otherwise.
   writeFileSync(
     join(dir, 'server/dist/scripts/key.js'),
@@ -101,7 +107,12 @@ async function fakeRelease(root, { release = '0.1.1', nodeSha256 } = {}) {
     version: release,
     thirdParty: { 'node-linux-x64': pin, 'node-linux-arm64': pin },
   });
-  return { assets, url: `file://${tarball}`, script: trusting(SCRIPT, root, signer.publicKey) };
+  if (stable) signer.promote(assets);
+  return {
+    assets,
+    url: `file://${tarball}`,
+    script: trusting(SCRIPT, root, signer.publicKey, stableKey ?? signer.stablePublicKey),
+  };
 }
 
 const run = (args, env = {}, script = SCRIPT) =>
@@ -147,6 +158,10 @@ test('with no domain it uses <ip>.sslip.io, a name that already resolves to the 
   const r = run(['--print-caddyfile'], { PATCH_INSTALL_PUBLIC_IP: '203.0.113.5' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^203-0-113-5\.sslip\.io \{$/m);
+  // Whoever answers for that name decides where devices send their credentials.
+  assert.match(r.stderr, /depends on sslip\.io.*--domain/);
+  const own = run(['--domain', 'patch.example.com', '--print-caddyfile']);
+  assert.doesNotMatch(own.stderr, /sslip/);
 });
 
 test('an IP that is not an IPv4 address is refused, not turned into a hostname', () => {
@@ -228,6 +243,94 @@ test(
   },
 );
 
+/** A server on `version` in `home`, whose release carries the install script `release` is trusted by. */
+function installed(home, version, release) {
+  const dir = join(home, 'versions', version);
+  mkdirSync(dir, { recursive: true });
+  cpSync(release.script, join(dir, 'install-server.sh'));
+  writeFileSync(join(dir, 'build-info.json'), JSON.stringify({ version }));
+  symlinkSync(dir, join(home, 'current'));
+}
+
+test(
+  'the recovery command in deploy.md refuses a tarball replaced together with its checksum, and installs the signed one',
+  { skip: NOT_LINUX },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
+    const release = await fakeRelease(root);
+    const home = join(root, '.patch-server');
+    installed(home, '0.1.0', release);
+    const command = readFileSync(join(here, '..', 'deploy.md'), 'utf8')
+      .split('<!-- recover:start -->')[1]
+      .match(/^sh ~\S+ --user-mode/m)[0];
+    const recover = () =>
+      spawnSync('sh', ['-c', `${command} --no-service --release-url '${release.url}'`], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: root },
+      });
+    const tarball = join(release.assets, 'patch-server.tar.gz');
+    const signed = readFileSync(tarball);
+
+    appendFileSync(tarball, 'x');
+    writeFileSync(`${tarball}.sha256`, `${sha256(tarball)}  patch-server.tar.gz\n`);
+    const refused = recover();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /is not the file the signed release names/);
+    assert.equal(readlinkSync(join(home, 'current')), join(home, 'versions/0.1.0'));
+
+    writeFileSync(tarball, signed);
+    const done = recover();
+    assert.equal(done.status, 0, done.stderr);
+    assert.match(readlinkSync(join(home, 'current')), /versions\/0\.1\.1$/);
+    assert.ok(existsSync(join(home, 'current/install-server.sh')));
+  },
+);
+
+test(
+  'a signed release older than the installed one is not installed',
+  { skip: NOT_LINUX },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
+    const release = await fakeRelease(root, { release: '0.1.9' });
+    installed(join(root, 'home'), '0.1.10', release);
+    const r = install(root, release);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /0\.1\.9 is older than the installed 0\.1\.10; nothing was installed/);
+  },
+);
+
+for (const [what, made, refusal] of [
+  ['a development build', {}, /0\.1\.1, is not signed as stable; nothing was installed/],
+  [
+    'a release called stable that the stable key did not sign',
+    { stable: true, stableKey: embeddedKey(SCRIPT) },
+    /0\.1\.1, is not signed as stable; nothing was installed/,
+  ],
+  [
+    'a stable release older than any the script installs',
+    { stable: true },
+    /0\.1\.1 is older than the oldest this script installs, \d+\.\d+\.\d+; nothing was installed/,
+  ],
+]) {
+  test(
+    `${what} published as the latest release is not installed`,
+    { skip: NOT_LINUX },
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
+      const release = await fakeRelease(root, made);
+      const script = readFileSync(release.script, 'utf8');
+      writeFileSync(
+        release.script,
+        script.replace(/^DEFAULT_RELEASE_URL=.*$/m, `DEFAULT_RELEASE_URL="${release.url}"`),
+      );
+      const r = install(root, release);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, refusal);
+      assert.ok(!existsSync(join(root, 'home/current')));
+    },
+  );
+}
+
 test('without ssh-keygen nothing is fetched or installed', { skip: NOT_LINUX }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
   const release = await fakeRelease(root);
@@ -246,7 +349,7 @@ function pathWithOldNode(root) {
 }
 
 test(
-  'a box without Node 22.13 gets the Node build the release pins',
+  'a box without Node 22.14 gets the Node build the release pins',
   { skip: NOT_LINUX },
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
@@ -297,7 +400,6 @@ test(
 );
 
 test('the build publishes the tarball under a stable name, its checksum, and the installer', async () => {
-  const { writeInstallChannel } = await import('./build-server.mjs');
   const root = mkdtempSync(join(tmpdir(), 'patch-channel-'));
   const out = join(root, 'out');
   mkdirSync(out);

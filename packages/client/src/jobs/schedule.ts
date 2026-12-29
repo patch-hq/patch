@@ -4,7 +4,14 @@
 // guessing.
 
 import type { JobTrigger } from '@patch/wire/jobs';
-import { cronZoneLabel, describeTrigger, runtimeTimeZone, parseNaturalSchedule } from '@patch/wire';
+import {
+  assertValidCron,
+  cronZoneLabel,
+  describeTrigger,
+  recurrenceLabel,
+  runtimeTimeZone,
+  parseNaturalSchedule,
+} from '@patch/wire';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -62,10 +69,29 @@ export function shortSchedule(
  * A zone is written only when it is not UTC, which is what an absent one means.
  */
 export function triggerFromText(text: string, timezone: string): JobTrigger | null {
-  const expression = parseNaturalSchedule(text);
-  if (expression === null) return null;
-  return { type: 'cron', expression, ...(timezone !== 'UTC' ? { timezone } : {}) };
+  return parseSchedule(text, timezone);
 }
+
+/** Words or a cron expression → a cron trigger in `zone` (absent for UTC); null when it is neither. */
+export function parseSchedule(text: string, zone: string): JobTrigger | null {
+  const t = text.trim();
+  if (t === '') return null;
+  const tz = zone === '' || zone === 'UTC' ? {} : { timezone: zone };
+  const words = parseNaturalSchedule(t);
+  if (words !== null) return { type: 'cron', expression: words, ...tz };
+  if (/^\S+(\s+\S+){4}$/.test(t)) {
+    try {
+      assertValidCron(t);
+    } catch {
+      return null;
+    }
+    return { type: 'cron', expression: t.replace(/\s+/g, ' '), ...tz };
+  }
+  return null;
+}
+
+/** An RRULE in words. */
+export const recurrenceWords = (rrule: string): string => recurrenceLabel(rrule);
 
 /** A schedule box holding words the local parser cannot read: an edit that is not yet a trigger. */
 export function scheduleUnreadable(draft: {

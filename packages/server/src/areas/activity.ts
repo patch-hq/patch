@@ -5,6 +5,7 @@ import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
 import { authed, called } from '../http/authed.js';
 import type { CoreArea } from './core.js';
+import type { PermissionsArea } from './permissions.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -25,7 +26,11 @@ export interface ActivityArea {
  * What the account has been doing, for an agent's own `patch_activity`: the user's
  * messages and sessions, and whether an agent is driving a host's browser.
  */
-export function buildActivityArea(app: FastifyInstance, core: CoreArea): ActivityArea {
+export function buildActivityArea(
+  app: FastifyInstance,
+  core: CoreArea,
+  { permissions }: Pick<PermissionsArea, 'permissions'>,
+): ActivityArea {
   const { registry, accountDir, hostLink, store } = core;
   const activityLog = new ActivityLog(accountDir);
   const reader = createActivityReader({
@@ -104,7 +109,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
   // account-wide case, which needs no chat-specific routing.
   app.get(
     '/api/activity',
-    called(async (req, reply) => {
+    called(async (req, reply, caller) => {
       const q = req.query as Record<string, string | undefined>;
       const until = q.until !== undefined ? Number(q.until) : Date.now();
       const since = q.since !== undefined ? Number(q.since) : until - DAY_MS;
@@ -128,6 +133,8 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
         return await reader.query({
           since,
           until,
+          // An agent on a host too old to ask is shown what was said in the chats it reaches unasked.
+          sees: caller.kind === 'agent' ? await permissions.sees(caller) : () => true,
           ...(messagesCursor !== undefined ? { messagesCursor } : {}),
           ...(includeSessions ? { includeSessions } : {}),
           ...(sessionsCursor !== undefined ? { sessionsCursor } : {}),

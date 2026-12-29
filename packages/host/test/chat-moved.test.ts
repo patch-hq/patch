@@ -54,6 +54,7 @@ function setup(): Setup {
     forwarded: [],
     cfg: {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -124,6 +125,19 @@ describe('a host the chat moved to', () => {
     await specialThreads.handleMoved({ ...moved('d1', 5), folder });
     expect(daemon.chatState.require(MANAGER).folder).toBe(folder);
     expect(daemon.metaStore.read(MANAGER)?.folder).toBe(folder);
+  });
+
+  it('has the chat’s switched-off tools off, whatever it kept from before', async () => {
+    const s = setup();
+    const { daemon, specialThreads } = host(s, 'd1');
+    await specialThreads.handleMoved({ ...moved('d1', 5), disabledTools: ['Bash'] });
+    expect(daemon.chatState.require(MANAGER).disabledTools).toEqual(['Bash']);
+    expect(daemon.metaStore.read(MANAGER)?.disabledTools).toEqual(['Bash']);
+    // A server that says nothing of them changes nothing.
+    await specialThreads.handleMoved(moved('d1', 6));
+    expect(daemon.chatState.require(MANAGER).disabledTools).toEqual(['Bash']);
+    await specialThreads.handleMoved({ ...moved('d1', 7), disabledTools: [] });
+    expect(daemon.metaStore.read(MANAGER)?.disabledTools).toBeUndefined();
   });
 
   it('continues on the branch the chat was on, with no session', async () => {

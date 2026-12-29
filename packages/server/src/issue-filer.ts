@@ -1,10 +1,12 @@
 // Privacy-preserving GitHub issue filer.
 //
 // Two ways in, one way out:
-//   - automatic: every server error log line, uncaught exception and phone crash
-//     becomes a report — only when "Share bug reports" is on (off by default);
-//   - manual: the Report a bug button, which always works because pressing it
-//     is the consent, and says what it sent.
+//   - automatic: every server error log line, uncaught exception and crash of
+//     a person's app becomes a report — only when "Share bug reports" is on (off
+//     by default);
+//   - manual: the Report a bug button in a person's app, which always works
+//     because pressing it is the consent, and says what it sent. An agent's report,
+//     which a person was shown and allowed, is labelled as an agent's.
 //
 // What leaves is an ALLOWLIST: kind, build version, platform, a scrubbed error
 // message, a scrubbed stack, and (manual only) the words the person typed and a
@@ -54,6 +56,8 @@ export interface IssueReport {
   platform?: string | undefined;
   /** Manual only: the model in use, as the person confirmed in the preview. */
   model?: string | undefined;
+  /** Manual only: an agent wrote it, and a person allowed it. */
+  byAgent?: boolean | undefined;
   refusedEntry?: RefusedEntry | undefined;
 }
 
@@ -152,6 +156,9 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
     )
   )
     return null;
+  // Claude Code refused because the signed-in Claude subscription has ended or a payment is past
+  // due: the account's state, not a defect in Patch (#2793).
+  if (/Claude Code can't use your Claude subscription/.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 
@@ -229,12 +236,15 @@ export class IssueFiler {
     return this.flushing;
   }
 
-  /** File one report now, for the Report a bug button; resolves to the issue URL. */
+  /** File one report now, for the Report a bug button or an agent a person let; resolves to the issue URL. */
   async fileManual(report: IssueReport): Promise<string> {
     const stored = this.prepare({ ...report, kind: 'manual' });
     // A manual report is always its own issue: the person is describing something.
     stored.fingerprint = `manual-${this.now().toString(36)}-${stored.fingerprint.slice(0, 6)}`;
-    const url = await this.create(stored, ['bug', 'user-reported']);
+    const url = await this.create(stored, [
+      'bug',
+      report.byAgent ? 'agent-reported' : 'user-reported',
+    ]);
     return url;
   }
 
@@ -269,6 +279,7 @@ export class IssueFiler {
       platform:
         field(report.platform) ?? (report.kind === 'manual' ? undefined : `${process.platform}`),
       model: field(report.model),
+      byAgent: report.byAgent,
       refusedEntry: report.refusedEntry,
       fingerprint,
       at: this.now(),
@@ -468,9 +479,11 @@ function bodyFor(r: StoredReport): string {
     lines.push('', '<details><summary>Stack</summary>', '', '```', r.stack, '```', '</details>');
   lines.push(
     '',
-    r.kind === 'manual'
-      ? '_Filed from the Report a bug button. Sent after the person reviewed and confirmed exactly this content._'
-      : '_Filed automatically by Patch. Contains no prompts or chat content._',
+    r.byAgent
+      ? '_Written by an agent. A person was shown it and allowed it to be filed._'
+      : r.kind === 'manual'
+        ? '_Filed from the Report a bug button. Sent after the person reviewed and confirmed exactly this content._'
+        : '_Filed automatically by Patch. Contains no prompts or chat content._',
     `<!-- ${marker(r.fingerprint)} -->`,
   );
   return lines.join('\n');

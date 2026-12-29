@@ -8,7 +8,9 @@
 //   resource  list the server's tools, find the one named, read its
 //             `_meta.ui.resourceUri` and return the HTML it points at;
 //   call      run a tool for the UI, but only one the server marks visible to
-//             apps (`_meta.ui.visibility` includes "app"; absent means both).
+//             apps (`_meta.ui.visibility` includes "app"; absent means both)
+//             and the chat has not switched off. The person allowed it on the
+//             surface before it was sent (spec/14 § MCP Apps).
 //
 // Which servers exist for a chat is the same answer the agent gets: the host's
 // enabled Settings → MCP list, then whatever Claude Code's own config names for
@@ -19,6 +21,7 @@
 // never an empty frame.
 
 import type { Logger } from 'pino';
+import type { ChatState } from './chatState.js';
 import { connectMcpClient, mcpConnectionKey } from './mcpClient.js';
 import type { McpServerConfig, PatchMcpAppRequestEvent, WireEvent } from '@patch/wire';
 
@@ -82,7 +85,7 @@ export interface McpAppsDeps {
   logger: Logger;
   /** Every server a chat in `folder` can see, enabled or not filtered already. */
   serversFor: (folder: string) => McpServerConfig[];
-  folderOf: (chatId: string) => string | undefined;
+  chatOf: (chatId: string) => Pick<ChatState, 'folder' | 'disabledTools'> | undefined;
   connect: McpAppConnector;
 }
 
@@ -92,11 +95,11 @@ export class McpApps {
   constructor(private readonly deps: McpAppsDeps) {}
 
   private async clientFor(chatId: string, server: string): Promise<McpAppClient> {
-    const folder = this.deps.folderOf(chatId);
-    if (folder === undefined) {
+    const chat = this.deps.chatOf(chatId);
+    if (chat === undefined) {
       throw new McpAppError('server_not_found', `no chat ${chatId} on this host`);
     }
-    const spec = this.deps.serversFor(folder).find((s) => s.name === server);
+    const spec = this.deps.serversFor(chat.folder).find((s) => s.name === server);
     if (!spec) {
       throw new McpAppError('server_not_found', `no MCP server "${server}" for this chat`);
     }
@@ -161,6 +164,10 @@ export class McpApps {
       const visibility = Array.isArray(ui.visibility) ? ui.visibility : ['model', 'app'];
       if (!visibility.includes('app')) {
         throw new McpAppError('not_app_visible', `${event.tool} is not callable from an app`);
+      }
+      const off = this.deps.chatOf(event.chatId)?.disabledTools;
+      if (off?.includes(`mcp__${event.server}__${event.tool}`)) {
+        throw new McpAppError('not_app_visible', `${event.tool} is switched off in this chat`);
       }
       const result = await client.callTool({ name: event.tool, arguments: event.arguments ?? {} });
       sender({ ...base, ok: true, result });

@@ -99,9 +99,9 @@
 .msg-user {
   align-items: flex-end;
 }
-/* Jump-to from a search result (ChatRoute `?seq=`): the message the result
-   named is ringed in the accent for a moment, then fades. */
-.msg.msg-jump-target {
+/* The message a search result named (ChatRoute `?seq=`), or the card the chat
+   waits on, is ringed in the accent for a moment, then fades. */
+.msg-jump-target {
   border-radius: var(--radius);
   animation: msg-jump-fade 2s ease-out forwards;
 }

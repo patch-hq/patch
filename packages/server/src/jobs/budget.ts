@@ -9,7 +9,7 @@ import { FIRE_BUDGET_REACHED } from './alerts.js';
 import { JOB_LOG_MAX_LIMIT, type JobLogs } from './logs.js';
 import { DEFAULT_FIRE_BUDGET, type Job } from './types.js';
 
-/** The run rows that each stand for one fire that arrived; a fire writes one of them, and a slot timeout is a second row for a fire already counted. */
+/** The run rows that each stand for one fire that arrived; a fire writes one of them, and a retired slot timeout was a second row for a fire already counted. */
 const STARTED = new Set(['ok', 'dispatch-error', 'gate-held', 'gate-error']);
 
 export class FireBudget {

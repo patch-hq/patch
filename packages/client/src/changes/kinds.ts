@@ -7,20 +7,41 @@ import { newRow } from '../chat/rows.js';
 import {
   errorCopy,
   taskOpFrame,
+  type TaskOp,
   type CallCommandEvent,
   type ChatForkRequestEvent,
+  type ChatInputEvent,
+  type ChatSendBackRequestEvent,
+  type ChatSideRequestEvent,
   type ChatPermissionResponseEvent,
   type ChatAccountRequestEvent,
   type ChatEffortRequestEvent,
   type ChatModelRequestEvent,
   type ChatSettingsEvent,
+  type WireEvent,
+  type MeetingControlRequestEvent,
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
+import { createSignal } from '../connection/signal.js';
 import { platform } from '../platform.js';
+import { ApiError } from '../rest/request.js';
+import { TRY_LATER_CODES } from '../delivery/tryLater.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { changeFrames, HostBack } from './frames.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
+
+/** What a device says of a direct call it has ended (`POST /api/voice/direct/end`). */
+export interface DirectCallEnded {
+  chatId: string;
+  callId: string;
+  startedAt: number;
+  endedAt: number;
+  usage: unknown;
+}
+
+/** A report this late says when the call ended; a prompt one lets the server's clock say it, which every server takes. */
+const ENDED_LATE_MS = 60_000;
 
 interface Kind<B> {
   lane(body: B): string;
@@ -31,7 +52,14 @@ interface Kind<B> {
   replaces?: true;
   /** The id the change goes by on the server, when the device chose one. */
   idOf?(body: B): string;
+  /** Removes something: the thing already being gone is the change done, not a refusal. */
+  deletes?: true;
+  /** Kept in step for the person, not something they did: not counted among what waits or is not sent. */
+  background?: true;
 }
+
+/** A call this surface asked to start or answer will not begin: the command was refused. */
+export const callStartRefused = createSignal<void>();
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
 
@@ -42,7 +70,20 @@ const frame = changeFrames.send;
 export const answerLane = (chatId: string | undefined, requestId: string): string =>
   `${chatId ?? 'chat'}/answer/${requestId}`;
 
+/** What a person sends to one side thread, in the order they sent it. */
+export const sideLane = (chatId: string, branchId: string): string => `${chatId}/side/${branchId}`;
+
 export const changeKinds = {
+  /** A draft's text, or its removal, as the server should now hold it; the last edit in the lane is the one that matters. */
+  'draft.sync': kind<{ lane: string; event: WireEvent }>({
+    lane: (b) => b.lane,
+    replaces: true,
+    background: true,
+    // `at` was fixed when the person made the edit; `sentAt` is this clock as it leaves (stamped when the frame is
+    // written, not now), so the server can place the edit on its own clock, and the newest edit wins whatever order
+    // the writes arrive in. A server that does not say it reads them is sent the write without: it would refuse it.
+    send: (b, signal, id) => frame(id, b.event, signal, { draftTimes: true }),
+  }),
   /**
    * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held
    * until the host echoes the request (sent for an expiry too). A repeat of it, here or on redelivery, is one
@@ -81,6 +122,49 @@ export const changeKinds = {
     idOf: (b) => b.localId,
     send: (b, signal, id) => frame(id, b, signal),
   }),
+  /** Starts a side thread. Each has a lane of its own: one that is refused never holds another. */
+  'chat.side': kind<ChatSideRequestEvent>({
+    lane: (b) => `${b.chatId}/side/new/${b.localId}`,
+    idOf: (b) => b.localId,
+    send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /** A message to a side thread. It draws no bubble in the main chat, so it is a change and not a turn. */
+  'chat.sideInput': kind<ChatInputEvent & { branchId: string }>({
+    lane: (b) => sideLane(b.chatId, b.branchId),
+    idOf: (b) => b.localId,
+    send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /** A side thread's conclusion goes to its parent once, after what was sent to the thread before it. */
+  'chat.sendBack': kind<Omit<ChatSendBackRequestEvent, 'type'>>({
+    lane: (b) => sideLane(b.chatId, b.branchId),
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.send_back_request', ...b }, signal),
+  }),
+  /**
+   * What a person does to a meeting (start, pause, resume, end, tune, name a voice, delete). Each is kept and sent in
+   * the order it was made, none replacing another: pausing and resuming are two things that happened. The hour a
+   * change may wait applies to these and never to the meeting's audio, which is kept until the host has it.
+   */
+  'meeting.control': kind<Omit<MeetingControlRequestEvent, 'type'>>({
+    lane: (b) => `${b.chatId}/meeting`,
+    // `at` is when the button was pressed; `sentAt` is this clock when it leaves, so the host can place the press on its own.
+    send: (b, signal, id) =>
+      frame(
+        id,
+        {
+          type: 'meeting.control_request',
+          ...b,
+          ...(b.at !== undefined ? { sentAt: Date.now() } : {}),
+        },
+        signal,
+      ),
+  }),
+  /** Read the clips a host holds that could not be read; the newest ask is the only one that matters. */
+  'meeting.audioRetry': kind<{ chatId: string }>({
+    lane: (b) => `${b.chatId}/meeting/retry`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'meeting.audio_retry_request', ...b }, signal),
+  }),
   /** A command for a call: done when the server has handed it to the call's host. Now or never, so an away host refuses it. */
   'call.command': kind<CallCommandEvent>({
     lane: (b) => `call/${b.callId ?? b.chatId ?? b.requestId}`,
@@ -92,6 +176,22 @@ export const changeKinds = {
         if (e instanceof TryLater || signal.aborted) throw e;
         // A call cannot wait for the host, so it is not kept to send again: the person is told now.
         platform().toast.error(errorCopy.failed('send'), { detail: e as Error });
+        if (b.op === 'start' || b.op === 'accept') callStartRefused.emit();
+      }
+    },
+  }),
+  /** A call that ended on this device, with what it used, for its cost and its line in the chat. Kept until the server has it: a call often ends because the link did. */
+  'call.ended': kind<DirectCallEnded>({
+    lane: (b) => `call/${b.callId}/ended/${b.startedAt}`,
+    background: true,
+    send: async ({ endedAt, ...b }, signal) => {
+      const late = Date.now() - endedAt > ENDED_LATE_MS;
+      try {
+        await api.directCallEnded({ ...b, ...(late ? { endedAt } : {}) }, signal);
+      } catch (e) {
+        if (!(e instanceof ApiError) || TRY_LATER_CODES.includes(e.code)) throw e;
+        // Refused (its chat is gone): there is nothing to send again and nothing for the person to do.
+        console.error('call record:', e.message);
       }
     },
   }),
@@ -151,6 +251,11 @@ export const changeKinds = {
     lane: (b) => `${b.chatId}/queued/${b.localId}`,
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'chat.edit_queued_request', ...b }, signal),
+  }),
+  /** One edit of the areas and tasks. They share a lane, so an area made and then filled arrive in that order. */
+  'task.op': kind<TaskOp>({
+    lane: () => 'tasks',
+    send: (b, signal, id) => frame(id, taskOpFrame(b), signal),
   }),
   'chat.assign': kind<{ chatId: string; taskId: string }>({
     lane: (b) => b.chatId,
@@ -215,6 +320,7 @@ export const changeKinds = {
   }),
   'job.delete': kind<{ id: string }>({
     lane: (b) => b.id,
+    deletes: true,
     send: (b, signal) => api.deleteJob(b.id, signal),
   }),
   /** A sequence's re-pointed steps, head outwards, then its removed ones: one change, so the order holds across jobs. */
@@ -230,7 +336,7 @@ export const changeKinds = {
         try {
           await api.deleteJob(id, signal);
         } catch (e) {
-          if ((e as { status?: number }).status !== 404) throw e;
+          if (!(e instanceof ApiError && e.isNotFound)) throw e;
         }
       }
     },

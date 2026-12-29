@@ -1,6 +1,5 @@
 import { makeRefuseAway } from '../host-away-refusal.js';
 import { RESTRICTING_PROTOCOL } from '../jobs/outside-access.js';
-import { reachGate } from '../reach-gate.js';
 import type { Peer } from '../edge/index.js';
 import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
@@ -12,6 +11,7 @@ import { HostFrames } from './host-frames/index.js';
 import { HostHello } from './host-hello.js';
 import { HostPresence } from './host-presence.js';
 import { HostReports } from './host-reports.js';
+import { OpenFiles } from './open-files.js';
 import { authenticate } from './hello.js';
 import { ChatHistory } from './history.js';
 import { CallRelay } from './call-relay.js';
@@ -76,7 +76,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     isOnline: (hostId) => hostLink.isOnline(hostId),
     callMoves: (hostId) => reports.callMoves(hostId),
     restricts: (hostId) => (hostLink.protocolOf(hostId) ?? 0) >= RESTRICTING_PROTOCOL,
-    gate: reachGate(chatState, deps.agentsControlChats),
+    permissions: deps.permissions.permissions,
     hostDescribed: (hostId) => reports.hostDescribed(hostId),
     hostLabel: (hostId) => registry.hostLabel(hostId),
     refuseAway,
@@ -85,6 +85,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   });
   connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
+  const openFiles = new OpenFiles(hostLink);
   const history = new ChatHistory({
     logger,
     chatState,
@@ -138,9 +139,9 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     records: deps.records,
     roster: deps.roster,
     composerDrafts: deps.composerDrafts,
-    onUserInput: deps.onUserInput,
     onChatOpened: deps.onChatOpened,
     voiceTrustedDevices: deps.voiceTrustedDevices ?? (() => []),
+    sensitiveAnswers: deps.permissions.answers,
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,
@@ -152,6 +153,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     tasks: deps.tasks,
     reports,
     terminals,
+    openFiles,
     calls,
     surfaceCalls: connections.surfaceCalls,
   });
@@ -175,10 +177,12 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
         presence,
         tooOld,
         calls,
+        openFiles,
         surfaceFrames,
         helloTimeoutMs: deps.helloTimeoutMs,
         surfaceKeepalive: deps.surfaceKeepalive,
-        authenticate: (sock, hello, log) =>
+        nowSec: deps.nowSec,
+        authenticate: (sock, hello, log, prove) =>
           authenticate(
             {
               logger,
@@ -211,6 +215,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
             sock,
             hello,
             log,
+            prove,
           ),
       },
       socket,
@@ -221,6 +226,9 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const unsubs = [
     chatState.onStatus((event) => chatRelay.broadcast(event)),
     hostLink.onEvent(hostFrames.handle),
+    hostLink.onHostStatus((hostId, status) => {
+      if (status === 'online') openFiles.hostReturned(hostId);
+    }),
     fanOutStoreChanges({ ...deps, connections }),
     // A call that begins after Patch Voice asked to follow its chat takes the follow up.
     connections.surfaceCalls.onChange((surfaceId) => {

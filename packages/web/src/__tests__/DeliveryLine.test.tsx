@@ -37,6 +37,7 @@ describe('DeliveryLine', () => {
   });
 
   it('says Sending… with Retry, and Retry sends it again under its own id', () => {
+    vi.spyOn(outbox, 'get').mockReturnValue({ localId: 'L1' } as never);
     const again = vi.spyOn(outbox, 'retry').mockImplementation(() => undefined as never);
     draw(state({ phase: 'sending', line: 'Sending…' }));
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/^Sending…Retry$/);

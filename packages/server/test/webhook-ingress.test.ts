@@ -3,10 +3,12 @@
 // and the record of the last request.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
+import { ulid } from 'ulid';
 import {
   HANDSHAKE_WINDOW_MS,
   WEBHOOK_PRESETS,
@@ -15,6 +17,7 @@ import {
 } from '@patch/wire/jobs';
 import { DELIVERY_MEMORY_CAP } from '../src/jobs/webhook/deliveries.js';
 import { buildAll } from '../src/app.js';
+import { NeedsPersonError, type AddressBook } from '../src/jobs/webhook/addresses.js';
 import { Registry } from '../src/registry.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { RequestLog } from '../src/jobs/webhook/requests.js';
@@ -33,17 +36,20 @@ describe('webhook ingress', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function setup() {
+  async function setup(logger: boolean | object = false) {
     const registry = Registry.load(dir);
     const link = new InProcessHostLink();
-    const built = await buildAll({ logger: false, registry, hostLink: link });
+    const built = await buildAll({ logger, registry, hostLink: link });
     const hook = (trigger: Record<string, unknown>, extra: Partial<JobCreateBody> = {}) =>
-      built.jobs.create({
-        name: 'hook',
-        trigger: { type: 'webhook', ...trigger } as unknown as JobCreateBody['trigger'],
-        action: ACTION,
-        ...extra,
-      });
+      built.jobs.create(
+        {
+          name: 'hook',
+          trigger: { type: 'webhook', ...trigger } as unknown as JobCreateBody['trigger'],
+          action: ACTION,
+          ...extra,
+        },
+        { person: true },
+      );
     const addr = (job: { trigger: { type: string } }) =>
       (job.trigger as unknown as { address: string }).address;
     const spawns = () => link.sent.filter((s) => s.event.type === 'chat.spawn_request');
@@ -235,6 +241,21 @@ describe('webhook ingress', () => {
   });
 
   describe('handshakes', () => {
+    it('are opened by no caller that does not say a person asked or was asked', async () => {
+      const { built } = await setup();
+      try {
+        const { check, handshake } = webhookPreset('notion')!;
+        const book = built.jobs as unknown as AddressBook;
+        const address = { id: 'a_new', name: 'Notion', check, ...(handshake && { handshake }) };
+        expect(() => book.createStandaloneAddress(address)).toThrow(NeedsPersonError);
+        const asked = { person: false, asked: true };
+        const made = book.createStandaloneAddress(address, asked);
+        expect(made.handshakeUntil).toBeGreaterThan(Date.now());
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('echoes a challenge back, as text or JSON, only once the check passes', async () => {
       const { built, hook, spawns, post, addr } = await setup();
       try {
@@ -526,6 +547,23 @@ describe('webhook ingress', () => {
       }
     });
 
+    it.each([
+      ['no signature', { check: webhookPreset('github')!.check, secret: 'k' }, 'missing'],
+      ['the wrong token', { check: token('x-k'), secret: 'A' }, 'mismatch'],
+    ])('refuses one with %s before reading its body, and logs it', async (_n, trigger, code) => {
+      const { built, hook, last, post, addr, requests } = await setup();
+      try {
+        const a = addr(hook(trigger));
+        // A body that would fail to parse: a 401 rather than a 400 says it was never read.
+        const res = await post(`/api/webhooks/${a}`, '{not json', json({ 'x-k': 'nope' }));
+        expect(res.statusCode).toBe(401);
+        expect((await requests(a))[0]).toMatchObject({ outcome: 'rejected', rejected: { code } });
+        expect(last(a).rejected?.rejected).toMatchObject({ code });
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('answers 200 with no results when no enabled job listens on the address', async () => {
       const { built, hook, post, addr } = await setup();
       try {
@@ -590,6 +628,123 @@ describe('webhook ingress', () => {
         await built.app.close();
       }
     });
+  });
+
+  it('leaves no valid signature for a rejected body in the log, the last request or the server log', async () => {
+    const lines: string[] = [];
+    const stream = { write: (line: string) => void lines.push(line) };
+    const { built, hook, last, post, addr, requests } = await setup({ level: 'info', stream });
+    try {
+      const j = hook({ check: webhookPreset('github')!.check, secret: 'k' });
+      const url = `/api/webhooks/${addr(j)}`;
+      const body = '{"run":"theirs"}';
+      const valid = createHmac('sha256', 'k').update(body).digest('hex');
+      const res = await post(url, body, {
+        'content-type': 'application/json',
+        'x-hub-signature-256': 'sha256=00',
+      });
+      expect(res.statusCode).toBe(401);
+      const signature = { received: '00', signedText: body };
+      expect((await requests(addr(j)))[0]?.signature).toEqual(signature);
+      expect(last(addr(j)).rejected?.signature).toEqual(signature);
+      const warned = lines.filter((l) => l.includes('webhook: rejected'));
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toContain('mismatch');
+      expect(lines.join('')).not.toContain(valid);
+      const kept = readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'));
+      expect(kept.join('')).toContain('theirs');
+      expect(kept.join('')).not.toContain(valid);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  /** Every file under the data folder but the ones that are the address's own. */
+  const records = () =>
+    ['webhooks', 'webhook-requests']
+      .flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }))
+      .filter((f) => f.isFile())
+      .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
+      .join('');
+
+  it('keeps a secret sent in the body or a second header from the job, the log and the last request', async () => {
+    const { built, hook, spawns, post, addr } = await setup();
+    try {
+      const secret = 'pä/ss "w" 1';
+      const j = hook(
+        { check: { type: 'token', from: { in: 'body', name: 'auth.token' } }, secret },
+        {
+          action: { ...ACTION, prompt: '{{payload.auth.token}} {{headers.x-copy}} {{payload.n}}' },
+        },
+      );
+      const ascii = JSON.stringify(secret).replace('ä', '\\u00e4').replace('/', '\\/');
+      const res = await post(`/api/webhooks/${addr(j)}`, `{"auth":{"token":${ascii}},"n":7}`, {
+        'content-type': 'application/json',
+        'x-copy': `k=${encodeURIComponent(secret)}`,
+      });
+      expect(res.json().status).toBe('sent');
+      const given = JSON.stringify(spawns()[0]!.event);
+      expect(given).toContain('••••');
+      expect(given).toContain('7');
+      expect(records()).toContain('••••');
+      for (const text of [given, records()])
+        for (const part of ['ss \\"w', 'ss \\\\\\"w', '%22w%22']) expect(text).not.toContain(part);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('keeps no secret a handshake handed over', async () => {
+    const { built, hook, post, addr } = await setup();
+    try {
+      const { check, handshake } = webhookPreset('notion')!;
+      const j = hook({ check, handshake });
+      await post(`/api/webhooks/${addr(j)}`, '{"verification_token":"tok-1"}');
+      expect(records()).toContain('••••');
+      expect(records()).not.toContain('tok-1');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('takes secrets and valid signatures out of what an older server kept, once', async () => {
+    const first = await setup();
+    const j = first.hook({ check: webhookPreset('github')!.check, secret: 'topsecret' });
+    const id = first.addr(j);
+    const at = Date.now();
+    await first.built.app.close();
+    const old = {
+      at,
+      rejected: { code: 'mismatch' },
+      method: 'POST',
+      headers: { 'x-copy': 'topsecret' },
+      body: 'topsecret',
+      signature: { received: '00', expected: 'valid-one', signedText: 'theirs' },
+    };
+    const day = new Date(at).toISOString().slice(0, 10);
+    const line = {
+      ...old,
+      id: `r_${ulid(at)}`,
+      addressId: id,
+      outcome: 'rejected',
+      bodyBytes: 9,
+      reached: [],
+    };
+    mkdirSync(join(dir, 'webhook-requests', id), { recursive: true });
+    writeFileSync(join(dir, 'webhook-requests', id, `${day}.jsonl`), `${JSON.stringify(line)}\n`);
+    writeFileSync(join(dir, 'webhooks', `${id}.rejected.json`), JSON.stringify(old));
+    rmSync(join(dir, 'webhook-records-masked'));
+    const again = await setup();
+    try {
+      expect(records()).not.toMatch(/topsecret|valid-one/);
+      expect((await again.requests(id))[0]).toMatchObject({ id: line.id, body: '••••' });
+      expect(again.last(id).rejected?.signature).toEqual({ received: '00', signedText: 'theirs' });
+      expect((again.built.jobs as JobStore).getAddress(id)?.secret).toBe('topsecret');
+    } finally {
+      await again.built.app.close();
+    }
   });
 
   it('does not serve an address that does not exist', async () => {

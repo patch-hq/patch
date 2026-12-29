@@ -21,20 +21,21 @@ test('bootstrap sends the shape the server actually accepts', () => {
   // AccountBootstrapBody is `.strict()` — an extra or renamed key is a 400.
   assert.match(SRC, /clientType: 'surface-cli'/, 'names its client type');
   assert.match(SRC, /devicePublicKey: kp\.publicKey/, 'sends the DEVICE public key');
-  assert.ok(
-    !/post<[^>]*>\('\/api\/auth\/account', \{ userPublicKey/.test(SRC),
-    'no longer sends userPublicKey, which the strict schema rejects',
-  );
+  assert.doesNotMatch(SRC, /body: \{[^}]*userPublicKey/, 'the strict schema rejects userPublicKey');
 });
 
 test('bootstrap presents the server’s local secret, and stops without one', () => {
   assert.match(SRC, /process\.env\['PATCH_LOCAL_SECRET'\]/);
-  assert.match(SRC, /new RestClient\(\{ serverUrl, bearer: null, localSecret \}\)/);
+  assert.match(
+    SRC,
+    /askLocalServer<[^(]*>\(dataDir, '\/api\/auth\/account', \{\s+headers: \{ 'x-patch-local-admin': localSecret \}/,
+    'the secret goes to the server’s own socket, never to a port',
+  );
   assert.match(SRC, /if \(!localSecret\) \{\s+throw new Error/);
   assert.match(
     SRC,
-    /if \(!\['127\.0\.0\.1', 'localhost', '\[::1\]'\]\.includes\(hostname\)\) \{\s+throw new Error/,
-    'the secret is sent to this machine only',
+    /if \(!isThisMachine\(serverUrl\)\) \{\s+throw new Error/,
+    'the sign-in is kept for an address on this machine',
   );
 });
 

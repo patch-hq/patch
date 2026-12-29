@@ -44,12 +44,14 @@ import {
   cookieToCdp,
   cookieUrl,
   downloadState,
+  electronPermission,
   permissionGranted,
   type AgentBrowserEndpoint,
   type CdpCookieParam,
 } from './agent-browser-cdp';
 
 import { stripAppTokens } from './agent-user-agent';
+import { anyPage, originOf, setPermissionRule } from './permissions';
 import { blurPasswordFocus } from './secure-input-guard';
 
 /** The agent's signed-in profile: kept across restarts, shared by every chat. */
@@ -62,6 +64,8 @@ interface AgentContext {
   ses: Session;
   grants: { origin: string | undefined; permissions: string[] }[];
   temporary: boolean;
+  /** Its pages may leave only through a proxy. */
+  proxied?: true;
 }
 
 interface Target {
@@ -86,7 +90,7 @@ interface Message {
 export interface AgentBrowserOptions {
   /** `<home>/.patch/agent-browser.json`. */
   endpointFile: string;
-  /** What the host starts when this app is not running; absent for an unpackaged dev run. */
+  /** Only hosts from before 30 December 2026 read this, to start the app; absent for an unpackaged dev run. */
   appPath?: string;
   version: string;
   log: (message: string, extra?: unknown) => void;
@@ -129,12 +133,28 @@ export class AgentBrowser {
     this.wss = wss;
     wss.on('connection', (ws) => this.accept(ws));
     const { port } = wss.address() as { port: number };
-    this.writeEndpoint(`ws://127.0.0.1:${port}/devtools/browser/${token}`);
+    this.writeEndpoint({
+      endpoint: `ws://127.0.0.1:${port}/devtools/browser/${token}`,
+      pid: process.pid,
+    });
+  }
+
+  /**
+   * Tell the host why this app, though running, has no browser for it. Never
+   * throws: the caller has still to tell the person, and what stopped the app
+   * (a full disk) can stop this write too.
+   */
+  unavailable(problem: string): void {
+    try {
+      this.writeEndpoint({ problem, pid: process.pid });
+    } catch (err) {
+      this.opts.log('agent browser: could not record why it is unavailable', err);
+    }
   }
 
   /** Close every tab and the endpoint; the file still says how to start this app. */
   async stop(): Promise<void> {
-    this.writeEndpoint(undefined);
+    this.writeEndpoint({});
     for (const t of [...this.targets.values()]) this.closeTarget(t);
     this.client?.close();
     await new Promise<void>((r) => (this.wss ? this.wss.close(() => r()) : r()));
@@ -210,10 +230,10 @@ export class AgentBrowser {
 
   // ---- The endpoint -----------------------------------------------------------
 
-  private writeEndpoint(endpoint: string | undefined): void {
+  private writeEndpoint(state: Pick<AgentBrowserEndpoint, 'endpoint' | 'problem' | 'pid'>): void {
     const file = this.opts.endpointFile;
     const body: AgentBrowserEndpoint = {
-      ...(endpoint ? { endpoint, pid: process.pid } : {}),
+      ...state,
       ...(this.opts.appPath ? { appPath: this.opts.appPath } : {}),
       version: this.opts.version,
     };
@@ -317,7 +337,9 @@ export class AgentBrowser {
         const ctx = this.context(params['browserContextId']);
         ctx.grants.push({
           origin: typeof params['origin'] === 'string' ? params['origin'] : undefined,
-          permissions: (params['permissions'] as string[] | undefined) ?? [],
+          permissions: ((params['permissions'] as string[] | undefined) ?? []).map(
+            electronPermission,
+          ),
         });
         return {};
       }
@@ -359,6 +381,7 @@ export class AgentBrowser {
         const ses = electronSession.fromPartition(`agent-temp-${id}`);
         const ctx = this.prepareContext(id, ses, true);
         if (typeof params['proxyServer'] === 'string') {
+          ctx.proxied = true;
           await ses.setProxy({
             proxyRules: params['proxyServer'],
             ...(typeof params['proxyBypassList'] === 'string'
@@ -455,15 +478,18 @@ export class AgentBrowser {
     this.contexts.set(id, ctx);
     // A normal Chrome: no app or Electron token in what sites see.
     ses.setUserAgent(stripAppTokens(ses.getUserAgent()));
-    ses.setPermissionRequestHandler((wc, permission, callback, details) => {
-      const origin = safeOrigin(details.requestingUrl ?? wc?.getURL() ?? '');
-      callback(permissionGranted(ctx.grants, origin, permission));
-    });
-    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
-      permissionGranted(ctx.grants, requestingOrigin, permission),
+    // The user's web tabs share the signed-in session: a grant is for the agent's tabs only.
+    setPermissionRule(ses, (wc, permission, url) =>
+      this.targetOf(wc)
+        ? permissionGranted(ctx.grants, originOf(url), permission)
+        : wc !== null && anyPage(wc, permission, url),
     );
     ses.on('will-download', (_e, item, wc) => this.download(item, wc));
     return ctx;
+  }
+
+  private targetOf(wc: unknown): Target | undefined {
+    return [...this.targets.values()].find((t) => t.wc === wc);
   }
 
   private download(item: DownloadItem, wc: WebContents): void {
@@ -475,7 +501,7 @@ export class AgentBrowser {
     const guid = randomUUID();
     this.downloads.set(guid, item);
     item.setSavePath(join(path, behavior === 'allowAndName' ? guid : item.getFilename()));
-    const frameId = [...this.targets.values()].find((t) => t.wc === wc)?.targetId ?? '';
+    const frameId = this.targetOf(wc)?.targetId ?? '';
     if (events) {
       this.send({
         method: 'Browser.downloadWillBegin',
@@ -520,7 +546,8 @@ export class AgentBrowser {
       enableLargerThanScreen: true,
       webPreferences: { backgroundThrottling: false },
     });
-    holder.setOpacity(0);
+    // Not 0: Chromium on Linux draws nothing at 0, and a screenshot waits forever.
+    holder.setOpacity(0.001);
     holder.setIgnoreMouseEvents(true);
     if (process.platform === 'darwin') holder.setVisibleOnAllWorkspaces(true);
     holder.showInactive();
@@ -558,6 +585,8 @@ export class AgentBrowser {
     openerId: string | undefined,
   ): Promise<Target> {
     const wc = view.webContents;
+    // WebRTC sends straight from the computer unless its page is held to the proxy.
+    if (context.proxied) wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     wc.debugger.attach('1.3');
     // Its own target id: Playwright requires it to equal the main frame's id.
     const { targetInfo } = (await wc.debugger.sendCommand('Target.getTargetInfo')) as {
@@ -680,14 +709,6 @@ export class AgentBrowser {
       params: { sessionId: t.sessionId, targetId: t.targetId },
     });
     this.send({ method: 'Target.targetDestroyed', params: { targetId: t.targetId } });
-  }
-}
-
-function safeOrigin(url: string): string {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return '';
   }
 }
 

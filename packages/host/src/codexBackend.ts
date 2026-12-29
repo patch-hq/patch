@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { isEndpointModel } from '@patch/wire';
+import { codexKeyGuardConfig, codexKeyGuardEnv, requireCodexKeyGuard } from './codexKeyGuard.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from './sdkBackend.js';
 import { CodexAccounts } from './codexAccounts.js';
 import { CodexSessions } from './codexSessions.js';
@@ -11,6 +12,7 @@ import {
   type RpcObject,
 } from './codexClient.js';
 import { CodexSession } from './codexSession.js';
+import { CODEX_SMALL_JOB, codexSmallJobThread } from './codexSmallJob.js';
 import { loadsProject, projectFolder, upward } from './folderTrust.js';
 import { CodexTurnError, codexModelName, codexPermission } from './codexTranslate.js';
 import {
@@ -22,26 +24,34 @@ import {
 } from './durableTurn.js';
 import { SessionRunner } from './providers/sessionRunner.js';
 import type { ProviderSession } from './providers/session.js';
+import { MCP_TOOL_TIMEOUT_MS } from './providers/claude/env.js';
 import { runOverSession } from './providers/runOverSession.js';
 import { toolsPromptForCodex } from './toolsPrompt.js';
 import type { CodexEndpointLaunch, ModelEndpointRegistry } from './modelEndpoints.js';
 
 /**
- * The Codex turn that holds item `itemId` on thread `threadId`, read through
- * Codex's own `thread/read`. A fork point the thread does not hold is an error:
- * forking anywhere else would quietly give the new branch the wrong context.
+ * The Codex turn that holds item `itemId`. A fork point the thread does not
+ * hold is an error: forking anywhere else would quietly give the new branch the
+ * wrong context.
  */
-export async function codexTurnHolding(
-  client: { request(method: string, params: RpcObject): Promise<RpcObject> },
-  threadId: string,
-  itemId: string,
-): Promise<string> {
-  const snapshot = await client.request('thread/read', { threadId, includeTurns: true });
-  const turns = (snapshot.thread?.turns ?? []) as RpcObject[];
+export function codexTurnHolding(turns: readonly RpcObject[], itemId: string): string {
   const turn = turns.find((t) => (t.items ?? []).some((i: RpcObject) => i.id === itemId));
   if (!turn || typeof turn.id !== 'string')
     throw new Error('The message to branch from is not in this Codex thread');
   return turn.id;
+}
+
+/** The first of the turns a thread ends in that were refused unanswered: one that said or did anything stays. */
+export function codexTurnToLeaveOut(
+  turns: readonly RpcObject[],
+  refused: readonly string[],
+): string | undefined {
+  const unanswered = (t: RpcObject) =>
+    t.items.some((i: RpcObject) => refused.includes(i.clientId)) &&
+    t.items.every((i: RpcObject) => i.type === 'userMessage');
+  let first = turns.length;
+  while (first > 0 && unanswered(turns[first - 1]!)) first--;
+  return turns[first]?.id;
 }
 
 /**
@@ -62,6 +72,7 @@ export function codexMcpServers(
           ...opts.mcpServer,
           // Codex starts an MCP server with a short list of its own variables; this names one more to pass on.
           env_vars: ['PATCH_CHAT_BEARER'],
+          tool_timeout_sec: MCP_TOOL_TIMEOUT_MS / 1000,
           enabled: true,
         },
       };
@@ -148,7 +159,8 @@ export class CodexBackend implements SdkBackend {
    * The chat's `codex app-server`, with its thread started or resumed, or the
    * one a previous host left running under its runner, taken over.
    */
-  async openChatSession(opts: SdkRunOptions): Promise<ProviderSession> {
+  async openChatSession(given: SdkRunOptions): Promise<ProviderSession> {
+    const opts = given.inferenceProfile === undefined ? given : { ...given, ...CODEX_SMALL_JOB };
     codexPermission(opts.permissionMode);
     const { unsupported } = codexDisabledMcpTools(opts.disabledTools);
     if (unsupported.length)
@@ -177,9 +189,14 @@ export class CodexBackend implements SdkBackend {
       : runner?.durable.attaching
         ? opts.durableTurn?.accountId
         : await this.chosenAccount(opts);
-    const chatEnv: Record<string, string> =
-      opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {};
-    const config = loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd);
+    const chatEnv: Record<string, string> = {
+      ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
+      ...codexKeyGuardEnv(),
+    };
+    const config = [
+      ...(loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd)),
+      ...codexKeyGuardConfig(),
+    ];
     const client =
       accountId === undefined
         ? await this.accounts.endpointProcessClient(
@@ -189,6 +206,7 @@ export class CodexBackend implements SdkBackend {
           )
         : await this.accounts.processClient(accountId, runner, chatEnv, config);
     try {
+      if (!runner?.durable.attaching) await requireCodexKeyGuard(client, opts.cwd);
       const thread = runner?.durable.attaching
         ? { id: runner.recovered!.threadId!, path: runner.recovered!.threadPath }
         : await this.openThread(client, opts, endpoint);
@@ -262,10 +280,13 @@ export class CodexBackend implements SdkBackend {
     opts: SdkRunOptions,
     endpoint: CodexEndpointLaunch | undefined,
   ): Promise<{ id: string; path: string | undefined }> {
-    const config: RpcObject = { ...endpoint?.config };
+    const smallJob =
+      opts.inferenceProfile && (await codexSmallJobThread(client, opts.inferenceProfile));
+    const config: RpcObject = { ...smallJob?.config, ...endpoint?.config };
     const mcpServers = codexMcpServers(opts);
     if (mcpServers) config.mcp_servers = mcpServers;
     const base = {
+      ...smallJob,
       model: endpoint ? endpoint.model : opts.model && codexModelName(opts.model),
       ...(endpoint ? { modelProvider: endpoint.modelProvider } : {}),
       cwd: opts.cwd,
@@ -282,15 +303,17 @@ export class CodexBackend implements SdkBackend {
       const started = await client.request('thread/start', base);
       return { id: started.thread.id, path: started.thread.path };
     }
-    const threadId = prior.slice(6);
-    const lastTurnId =
-      opts.fork && point ? await codexTurnHolding(client, threadId, point) : undefined;
-    const response = await client.request(opts.fork ? 'thread/fork' : 'thread/resume', {
+    const from = {
       ...base,
-      threadId,
-      path: this.sessions.providerPath(prior),
-      ...(lastTurnId !== undefined ? { lastTurnId } : {}),
-    });
-    return { id: response.thread.id, path: response.thread.path };
+      threadId: prior.slice(6),
+      path: this.sessions.pathIn(client.home, prior),
+    };
+    // Codex tells the turns of a thread linked in from another home only once it has opened it.
+    let { thread } = await client.request('thread/resume', from);
+    const lastTurnId = point ? codexTurnHolding(thread.turns, point) : undefined;
+    const beforeTurnId = opts.leaveOut && codexTurnToLeaveOut(thread.turns, opts.leaveOut);
+    if (lastTurnId !== undefined || beforeTurnId !== undefined)
+      ({ thread } = await client.request('thread/fork', { ...from, lastTurnId, beforeTurnId }));
+    return { id: thread.id, path: thread.path };
   }
 }

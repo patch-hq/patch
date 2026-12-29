@@ -660,6 +660,28 @@ describe('MeetingManager', () => {
     expect(m.get('c1')).toBeNull();
   });
 
+  it("a pause that waited in a surface's outbox is placed by its pressed time through the wire request", async () => {
+    const m = make();
+    m.start('c1');
+    clock += 3_600_000;
+    // Pressed 5 s before it was sent, on a surface clock that is a day ahead.
+    const sent = clock + 86_400_000;
+    await handleServerEvent(
+      {
+        type: 'meeting.control_request',
+        chatId: 'c1',
+        action: 'pause',
+        at: sent - 5_000,
+        sentAt: sent,
+      },
+      {} as never,
+      () => undefined,
+      logger,
+      { meetings: m } as never,
+    );
+    expect(m.get('c1')!.stretches![0]!.to).toBe(clock - 5_000);
+  });
+
   it('an edited point survives a later analysis pass that tries to rewrite it', async () => {
     const m = make();
     m.start('c1');

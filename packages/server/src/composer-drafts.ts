@@ -15,6 +15,13 @@
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { readDraftFile, writeDraftFile } from './draft-file.js';
+import { editTime, REMOVAL_KEPT_MS, type DraftVerdict } from './draft-order.js';
+
+/** When the person made an edit, as the write says it: see `draft-order.ts`. */
+export interface EditStamp {
+  at?: number | undefined;
+  sentAt?: number | undefined;
+}
 
 /**
  * True when `text` is a real draft — not empty, not whitespace-only. Same
@@ -40,8 +47,8 @@ export interface ComposerDraftEntry {
 }
 
 export type ComposerDraftChange =
-  | { type: 'set'; chatId: string; text: string; updatedAt: number }
-  | { type: 'cleared'; chatId: string; updatedAt: number };
+  | { type: 'set'; chatId: string; text: string; updatedAt: number; by?: string }
+  | { type: 'cleared'; chatId: string; updatedAt: number; by?: string };
 
 interface StoredDraft {
   text: string;
@@ -72,7 +79,9 @@ export class ComposerDraftStore {
         entry !== null &&
         typeof entry.text === 'string' &&
         typeof entry.updatedAt === 'number' &&
-        hasDraftText(entry.text)
+        // An empty text is a removal kept to refuse an older edit that arrives late; it is not kept for ever.
+        (hasDraftText(entry.text) ||
+          (entry.text === '' && entry.updatedAt > this.nowMs() - REMOVAL_KEPT_MS))
       ) {
         out[chatId] = { text: entry.text, updatedAt: entry.updatedAt };
       }
@@ -81,6 +90,10 @@ export class ComposerDraftStore {
   }
 
   private persist(): void {
+    const oldest = this.nowMs() - REMOVAL_KEPT_MS;
+    this.drafts = Object.fromEntries(
+      Object.entries(this.drafts).filter(([, d]) => d.text !== '' || d.updatedAt > oldest),
+    );
     writeDraftFile(this.path, 'composer-drafts', this.drafts, this.logger);
   }
 
@@ -103,12 +116,21 @@ export class ComposerDraftStore {
    * after `auth.ok`).
    */
   list(): ComposerDraftEntry[] {
-    return Object.entries(this.drafts).map(([chatId, d]) => ({ chatId, ...d }));
+    return Object.entries(this.drafts)
+      .filter(([, d]) => d.text !== '')
+      .map(([chatId, d]) => ({ chatId, ...d }));
   }
 
   get(chatId: string): ComposerDraftEntry | undefined {
     const d = this.drafts[chatId];
-    return d ? { chatId, ...d } : undefined;
+    return d && d.text !== '' ? { chatId, ...d } : undefined;
+  }
+
+  /** What is held for `chatId` where an edit older than it must lose: its text, or '' for a removal. */
+  private newerThan(chatId: string, at: number): DraftVerdict | null {
+    const held = this.drafts[chatId];
+    if (held === undefined || held.updatedAt <= at) return null;
+    return { applied: false, text: held.text === '' ? null : held.text, updatedAt: held.updatedAt };
   }
 
   /**
@@ -119,16 +141,17 @@ export class ComposerDraftStore {
    * (`hasDraftText`) and is a CLEAR instead, so the store never grows a key
    * per chat ever opened.
    */
-  set(chatId: string, text: string): void {
-    if (chatId === NEW_CHAT_PLACEHOLDER_ID) return;
-    if (!hasDraftText(text)) {
-      this.clear(chatId);
-      return;
-    }
-    const updatedAt = this.nowMs();
+  set(chatId: string, text: string, by?: string, edit?: EditStamp): DraftVerdict {
+    const now = this.nowMs();
+    if (chatId === NEW_CHAT_PLACEHOLDER_ID) return { applied: true, updatedAt: now };
+    if (!hasDraftText(text)) return this.clear(chatId, by, edit);
+    const updatedAt = editTime(now, edit?.at, edit?.sentAt);
+    const lost = this.newerThan(chatId, updatedAt);
+    if (lost) return lost;
     this.drafts = { ...this.drafts, [chatId]: { text, updatedAt } };
     this.persist();
-    this.emit({ type: 'set', chatId, text, updatedAt });
+    this.emit({ type: 'set', chatId, text, updatedAt, ...(by ? { by } : {}) });
+    return { applied: true, updatedAt };
   }
 
   /**
@@ -138,15 +161,15 @@ export class ComposerDraftStore {
    * surface that typed something then went offline before the clear reached
    * the server must still hear about it once reconnected).
    */
-  clear(chatId: string): void {
-    const updatedAt = this.nowMs();
-    if (chatId in this.drafts) {
-      const next = { ...this.drafts };
-      delete next[chatId];
-      this.drafts = next;
-      this.persist();
-    }
-    this.emit({ type: 'cleared', chatId, updatedAt });
+  clear(chatId: string, by?: string, edit?: EditStamp): DraftVerdict {
+    const updatedAt = editTime(this.nowMs(), edit?.at, edit?.sentAt);
+    const lost = this.newerThan(chatId, updatedAt);
+    if (lost) return lost;
+    // Kept as an empty entry, so an edit made before this removal that arrives after it cannot bring the draft back.
+    this.drafts = { ...this.drafts, [chatId]: { text: '', updatedAt } };
+    this.persist();
+    this.emit({ type: 'cleared', chatId, updatedAt, ...(by ? { by } : {}) });
+    return { applied: true, updatedAt };
   }
 
   onChange(handler: (change: ComposerDraftChange) => void): () => void {

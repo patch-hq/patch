@@ -45,9 +45,6 @@ export interface AudioServerOptions {
   /** A fresh VAD per use; throws VoiceComponentMissingError when the host has no voice component. */
   makeVad: () => Vad;
   submitUserTurn: SessionDeps['submitUserTurn'];
-  /** Spec/07 § Permission prompts during voice: a spoken yes/no resolves a pending permission. */
-  getPendingPermission?: SessionDeps['getPendingPermission'];
-  resolvePermission?: SessionDeps['resolvePermission'];
   /** The configured Kokoro voice, read on every synthesis. Absent: the sidecar's own default. */
   getTtsVoice?: SessionDeps['getTtsVoice'];
   /** The settings below are read at each session's start, so a change applies to the next call. */

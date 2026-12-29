@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import { existsSync, realpathSync } from 'node:fs';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
   ClaudeMcpOrigin,
   ClaudeMcpTarget,
@@ -6,6 +7,7 @@ import type {
   HostBackend,
   HostInfoEvent,
 } from '@patch/wire';
+import type { Daemon } from '../chatRunner.js';
 import { probeFolderAccess } from '../folderAccess.js';
 import {
   backends,
@@ -21,9 +23,13 @@ import {
   hostUpdate,
   models,
 } from '@patch/wire/control';
-import { hostOnly } from './caller.js';
+import { expandHome } from '../expandHome.js';
+import { pinFolder, unmoved } from '../permission/folder.js';
+import { mcpServerWords } from '../permission/words.js';
+import { callerOf } from './caller.js';
 import { refuse } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { hostStop } from './hostRoutes.js';
+import { asks, open, switchedOn, type RouteKit } from './kit.js';
 
 /**
  * The host-scoped controls this host owns (spec/02 § Control IPC): the same
@@ -35,6 +41,8 @@ export interface HostControls {
   /** Same content as this host's `host.host` report. */
   describe: () => HostInfoEvent;
   claudeMcp: {
+    /** The settings file a change is written to; throws when there is none. */
+    file: (origin: ClaudeMcpOrigin) => string;
     save: (origin: ClaudeMcpOrigin, name: string, server: ClaudeMcpTarget) => Promise<void>;
     remove: (origin: ClaudeMcpOrigin, name: string) => Promise<void>;
   };
@@ -57,14 +65,23 @@ export interface HostControls {
     install: (componentId: string) => void;
     remove: (componentId: string) => void;
   };
-  /** Apply an available host update (spec/02 § Self-update). */
-  update: () => Promise<{ applied: boolean; message: string; deferred?: boolean }>;
+  /** Apply an available host update (spec/02 § Self-update), for the chat that was allowed it or for a person. */
+  update: (forChat?: string) => Promise<{ applied: boolean; message: string; deferred?: boolean }>;
+  /** The update `chatId` was allowed is still to come, or it has yet to hear how it went. */
+  owesUpdate: (chatId: string) => boolean;
 }
 
 export interface HostSettingsDeps {
   host: HostControls;
+  daemon: Daemon;
   /** Invoked by POST /stop; the shutdown closure exists only after the control socket is up. */
-  onShutdown: () => void;
+  onShutdown: (askedBy?: string) => void;
+}
+
+/** The chat that asked; undefined for a person's own terminal. */
+function askingChatOf(req: FastifyRequest): string | undefined {
+  const caller = callerOf(req);
+  return caller.kind === 'chat' ? caller.chatId : undefined;
 }
 
 /** Runs a host control that throws for input it refuses, answering that as a 400 with `code`. */
@@ -87,64 +104,158 @@ async function refusingAsync<T>(code: string, fn: () => Promise<T>): Promise<T> 
 export function registerHostSettings(
   app: FastifyInstance,
   kit: RouteKit,
-  { host, onShutdown }: HostSettingsDeps,
+  { host, daemon, onShutdown }: HostSettingsDeps,
 ): void {
-  kit.cliRoute(app, folderAccess, () => probeFolderAccess());
-  kit.cliRoute(app, hostDescribe, () => host.describe());
-  kit.cliRoute(app, foldersList, () => host.folders.snapshot());
+  kit.cliRoute(
+    app,
+    folderAccess,
+    open(() => probeFolderAccess()),
+  );
+  kit.cliRoute(
+    app,
+    hostDescribe,
+    switchedOn(() => ({ run: () => host.describe() })),
+  );
+  kit.cliRoute(
+    app,
+    foldersList,
+    switchedOn(() => ({ run: () => host.folders.snapshot() })),
+  );
 
   kit.cliRoute(
     app,
     foldersAdd,
-    ({ body: { path } }) => {
+    asks(({ body: { path } }) => {
       // A root that is not a directory on THIS host would publish a picker entry whose every spawn fails.
-      refusing('folder_invalid', () => host.folders.add(path));
-      return { ok: true, ...host.folders.snapshot() };
-    },
-    hostOnly,
+      const folder = refusing('folder_invalid', () => pinFolder(path));
+      return {
+        uses: [
+          {
+            action: 'computer.folders',
+            subject: { computer: daemon.hostId, folder: folder.path, op: 'add' },
+          },
+        ],
+        value: { op: 'add', folder },
+        run: () => {
+          host.folders.add(unmoved(folder));
+          return { ok: true, ...host.folders.snapshot() };
+        },
+      };
+    }),
   );
 
   kit.cliRoute(
     app,
     foldersRemove,
-    ({ body: { path } }) => {
-      if (!host.folders.remove(path)) {
-        throw refuse(404, 'folder_not_registered', `not a project root: ${path}`);
-      }
-      return { ok: true, ...host.folders.snapshot() };
-    },
-    hostOnly,
+    asks(({ body }) => {
+      // Added here a root is kept by its real path, added by an app as it was typed, and it may be gone by now.
+      const typed = expandHome(body.path);
+      const folder =
+        host.folders.snapshot().roots.includes(typed) || !existsSync(typed)
+          ? typed
+          : realpathSync(typed);
+      return {
+        uses: [
+          {
+            action: 'computer.folders',
+            subject: { computer: daemon.hostId, folder, op: 'remove' },
+          },
+        ],
+        value: { op: 'remove', folder },
+        run: () => {
+          if (!host.folders.remove(folder)) {
+            throw refuse(404, 'folder_not_registered', `not a project root: ${folder}`);
+          }
+          return { ok: true, ...host.folders.snapshot() };
+        },
+      };
+    }),
   );
 
-  kit.cliRoute(app, claudeMcpSave, async ({ body: { name, origin, server } }) => {
-    await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
-    return { ok: true };
-  });
+  // Every chat in the server's scope starts what these write.
+  kit.cliRoute(
+    app,
+    claudeMcpSave,
+    asks(({ body: { name, origin, server } }) => ({
+      uses: [
+        {
+          action: 'computer.mcp',
+          subject: {
+            computer: daemon.hostId,
+            server: name,
+            op: 'save',
+            ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
+            file: refusing('claude_mcp_failed', () => host.claudeMcp.file(origin)),
+            ...mcpServerWords(server),
+          },
+        },
+      ],
+      value: { op: 'save', name, origin, server },
+      run: async () => {
+        await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
+        return { ok: true };
+      },
+    })),
+  );
 
-  kit.cliRoute(app, claudeMcpRemove, async ({ body: { name, origin } }) => {
-    await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
-    return { ok: true };
-  });
+  kit.cliRoute(
+    app,
+    claudeMcpRemove,
+    asks(({ body: { name, origin } }) => ({
+      uses: [
+        {
+          action: 'computer.mcp',
+          subject: {
+            computer: daemon.hostId,
+            server: name,
+            op: 'remove',
+            ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
+            file: refusing('claude_mcp_failed', () => host.claudeMcp.file(origin)),
+          },
+        },
+      ],
+      value: { op: 'remove', name, origin },
+      run: async () => {
+        await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
+        return { ok: true };
+      },
+    })),
+  );
 
-  kit.cliRoute(app, backends, () => ({
-    backends: host.backends.list(),
-    accounts: host.backends.accounts(),
-  }));
+  kit.cliRoute(
+    app,
+    backends,
+    switchedOn(() => ({
+      run: () => ({ backends: host.backends.list(), accounts: host.backends.accounts() }),
+    })),
+  );
 
-  kit.cliRoute(app, models, () => host.models());
+  kit.cliRoute(
+    app,
+    models,
+    switchedOn(() => ({ run: () => host.models() })),
+  );
 
-  for (const [entry, action] of [
+  for (const [entry, op] of [
     [componentInstall, 'install'],
     [componentRemove, 'remove'],
   ] as const) {
     kit.cliRoute(
       app,
       entry,
-      ({ body: { componentId } }) => {
-        refusing('component_not_offered', () => host.components[action](componentId));
-        return { ok: true, components: host.describe().components };
-      },
-      hostOnly,
+      asks(({ body: { componentId } }) => ({
+        uses: [
+          {
+            action: 'computer.components',
+            subject: { computer: daemon.hostId, component: componentId, op },
+          },
+        ],
+        value: { op, componentId },
+        run: () => {
+          refusing('component_not_offered', () => host.components[op](componentId));
+          return { ok: true, components: host.describe().components };
+        },
+      })),
     );
   }
 
@@ -152,22 +263,39 @@ export function registerHostSettings(
   kit.cliRoute(
     app,
     hostUpdate,
-    async ({ reply }) => {
-      const result = await host.update();
-      // Accepted, but held until this host's running turns finish.
-      if (result.deferred) {
-        return reply.code(202).send({ ok: true, deferred: true, message: result.message });
-      }
-      if (!result.applied) throw refuse(409, 'no_update_available', result.message);
-      return { ok: true, message: result.message };
-    },
-    hostOnly,
+    asks(({ req, reply }) => {
+      const chatId = askingChatOf(req);
+      const isAllowed = chatId !== undefined && host.owesUpdate(chatId);
+      return {
+        uses: isAllowed
+          ? []
+          : [{ action: 'computer.update', subject: { computer: daemon.hostId } }],
+        value: 'update',
+        run: async () => {
+          const result = await host.update(chatId);
+          // Accepted, but held until this host's running turns finish.
+          if (result.deferred) {
+            void reply.code(202);
+            return { ok: true, deferred: true, message: result.message };
+          }
+          if (!result.applied) throw refuse(409, 'no_update_available', result.message);
+          return { ok: true, message: result.message };
+        },
+      };
+    }),
   );
 
-  app.post('/stop', async (req) => {
-    hostOnly(req);
-    // Reply first so the client gets a clean 200 before the process tears down.
-    setImmediate(onShutdown);
-    return { ok: true };
-  });
+  kit.cliRoute(
+    app,
+    hostStop,
+    asks(({ req }) => ({
+      uses: [{ action: 'computer.stop', subject: { computer: daemon.hostId } }],
+      value: 'stop',
+      run: () => {
+        // Reply first so the client gets a clean 200 before the process tears down.
+        setImmediate(() => onShutdown(askingChatOf(req)));
+        return { ok: true };
+      },
+    })),
+  );
 }

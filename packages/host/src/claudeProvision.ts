@@ -3,7 +3,7 @@
 import type { Logger } from 'pino';
 import { updateClaudeCli } from './claudeCliUpdate.js';
 import { resolveClaudeExecutable } from './claudeExecutable.js';
-import { installClaudeCode, installFailure, type ClaudeInstallResult } from './claudeInstall.js';
+import { installClaudeCode, type ClaudeInstallResult } from './claudeInstall.js';
 import type { HostLifecycle } from './hostLifecycle.js';
 import {
   forgetClaudeExecutable,
@@ -123,14 +123,11 @@ export class ClaudeProvision {
       const result = await installing.finally(() => setClaudeInstallGate(undefined));
       const installed = result.ok ? this.resolve() : undefined;
       if (installed === undefined) {
-        const cause = result.ok ? NOT_INSTALLED : installFailure(result);
+        const cause = result.problem ?? NOT_INSTALLED;
         const delay = this.retryDelays[Math.min(this.attempts - 1, this.retryDelays.length - 1)]!;
         this.current = { state: 'failed', error: `${cause} Patch will try again automatically.` };
-        // The installer's own words belong here, not on a surface.
-        logger.error(
-          { exitCode: result.exitCode, output: result.output.slice(-4000), retryInMs: delay },
-          'claude-install: failed',
-        );
+        // The cause belongs here, not on a surface.
+        logger.error({ output: result.output, retryInMs: delay }, 'claude-install: failed');
         this.retryTimer = setTimeout(() => {
           void this.refresh(true).catch((err: unknown) => {
             logger.warn({ err }, 'claude-install: retry failed');

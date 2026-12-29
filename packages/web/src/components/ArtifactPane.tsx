@@ -11,14 +11,17 @@ import { SandboxedFrame } from './SandboxedFrame.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
-import { pageLink, useChatStore } from '@patch/client';
+import { asksForLink, pageLink, useChatStore } from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
+import { LoadState } from './LoadState.js';
+import { useQueryView } from '../lib/useQueryView.js';
 import { useQuery } from '@tanstack/react-query';
 import { artifactQuery } from '../lib/artifactQuery.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
 import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 import { FileError } from './ServerFile.js';
 import { ArtifactFind, isFindChord } from './ArtifactFind.js';
+import { ArtifactAsk } from './PageAsk.js';
 import { ArtifactShare } from './ArtifactShare.js';
 
 /** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
@@ -33,15 +36,23 @@ export function ArtifactPane({
   chatId: string;
   artifactId: string;
 }): JSX.Element {
-  const { data, error } = useQuery(artifactQuery(chatId, artifactId));
-  if (error) {
+  const read = useQuery(artifactQuery(chatId, artifactId));
+  const { data } = read;
+  const { view, retry } = useQueryView(read, artifactQuery(chatId, artifactId).queryKey);
+  if (!data) {
     return (
-      <div className="artifact-pane" data-testid="artifact-pane-error">
-        Artifact unavailable: {(error as Error).message}
+      <div
+        className="artifact-pane"
+        data-testid={view === 'failed' ? 'artifact-pane-error' : 'artifact-pane-loading'}
+      >
+        <LoadState
+          view={view}
+          failed={{ text: `Artifact unavailable: ${read.error?.message ?? ''}` }}
+          onRetry={retry}
+        />
       </div>
     );
   }
-  if (!data) return <div className="artifact-pane" data-testid="artifact-pane-loading" />;
   return <ArtifactFrame chatId={chatId} artifactId={artifactId} served={data} />;
 }
 
@@ -83,6 +94,7 @@ function ArtifactFrame({
   useEffect(() => {
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
+      if (asksForLink(e.data)) load();
       const d = e.data as {
         type?: string;
         x?: number;
@@ -94,7 +106,7 @@ function ArtifactFrame({
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [artifactId]);
+  }, [artifactId, load]);
 
   const restoreScroll = (): void => {
     const pos = savedScroll.get(artifactId);
@@ -162,6 +174,7 @@ function ArtifactFrame({
         </button>
       </div>
       {findOpen && <ArtifactFind frameRef={frameRef} onClose={() => setFindOpen(false)} />}
+      <ArtifactAsk address={url} frameRef={frameRef} />
       <FileError error={linkError} />
       {src === null ? null : (
         <SandboxedFrame

@@ -33,6 +33,7 @@ import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
 import {
   outbox,
+  changeFrames,
   useChatStore,
   useModelSwitchStore,
   usePresenceStore,
@@ -407,21 +408,25 @@ describe('Composer account menu', () => {
       await flush();
     });
     actSync(() => findHost(r.root, byTestId('account-option-c0')).props['onPress']());
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.account_request',
-      chatId: 'c1',
-      preferredAccountId: 'c0',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.account_request',
+        chatId: 'c1',
+        preferredAccountId: 'c0',
+      }),
+    );
     await actAsync(async () => {
       findHost(r.root, byTestId('chat-account')).props['onPress']();
       await flush();
     });
     actSync(() => findHost(r.root, byTestId('account-option-automatic')).props['onPress']());
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.account_request',
-      chatId: 'c1',
-      preferredAccountId: null,
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.account_request',
+        chatId: 'c1',
+        preferredAccountId: null,
+      }),
+    );
   });
 });
 
@@ -527,9 +532,9 @@ describe('Composer model pill', () => {
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
-    actSync(() => {
-      vi.advanceTimersByTime(CONFIRM_TIMEOUT_MS + 1);
-    });
+    // The server takes it first; only the wait for the host's `chat.state` is timed.
+    await actAsync(() => vi.advanceTimersByTimeAsync(0));
+    await actAsync(() => vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS + 1));
     expect(textOf(findHost(r.root, byTestId('composer-model-pill')))).toContain('Opus 5.5');
     expect(useUiStore.getState().errors.some((e) => /model not switched/i.test(toastText(e)))).toBe(
       true,
@@ -826,5 +831,122 @@ describe('compactModelLabel', () => {
     ['claude-opus-5-5', 'Opus Preview', 'Opus Preview'],
   ])('%s (catalogue %s) → %s', (id, label, want) => {
     expect(compactModelLabel(id, label)).toBe(want);
+  });
+});
+
+describe('Composer settings with no connection', () => {
+  const composer = <Composer chatId="c1" folder="/home/tom/work" />;
+  const pillOf = (r: ReturnType<typeof renderRN>) =>
+    findHost(r.root, byTestId('composer-model-pill'));
+  const effortOf = (r: ReturnType<typeof renderRN>) =>
+    findHost(r.root, byTestId('composer-effort'));
+
+  async function pickBoth(r: ReturnType<typeof renderRN>): Promise<void> {
+    await actAsync(async () => {
+      pillOf(r).props['onPress']();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    actSync(() =>
+      findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
+    );
+    actSync(() => effortOf(r).props['onPress']());
+    actSync(() => findHost(r.root, byTestId('effort-option-high')).props['onPress']());
+  }
+  const effortChecked = (r: ReturnType<typeof renderRN>): boolean => {
+    actSync(() => effortOf(r).props['onPress']());
+    return (
+      findHost(r.root, byTestId('effort-option-high')).props['accessibilityState']?.selected ===
+      true
+    );
+  };
+  const goOnline = (): Promise<void> =>
+    actAsync(async () => {
+      usePresenceStore.setState({ connection: 'connected' });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  const answer = async (outcome: 'done' | 'refused'): Promise<void> => {
+    const answered = new Set<string>();
+    for (let round = 0; round < 3; round++)
+      await actAsync(async () => {
+        for (const e of outbox.list()) {
+          if (answered.has(e.localId)) continue;
+          answered.add(e.localId);
+          changeFrames.result(
+            outcome === 'done'
+              ? { type: 'change.result', id: e.localId, outcome }
+              : { type: 'change.result', id: e.localId, outcome, message: 'no' },
+          );
+        }
+        await vi.advanceTimersByTimeAsync(0);
+      });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    changeFrames.takesChanges(true);
+    usePresenceStore.setState({ connection: 'offline' });
+    seed();
+  });
+  afterEach(() => {
+    changeFrames.takesChanges(false);
+    changeFrames.dropped();
+  });
+
+  it('are not disabled, and read as picked past the confirm timeout with no error', async () => {
+    const r = renderRN(composer);
+    expect(pillOf(r).props['disabled']).toBeFalsy();
+    expect(effortOf(r).props['disabled']).toBeFalsy();
+    await pickBoth(r);
+    await actAsync(() => vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS * 5));
+    expect(textOf(pillOf(r))).toContain('Sonnet 5');
+    expect(pillOf(r).props['accessibilityState']).toMatchObject({ busy: true });
+    expect(effortChecked(r)).toBe(true);
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(wsMock.send).not.toHaveBeenCalled();
+  });
+
+  it('still read as picked after leaving the chat and coming back', async () => {
+    const first = renderRN(composer);
+    await pickBoth(first);
+    actSync(() => first.unmount());
+    await actAsync(() => vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS * 5));
+    const r = renderRN(composer);
+    expect(textOf(pillOf(r))).toContain('Sonnet 5');
+    expect(pillOf(r).props['accessibilityState']).toMatchObject({ busy: true });
+    expect(effortChecked(r)).toBe(true);
+    expect(useUiStore.getState().errors).toEqual([]);
+  });
+
+  it('are sent when the link returns and settle when the host reports them', async () => {
+    const r = renderRN(composer);
+    await pickBoth(r);
+    await goOnline();
+    await answer('done');
+    expect(wsMock.send.mock.calls.map(([e]) => (e as { type: string }).type)).toEqual([
+      'change',
+      'change',
+    ]);
+    actSync(() => {
+      const row = useChatStore.getState().chats['c1']!;
+      useChatStore.setState({
+        chats: {
+          ...useChatStore.getState().chats,
+          c1: { ...row, model: 'claude-sonnet-5', effort: 'high' },
+        },
+      });
+    });
+    update(r, composer);
+    expect(pillOf(r).props['accessibilityState']).toMatchObject({ busy: false });
+    await actAsync(() => vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS * 5));
+    expect(useUiStore.getState().errors).toEqual([]);
+  });
+
+  it('read the chat’s real value when the server refuses', async () => {
+    const r = renderRN(composer);
+    await pickBoth(r);
+    await goOnline();
+    await answer('refused');
+    expect(textOf(pillOf(r))).toContain('Opus 5.5');
+    expect(effortChecked(r)).toBe(false);
   });
 });

@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, CheckCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { errorCopy } from '@patch/wire';
@@ -17,6 +17,7 @@ import {
   inboxQueue,
   lastAssistantMessage,
   openChat,
+  useChatHistoryView,
   useChatRows,
   useChatStore,
   useExperimental,
@@ -24,6 +25,7 @@ import {
   visibleReports,
 } from '@patch/client';
 import { getWs } from '../src/api/ws';
+import { NotLoaded } from '../src/components/NotLoaded';
 import { useUiStore } from '../src/stores/uiStore';
 import { useGoBack } from '../src/lib/goBack';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -32,7 +34,8 @@ import { type InboxMode, inboxSession, loadInboxMode, saveInboxMode } from '../s
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { Composer } from '../src/components/Composer';
 import { CardIcon, InboxCardHead } from '../src/components/InboxCardHead';
-import { DecisionCard } from '../src/components/chat/DecisionCards';
+import { InboxDecisionCard } from '../src/components/chat/decisions/InboxDecisionCard';
+import { chatRoute } from '../src/lib/linkRouter';
 import { Seg } from '../src/components/webhooks/Seg';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
 
@@ -60,6 +63,7 @@ function ChatCard({
   const known = row !== undefined;
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const message = lastAssistantMessage(timeline);
+  const history = useChatHistoryView(chatId);
   // Open the chat as the chat screen does (paint what the device holds, then ask the server for
   // what is newer), holding its transcript for as long as the card is up: only the last few
   // chats opened stay in memory otherwise, and a longer list would never get its messages.
@@ -106,9 +110,17 @@ function ChatCard({
             </View>
           ))
         ) : message === null ? (
-          <Text testID="inbox-loading" style={{ color: colors.ink3 }}>
-            {timeline ? 'No message from the agent yet.' : 'Loading…'}
-          </Text>
+          history.view === 'shown' ? (
+            <Text testID="inbox-loading" style={{ color: colors.ink3 }}>
+              No message from the agent yet.
+            </Text>
+          ) : (
+            <NotLoaded
+              view={history.view}
+              error={history.view === 'failed' ? history.error : null}
+              onRetry={() => getWs().requestHistory(chatId, { force: true })}
+            />
+          )
         ) : (
           <ChatMarkdown content={message} color={colors.ink} />
         )}
@@ -216,14 +228,17 @@ function Inbox({
         }
         renderItem={({ item }) => {
           const row = chats[item.chatId];
-          const onOpenChat = (): void => router.push(`/chats/${item.chatId}`);
+          const cardId = item.kind === 'decision' ? item.card.id : undefined;
+          const onOpenChat = (): void => router.push(chatRoute(item.chatId, cardId) as Href);
           return item.kind === 'chat' ? (
             <ChatCard item={item} row={row} onHandled={handle} onOpenChat={onOpenChat} />
           ) : (
-            <DecisionCard
+            <InboxDecisionCard
               chatId={item.chatId}
               card={item.card}
-              listed={{ chatName: nameOf(row), at: item.at, onOpenChat }}
+              chatName={nameOf(row)}
+              at={item.at}
+              onOpenChat={onOpenChat}
             />
           );
         }}

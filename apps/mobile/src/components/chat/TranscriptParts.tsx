@@ -2,7 +2,10 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { fixed, fonts, space, textMin, useTheme } from '../../lib/theme';
-import { CHAT_LOADING_TITLE, EMPTY_STATES } from '../../lib/emptyStates';
+import type { LoadView } from '@patch/client';
+import type { TranscriptScroll } from './useTranscriptScroll';
+import { EMPTY_STATES } from '../../lib/emptyStates';
+import { NotLoaded } from '../NotLoaded';
 import { EmptyChatArt } from '../EmptyChatArt';
 
 /** The line that closes a turn, with Continue when the turn can be carried on. */
@@ -51,14 +54,23 @@ export function TurnEndDivider({
   );
 }
 
-/** The illustration and title of a chat with nothing in it yet. */
-export function EmptyTranscript({ replaying }: { replaying: boolean }): React.ReactElement {
+/** What an empty transcript shows: the first page of history while it has not come, else a chat with nothing in it yet. */
+export function EmptyTranscript({
+  view,
+  error,
+  onRetry,
+}: {
+  view: LoadView;
+  error: string | null;
+  onRetry: () => void;
+}): React.ReactElement {
   const colors = useTheme();
+  if (view !== 'shown') {
+    return <NotLoaded view={view} error={view === 'failed' ? error : null} onRetry={onRetry} />;
+  }
   return (
-    // The transcript list is inverted and flips its empty slot with it: flip it back.
     <View
       style={{
-        transform: [{ scaleY: -1 }],
         alignItems: 'center',
         paddingHorizontal: space.xl,
         paddingVertical: space.xxl,
@@ -74,7 +86,7 @@ export function EmptyTranscript({ replaying }: { replaying: boolean }): React.Re
           textAlign: 'center',
         }}
       >
-        {replaying ? CHAT_LOADING_TITLE : EMPTY_STATES.chat.title}
+        {EMPTY_STATES.chat.title}
       </Text>
     </View>
   );
@@ -105,6 +117,7 @@ function FloatingButton({
         right: space.md,
         bottom,
         minWidth: 40,
+        maxWidth: '75%',
         height: 40,
         borderRadius: 20,
         paddingHorizontal: space.sm,
@@ -124,31 +137,50 @@ function FloatingButton({
   );
 }
 
-/** Shown only once the reader has scrolled away from the newest message (down) or the start (up). */
+/**
+ * Shown only once the reader has scrolled away from the newest message (down) or the start (up). The first goes to the
+ * oldest card waiting instead while that is out of view, and shows for it at the newest message too.
+ */
 export function ScrollButtons({
   showDown,
   showUp,
   callOn,
+  request,
+  waitingAt,
   onDown,
+  onWaiting,
   onUp,
 }: {
   showDown: boolean;
   showUp: boolean;
   callOn: boolean;
+  /** What the chat is parked on (`needsYouWords`), said while that is out of view. */
+  request: string | null;
+  waitingAt: TranscriptScroll['waitingAt'];
   onDown: () => void;
+  onWaiting: () => void;
   onUp: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  const toWaiting = waitingAt === 'above' || waitingAt === 'below';
+  const words = waitingAt === 'inView' ? null : request;
+  const goes = toWaiting ? 'Go to what is waiting' : 'Scroll to latest message';
+  const Chevron = waitingAt === 'above' ? ChevronUp : ChevronDown;
   return (
     <>
-      {showDown ? (
+      {showDown || toWaiting ? (
         <FloatingButton
           testID="scroll-to-bottom"
-          label="Scroll to latest message"
+          label={words ? `${words}. ${goes}` : goes}
           bottom={space.xl * 2}
-          onPress={onDown}
+          onPress={toWaiting ? onWaiting : onDown}
         >
-          <ChevronDown size={20} color={colors.ink} />
+          <Chevron size={20} color={colors.ink} />
+          {words ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink, fontSize: textMin }}>
+              {words}
+            </Text>
+          ) : null}
           {callOn ? <Text style={{ color: colors.ink, fontSize: textMin }}>new</Text> : null}
         </FloatingButton>
       ) : null}

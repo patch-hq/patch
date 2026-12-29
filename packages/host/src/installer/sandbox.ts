@@ -1,4 +1,6 @@
-// The agent sandbox, provisioned on the host at install time.
+// The sandboxes this host runs things in, provisioned at install time: the agent's
+// commands, and the browser its chats drive. What the browser needs is the same grant as
+// the server's (@patch/wire/user-namespaces); the rest of this is the agent's.
 //
 // spec/11 § Host installation — "the backend's own install is provisioned on
 // the host, not carried in the artifact". The sandbox is part of that
@@ -28,24 +30,22 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import {
+  BWRAP_PROFILE,
+  grantUserNamespaces,
+  provisionChromiumSandbox,
+  SandboxProvisionError,
+} from '@patch/wire/user-namespaces';
 
 const execFileAsync = promisify(execFile);
 
-/** Thrown when the sandbox cannot be provisioned. Carries what the user must run. */
-export class SandboxProvisionError extends Error {
-  constructor(
-    readonly step: string,
-    readonly remedy: string[],
-    detail: string,
-  ) {
-    super(`${step}: ${detail}`);
-    this.name = 'SandboxProvisionError';
-  }
+export interface SandboxHost {
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+  io: { out(line: string): void };
 }
 
-export interface SandboxIo {
-  out(line: string): void;
-}
+export type SandboxProvisioner = (which: 'agent' | 'browser', host: SandboxHost) => Promise<void>;
 
 /** The two programs Claude Code's Linux sandbox shells out to. */
 const LINUX_REQUIREMENTS = ['bwrap', 'socat'] as const;
@@ -61,22 +61,6 @@ const PACKAGES: Record<string, { install: string[]; names: string[] }> = {
   pacman: { install: ['-S', '--noconfirm'], names: ['bubblewrap', 'socat'] },
   zypper: { install: ['install', '-y'], names: ['bubblewrap', 'socat'] },
 };
-
-/**
- * The profile that grants `userns` to bwrap and nothing else. Ubuntu's
- * `apparmor_restrict_unprivileged_userns` denies user namespaces to every
- * unconfined program; this is the distro's own sanctioned way to exempt one
- * binary, and it leaves every other program on the host restricted.
- */
-const APPARMOR_PROFILE_PATH = '/etc/apparmor.d/bwrap';
-const APPARMOR_PROFILE = `abi <abi/4.0>,
-include <tunables/global>
-
-profile bwrap /usr/bin/bwrap flags=(unconfined) {
-  userns,
-  include if exists <local/bwrap>
-}
-`;
 
 async function run(file: string, args: string[]): Promise<string> {
   const { stdout } = await execFileAsync(file, args, { encoding: 'utf8' });
@@ -125,13 +109,17 @@ async function packageManager(): Promise<string | null> {
 }
 
 /**
- * Make this host able to run the agent sandbox, or stop the install.
+ * Make this host able to run one of its sandboxes, or stop the install.
  *
  * Writes what it did to the installer's own transcript. Throws
  * `SandboxProvisionError` with the exact remedy commands when the host
  * cannot be provisioned from here.
  */
-export async function provisionSandbox(platform: NodeJS.Platform, io: SandboxIo): Promise<void> {
+export const provisionSandbox: SandboxProvisioner = async (which, { platform, env, io }) => {
+  if (which === 'browser') {
+    io.out(`  browser sandbox: ${await provisionChromiumSandbox(env)}`);
+    return;
+  }
   if (platform === 'darwin') {
     // sandbox-exec ships with macOS; there is nothing to install and nothing
     // that can be missing.
@@ -164,7 +152,7 @@ export async function provisionSandbox(platform: NodeJS.Platform, io: SandboxIo)
     if (!(await canElevate())) {
       throw new SandboxProvisionError(
         'sandbox packages',
-        [cmd, 'then re-run the installer'],
+        [cmd],
         `missing ${missing.join(', ')} and this user has no passwordless sudo to install them`,
       );
     }
@@ -181,39 +169,15 @@ export async function provisionSandbox(platform: NodeJS.Platform, io: SandboxIo)
     return;
   }
 
-  // bwrap is present but cannot create a namespace — on every current Ubuntu
-  // that is AppArmor's unprivileged-userns restriction, and the profile below
-  // is the distro's own way to exempt this one binary.
-  const remedy = [
-    `sudo tee ${APPARMOR_PROFILE_PATH} <<'EOF'\n${APPARMOR_PROFILE}EOF`,
-    `sudo apparmor_parser -r ${APPARMOR_PROFILE_PATH}`,
-    'then re-run the installer',
-  ];
-  if (!(await canElevate())) {
-    throw new SandboxProvisionError(
-      'sandbox user namespaces',
-      remedy,
-      'bwrap cannot create a user namespace and this user has no passwordless sudo to grant it',
-    );
-  }
-  try {
-    await run('sudo', [
-      '-n',
-      'sh',
-      '-c',
-      `cat > ${APPARMOR_PROFILE_PATH} <<'PATCH_EOF'\n${APPARMOR_PROFILE}PATCH_EOF`,
-    ]);
-    await run('sudo', ['-n', 'apparmor_parser', '-r', APPARMOR_PROFILE_PATH]);
-  } catch (err) {
-    throw new SandboxProvisionError('sandbox user namespaces', remedy, detail(err));
-  }
-
+  // bwrap is present but cannot create a namespace: on every current Ubuntu
+  // that is AppArmor's restriction, and its profile is how to exempt it.
+  await grantUserNamespaces(BWRAP_PROFILE);
   if (!(await sandboxWorks())) {
     throw new SandboxProvisionError(
       'sandbox user namespaces',
-      remedy,
-      `wrote and loaded ${APPARMOR_PROFILE_PATH} and bwrap still cannot create a user namespace`,
+      [],
+      `loaded ${BWRAP_PROFILE.path} and bwrap still cannot create a user namespace`,
     );
   }
-  io.out(`  sandbox: bubblewrap + socat, user namespaces granted via ${APPARMOR_PROFILE_PATH}`);
-}
+  io.out(`  sandbox: bubblewrap + socat, user namespaces granted via ${BWRAP_PROFILE.path}`);
+};

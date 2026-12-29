@@ -19,7 +19,7 @@
 // Rotating on each start is deliberate: a stale key from a previous run stops
 // working the moment the host it belonged to is gone.
 
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { chmodSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { privateDir } from '@patch/wire/private-dir';
 import { basename, dirname, join } from 'node:path';
@@ -68,6 +68,11 @@ export function mintLocalKey(patchHome: string): string {
   }
   chmodSync(path, 0o600);
   return key;
+}
+
+/** Says of `what` that this host wrote or gave it, which nobody without its secret can. */
+export function hostMark(secret: Buffer, ...what: unknown[]): string {
+  return createHmac('sha256', secret).update(JSON.stringify(what)).digest('hex');
 }
 
 /** Where the secret every chat's token is derived from lives. */

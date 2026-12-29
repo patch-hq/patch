@@ -1,0 +1,89 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "New job",
+      "path": "index.html"
+    },
+    {
+      "id": "one-off",
+      "name": "One-off job",
+      "path": "one-off.html"
+    },
+    {
+      "id": "one-off-check",
+      "name": "One-off, when a check passes",
+      "path": "one-off-check.html"
+    },
+    {
+      "id": "one-off-more",
+      "name": "One-off, more options",
+      "path": "one-off-more.html#more"
+    },
+    {
+      "id": "check",
+      "name": "With a check, tested",
+      "path": "check.html"
+    },
+    {
+      "id": "elsewhere",
+      "name": "Check on another computer",
+      "path": "elsewhere.html"
+    },
+    {
+      "id": "would-skip",
+      "name": "Check would skip",
+      "path": "would-skip.html"
+    },
+    {
+      "id": "broken",
+      "name": "Check broke",
+      "path": "broken.html"
+    },
+    {
+      "id": "insert",
+      "name": "Insert value: check",
+      "path": "insert.html#prompt"
+    },
+    {
+      "id": "insert-webhook",
+      "name": "Insert value: webhook",
+      "path": "insert-webhook.html#prompt"
+    },
+    {
+      "id": "unknown",
+      "name": "A value that does not exist",
+      "path": "unknown.html#prompt"
+    },
+    {
+      "id": "preview",
+      "name": "Preview with values filled in",
+      "path": "preview.html#prompt"
+    },
+    {
+      "id": "more",
+      "name": "More options",
+      "path": "more.html#more"
+    },
+    {
+      "id": "more-full",
+      "name": "More options, filled in",
+      "path": "more-full.html#more"
+    },
+    {
+      "id": "more-webhook",
+      "name": "More options, webhook",
+      "path": "more-webhook.html#more"
+    },
+    {
+      "id": "more-closed",
+      "name": "More options, closed",
+      "path": "more-closed.html#more"
+    },
+    {
+      "id": "runs",
+      "name": "Runs",
+      "path": "runs.html"
+    }
+  ]
+}

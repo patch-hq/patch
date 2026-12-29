@@ -29,6 +29,8 @@ export function FolderList({
   entries,
   changed,
   live,
+  top = 0,
+  onTop,
   onOpen,
 }: {
   dir: string;
@@ -36,6 +38,9 @@ export function FolderList({
   changed: ReadonlySet<string>;
   /** Absolute paths an agent is editing now. */
   live: ReadonlySet<string>;
+  /** Where the list opens: how far it was scrolled. */
+  top?: number;
+  onTop?(top: number): void;
   onOpen(path: string, entry: HostFilesEntry): void;
 }): React.ReactElement {
   const colors = useTheme();
@@ -47,6 +52,12 @@ export function FolderList({
       data={sorted}
       keyExtractor={(e) => e.name}
       getItemLayout={(_, i) => ({ length: ROW_HEIGHT + 1, offset: (ROW_HEIGHT + 1) * i, index: i })}
+      initialScrollIndex={Math.min(
+        Math.floor(top / (ROW_HEIGHT + 1)),
+        Math.max(0, sorted.length - 1),
+      )}
+      onScroll={onTop && ((e) => onTop(e.nativeEvent.contentOffset.y))}
+      scrollEventThrottle={100}
       initialNumToRender={24}
       windowSize={9}
       contentContainerStyle={{ paddingBottom: space.xl }}

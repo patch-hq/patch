@@ -2,7 +2,7 @@
 // Android 16 to show "N ready" beside the clock.
 
 import { Platform } from 'react-native';
-import { errorCopy } from '@patch/wire';
+import { chatLink, errorCopy } from '@patch/wire';
 import { notificationsOff } from '../notificationsMaster';
 import { requireNative } from '../nativeModule';
 import { deriveChatTitle } from '../labels';
@@ -38,9 +38,7 @@ export function readyChip(rows: readonly ChatRow[]): Drawing {
   const title = one ? deriveChatTitle(first) : `${rows.length} chats ready`;
   const text = one ? READY_LABEL[readyState(first)] : names(rows);
   // The Chats tab's Unread view when several are ready; the chat itself when one is.
-  const link = one
-    ? `patch://chats/${encodeURIComponent(first.chatId)}`
-    : 'patch://chats?view=unread';
+  const link = one ? chatLink(first.chatId) : 'patch://chats?view=unread';
   return {
     key: [chip, title, text, link].join('\n'),
     failed,

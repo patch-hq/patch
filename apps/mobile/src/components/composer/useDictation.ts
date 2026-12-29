@@ -13,7 +13,8 @@ import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
 import { useDictationMode, withSettings } from './useDictationMode';
-import { insertDictation } from '@patch/client';
+import { insertDictation, useUnreadReads } from '@patch/client';
+import { usePaneActive } from '../../lib/workspace';
 
 export type MicState = 'idle' | 'recording' | 'transcribing';
 
@@ -57,6 +58,9 @@ export function useDictation({
   const key = editing ? `edit:${chatId}` : chatId;
   const session = useDictationSessionStore((st) =>
     st.session?.target.key === key ? st.session : null,
+  );
+  const held = useUnreadReads((st) =>
+    Object.values(st.reads).some((r) => r.target === key && r.row === undefined),
   );
   const mode = useDictationMode({
     chatId,
@@ -150,26 +154,24 @@ export function useDictation({
       : session?.phase === 'transcribing'
         ? 'transcribing'
         : 'idle';
-  const livePartial = micState !== 'idle' ? (session?.partial ?? '') : mode.partial;
-  /** Send was pressed: the transcript's row stands for the turn and says how it is going. */
-  const inRow = session !== null && session.row !== null;
+  /** Once Send is pressed the transcript's row has the dictation: its words and how it is going. */
+  const inInput = micState !== 'idle' && session?.row === null;
+  const livePartial = inInput ? session.partial : mode.partial;
   return {
     micState,
     livePartial,
     /** This composer says how the dictation is going. */
-    lineOn: mode.on || (micState !== 'idle' && !inRow),
+    lineOn: mode.on || inInput,
     /** The mic is recording, or dictation mode is hearing words: the input is painted over by the mirror. */
-    livePreviewOn: micState !== 'idle' || livePartial !== '',
+    livePreviewOn: inInput || livePartial !== '',
     /** When the recording began, so the wave counts from then even if this composer came later. */
     since: micState !== 'idle' ? session?.startedAt : undefined,
     dictModeOn: mode.on,
     dictPending: mode.pending,
-    failedClip: session?.phase === 'error' && !inRow ? session.reading : null,
-    /** A recording waits to be read again; Send sends it once it is. */
-    wordsHeld: session?.phase === 'error',
+    /** A recording for this input could not be read yet (and has no Send pressed): Send sends it once it is. */
+    wordsHeld: held,
     /** Why the live words stopped while the recording goes on. */
     notice: micState === 'recording' && session?.notice ? session.notice : null,
-    discardClip: dictationSession.cancel,
     rootRef,
     checkInWindow,
     beginDictation,
@@ -177,8 +179,7 @@ export function useDictation({
     cancelDictation: dictationSession.cancel,
     stopDictationMode: mode.stop,
     startDictMode: mode.start,
-    retryFailedClip: dictationSession.retry,
-    requestSend: dictationSession.requestSend,
+    requestSend: () => dictationSession.requestSend(key),
   };
 }
 
@@ -194,6 +195,7 @@ function useComposerVisibility(
   editing: boolean,
   inputRef: React.RefObject<TextInputInstance | null>,
 ) {
+  const paneActive = usePaneActive();
   const rootRef = React.useRef<ViewInstance>(null);
   const [focused, setFocused] = React.useState(true);
   const [inWindow, setInWindow] = React.useState(true);
@@ -205,6 +207,7 @@ function useComposerVisibility(
   }, []);
   useFocusEffect(
     React.useCallback(() => {
+      if (!paneActive) return;
       setFocused(true);
       checkInWindow();
       const unreveal = editing ? undefined : registerReveal(key, () => inputRef.current?.focus());
@@ -212,7 +215,7 @@ function useComposerVisibility(
         setFocused(false);
         unreveal?.();
       };
-    }, [key, editing]),
+    }, [key, editing, paneActive]),
   );
   // An editor is never covered by the pill: it releases the mic when it goes.
   const shown = editing || (focused && inWindow);

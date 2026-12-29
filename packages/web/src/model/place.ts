@@ -1,7 +1,8 @@
 // Where an open lands: one pure function from (layout, ref, intent) to the next layout.
 // Rows follow docs/plans/tabs-workspaces.md §6 and §16.
 import { activeTab, focusedGroup, focusedWorkspace } from './select.js';
-import { newTab, refKey, sameRef } from './tab.js';
+import { newTab } from '@patch/client';
+import { refKey, sameRef } from './tab.js';
 import { newGroup, rightNeighbour, splitGroup } from './tree.js';
 import type { Edge, Layout, Ref, Tab, Workspace } from './types.js';
 import {

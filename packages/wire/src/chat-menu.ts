@@ -46,6 +46,8 @@ export interface ChatMenuState {
   active: boolean;
   /** A special thread turned off. */
   disabled: boolean;
+  /** The chat has a goal still being worked on. */
+  hasGoal: boolean;
   /** The chat has no task list. */
   noTasks: boolean;
   /** The chat has side threads to open. */
@@ -62,7 +64,7 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
     { id: 'rename', label: 'Rename', section: 'open', when: !special },
     { id: 'tools', label: 'Tools', section: 'open', when: true },
     { id: 'context', label: 'What the agent received', section: 'open', when: true },
-    { id: 'goal', label: 'Set goal…', section: 'open', when: true },
+    { id: 'goal', label: s.hasGoal ? 'Edit goal' : 'Set goal…', section: 'open', when: true },
     { id: 'wake', label: 'Loop or wake…', section: 'open', when: true },
     { id: 'tasks', label: 'Add tasks', section: 'open', when: s.noTasks },
     { id: 'threads', label: 'Threads', section: 'open', when: s.hasThreads },

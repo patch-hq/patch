@@ -34,6 +34,8 @@ import {
   claudeQueryOptions,
   forgetClaudeExecutable,
   oneShotPrompt,
+  reloadPlugins,
+  PROFILE_MODE,
   skillsMissingFromInit,
 } from './providers/claude/options.js';
 import {
@@ -149,6 +151,13 @@ export interface AnswerTool {
   reply?: (args: unknown) => { text: string; isError: boolean };
 }
 
+/** A tool call as the agent's process announces it, before it runs. */
+export interface ToolCall {
+  tool_input: unknown;
+  /** Where its shell is. */
+  cwd: string;
+}
+
 export interface SdkRunOptions {
   prompt: string;
   /** One-shot path only: the structured answer tool (see `AnswerTool`). */
@@ -156,13 +165,10 @@ export interface SdkRunOptions {
   /** One-shot path only: the JSON Schema the answer must fit, enforced by the provider and returned as `structured`. */
   answerSchema?: Record<string, unknown> | undefined;
   /**
-   * A tool-less, stateless inference rather than a coding-agent turn. This is
-   * for titles, labels and small structured classifications: the real backend
-   * strips Claude Code's tool catalogue, project/settings context, default
-   * agent prompt, adaptive thinking, streaming and transcript persistence.
-   *
-   * Keeping this as one profile prevents every cosmetic caller from having to
-   * remember the same cost-sensitive set of SDK options.
+   * A small job (spec/02 § Small jobs): text in, text out, not an agent's turn. Its prompt may hold
+   * anyone's words, so every adapter runs it without the folder's settings and with no tool beyond the
+   * profile's own (`research` searches the web, `investigator` reads the folder), or refuses it. It
+   * names no `permissionMode`: there is nothing to allow and nobody to ask.
    */
   inferenceProfile?: 'classifier' | 'research' | 'investigator' | undefined;
   /** Images sent alongside `prompt` as content blocks. One-shot path only. */
@@ -198,6 +204,11 @@ export interface SdkRunOptions {
    * transcript untouched so the original track stays re-openable.
    */
   fork?: { throughNativeId: string | null } | undefined;
+  /**
+   * Ids that what is about to be sent went under before, when it was refused unanswered. The
+   * session is reopened from before those copies, where the provider can, so the agent reads the message once.
+   */
+  leaveOut?: readonly string[] | undefined;
   /**
    * The id the provider records this turn's user message under, for a provider
    * that takes one (`branching.userTurnIds`): Patch records it as the message's
@@ -269,6 +280,13 @@ export interface SdkRunOptions {
    * a settings file another chat might be reading. Absent: the provider's own.
    */
   memoryEnabled?: boolean;
+  /** Where this chat's branch, and nothing else, remembers (`memorySync.ts`), and whether the process is a restricted one, whose memories go no further. */
+  memory?: {
+    dir: string;
+    restricted: boolean;
+    /** Told of each tool call before it runs. */
+    called?: (call: ToolCall) => void;
+  };
   /**
    * SDK `options.settingSources` — which filesystem settings layers to load
    * (user/project/local). Omitted ⇒ the SDK default, so every existing call
@@ -276,6 +294,11 @@ export interface SdkRunOptions {
    * one-shot and the live/persistent session paths.
    */
   settingSources?: SettingSource[] | undefined;
+  /**
+   * Whether the folder this process loaded settings from is no longer one to load from (`withFolderTrust`).
+   * A process that reads its files again while it runs must not then.
+   */
+  folderHeld?: (() => boolean) | undefined;
   /**
    * Set on a chat outside content created: the folder's settings are not loaded, and this plugin
    * (`writeRepoPlugin`) carries its skills.
@@ -302,6 +325,8 @@ export interface SdkRunOptions {
   maxTurns?: number | undefined;
   /** Read, Grep and Glob may not leave this folder. */
   confineReadsTo?: string | undefined;
+  /** The only folders of the Patch home a restricted run may name; absent when it is not restricted. */
+  patchHomeOnly?: string[] | undefined;
   /**
    * SDK `options.permissionMode` (spec/13). Defaults to `'auto'`
    * (spec/02-host.md) when unset.
@@ -332,6 +357,10 @@ export interface SdkRunOptions {
     tool: string;
     args: Record<string, unknown>;
     description?: string;
+    /** `description` is the agent's own words. */
+    agentWords?: true;
+    /** `args.changes` is the change to files the agent's program reported. */
+    fileChanges?: true;
     /** The SDK's own explanation of why it escalated (`auto`'s classifier verdict). */
     decisionReason?: string;
   }) => Promise<{
@@ -474,20 +503,23 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const { mcpServers } = built;
   // Before anything starts: a settings file that would override the account refuses the run.
   const settings = sdkFlagSettings(opts);
-  const sup = mcpServers === undefined ? undefined : new McpSupervisor({});
+  const sup =
+    mcpServers === undefined ? undefined : new McpSupervisor({ folderHeld: opts.folderHeld });
   let claudeExit: ProcessExit | undefined;
   // The chat's mode can change while this process is running (the composer's
   // mode control, or "Approve & resume bypass" on a plan-mode card). `live`
   // is what every later decision in this turn reads, and `setLiveRunPermissionMode`
   // is how a change reaches the process itself.
-  const live: LiveRun = { mode: opts.permissionMode ?? 'auto' };
+  const live: LiveRun = {
+    mode: opts.inferenceProfile !== undefined ? PROFILE_MODE : (opts.permissionMode ?? 'auto'),
+  };
   // The mode this turn was ASKED to start in. Claude Code's `init` reports the
   // mode it started in, so that is what it is checked against — never `live.mode`,
   // which a mid-turn switch may already have moved.
   const startedMode = live.mode;
   // A skill added or edited mid-turn reaches this process at the next tool
   // boundary (a new process on the next turn reads them anyway).
-  const reloadSkills = skillsReloader(projectFolder(opts), () => q.reloadPlugins());
+  const reloadSkills = skillsReloader(projectFolder(opts), () => reloadPlugins(opts, q));
   const q: Query = query({
     prompt: oneShotPrompt(opts),
     options: await claudeQueryOptions(opts, {
@@ -524,7 +556,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (cost !== undefined) opts.onResultCost?.(cost);
       // A process that listed its skills before one was added would answer
       // "unknown command" for it; reload now, before the prompt is handled.
-      if (skillsMissingFromInit(msg, projectFolder(opts)).length > 0) await q.reloadPlugins();
+      if (skillsMissingFromInit(msg, projectFolder(opts)).length > 0) await reloadPlugins(opts, q);
       const mismatch = permissionModeMismatch(msg, startedMode);
       limitEvents.assertNotAnError(msg);
       if (mismatch !== undefined) yield permissionModeMismatchEnvelope(startedMode, mismatch);
