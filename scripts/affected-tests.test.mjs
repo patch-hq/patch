@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { affectedTests, buildGraph, reachesAll, repoGraph, suiteSizes } from './affected-tests.mjs';
+import {
+  affectedTests,
+  buildGraph,
+  reachesAll,
+  repoGraph,
+  suiteSizes,
+  unseenReaders,
+} from './affected-tests.mjs';
 
 const pkg = (name, deps = []) =>
   JSON.stringify({ name, dependencies: Object.fromEntries(deps.map((d) => [d, 'workspace:*'])) });
@@ -39,11 +46,19 @@ const REPO = {
   'apps/mobile/__tests__/stubs/rn.ts': 'export const View = 1;\n',
   'apps/mobile/__tests__/x.test.ts': "import '@/x';\n",
   'apps/mobile/src/x.ts': 'export {};\n',
+  'packages/client/package.json': pkg('@patch/client', ['@patch/wire']),
+  'packages/client/vitest.config.ts': '',
   'scripts/tool.mjs': 'export {};\n',
 };
 const graph = buildGraph(new Map(Object.entries(REPO)));
 const run = (...changed) => affectedTests(graph, changed);
-const NOTHING = { '@patch/host': [], '@patch/server': [], '@patch/web': [], '@patch/mobile': [] };
+const NOTHING = {
+  '@patch/host': [],
+  '@patch/server': [],
+  '@patch/web': [],
+  '@patch/mobile': [],
+  '@patch/client': [],
+};
 // The test that reads files off disk runs for every change to anything but documentation.
 const DISK = { ...NOTHING, '@patch/host': ['test/disk.test.ts'] };
 const ALL = Object.fromEntries(Object.keys(NOTHING).map((name) => [name, 'all']));
@@ -167,11 +182,25 @@ test('a change to what every test runs on runs everything', () => {
   }
 });
 
-test('in this repository every suite is found, and a central file reaches all four', () => {
+test('in this repository every suite is found, and a central file reaches them all', () => {
   const real = repoGraph();
   const sizes = suiteSizes(real);
   for (const [name, size] of Object.entries(sizes)) assert.ok(size > 100, `${name}: ${size}`);
   const got = affectedTests(real, ['packages/wire/src/events.ts']);
   for (const [name, tests] of Object.entries(got))
     assert.ok(tests === 'all' || tests.length > sizes[name] / 3, `${name}: ${tests.length}`);
+});
+
+test("a test that reads another package's files runs when they change", () => {
+  // 29 December 2026: the skill field broke the rule this test holds, and its own checks were green.
+  const real = repoGraph();
+  const got = affectedTests(real, ['packages/web/src/routes/jobs/editor/SkillField.tsx']);
+  assert.ok(got['@patch/client'].includes('test/loadStates.structure.test.ts'));
+  assert.deepEqual(unseenReaders(real), []);
+  const files = new Map(Object.entries(REPO));
+  files.set(
+    'packages/wire/test/rule.test.ts',
+    "readFileSync(join(import.meta.dirname, '../../..', 'packages/web/src/App.tsx'));\n",
+  );
+  assert.deepEqual(unseenReaders(buildGraph(files)), ['packages/wire/test/rule.test.ts']);
 });
