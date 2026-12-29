@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { Text, View } from 'react-native';
-import { unifiedLines, type DiffLine } from '@patch/client';
+import { unifiedLines, type DiffLine } from '@patch/wire';
 import { fonts, radii, space, useTheme, textMin } from '../lib/theme';
 
 export interface DiffPair {

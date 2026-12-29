@@ -9,14 +9,16 @@
 // may follow them. A no needs none of that: refusing runs nothing.
 
 import { DEFAULT_ADDRESS_WORD } from '@patch/wire/audio';
-import type { ChatPermissionRequestEvent } from '@patch/wire';
+import { requestView, type ChatPermissionRequestEvent } from '@patch/wire';
 import type { SpeakerGate } from './deviceVoice.js';
 
 /** An approval the chat is waiting on, as the call says it. */
 export interface WaitingApproval {
   requestId: string;
-  /** What the agent wants to do, in words to read out. */
+  /** What the agent wants to do, as a voice agent is told it. */
   request: string;
+  /** What a call with no voice agent asks the person. */
+  question: string;
 }
 
 /** The chat's approvals, as a call reads and answers them. */
@@ -34,6 +36,9 @@ const EARLY_ANSWER_MS = 1_000;
 
 /** The longest part of a request read out; the card shows the rest. */
 const MAX_DETAIL_CHARS = 200;
+
+/** The most of a whole request a question reads out. */
+const MAX_QUESTION_CHARS = 400;
 
 /** The longest utterance that is only an answer. */
 const MAX_ANSWER_WORDS = 5;
@@ -104,7 +109,11 @@ export function approvalInWords(ev: ChatPermissionRequestEvent): WaitingApproval
     .map((k) => given[k])
     .find((v): v is string => typeof v === 'string' && v.trim() !== '');
   const parts = [target, description].filter((p): p is string => p !== undefined && p !== '');
-  return { requestId: ev.requestId, request: [`use ${tool}`, ...parts.map(readable)].join(': ') };
+  return {
+    requestId: ev.requestId,
+    request: [`use ${tool}`, ...parts.map(readable)].join(': '),
+    question: spokenQuestion(ev.request),
+  };
 }
 
 function readable(text: string): string {
@@ -114,9 +123,29 @@ function readable(text: string): string {
     : `${line.slice(0, MAX_DETAIL_CHARS)}, and more that is on the chat's card`;
 }
 
-/** The question as a session with no voice agent says it. */
-export function approvalQuestion(waiting: WaitingApproval): string {
-  return `Your agent wants to ${waiting.request.replace(/[.!?]+$/, '')}. Yes or no?`;
+/** How `requestView` marks a character that does not show. */
+const MARKED = /‹U\+[0-9A-F]+›/g;
+
+/** What the tool was given, as its card says it, then a yes or no question. */
+function spokenQuestion(request: ChatPermissionRequestEvent['request']): string {
+  const { tool, about, details } = requestView(request);
+  const texts = details.filter((d) => d.kind !== 'diff');
+  const parts = [
+    ...(about === undefined ? [] : [about]),
+    ...texts.map((d) => (d.kind === 'command' ? d.value : `${d.label}: ${d.value}`)),
+  ].map((p) => p.replace(MARKED, ' hidden character ').replace(/\s+/g, ' ').trim());
+  let room = MAX_QUESTION_CHARS;
+  const said = parts.map((part) => {
+    const words = part.slice(0, Math.min(room, MAX_DETAIL_CHARS));
+    room -= words.length;
+    return words;
+  });
+  const all = texts.length === details.length && said.every((words, i) => words === parts[i]);
+  return [
+    [`Your agent wants to use ${tool}`, ...said.filter((words) => words !== '')].join('. '),
+    ...(all ? [] : ["There is more on the chat's card"]),
+    'Yes or no?',
+  ].join('. ');
 }
 
 /** Which request one call has asked the user about, and what their next words do to it. */

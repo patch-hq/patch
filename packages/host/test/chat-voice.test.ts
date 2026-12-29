@@ -347,8 +347,8 @@ describe('chat voice glue', () => {
     daemon.permissions.inject(chatId, 'AskUserQuestion', 'which one?');
     const second = daemon.permissions.inject(chatId, 'Edit', 'change a file')!;
     expect(glue.link.waitingApprovals(chatId)).toEqual([
-      { requestId: first, request: 'use Bash: run a command' },
-      { requestId: second, request: 'use Edit: change a file' },
+      { requestId: first, request: 'use Bash: run a command', question: expect.any(String) },
+      { requestId: second, request: 'use Edit: change a file', question: expect.any(String) },
     ]);
     glue.link.answerApproval(first, true);
     glue.link.answerApproval(second, false);

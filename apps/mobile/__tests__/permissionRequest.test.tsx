@@ -3,7 +3,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useChatStore, type ChatEventEntry } from '@patch/client';
-import { CardDetails, DockRoom, FOLDED_DOCK } from '../src/components/chat/CardDetails';
+import { CardDetails, TranscriptRoom } from '../src/components/chat/CardDetails';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
 import { __setWindowDimensions } from './stubs/react-native';
 import {
@@ -67,15 +67,22 @@ describe('an ordinary approval’s card (phone)', () => {
     expect(textOf(quote())).toMatch(/^x{25000}END$/);
   });
 
-  it('gives up the height a decision’s card above the message box takes', () => {
-    __setWindowDimensions({ height: 1000 });
-    const { root } = renderRN(
-      <DockRoom.Provider value={FOLDED_DOCK}>
-        <CardDetails details={[{ label: 'a', value: 'b', kind: 'text' }]} />
-      </DockRoom.Provider>,
-    );
-    expect(findHost(root, byTestId('card-details')).props['style']).toEqual({ maxHeight: 348 });
-  });
+  it.each([
+    [900, 420],
+    [500, 220],
+    [300, 96],
+  ])(
+    'in a transcript %i high the values take at most %i, however tall the screen',
+    (room, most) => {
+      __setWindowDimensions({ height: 1000 });
+      const { root } = renderRN(
+        <TranscriptRoom.Provider value={room}>
+          <CardDetails details={[{ label: 'a', value: 'b', kind: 'text' }]} />
+        </TranscriptRoom.Provider>,
+      );
+      expect(findHost(root, byTestId('card-details')).props['style']).toEqual({ maxHeight: most });
+    },
+  );
 
   it('keeps the command and why once answered', () => {
     const root = show({

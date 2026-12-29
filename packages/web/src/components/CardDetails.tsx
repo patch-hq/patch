@@ -3,13 +3,8 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import {
-  cardArrow,
-  useShownText,
-  type CardArrow,
-  type CardDetail,
-  type CardQuote,
-} from '@patch/client';
+import { cardArrow, useShownText, type CardArrow, type CardQuote } from '@patch/client';
+import type { CardDetail } from '@patch/wire';
 
 interface Reading {
   arrow: CardArrow | null;

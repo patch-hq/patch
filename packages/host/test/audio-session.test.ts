@@ -575,7 +575,9 @@ describe('VoiceSession', () => {
     });
     deps.approvals = {
       waitingApprovals: (chatId) =>
-        chatId === 'chat1' && !resolved ? [{ requestId: 'req-7', request: 'use Bash: ls' }] : [],
+        chatId === 'chat1' && !resolved
+          ? [{ requestId: 'req-7', request: 'use Bash: ls', question: 'May it?' }]
+          : [],
       answerApproval: (requestId, approve) => {
         resolved = { requestId, approve };
       },
@@ -606,7 +608,9 @@ describe('VoiceSession', () => {
     let resolved: { requestId: string; approve: boolean } | undefined;
     deps.approvals = {
       waitingApprovals: () =>
-        pending === undefined ? [] : [{ requestId: pending, request: 'use Bash: ls' }],
+        pending === undefined
+          ? []
+          : [{ requestId: pending, request: 'use Bash: ls', question: 'May it?' }],
       answerApproval: (requestId, approve) => {
         resolved = { requestId, approve };
         pending = undefined;

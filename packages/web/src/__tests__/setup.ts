@@ -128,6 +128,15 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 // jsdom ships no IntersectionObserver and does no layout. The stub behaves as
 // a real one does at the start — reports every observed element as on screen —
 // and lets a test move one: `intersect(el, false)` is "scrolled out of view".
+function placed(el: Element, isIntersecting: boolean): Partial<IntersectionObserverEntry> {
+  const box = new DOMRect(0, isIntersecting ? 0 : -100, 10, 10);
+  return {
+    target: el,
+    isIntersecting,
+    boundingClientRect: box,
+    rootBounds: new DOMRect(0, 0, 100, 100),
+  };
+}
 type IoCallback = (entries: Partial<IntersectionObserverEntry>[]) => void;
 const observed = new Map<Element, Set<IoCallback>>();
 class FakeIntersectionObserver {
@@ -137,7 +146,7 @@ class FakeIntersectionObserver {
     set.add(this.cb);
     observed.set(el, set);
     queueMicrotask(() => {
-      if (observed.get(el)?.has(this.cb)) this.cb([{ target: el, isIntersecting: true }]);
+      if (observed.get(el)?.has(this.cb)) this.cb([placed(el, true)]);
     });
   }
   unobserve(el: Element): void {
@@ -156,10 +165,7 @@ if (typeof globalThis.IntersectionObserver === 'undefined') {
 }
 /** Test helper: report `el` as on screen (true) or scrolled out of view above it (false). */
 export function intersect(el: Element, isIntersecting: boolean): void {
-  const boundingClientRect = new DOMRect(0, isIntersecting ? 0 : -100, 10, 10);
-  const rootBounds = new DOMRect(0, 0, 100, 100);
-  for (const cb of observed.get(el) ?? [])
-    cb([{ target: el, isIntersecting, boundingClientRect, rootBounds }]);
+  for (const cb of observed.get(el) ?? []) cb([placed(el, isIntersecting)]);
 }
 
 // jsdom ships no `Element.scrollIntoView` either. The sidebar calls it to bring

@@ -112,7 +112,9 @@ function call(gate: SpeakerGate) {
   const { link, passed } = fakeVoiceAgentLink({
     startContext: () => 'User: my bank balance is private',
   });
-  link.waitingApprovals = () => [{ requestId: 'perm-1', request: 'use Bash: ls' }];
+  link.waitingApprovals = () => [
+    { requestId: 'perm-1', request: 'use Bash: ls', question: 'May it?' },
+  ];
   const deps: CallDeps = {
     gate,
     logger: pino({ level: 'silent' }),
@@ -198,7 +200,9 @@ describe('a device answered by the chat’s agent directly', () => {
       sendBinary: () => {},
       submitUserTurn: submit,
       approvals: {
-        waitingApprovals: () => [{ requestId: 'perm-1', request: 'use Bash: ls' }],
+        waitingApprovals: () => [
+          { requestId: 'perm-1', request: 'use Bash: ls', question: 'May it?' },
+        ],
         answerApproval: resolve,
       },
     } as unknown as SessionDeps;

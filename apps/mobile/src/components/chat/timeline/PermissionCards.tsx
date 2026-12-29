@@ -1,7 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
-import { ASK_USER_QUESTION } from '@patch/wire';
-import { answerPermission, askedOf, requestView, type ChatEventEntry } from '@patch/client';
+import { ASK_USER_QUESTION, requestView } from '@patch/wire';
+import { answerPermission, askedOf, type ChatEventEntry } from '@patch/client';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';

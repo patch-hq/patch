@@ -1156,7 +1156,9 @@ describe('audio server — hosted backends on every app surface', () => {
 
       test(`${e.name}: a spoken answer to a waiting permission is used up, not handed to the provider`, async () => {
         const { link } = fakeVoiceAgentLink();
-        const waiting = [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+        const waiting = [
+          { requestId: 'r1', request: 'use Bash: rm -rf build', question: 'May it?' },
+        ];
         link.waitingApprovals = () => waiting;
         link.answerApproval = vi.fn(() => void waiting.pop());
         const s = await start({}, e.keys, {

@@ -27,7 +27,9 @@ export function ScrollControls({
     goToWaiting,
   } = scroll;
   const toWaiting = waitingAt === 'above' || waitingAt === 'below';
-  const label = toWaiting ? 'Go to what is waiting' : 'Scroll to latest message';
+  const words = waitingAt === 'inView' ? null : request;
+  const goes = toWaiting ? 'Go to what is waiting' : 'Scroll to latest message';
+  const label = words ? `${words}. ${goes}` : goes;
   const Chevron = waitingAt === 'above' ? ChevronUp : ChevronDown;
   return (
     <>
@@ -82,9 +84,9 @@ export function ScrollControls({
             onClick={toWaiting ? goToWaiting : followBottom}
           >
             <Chevron size={18} aria-hidden="true" />
-            {request && waitingAt !== 'inView' ? (
+            {words ? (
               <span className="scroll-down-new" data-testid="scroll-down-request">
-                {request}
+                {words}
               </span>
             ) : callOn ? (
               <span className="scroll-down-new">new</span>

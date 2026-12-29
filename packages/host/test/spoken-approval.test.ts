@@ -83,10 +83,27 @@ describe('approvalInWords', () => {
     }) as Parameters<typeof approvalInWords>[0];
 
   test('says what the tool was given, not only what the agent calls it', () => {
-    expect(approvalInWords(ev({ command: 'rm -rf build' }, 'Tidy up'))).toEqual({
+    const args = { command: 'rm -rf build', description: 'Tidy up' };
+    expect(approvalInWords(ev(args, 'Tidy up'))).toEqual({
       requestId: 'r1',
       request: 'use Bash: rm -rf build: Tidy up',
+      question: 'Your agent wants to use Bash. rm -rf build. Agent says: Tidy up. Yes or no?',
     });
+  });
+
+  test('a question names every argument, says a character is hidden, and says when there is more', () => {
+    const question = (args: unknown) => approvalInWords(ev(args)).question;
+    expect(question({ command: 'ls \u202e.', timeout: 5 })).toBe(
+      'Your agent wants to use Bash. ls hidden character .. timeout: 5. Yes or no?',
+    );
+    const more = /There is more on the chat's card\. Yes or no\?$/;
+    expect(question({ command: 'ls', timeout: 5 })).not.toMatch(more);
+    expect(question({ command: 'x'.repeat(900) })).toMatch(more);
+    const long = Object.fromEntries(['a', 'b', 'c', 'd'].map((k) => [k, k.repeat(150)]));
+    expect(question(long)).toMatch(more);
+    expect(question(long).length).toBeLessThan(550);
+    const edit = { changes: [{ path: '/a', diff: '-x\n+y' }] };
+    expect(question(edit)).toMatch(/File: \/a\. There is more/);
   });
 
   test('says when there is more than it read out', () => {
@@ -98,7 +115,11 @@ describe('approvalInWords', () => {
 
 describe('SpokenApproval', () => {
   function setup(ids = ['r1']) {
-    const waiting: WaitingApproval[] = ids.map((id) => ({ requestId: id, request: `do ${id}` }));
+    const waiting: WaitingApproval[] = ids.map((id) => ({
+      requestId: id,
+      request: `do ${id}`,
+      question: `${id}?`,
+    }));
     const answers: Array<[string, boolean]> = [];
     const s = new SpokenApproval({
       approvals: {
@@ -175,7 +196,7 @@ describe('SpokenApproval', () => {
     const { s, answers, waiting } = setup();
     s.ask();
     s.replyEnded();
-    waiting.push({ requestId: 'r2', request: 'do r2' });
+    waiting.push({ requestId: 'r2', request: 'do r2', question: 'r2?' });
     expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
     expect(s.ask()?.requestId).toBe('r2');
@@ -185,7 +206,7 @@ describe('SpokenApproval', () => {
     const { s, answers, waiting } = setup();
     s.ask();
     s.replyEnded();
-    waiting.splice(0, 1, { requestId: 'r2', request: 'do r2' });
+    waiting.splice(0, 1, { requestId: 'r2', request: 'do r2', question: 'r2?' });
     expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
   });
@@ -261,7 +282,9 @@ describe('every voice agent engine', () => {
     };
     return { call, told, answers, passed, voiceSays };
   }
-  const bash = (): WaitingApproval[] => [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+  const bash = (): WaitingApproval[] => [
+    { requestId: 'r1', request: 'use Bash: rm -rf build', question: 'May it?' },
+  ];
 
   test('an agent cannot steer a yes meant for something else into an approval', () => {
     const { call, told, answers, voiceSays } = setup(bash());
@@ -314,7 +337,9 @@ describe('a session the chat’s agent answers directly', () => {
     const spoken: string[] = [];
     const events: AudioEvent[] = [];
     const answers: Array<[string, boolean]> = [];
-    const waiting: WaitingApproval[] = [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+    const waiting: WaitingApproval[] = [
+      { requestId: 'r1', request: 'use Bash: rm -rf build', question: 'May it?' },
+    ];
     const submit = vi.fn(async () => 'done');
     const session = new VoiceSession({ ...init, role }, {
       whisper: { transcribe: async () => '' },
@@ -348,7 +373,7 @@ describe('a session the chat’s agent answers directly', () => {
     const { session, spoken, answers, submit } = setup();
     session.permissionWaiting();
     await vi.waitFor(() => expect(session.getState()).toBe('listening'));
-    expect(spoken).toEqual(['Your agent wants to use Bash: rm -rf build. Yes or no?']);
+    expect(spoken).toEqual(['May it?']);
     await session.injectTranscript('yes');
     expect(answers).toEqual([['r1', true]]);
     expect(submit).not.toHaveBeenCalled();
@@ -358,9 +383,13 @@ describe('a session the chat’s agent answers directly', () => {
     const { session, spoken, answers, waiting } = setup();
     session.permissionWaiting();
     // Settled on its card and followed by another, before the first question is done with.
-    waiting.splice(0, 1, { requestId: 'r2', request: 'use Edit: notes.md' });
+    waiting.splice(0, 1, {
+      requestId: 'r2',
+      request: 'use Edit: notes.md',
+      question: 'And notes.md?',
+    });
     session.permissionWaiting();
-    await vi.waitFor(() => expect(spoken.at(-1)).toContain('use Edit: notes.md'));
+    await vi.waitFor(() => expect(spoken.at(-1)).toBe('And notes.md?'));
     await vi.waitFor(() => expect(session.getState()).toBe('listening'));
     await session.injectTranscript('yes');
     expect(answers).toEqual([['r2', true]]);

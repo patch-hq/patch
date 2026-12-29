@@ -6,6 +6,8 @@
 import type { Logger } from 'pino';
 import {
   isReservedSpecialThread,
+  markHidden,
+  stripMarkdown,
   type ChatSummary,
   type NotifyEvent,
   type WireEvent,
@@ -29,6 +31,15 @@ export interface NeedsYouDeps {
   reminderMinutes: () => number;
   logger: Pick<Logger, 'warn' | 'error'>;
   now: () => number;
+}
+
+const MAX_NAME_CHARS = 40;
+
+/** The chat's name as it stands before an ask: short, so the ask is what shows. An agent may have chosen it. */
+function shownName(row: ChatSummary): string {
+  const name = [...stripMarkdown(markHidden(row.name ?? row.preview ?? 'unnamed chat'))];
+  if (name.length <= MAX_NAME_CHARS) return name.join('');
+  return `${name.slice(0, MAX_NAME_CHARS).join('').trimEnd()}…`;
 }
 
 export class NeedsYouNotifier {
@@ -127,16 +138,18 @@ export class NeedsYouNotifier {
   }
 
   private push(row: ChatSummary, asks: Ask[], lead: Ask, first: boolean): void {
-    const name = row.name ?? row.preview ?? 'unnamed chat';
     const more = asks.length > 1 ? `, and ${asks.length - 1} more` : '';
+    const message = `${shownName(row)}${first ? '' : ' still'} needs you: ${lead.line}${more}`;
+    // The name must not change how the request after it reads.
+    const altered = lead.actions?.kind === 'permission' && stripMarkdown(message) !== message;
     const event: NotifyEvent = {
       type: 'notify',
       chatId: row.chatId,
       kind: 'ask',
       priority: 'normal',
       needsYou: true,
-      message: `${name}${first ? '' : ' still'} needs you: ${lead.line}${more}`,
-      ...(lead.actions ? { actions: lead.actions } : {}),
+      message,
+      ...(lead.actions && !altered ? { actions: lead.actions } : {}),
       ...(lead.cardId ? { cardId: lead.cardId } : {}),
     };
     if (first) this.deps.bell(event);

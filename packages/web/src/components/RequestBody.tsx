@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { requestView, type AskedRequest } from '@patch/client';
+import { requestView, type AskedRequest } from '@patch/wire';
 import { CardDetails } from './CardDetails.js';
 
 /** What an ordinary approval is for: the tool, and all it was given. */

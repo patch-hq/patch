@@ -359,6 +359,8 @@
   /* 12px above the dock, which hangs 16px below this edge; `--dock-h` adds 24px to its height. */
   bottom: max(12px, calc(var(--dock-h) - 28px));
   min-width: 36px;
+  /* The anchor has no width, so nothing but this keeps the words on one line. */
+  width: max-content;
   height: 36px;
   border-radius: 18px;
   gap: var(--space-xs);
@@ -372,6 +374,16 @@
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
   cursor: pointer;
+}
+
+.scroll-down-btn svg {
+  flex: none;
+}
+.scroll-down-new {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* "Thinking…" typing indicator — three dots blinking together on one beat

@@ -42,7 +42,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function rigWith(minutes: () => number, rig?: StateRig) {
+async function rigWith(minutes: () => number, rig?: StateRig, requests: WireEvent[] = []) {
   const r = rig ?? (await stateRig());
   const pushed: NotifyEvent[] = [];
   const bell: NotifyEvent[] = [];
@@ -51,7 +51,7 @@ async function rigWith(minutes: () => number, rig?: StateRig) {
       db: r.store.db,
       chats: r.state,
       router: { route: async (e: NotifyEvent) => void pushed.push(e) },
-      openRequests: async () => [],
+      openRequests: async () => requests,
       bell: (e) => void bell.push(e),
       isSnoozed: (row) => row.snoozedUntil !== null && row.snoozedUntil > Date.now(),
       reminderMinutes: minutes,
@@ -96,6 +96,27 @@ describe('a chat that needs the user', () => {
     await t.asks('c1', list);
     await pause(50);
     expect(t.pushed).toHaveLength(1);
+  });
+
+  it.each([
+    ['Shop', 'Shop needs you: Permission: Bash · ls -la', true],
+    ['x'.repeat(200), `${'x'.repeat(40)}… needs you: Permission: Bash · ls -la`, true],
+    ['Shop \u202e', 'Shop ‹U+202E› needs you: Permission: Bash · ls -la', true],
+    // Together these would be read as a link, and lose the command.
+    ['[', '[ needs you: Permission: Bash · echo ](rm)', false],
+  ])('a chat named %j cannot change how its request reads', async (name, message, approvable) => {
+    const command = message.slice(message.indexOf('· ') + 2);
+    const request = {
+      type: 'chat.permission_request',
+      chatId: 'c1',
+      requestId: 'r1',
+      request: { tool: 'Bash', args: { command } },
+    } as unknown as WireEvent;
+    const t = await rigWith(() => 30, undefined, [request]);
+    await t.tell('c1', { declaredQuestion: true }, { name });
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    expect(t.pushed[0]!.message).toBe(message);
+    expect(t.pushed[0]!.actions?.kind).toBe(approvable ? 'permission' : undefined);
   });
 
   it('is pushed again for a new ask, and not when an item is ticked', async () => {

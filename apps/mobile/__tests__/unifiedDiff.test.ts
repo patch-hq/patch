@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unifiedLines } from '@patch/client';
+import { unifiedLines } from '@patch/wire';
 import { diffFromToolCall } from '../src/components/UnifiedDiff';
 
 describe('diffFromToolCall — maps Edit/Write/MultiEdit tool calls to diff pairs', () => {

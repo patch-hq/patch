@@ -2,9 +2,8 @@
 // tool was given, one way for every tool. All of it is text an agent or a tool chose, so an app draws it as plain
 // text, with every hidden character marked.
 
-import { markHidden, type Detail } from '@patch/wire';
-import type { ChatEventEntry } from '../chat/types.js';
-import { unifiedLines, type DiffLine } from './diffLines.js';
+import { unifiedLines, type DiffLine } from './diff-lines.js';
+import { markHidden, type Detail } from './sensitive/card.js';
 
 export interface CardDetail {
   label: string;
@@ -27,14 +26,6 @@ export interface RequestView {
   about?: string;
   details: readonly CardDetail[];
 }
-
-/** A request in the transcript, as `requestView` takes it. */
-export const askedOf = (entry: ChatEventEntry): AskedRequest => ({
-  tool: entry.tool,
-  args: entry.toolArgs,
-  description: entry.permissionDescription,
-  agentWords: entry.permissionAgentWords,
-});
 
 export const AGENT_SAYS = 'Agent says';
 export const TOOL_SAYS = 'Tool says';

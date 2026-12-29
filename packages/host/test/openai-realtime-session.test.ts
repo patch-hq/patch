@@ -319,7 +319,9 @@ describe('OpenAIRealtimeSession', () => {
 
   test('words OpenAI could not read put the question behind them, and hold nothing up', async () => {
     const { deps, last, link, passed } = makeDeps();
-    link.waitingApprovals = () => [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+    link.waitingApprovals = () => [
+      { requestId: 'r1', request: 'use Bash: rm -rf build', question: 'May it?' },
+    ];
     const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     const asked = (): number =>

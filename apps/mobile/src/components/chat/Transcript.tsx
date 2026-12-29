@@ -3,11 +3,10 @@ import {
   useChatHistoryView,
   useModelSwitchStore,
   useBrowserHandoffStore,
-  useShownCards,
   type ChatEventEntry,
   type ChatRow,
 } from '@patch/client';
-import { DockRoom, FOLDED_DOCK } from './CardDetails';
+import { TranscriptRoom } from './CardDetails';
 import { sendMessage } from '../../lib/outbox';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
@@ -70,7 +69,7 @@ export function Transcript({
 }): React.ReactElement {
   const colors = useTheme();
   const history = useChatHistoryView(chatId);
-  const docked = useShownCards(chatId).length > 0;
+  const [room, setRoom] = React.useState<number | null>(null);
   const {
     listRef,
     settled,
@@ -146,8 +145,11 @@ export function Transcript({
   );
   return (
     // Its own box, so the scroll buttons sit on the transcript and not under the dock below it.
-    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-      <DockRoom.Provider value={docked ? FOLDED_DOCK : 0}>
+    <View
+      style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}
+      onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+    >
+      <TranscriptRoom.Provider value={room}>
         <FlatList
           ref={listRef}
           style={{ flex: 1, opacity: settled ? 1 : 0 }}
@@ -219,7 +221,7 @@ export function Transcript({
             ) : undefined
           }
         />
-      </DockRoom.Provider>
+      </TranscriptRoom.Provider>
       <ScrollButtons
         showDown={showScrollToBottom}
         showUp={showToBeginning}

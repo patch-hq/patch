@@ -245,7 +245,7 @@ The chat's open decision cards are web's dock (`14-design-web.md` § Decision ca
 
 - No keys. Targets are 44 dp or more. A choice's options are rows of one outlined list. Images open full screen.
 - With a card open the composer is its one-row form: the field with Send beside it, and no toolbar.
-- An open card may take all the room between the top bar and the composer, measured from what is left when the keyboard is up. Title, context and answers scroll together. The composer is never pushed off the screen or under the keyboard.
+- An open card may take all the room between the top bar and the composer, measured from what is left when the keyboard is up; half of it while a request in the transcript waits too, so that can still be read and answered. Title, context and answers scroll together. The composer is never pushed off the screen or under the keyboard.
 - A ref opens an http(s) URL in the browser, a Pad on the Pad screen, and a `.md` or `.docx` path in the document editor; any other ref is shown as its label only.
 - The hardware back folds an open card before it leaves the chat.
 

@@ -96,7 +96,15 @@ async function ask(
         __deckStore: { getState(): { received(c: string, s: unknown[], w: boolean): void } };
       };
       const decisions = dock
-        ? [{ id: 'd', kind: 'yesno', title: 'Send the order email?', createdAt: 0 }]
+        ? [
+            {
+              id: 'd',
+              kind: 'yesno',
+              title: 'Send the order email?',
+              context: 'It goes to the supplier: 40 boxes, to arrive on Friday. '.repeat(12),
+              createdAt: 0,
+            },
+          ]
         : [];
       w.__store.getState().hydrate([
         {
@@ -207,6 +215,58 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
         await answersReachable(page, 3);
         await shot(page, `request-dock-${size}-${colorScheme}`);
       });
+
+      test('an opened decision’s card leaves the request to be read and answered', async ({
+        page,
+      }) => {
+        await ask(page, [REQUESTS['long-mcp']!], { dock: true });
+        await page.getByTestId('decision-fold').click();
+        await expect(page.getByTestId('decision-card')).toBeVisible();
+        await shot(page, `request-open-dock-${size}-${colorScheme}`);
+        const stream = (await page.locator('.chat-stream').boundingBox())!;
+        const dock = (await page.getByTestId('decision-dock').boundingBox())!;
+        expect(dock.y - stream.y).toBeGreaterThan(size === 'short' ? 100 : 200);
+        const card = page.getByTestId('permission');
+        const answers = card.locator('.permission-buttons button');
+        await expect(answers).toHaveCount(3);
+        // A click finds whatever covers the button.
+        for (const answer of await answers.all()) await answer.click({ trial: true });
+        await shot(page, `request-open-dock-answers-${size}-${colorScheme}`);
+        const more = card.getByRole('button', { name: /^Show more/ });
+        const left = await more.textContent();
+        await more.click();
+        await expect(more).not.toHaveText(left!);
+        await card.getByText('Spring 2026').hover();
+        await card.locator('.permission-tool').click({ trial: true });
+        await shot(page, `request-open-dock-details-${size}-${colorScheme}`);
+      });
+
+      test('the way to what waits is one line, and goes while that is on screen', async ({
+        page,
+      }) => {
+        await ask(page, [REQUESTS['fetch']!, REQUESTS['long-mcp']!], { mode: 'plan' });
+        const pill = page.getByTestId('scroll-to-bottom');
+        const words = page.getByTestId('scroll-down-request');
+        const cards = page.getByTestId('permission');
+        await page.locator('.chat-stream').evaluate((el) => el.scrollTo(0, 0));
+        // The tallest window shows the first request from the top of the chat.
+        if (size === 'tablet') {
+          await expect(cards.first()).toBeInViewport();
+          await expect(words).toHaveCount(0);
+          return;
+        }
+        await expect(words).toHaveText('Needs your approval');
+        expect((await words.boundingBox())!.height).toBeLessThan(30);
+        await shot(page, `request-pill-${size}-${colorScheme}`);
+        await pill.click();
+        await expect(cards.first().locator('.permission-tool')).toBeInViewport({ ratio: 1 });
+        await expect(words).toHaveCount(0);
+        // Nor over the answers of the other one, whether or not the first is on screen.
+        await page.locator('.chat-stream').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        await expect(cards.last().locator('.permission-buttons')).toBeInViewport({ ratio: 1 });
+        await expect(pill).toHaveCount(0);
+        await shot(page, `request-two-${size}-${colorScheme}`);
+      });
     });
   }
 }
@@ -253,4 +313,18 @@ test('hidden and direction-changing characters in a command are marked', async (
   await expect(page.getByTestId('permission-command')).toHaveText(
     'cat notes.txt ‹U+202E›# txt.seton teled‹U+202C› && rm‹U+200B› -rf build',
   );
+});
+
+test('nothing points at a card that is on screen, however the chat is scrolled', async ({
+  page,
+}) => {
+  await ask(page, [REQUESTS['long-mcp']!]);
+  const stream = page.locator('.chat-stream');
+  const pill = page.getByTestId('scroll-to-bottom');
+  await stream.hover();
+  await page.mouse.wheel(0, -150);
+  await expect(page.locator('.permission-tool')).toBeInViewport();
+  await expect(pill).toHaveCount(0);
+  await stream.evaluate((el) => el.scrollTo(0, 0));
+  await expect(pill).toHaveText('Needs your approval');
 });

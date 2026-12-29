@@ -103,6 +103,35 @@ describe('a chat with cards open', () => {
     expect(queryHost(r.root, byTestId('decision-card'))).not.toBeNull();
   });
 
+  it('takes half the room at most while a request waits, and all of it otherwise', () => {
+    seed('cd5');
+    __setLocalSearchParams({ chatId: 'cd5', card: 'a' });
+    const r = renderRN(<ChatDetailScreen />);
+    mounted.push(r);
+    const most = (): unknown =>
+      findHost(r.root, byTestId('decision-card')).props['style']['maxHeight'];
+    expect(most()).toBeUndefined();
+    actSync(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.permission_request',
+        chatId: 'cd5',
+        seq: 1,
+        requestId: 'r1',
+        request: { tool: 'Bash', args: { command: 'ls' } },
+      } as never);
+      useChatStore.setState((s) => ({
+        chats: {
+          ...s.chats,
+          cd5: {
+            ...s.chats['cd5']!,
+            chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+          },
+        },
+      }));
+    });
+    expect(most()).toBe('50%');
+  });
+
   it('the hardware back folds an open card before it leaves the chat', () => {
     seed('cd3');
     __setLocalSearchParams({ chatId: 'cd3', card: 'a' });

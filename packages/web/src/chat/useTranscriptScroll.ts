@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { loggedOf } from '@patch/wire/rows';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
-import { type ChatEventEntry, isDictatedSend } from '@patch/client';
+import { type ChatEventEntry, type WaitingCards, isDictatedSend } from '@patch/client';
 import { useViewPositionStore, type ScrollAnchor } from '../stores/viewPositionStore.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 
@@ -29,6 +29,8 @@ const SCROLL = {
   railIdleMs: 4000,
   /** Within this many px of the end counts as at the bottom. */
   atBottomPx: 50,
+  /** A waiting card showing this much is on screen. */
+  onScreenPx: 40,
   /** A scroll event within this of the value we set is our own echo. */
   echoTolerancePx: 2,
   /** A finger dragged this far down the screen is scrolling the transcript up. */
@@ -60,23 +62,27 @@ export function useTranscriptScroll({
   chatId,
   timeline,
   initialSeq,
-  waitingSeq,
+  waiting,
   onSeqConsumed,
 }: {
   chatId: string;
   timeline: readonly ChatEventEntry[];
   initialSeq: number | null;
-  /** The waiting card the end of the transcript does not show (`waitingCardAbove`). */
-  waitingSeq: number | null;
+  /** The cards the chat waits on. */
+  waiting: WaitingCards | null;
   onSeqConsumed?: () => void;
 }) {
+  const waitingCardSeq = waiting?.seqs[0] ?? null;
+  const waitingSeqs = waiting?.seqs.join() ?? '';
+  // Following the newest message shows a card at the end by itself.
+  const waitingSeq = waiting?.last === true ? null : waitingCardSeq;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   // Opening a chat lands on the newest message; a new message or reply scrolls into view.
   const streamRef = useRef<HTMLElement>(null);
   // Mirrors `followRef` for the floating down arrow (spec/14 § Main chat panel).
   const [showScrollDown, setShowScrollDown] = useState(false);
-  // Where the waiting card is from what is on screen; null with no `waitingSeq`.
+  // Where the oldest waiting card is from what is on screen, 'inView' while any is; null when none waits.
   const [waitingAt, setWaitingAt] = useState<'above' | 'inView' | 'below' | null>(null);
   // A call is on in this chat, from this surface or another (spec/14 § Main
   // chat panel — Scroll position): its live turns are the point of the view.
@@ -433,28 +439,39 @@ export function useTranscriptScroll({
   }, [chatId, waitingSeq]);
 
   useEffect(() => {
-    if (waitingSeq === null) {
+    if (waitingCardSeq === null) {
       setWaitingAt(null);
       return;
     }
     const el = streamRef.current;
-    const card = el?.querySelector(`[data-seq="${String(waitingSeq)}"]`);
-    if (!card) {
-      // Older than the rows drawn (`windowStart`).
-      setWaitingAt('above');
-      return;
-    }
+    const drawn = (seq: number | string): Element | null =>
+      el?.querySelector(`[data-seq="${String(seq)}"]`) ?? null;
+    const oldest = drawn(waitingCardSeq);
+    const places = new Map<Element, 'above' | 'inView' | 'below'>();
+    // Older than the rows drawn (`windowStart`).
+    if (!oldest) setWaitingAt('above');
     const watch = new IntersectionObserver(
       (seen) => {
-        const last = seen.at(-1)!;
-        if (last.isIntersecting) setWaitingAt('inView');
-        else setWaitingAt(last.boundingClientRect.top < last.rootBounds!.top ? 'above' : 'below');
+        // The decision dock covers the foot of the stream.
+        const dock = parseFloat(getComputedStyle(el!).getPropertyValue('--dock-h')) || 0;
+        for (const { target, rootBounds, boundingClientRect } of seen) {
+          const root = rootBounds!;
+          const { top, bottom, height } = boundingClientRect;
+          const shown = Math.min(bottom, root.bottom - dock) - Math.max(top, root.top);
+          if (shown >= Math.min(height, SCROLL.onScreenPx)) places.set(target, 'inView');
+          else places.set(target, top < root.top ? 'above' : 'below');
+        }
+        if ([...places.values()].includes('inView')) setWaitingAt('inView');
+        else setWaitingAt((oldest && places.get(oldest)) ?? 'above');
       },
-      { root: el },
+      { root: el, threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
     );
-    watch.observe(card);
+    for (const seq of waitingSeqs.split(',')) {
+      const card = drawn(seq);
+      if (card) watch.observe(card);
+    }
     return () => watch.disconnect();
-  }, [chatId, waitingSeq, windowStart]);
+  }, [chatId, waitingCardSeq, waitingSeqs, windowStart]);
 
   // The timeline hydrates over several frames after an open; retry a jump
   // whose message has not rendered yet each time it grows.
@@ -632,7 +649,8 @@ export function useTranscriptScroll({
     contentRef,
     windowStart,
     expandTo,
-    showScrollDown,
+    // With the newest entry the card itself, and on screen, there is nowhere to go.
+    showScrollDown: showScrollDown && waitingAt !== 'inView',
     waitingAt,
     showScrollUp,
     railPoints,

@@ -23,7 +23,7 @@ import {
   useChatHistoryView,
   useChatStore,
   useReadEverything,
-  waitingCardAbove,
+  waitingCards,
 } from '@patch/client';
 import { LoadState } from '../components/LoadState.js';
 import { useChatStatus } from '../chat/useChatStatus.js';
@@ -138,8 +138,8 @@ function ChatPane({
   const composerBlocked: boolean = disabledThread;
 
   const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row.snoozeRecords);
-  const waitingSeq = useMemo(() => waitingCardAbove(row, timeline), [row, timeline]);
-  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, waitingSeq, onSeqConsumed });
+  const waiting = useMemo(() => waitingCards(row, timeline), [row, timeline]);
+  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, waiting, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
   const meeting = useMeetingStore((s) => s.byChat[chatId]);
