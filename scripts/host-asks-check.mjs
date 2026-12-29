@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // host-asks-check — the server asks a host something and waits for its answer in ONE place
-// (packages/server/src/host-asks.ts). A file that listens on the host link, keeps a timer and
-// keeps a pending map is writing that again by hand.
+// (packages/server/src/host-asks.ts). A file that keeps a map of waiting asks and finds the entry
+// by the `requestId` of a frame it heard is writing that again by hand.
 //
 // A ratchet: `host-asks-check.baseline.json` lists the files that still do. The check fails on a
 // file that is not listed, and on a listed file that no longer matches (take it out of the list:
@@ -20,11 +20,12 @@ const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const BASELINE = join(ROOT, 'scripts', 'host-asks-check.baseline.json');
 const OWNER = new Set(['packages/server/src/host-asks.ts', 'packages/server/src/peer-asks.ts']);
 
-/** Whether this source waits on a host's answer by hand. */
-export const waitsByHand = (source) =>
-  /\bhostLink\.onEvent\(/.test(source) &&
-  /\bsetTimeout\(/.test(source) &&
-  /(pending|waiting)\w*\s*=\s*new Map/i.test(source);
+/**
+ * Whether this source waits on a peer's answer by hand: a listener that looks a waiting entry up by the
+ * `requestId` of the frame it heard. Waiting for something that carries no `requestId` (a spawn, which
+ * is answered by the chat it made) is not asking.
+ */
+export const waitsByHand = (source) => /\.(?:get|delete)\(\s*\w+\.requestId\s*\)/.test(source);
 
 export function offenders() {
   const files = execFileSync('git', ['ls-files', 'packages/server/src'], {
