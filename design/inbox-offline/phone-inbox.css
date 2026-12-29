@@ -1,0 +1,21 @@
+/* The phone Inbox (apps/mobile/app/inbox.tsx) on the phone kit's tokens. */
+.pr-head { display: flex; align-items: center; gap: 8px; padding: 16px 16px 8px; }
+.pr-head .back { display: grid; place-items: center; }
+.pr-title { flex: 1; font: 500 20px/26px Fraunces, Georgia, serif; }
+.pr-count { color: var(--ink3); font-size: 14px; }
+.empty { padding: 32px; display: flex; flex-direction: column; gap: 8px; text-align: center; color: var(--ink3); font-size: 15px; line-height: 1.5; }
+.empty p { margin: 0; }
+.offline { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--bg-soft); border-bottom: 1px solid var(--line-soft); color: var(--ink3); font-size: 14px; }
+.seg { display: flex; margin: 0 12px 12px; padding: 3px; border: 1px solid var(--divider); border-radius: 12px; }
+.seg span { flex: 1; padding: 9px; text-align: center; border-radius: 9px; font-size: 14px; color: var(--ink3); }
+.seg .on { background: var(--paper-raised); color: var(--ink); font-weight: 600; }
+.card { margin: 0 12px; border: 1px solid var(--divider); border-radius: 18px; background: var(--paper-raised); }
+.head { display: flex; align-items: center; padding-left: 16px; font-size: 14px; }
+.head b { flex: 1; color: var(--ink2); }
+.when, .holds { color: var(--ink3); font-size: 14px; }
+.ic { width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink2); }
+.msg { padding: 0 16px 8px; font-size: 16px; line-height: 1.5; }
+.holds { padding: 0 16px; }
+.comp { display: flex; align-items: center; margin: 8px 12px 12px; border: 1px solid var(--divider); border-radius: 22px; }
+.ph { flex: 1; color: var(--ink3); font-size: 16px; }
+.send { width: 36px; height: 36px; margin-right: 4px; display: grid; place-items: center; border-radius: 50%; background: var(--leaf); color: var(--on-accent); opacity: .4; }

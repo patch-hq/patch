@@ -19,7 +19,7 @@ import {
   type JobSort,
 } from '@patch/wire';
 import { isHostOffline, type SnoozeTarget } from '@patch/client';
-import { NO_JOB_FILTER, type JobFilter } from '../lib/jobFilter.js';
+import { NO_JOB_FILTER, type JobFilter } from '@patch/wire';
 import {
   loadOverrides,
   saveOverrides,

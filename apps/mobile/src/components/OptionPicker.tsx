@@ -54,6 +54,7 @@ export function OptionPicker(props: Props): React.ReactElement {
           gap: space.xs,
           alignSelf: props.block ? 'stretch' : 'flex-start',
           minWidth: 160,
+          maxWidth: '100%',
           justifyContent: 'space-between',
           paddingHorizontal: space.md,
           paddingVertical: space.sm,
@@ -68,7 +69,7 @@ export function OptionPicker(props: Props): React.ReactElement {
         <Text
           numberOfLines={1}
           style={{
-            flexShrink: props.block ? 1 : 0,
+            flexShrink: 1,
             color: colors.ink,
             fontFamily: fonts.body,
             fontSize: textMin,

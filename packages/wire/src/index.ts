@@ -569,6 +569,7 @@ export * from './needs-person.js';
 // Client view logic with no framework or platform in it.
 export * from './quote-lines.js';
 export * from './context-view.js';
+export * from './job-filter.js';
 export * from './job-groups.js';
 export * from './job-sort.js';
 export * from './job-token.js';
