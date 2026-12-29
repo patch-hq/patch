@@ -122,10 +122,11 @@ home_node() {
   [ "${SYSTEM}" = 0 ] || { [ -O "${HOME_DIR}/node" ] && [ -O "${HOME_DIR}/node/bin/node" ]; }
 }
 if home_node; then NODE="${HOME_DIR}/node/bin/node"; else NODE=$(command -v node || true); fi
-[ -n "${NODE}" ] || die "node is not on PATH — install Node 22.13 or newer"
-# node:sqlite, which the search index uses, is unflagged from Node 22.13.
-[ "$("${NODE}" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ] \
-  || die "node $("${NODE}" -v) at ${NODE} is too old — need 22.13 or newer"
+[ -n "${NODE}" ] || die "node is not on PATH — install Node 22.14 or newer"
+# The launcher starts the server with this flag. Every Node that has it also has
+# the unflagged node:sqlite the search index uses.
+[ "$("${NODE}" -p 'process.allowedNodeEnvironmentFlags.has("--disable-sigusr1")')" = true ] \
+  || die "node $("${NODE}" -v) at ${NODE} is too old — need 22.14 or newer"
 
 info() { "${NODE}" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))[process.argv[2]] ?? ''" "${REL}/build-info.json" "$1"; }
 RELEASE=$(info release)

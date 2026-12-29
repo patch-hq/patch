@@ -36,14 +36,8 @@ export interface ServiceDefinition extends ServiceTarget {
   nodePath: string;
   /** Absolute path of the bundled host program. */
   programPath: string;
-  /** Environment the service runs with. */
+  /** Environment the service runs with. It holds no credential: everything the host starts can read it. */
   env: Record<string, string>;
-  /**
-   * Credentials the service runs with. systemd reads them from a 0600
-   * EnvironmentFile so they are not written into the unit; launchd has no
-   * equivalent, so there they join `env` in the plist.
-   */
-  secretEnv?: Record<string, string>;
 }
 
 /**

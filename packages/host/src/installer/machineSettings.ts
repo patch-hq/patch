@@ -7,6 +7,7 @@
 // named is what it already was.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { seedPatchStore } from '@patch/auth';
 import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import { PLAIN_HTTP_OPT_IN } from '../serverAddress.js';
@@ -23,7 +24,6 @@ export const PASSTHROUGH_ENV = [
   'PARAKEET_STREAMING_MODEL_DIR',
   'KOKORO_BACKEND',
   'KOKORO_SIDECAR_URL',
-  'CLAUDE_CODE_OAUTH_TOKEN',
   'TZ',
   'HTTPS_PROXY',
   'HTTP_PROXY',
@@ -32,12 +32,12 @@ export const PASSTHROUGH_ENV = [
   PLAIN_HTTP_OPT_IN,
 ] as const;
 
-/** Passed-through variables that are credentials, kept out of the unit file. */
-export const SECRET_ENV = ['CLAUDE_CODE_OAUTH_TOKEN'] as const;
+/** Also taken by the installer, but a login and not a setting: `writeMachineSettings` puts it in the host's own store. */
+const CLAUDE_LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN';
 
 export function passThroughEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const key of PASSTHROUGH_ENV) {
+  for (const key of [...PASSTHROUGH_ENV, CLAUDE_LOGIN]) {
     const v = env[key];
     if (v !== undefined && v !== '') out[key] = v;
   }
@@ -62,10 +62,24 @@ export function readMachineSettings(patchHome: string): MachineSettings {
   return JSON.parse(readFileSync(path, 'utf8')) as MachineSettings;
 }
 
-export function writeMachineSettings(patchHome: string, settings: MachineSettings): void {
+/**
+ * Keep what an install was given, and return the settings kept. A Claude login among them, named on
+ * this run or stored by an earlier release, goes to the host's own store instead. A store that already
+ * exists is left alone, so a host someone signed out stays signed out.
+ */
+export function writeMachineSettings<T extends MachineSettings>(patchHome: string, given: T): T {
+  const { [CLAUDE_LOGIN]: login, ...env } = given.env ?? {};
+  const settings = { ...given, env };
   privateDir(patchHome);
+  if (login) {
+    seedPatchStore({
+      storePath: join(patchHome, 'claude-oauth.json'),
+      env: { [CLAUDE_LOGIN]: login },
+    });
+  }
   writeFileSync(machineSettingsPath(patchHome), `${JSON.stringify(settings, null, 2)}\n`, {
     encoding: 'utf8',
     mode: 0o600,
   });
+  return settings;
 }

@@ -273,7 +273,7 @@ the action layer).
 | `PATCH_DAEMON_WS_HOST`      | no (`0.0.0.0`)            | TCP server-daemon WS host.                                                                                                   |
 | `SDK_BACKEND`               | **yes** (no default)      | `mock` (unit tests / normal build rounds) or `real` (dev + integration round). No silent default — boot fails loud if unset. |
 | `CLAUDE_CREDENTIALS_PATH`   | no                        | Override path to the Claude OAuth credentials file (`~/.claude/.credentials.json`; test/headless hook).                      |
-| `CLAUDE_CODE_OAUTH_TOKEN`   | no                        | Explicit OAuth token (headless/CI); takes precedence over the file/Keychain.                                                 |
+| `CLAUDE_CODE_OAUTH_TOKEN`   | no                        | Container/CI login, read once to fill the store. The installer never sets it.                                                |
 | `LOG_LEVEL`                 | no (`info`)               | pino log level.                                                                                                              |
 
 ## Claude OAuth

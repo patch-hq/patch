@@ -89,7 +89,7 @@ patch-server-<release>/
 ```
 
 The server and the SPA it serves are one release, so they cannot drift apart.
-It is pure JavaScript and runs on any OS/arch with Node 22.13 or newer.
+It is pure JavaScript and runs on any OS/arch with Node 22.14 or newer.
 
 `<release>/install [--home DIR]` lays out the install home (default
 `~/.patch-server`):
@@ -151,7 +151,7 @@ curl -fsSL https://<server>/api/server-release/install.sh | sudo sh [-s -- --dom
 ```
 
 It makes a `patch` user, installs the release into `/var/lib/patch-server` as a
-system service, provisions Node 22 into that home when the box has no Node 22.13+,
+system service, provisions Node 22 into that home when the box has no Node 22.14+,
 and runs Caddy (`patch-caddy.service`, its own binary, nothing shared with a
 Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 `--domain`, or with none for `<ip>.sslip.io`, a name that resolves to the box's
@@ -345,8 +345,12 @@ TZ=Europe/London
 CLAUDE_CODE_OAUTH_TOKEN=...
 ```
 
-`CLAUDE_CODE_OAUTH_TOKEN` is read by the host, so it is set in the
-environment of each host's service rather than in the server's env. Provider
+`CLAUDE_CODE_OAUTH_TOKEN` is the host's, not the server's: it is set when running
+the host installer, which puts it in the host's own store if that has never been
+written. It is never in the service definition, the host's environment or its
+stored settings, and an update clears it from all three on a host installed
+before. A container has no installer, so there the host takes it from its
+environment at first start. Provider
 keys are never set in an environment: Settings → Connected services stores them
 on the server and sends them to every host. The rest are the server's.
 

@@ -1,17 +1,22 @@
 // The Patch app's browser, when the app is installed on this host (spec/02 §
 // Browser — In the Patch app). The app writes `~/.patch/agent-browser.json`
-// (mode 600): where its DevTools endpoint is while it runs, and how to start it
-// when it does not. The host's agent browser then lives in the app — real tabs
-// a large view shows as themselves — instead of in a Chromium of its own.
+// (mode 600): where its DevTools endpoint is while it runs. The host's agent
+// browser then lives in the app — real tabs a large view shows as themselves —
+// instead of in a Chromium of its own. Any process of this user can write that
+// file, so nothing in it is ever run: macOS finds the app by its bundle id.
 //
 // NO FALLBACK: once the app is installed, an app that will not start fails the
 // browser call saying so; it never quietly reverts to a separate Chromium.
 
-import { spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import type { Logger } from 'pino';
 import { BrowserNotInstalledError, type AppBrowserLink } from './browser.js';
+
+/** The Patch app's bundle id, as packages/desktop/electron-builder.yml has it. */
+export const PATCH_APP_ID = 'dev.patchhq.app';
 
 /** How long the app has to start and open its browser. */
 const START_WAIT_MS = 30_000;
@@ -19,7 +24,6 @@ const START_WAIT_MS = 30_000;
 interface EndpointFile {
   endpoint?: string;
   pid?: number;
-  appPath?: string;
 }
 
 function alive(pid: number): boolean {
@@ -32,6 +36,13 @@ function alive(pid: number): boolean {
   }
 }
 
+/** Start the app in the background: the agent wants a browser, not the user's attention. */
+async function openPatchApp(): Promise<void> {
+  // The Linux app is an AppImage, which the system has no record of.
+  if (process.platform !== 'darwin') throw new Error('only a Mac can find it by itself');
+  await promisify(execFile)('/usr/bin/open', ['-g', '-j', '-b', PATCH_APP_ID]);
+}
+
 /**
  * The link to the app's browser. `present()` is false while the app has never
  * run on this host, and the host keeps its own Chromium.
@@ -39,62 +50,43 @@ function alive(pid: number): boolean {
 export function appBrowserLink(opts: {
   home: string;
   logger: Logger;
-  platform?: NodeJS.Platform;
+  openApp?: () => Promise<void>;
   now?: () => number;
 }): AppBrowserLink {
   const file = join(opts.home, '.patch', 'agent-browser.json');
-  const platform = opts.platform ?? process.platform;
+  const openApp = opts.openApp ?? openPatchApp;
   const now = opts.now ?? Date.now;
-  const read = (): EndpointFile => {
+  const running = (): string | undefined => {
     try {
-      return JSON.parse(readFileSync(file, 'utf8')) as EndpointFile;
+      const e = JSON.parse(readFileSync(file, 'utf8')) as EndpointFile;
+      return e.endpoint && e.pid !== undefined && alive(e.pid) ? e.endpoint : undefined;
     } catch (err) {
       opts.logger.warn({ err, file }, 'app browser: could not read the endpoint file');
-      return {};
+      return undefined;
     }
   };
-  const running = (e: EndpointFile): string | undefined =>
-    e.endpoint && e.pid !== undefined && alive(e.pid) ? e.endpoint : undefined;
   return {
     present: () => existsSync(file),
     async endpoint(): Promise<string> {
-      const first = read();
-      const ready = running(first);
+      const ready = running();
       if (ready) return ready;
-      if (!first.appPath) {
+      opts.logger.info('app browser: starting the Patch app');
+      try {
+        await openApp();
+      } catch (err) {
+        opts.logger.error({ err }, 'app browser: could not start the Patch app');
         throw new BrowserNotInstalledError(
-          `the Patch app's browser is not running and ${file} does not say how to start it. Open the Patch app.`,
+          `the Patch app is not running and could not be started (${(err as Error).message.trim()}). Open the Patch app.`,
         );
       }
-      opts.logger.info({ appPath: first.appPath }, 'app browser: starting the Patch app');
-      // In the background: the agent wants a browser, not the user's attention.
-      const child =
-        platform === 'darwin'
-          ? spawn('open', ['-g', '-j', first.appPath], { detached: true, stdio: 'ignore' })
-          : spawn(first.appPath, [], { detached: true, stdio: 'ignore' });
-      // An unhandled 'error' event would take the whole host down: keep it and fail this call.
-      let spawnError: Error | undefined;
-      child.on('error', (err) => {
-        spawnError = err;
-      });
-      child.unref();
       const until = now() + START_WAIT_MS;
       while (now() < until) {
         await new Promise((r) => setTimeout(r, 250));
-        if (spawnError) {
-          opts.logger.error(
-            { err: spawnError, appPath: first.appPath },
-            'app browser: could not start the Patch app',
-          );
-          throw new BrowserNotInstalledError(
-            `the Patch app at ${first.appPath} could not be started (${spawnError.message}). Open the Patch app.`,
-          );
-        }
-        const found = running(read());
+        const found = running();
         if (found) return found;
       }
       throw new BrowserNotInstalledError(
-        `the Patch app at ${first.appPath} did not start its browser within ${START_WAIT_MS / 1000} seconds.`,
+        `the Patch app did not start its browser within ${START_WAIT_MS / 1000} seconds.`,
       );
     },
   };

@@ -119,7 +119,7 @@ After every change the server sends every connected surface `reports.state {open
 
 ## Stack
 
-- Node 22.13+ (`node:sqlite` for the search index), TypeScript.
+- Node 22.14+ (`node:sqlite` for the search index), TypeScript.
 - Fastify for HTTP + WebSocket.
 - Flat files and append-only logs in the data folder (§ Data folder); no external database.
 - Commit before broadcast. Server only emits over WebSocket, and only acknowledges a host's outbox, after the underlying write is fsync'd. Otherwise a crash mid-write leaves clients seeing state that was never persisted.

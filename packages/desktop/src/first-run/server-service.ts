@@ -79,6 +79,7 @@ export function serverPlist(env: ServiceEnv, userHome: string): string {
   <key>ProgramArguments</key>
   <array>
     <string>${xml(env.nodePath)}</string>
+    <string>--disable-sigusr1</string>
     <string>-e</string>
     <string>${xml(LAUNCH_SHIM)}</string>
     <string>${xml(join(env.home, 'current', 'patch-server'))}</string>
