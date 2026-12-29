@@ -3,13 +3,11 @@
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Linking } from 'react-native';
 import { parsePairingUri } from '@patch/wire';
 import {
   VoiceOnlyAppSection,
   lastUsed,
   voiceAppPairingCode,
-  VOICE_APK_PATH,
 } from '../src/components/settings/VoiceOnlyAppSection';
 import {
   renderRN,
@@ -24,7 +22,19 @@ import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import * as FileSystem from './stubs/expo-file-system';
 import { mockClientApi } from './testUtils/mockClientApi';
+import {
+  fakeApkInstaller,
+  forgedRelease,
+  serveRelease,
+  signedRelease,
+} from './helpers/signedRelease';
+
+vi.mock('@patch/auth/release', async () =>
+  (await import('./helpers/signedRelease')).trustTestKey(),
+);
+vi.mock('../src/lib/buildInfo', () => ({ mobileBuildInfo: () => ({ version: '1.2.2' }) }));
 
 const handToVoiceApp = vi.hoisted(() => vi.fn());
 vi.mock('../src/lib/voiceHandover', async (orig) => ({
@@ -61,6 +71,8 @@ beforeEach(() => {
   handToVoiceApp.mockReset().mockResolvedValue(undefined);
   __resetLinkingOpenedUrls();
   setRoute({ kind: 'direct', url: 'https://server.example' });
+  FileSystem.__resetDownloads();
+  vi.unstubAllGlobals();
 });
 
 describe('the pairing code', () => {
@@ -123,26 +135,54 @@ describe('VoiceOnlyAppSection', () => {
     expect(queryHost(r.root, byTestId('voice-app-missing'))).toBeNull();
   });
 
-  it('says Patch Voice is not installed, and offers the APK', async () => {
-    seedSettings();
-    const spy = vi.spyOn(Linking, 'openURL');
-    handToVoiceApp.mockRejectedValueOnce(
-      Object.assign(new Error('Patch Voice is not installed'), { code: 'voice_app_missing' }),
-    );
-    const r = renderRN(<VoiceOnlyAppSection />);
-    await actAsync(async () => {
-      findHost(r.root, byTestId('voice-app-setup')).props.onPress();
-      await flush();
+  describe('when Patch Voice is not installed', () => {
+    const APK = 'the real apk';
+    const release = (version: string, sign = signedRelease) =>
+      sign(version, { [`patch-voice-${version}.apk`]: APK });
+
+    /** Press Set up, then Install, with the server publishing `published`. */
+    async function install(published: ReturnType<typeof signedRelease> | null, bytes = APK) {
+      seedSettings();
+      const installer = fakeApkInstaller();
+      installer.served.bytes = bytes;
+      serveRelease({ runtimeVersion: 'any' }, published);
+      handToVoiceApp.mockRejectedValueOnce(
+        Object.assign(new Error('Patch Voice is not installed'), { code: 'voice_app_missing' }),
+      );
+      const r = renderRN(<VoiceOnlyAppSection />);
+      for (const button of ['voice-app-setup', 'voice-app-install']) {
+        await actAsync(async () => {
+          findHost(r.root, byTestId(button)).props.onPress();
+          await flush();
+        });
+      }
+      await actAsync(flush);
+      return { r, installer };
+    }
+
+    it('installs the APK the signed release names, as Patch Voice alone, then hands over', async () => {
+      const { r, installer } = await install(release('1.2.3'));
+      expect(installer.installs).toEqual(['file:///cache/patch-voice-1.2.3.apk']);
+      expect(installer.installedAs).toEqual(['dev.patchhq.voice']);
+      expect(handToVoiceApp).toHaveBeenCalledTimes(2);
+      expect(queryHost(r.root, byTestId('voice-app-missing'))).toBeNull();
+      expect(__getLinkingOpenedUrls()).toEqual([]);
     });
-    expect(textOf(findHost(r.root, byTestId('voice-app-missing')))).toContain(
-      'Patch Voice is not installed',
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('voice-app-download')).props.onPress();
-      await flush();
+
+    it('installs nothing when the server sends other bytes', async () => {
+      const { installer } = await install(release('1.2.3'), 'an app of the server’s choosing');
+      expect(installer.installs).toEqual([]);
     });
-    expect(spy).toHaveBeenLastCalledWith(`https://server.example${VOICE_APK_PATH}`);
-    spy.mockRestore();
+
+    it.each([
+      ['unsigned', null, /no signed release/],
+      ['signed by another key', release('1.2.3', forgedRelease), /not signed by the Patch release/],
+      ['older than this app', release('1.2.1'), /older than this app/],
+    ])('downloads nothing when the release is %s', async (_, published, why) => {
+      const { r } = await install(published);
+      expect(FileSystem.__downloads).toEqual([]);
+      expect(textOf(findHost(r.root, byTestId('voice-app-error')))).toMatch(why);
+    });
   });
 
   it('shows another failure as itself', async () => {

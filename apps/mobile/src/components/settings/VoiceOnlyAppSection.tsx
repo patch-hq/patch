@@ -3,15 +3,16 @@
 // server at, each paired Patch Voice with Revoke, and Set up on this phone, which
 // opens a pairing window and hands its code to Patch Voice
 // (src/lib/voiceHandover.ts). When Patch Voice is not installed, it says so and
-// offers the APK from the server's latest release.
+// installs the APK of the server's latest release, checked as this app's own is.
 
 import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
-import { Linking } from 'react-native';
 import { encodePairingUri } from '@patch/wire';
 import { api } from '../../api/rest';
-import { apiUrl, getRoute } from '../../config';
+import { getRoute } from '../../config';
+import { installApk } from '../../lib/apkInstall';
+import { fetchVoiceApk } from '../../lib/updateCheck';
 import { handToVoiceApp, voiceAppMissing } from '../../lib/voiceHandover';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
@@ -20,9 +21,6 @@ import { buildPairingPayload } from './devices/DevicesList';
 import { saveSettings } from '@patch/client';
 import { ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
 import { reportFailure } from '../../lib/dialogs';
-
-/** The server's own name for the APK of the latest Patch Voice, served without a version. */
-export const VOICE_APK_PATH = '/api/download/patch-voice.apk';
 
 /**
  * The pairing code for a new Patch Voice: the server's own, which knows how a new
@@ -89,6 +87,18 @@ function SetUp({ address }: { address: string }): React.ReactElement {
       .finally(() => setBusy(false));
   };
 
+  const install = (): void => {
+    setBusy(true);
+    setError(null);
+    fetchVoiceApk()
+      .then(installApk)
+      .then(setUp)
+      .catch((e: Error) => {
+        setError(e.message);
+        setBusy(false);
+      });
+  };
+
   return (
     <>
       {missing ? (
@@ -97,9 +107,10 @@ function SetUp({ address }: { address: string }): React.ReactElement {
           testID="voice-app-missing"
           right={
             <SettingsButton
-              testID="voice-app-download"
-              label="Download"
-              onPress={() => void Linking.openURL(apiUrl(VOICE_APK_PATH))}
+              testID="voice-app-install"
+              label={busy ? 'Installing…' : 'Install'}
+              disabled={busy}
+              onPress={install}
             />
           }
         />

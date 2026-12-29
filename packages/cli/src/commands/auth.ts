@@ -9,8 +9,8 @@ import { createInterface } from 'node:readline/promises';
 import { signInByApproval } from '../signin.js';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, run } from './_common.js';
-import { credentialFilePath, identityFilePath, loadConfig } from '../config.js';
-import { ensureConfigDir, loadOrCreateIdentity, writeCredential, writeIdentity } from '../auth.js';
+import { credentialFilePath, identityFilePath, isThisMachine, loadConfig } from '../config.js';
+import { ensureConfigDir, loadOrCreateIdentity, writeCredential } from '../auth.js';
 import { RestClient } from '../transport/rest.js';
 import { verifySurfaceCredential } from '@patch/auth';
 
@@ -20,52 +20,19 @@ export function registerAuthCommands(program: Command): void {
   auth
     .command('login')
     .description('Sign this terminal in by approving it from a signed-in surface')
-    .option('--credential <jwt>', 'Skip pairing dance: write this credential as the JWT')
     .option('--json', 'JSON output')
-    .action(async (opts: CommonOpts & { credential?: string }) => {
+    .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
         ensureConfigDir();
 
-        // Test-friendly bypass: caller already has a credential.
-        if (opts.credential) {
-          const kp = loadOrCreateIdentity();
-          writeIdentity(kp);
-          // Verify the JWT signs against our local identity, and `sub` matches.
-          let claims;
-          try {
-            claims = await verifySurfaceCredential(opts.credential, {
-              userPublicKey: kp.publicKey,
-            });
-          } catch (e) {
-            throw new Error(
-              `--credential failed to verify against local identity (${identityFilePath()}): ${(e as Error).message}`,
-            );
-          }
-          if (claims.sub !== kp.publicKey) {
-            throw new Error(
-              `--credential sub (${claims.sub}) does not match local accountId (${kp.publicKey})`,
-            );
-          }
-          writeCredential(opts.credential);
-          if (opts.json)
-            emitJson({
-              ok: true,
-              identity: identityFilePath(),
-              accountId: kp.publicKey,
-              surfaceId: claims.surface_id,
-              sub: claims.sub,
-              expiresAt: claims.exp,
-            });
-          else
-            emitText(
-              `paired (test bypass) — accountId=${kp.publicKey} surfaceId=${claims.surface_id}`,
-            );
-          return;
-        }
-
         const identity = loadOrCreateIdentity();
-        const config = loadConfig();
-        const rest = new RestClient({ serverUrl: config.serverUrl, bearer: null });
+        const { serverUrl } = loadConfig();
+        if (serverUrl.startsWith('http:') && !isThisMachine(serverUrl)) {
+          process.stderr.write(
+            `[patch] warning: ${serverUrl} is not encrypted: others on the network can read this terminal's credential and use it.\n`,
+          );
+        }
+        const rest = new RestClient({ serverUrl, bearer: null });
         const out = await signInByApproval({
           rest,
           label: 'patch-cli',
@@ -87,7 +54,7 @@ export function registerAuthCommands(program: Command): void {
             }
           },
         });
-        writeCredential(out.credential);
+        writeCredential(out.credential, serverUrl);
         if (opts.json)
           emitJson({ ok: true, surfaceId: out.surfaceId, credential: credentialFilePath() });
         else emitText(`signed in — surfaceId=${out.surfaceId}`);
@@ -126,8 +93,7 @@ export function registerAuthCommands(program: Command): void {
           );
         }
         // The secret never leaves the machine: it opens the server it belongs to for good.
-        const { hostname } = new URL(serverUrl);
-        if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) {
+        if (!isThisMachine(serverUrl)) {
           throw new Error(
             `${serverUrl} is not this machine. The account is made on the server's own machine, against its local address (--server http://127.0.0.1:<port>).`,
           );
@@ -161,8 +127,9 @@ export function registerAuthCommands(program: Command): void {
           );
         }
 
-        // 6. Persist.
-        writeCredential(jwt);
+        // 4. Persist, for the address this CLI is set up to call: `--server` is only the way
+        // to the same server from its own machine.
+        writeCredential(jwt, config.serverUrl);
 
         const out = {
           ok: true,

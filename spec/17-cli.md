@@ -222,6 +222,8 @@ What each may do is `10-auth.md` § Callers:
 
 `patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it signs out every app and Patch Voice, then pairs one (`10-auth.md` § Local credentials).
 
+The credential is kept with the address of the server that issued it (`credential.server`), and goes to no other: a command aimed elsewhere, by `--server`, `PATCH_SERVER_URL` or the config, is refused until `patch auth login` there. One kept without that address, from an older CLI, goes to the configured server until the next sign-in. Signing in over plain `http://` to another machine prints a warning.
+
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
 
 A CLI sign-in is not a person's app (`10-auth.md` § Callers): its credential is a file an agent on the machine can read. `hosts add` and every `message-hooks` write (create, update, delete, enable, disable) are refused to it as they are to a host, with the server's `needs_person` message and a non-zero exit; they are done in the app (Settings → Hosts, Settings → Hooks). Linking a device, approving a sign-in and moving the server have no command. The other commands, `hosts remove` and `surfaces revoke` among them, work with it.

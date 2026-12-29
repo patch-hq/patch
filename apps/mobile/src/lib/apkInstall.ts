@@ -2,8 +2,9 @@
 //
 // A release whose native code changed cannot arrive over the air, so the phone
 // has to install it. The app downloads it, holds the file to the signed release
-// and has Android install it over this app and no other
+// and has Android install it as the app it was published as and no other
 // (plugins/native/PatchApkInstallerModule.kt). Android asks the user to confirm.
+// The phone app installs Patch Voice the same way.
 //
 // The app also downloads a new build on its own as soon as it hears of one
 // (stageApk) and notifies, so Install is usually instant.
@@ -25,8 +26,8 @@ import { errorCopy } from '@patch/wire';
 interface ApkInstaller {
   /** The file's sha256, in hex. */
   sha256(uri: string): Promise<string>;
-  /** Installs the file over this app. Resolves if the user declines. */
-  install(uri: string): Promise<void>;
+  /** Installs the file as the app `id`. Resolves if the user declines. */
+  install(uri: string, id: string): Promise<void>;
 }
 const installer = (): ApkInstaller => requireNative<ApkInstaller>('PatchApkInstaller');
 
@@ -101,10 +102,10 @@ export async function installApk(apk: PublishedApk): Promise<void> {
   try {
     const uri = await signedApk(apk);
     set({ phase: 'installing', version });
-    // A completed install replaces this app, so reaching the next line means the
-    // user declined it and the offer stays open.
+    // A completed install of this app replaces it, so reaching the next line then
+    // means the user declined it and the offer stays open.
     noteInstallStarting();
-    await installer().install(uri);
+    await installer().install(uri, apk.app.id);
     noteInstallAborted();
     set({ phase: 'idle' });
   } catch (err) {
