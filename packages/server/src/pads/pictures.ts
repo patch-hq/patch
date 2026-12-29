@@ -50,10 +50,10 @@ async function launch(): Promise<Browser> {
   }
 }
 
-/** A browser context that can reach `filesUrl` (one Pad's files, ending in `/`) and nothing else. */
+/** A browser context that can reach the addresses `reaches` allows and nothing else. */
 async function fencedContext(
   browser: Browser,
-  filesUrl: string,
+  reaches: (url: string) => boolean,
   size: { width: number; height: number; deviceScaleFactor: number },
 ): Promise<BrowserContext> {
   const ctx = await browser.newContext({
@@ -62,11 +62,17 @@ async function fencedContext(
     serviceWorkers: 'block',
   });
   await ctx.route('**/*', (route) =>
-    route.request().url().startsWith(filesUrl) ? route.continue() : route.abort(),
+    reaches(route.request().url()) ? route.continue() : route.abort(),
   );
   await ctx.routeWebSocket('**', (ws) => ws.close());
   return ctx;
 }
+
+/** One Pad's files; `filesUrl` ends in `/`. */
+const filesUnder =
+  (filesUrl: string) =>
+  (url: string): boolean =>
+    url.startsWith(filesUrl);
 
 function screenUrl(filesUrl: string, path: string, query = ''): string {
   const [file, hash] = path.split('#') as [string, string | undefined];
@@ -101,7 +107,7 @@ export async function renderChangePictures(opts: {
       if (!contexts.has(vkey)) {
         contexts.set(
           vkey,
-          await fencedContext(browser, filesUrl, {
+          await fencedContext(browser, filesUnder(filesUrl), {
             width: vp.w,
             height: vp.h,
             deviceScaleFactor: 2,
@@ -157,7 +163,10 @@ export async function renderThumbnails(opts: {
   const browser = await launch();
   try {
     const vp = opts.device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
-    const ctx = await fencedContext(browser, opts.filesUrl, { ...vp, deviceScaleFactor: 1 });
+    const ctx = await fencedContext(browser, filesUnder(opts.filesUrl), {
+      ...vp,
+      deviceScaleFactor: 1,
+    });
     for (const item of opts.items) {
       mkdirSync(dirname(item.out), { recursive: true });
       const page = await ctx.newPage();
@@ -183,14 +192,14 @@ export class ThumbDrawer {
   private last: Promise<void> = Promise.resolve();
   private waiting = 0;
 
-  /** The page may reach its own address and nothing else. */
+  /** The page is one document with its data inside, so it reaches that and nothing else. */
   draw(url: string, out: string): Promise<void> {
     this.waiting++;
     const next = this.last
       .catch(() => undefined)
       .then(async () => {
         this.browser ??= launch();
-        const ctx = await fencedContext(await this.browser, url.split('?')[0]!, {
+        const ctx = await fencedContext(await this.browser, (asked) => asked === url, {
           width: 1280,
           height: 800,
           deviceScaleFactor: 0.5,

@@ -47,7 +47,16 @@ const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payl
   return { status: r.statusCode, body: r.json() as Record<string, unknown> };
 };
 
-async function page(chatId: string, artifactId: string, title: string, at: number): Promise<void> {
+const PAGE =
+  '<!doctype html><html><body style="background:#c00"><p id="t"></p><script>t.textContent=patch.data?patch.data.n:"";localStorage.setItem("x","1")</script></body></html>';
+
+async function page(
+  chatId: string,
+  artifactId: string,
+  title: string,
+  at: number,
+  html = PAGE,
+): Promise<void> {
   await hostLink.emit({
     type: 'patch.artifact.publish_request',
     requestId: `r-${artifactId}-${at}`,
@@ -55,7 +64,7 @@ async function page(chatId: string, artifactId: string, title: string, at: numbe
     artifactId,
     title,
     path: `${title}.html`,
-    html: '<!doctype html><html><body style="background:#c00"><p id="t"></p><script>t.textContent=patch.data?patch.data.n:"";localStorage.setItem("x","1")</script></body></html>',
+    html,
   });
   await hostLink.emit({
     type: 'chat.artifact',
@@ -138,3 +147,24 @@ it('draws a picture of a page without changing what it has saved', async () => {
   const kept = (await call('GET', '/api/chats/c1/artifacts?saved=true')).body['artifacts'];
   expect((kept as object[])[0]).not.toHaveProperty('saved');
 }, 30_000);
+
+it('draws a page that asks for its own picture once, with nothing but the page itself', async () => {
+  const asked: string[] = [];
+  built.app.addHook('onRequest', async (req) => void asked.push(req.url.split('?')[0]!));
+  const own = '/api/chats/c1/artifact/a1';
+  await page(
+    'c1',
+    'a1',
+    'Loop',
+    1,
+    `<!doctype html><html><body style="background:#c00"><script>
+for (const route of ['/thumb', '/live', '/storage']) new Image().src = '${own}' + route + location.search;
+</script></body></html>`,
+  );
+  await built.app.listen({ port: 0, host: '127.0.0.1' });
+  const at = `http://127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
+  const [row] = (await call('GET', '/api/artifacts')).body['artifacts'] as { thumbUrl: string }[];
+  asked.length = 0;
+  expect((await fetch(at + row!.thumbUrl)).status).toBe(200);
+  expect(asked).toEqual([`${own}/thumb`, own]);
+}, 60_000);

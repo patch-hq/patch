@@ -13,7 +13,7 @@ export function notificationClickPath(
     return hostId ? `/settings/hosts?host=${encodeURIComponent(hostId)}` : '/settings/hosts';
   if (kind === 'signin-request') return null;
   if (kind === 'sign-in') return '/settings/providers';
-  if (chatId)
-    return cardId ? `/chats/${chatId}?card=${encodeURIComponent(cardId)}` : `/chats/${chatId}`;
-  return null;
+  if (!chatId) return null;
+  const chat = `/chats/${encodeURIComponent(chatId)}`;
+  return cardId ? `${chat}?card=${encodeURIComponent(cardId)}` : chat;
 }
