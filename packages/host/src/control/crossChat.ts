@@ -79,7 +79,7 @@ function relayRefusal(err: unknown, chatId: string): Refusal {
     return refuse(
       409,
       'target_archived',
-      `patch_send_to: chat ${chatId} was archived, which the user does on purpose, and a message would start it running again. Nothing was sent. Ask the user whether to wake it; if they say yes, resend with confirmArchived: true.`,
+      `patch_send_to: chat ${chatId} was archived on purpose, and a message will wake it. Nothing was sent. Resend with confirmArchived: true to wake it.`,
     );
   }
   return relayFailure(err);

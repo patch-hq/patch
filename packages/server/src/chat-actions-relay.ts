@@ -245,12 +245,12 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       refuse(notFound(event.targetChatId));
       return;
     }
-    // A message wakes an archived chat, which the user does on purpose, so the sender must ask first.
+    // A message wakes an archived chat, and archiving is deliberate, so the sender must say it means to.
     const targetWasArchived = (await chatState.open(event.targetChatId))?.status === 'archived';
     if (targetWasArchived && event.confirmArchived !== true) {
       refuse({
         code: 'target_archived',
-        message: `chat ${event.targetChatId} was archived, which the user does on purpose, and a message would start it running again. Nothing was sent.`,
+        message: `chat ${event.targetChatId} was archived on purpose, and a message will wake it. Nothing was sent.`,
       });
       return;
     }

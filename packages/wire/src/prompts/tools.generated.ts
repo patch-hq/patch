@@ -880,7 +880,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_send_to",
-      "description": "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
+      "description": "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: it was archived on purpose and a message will wake it. Resend with confirmArchived: true if it should wake.",
       "blurb": "Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).",
       "signature": "chatId: string, message: string, localId?: string, confirmArchived?: boolean, goal?: string",
       "params": [
@@ -890,7 +890,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "confirmArchived",
-          "description": "Set only after the user has agreed to wake an archived target chat."
+          "description": "Set to wake a target chat that was archived on purpose."
         },
         {
           "path": "goal",
