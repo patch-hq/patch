@@ -13,7 +13,7 @@ import {
   usePreferencesStore,
 } from '@patch/client';
 import { clearChatList } from './chatListCache.js';
-import { accountIdOf, credentialStorageKey, loadCredential, saveCredential } from './credential.js';
+import { accountIdOf, loadCredential, onCredentialChange, saveCredential } from './credential.js';
 import { forgetOpenedPads } from './openedPads.js';
 import { clearBlobs } from './outboxBlobs.js';
 import { errorCopy } from '@patch/wire';
@@ -105,9 +105,7 @@ export function recordOwner(): void {
  */
 export function watchOtherTabs(reload: () => void = () => window.location.reload()): () => void {
   const account = accountIdOf(loadCredential());
-  const on = (e: StorageEvent): void => {
-    if (e.key === credentialStorageKey() && accountIdOf(e.newValue) !== account) reload();
-  };
-  window.addEventListener('storage', on);
-  return () => window.removeEventListener('storage', on);
+  return onCredentialChange(() => {
+    if (accountIdOf(loadCredential()) !== account) reload();
+  });
 }

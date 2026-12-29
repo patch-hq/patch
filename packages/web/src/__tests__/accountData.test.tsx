@@ -152,8 +152,11 @@ describe('a second tab', () => {
     const reload = vi.fn();
     const { watchOtherTabs } = await import('../lib/accountData.js');
     const stop = watchOtherTabs(reload);
-    const at = (newValue: string | null) =>
+    const at = (newValue: string | null) => {
+      if (newValue === null) window.localStorage.removeItem('patch.credential.v1');
+      else window.localStorage.setItem('patch.credential.v1', newValue);
       window.dispatchEvent(new StorageEvent('storage', { key: 'patch.credential.v1', newValue }));
+    };
     at(jwt('A'));
     expect(reload).not.toHaveBeenCalled();
     at(jwt('B'));

@@ -666,7 +666,7 @@ unreachable the app still opens.
 - Loaded from the app. The window loads `patch://app/app/`, a scheme the app
   itself serves from disk. Nothing listens on a port, so the page's origin is one
   fixed string that no build, port or network can change, and the browser storage
-  held for an origin (the sign-in, the device key) stays with the app for good.
+  held for an origin (layout, drafts) stays with the app for good.
   `/app/*` is read from the running bundle (content-hashed `assets/*` from any
   version held, so a window on an older version never meets a chunk that has
   gone; an asset none holds is a plain 404). The page talks to the connected
@@ -680,16 +680,13 @@ unreachable the app still opens.
   being unreachable, over the data it already holds. A web build missing from disk
   is a fault, said as one (the load diagnostic: "Patch's own screens are missing
   from this app").
-- One-time move to the fixed origin. Before `patch://app` the window's origin was
-  a loopback port, or the server's own address, and storage belongs to an origin.
-  On the first launch on `patch://app` (the app origin holding no device key yet)
-  the shell reads the sign-in (credential, device key, device id) from whichever
-  of those origins holds the newest credential, writes it into the app origin, and
-  deletes the old port record. It reads them through a hidden window that loads a
-  blank page as that origin, so no port need be free and the server need not be
-  reachable. The chat-list device copy and the feed position are not carried: the
-  list starts empty and fills from the server. With nothing to carry the sign-in
-  screen shows as usual.
+- Older origins. Before `patch://app` the window's origin was a loopback port, or
+  the server's own address, and storage belongs to an origin. An app opened for
+  the first time since then takes its device key from whichever of those origins
+  holds the newest credential (`10-auth.md` § On the desktop). It reads them
+  through a hidden window that loads a blank page as that origin, so no port need
+  be free and the server need not be reachable. The chat-list device copy and the
+  feed position are not carried: the list starts empty and fills from the server.
 - Published by the release. `web-bundle.json` is a release file naming every
   web file by size and sha256 with the version they belong to; the server serves
   it at `/api/desktop/web-bundle.json` beside the signed `release.json`, and the

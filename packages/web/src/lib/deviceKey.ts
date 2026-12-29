@@ -1,8 +1,9 @@
-// This browser's (or desktop app's) device key (spec/10 § Renewal). An Ed25519
-// keypair made once and kept in this origin's storage; only the public half is
-// ever sent. The credential is bound to it (`POST /api/auth/device-key`), and
-// signing with it is what renews the credential when it runs out. The phone's
-// is apps/mobile/src/lib/deviceKey.ts.
+// This device's key (spec/10 § Renewal). The desktop app's is kept by its shell,
+// which signs for the page (§ On the desktop). A browser's is an Ed25519 keypair
+// made once and kept in this origin's storage; only the public half is ever
+// sent. The credential is bound to it (`POST /api/auth/device-key`), and signing
+// with it is what renews the credential when it runs out. The phone's is
+// apps/mobile/src/lib/deviceKey.ts.
 //
 // It is held in IndexedDB as a key the browser signs with and never gives out,
 // so script that reads this page's storage cannot take it. A seed in
@@ -12,6 +13,7 @@
 
 import * as ed from '@noble/ed25519';
 import { sha512 } from '@noble/hashes/sha512';
+import { getDesktopBridge } from './desktopBridge.js';
 
 ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatBytes(...m));
 
@@ -74,8 +76,8 @@ async function seal(seed: Uint8Array): Promise<CryptoKey | null> {
 }
 
 /**
- * Whether this page's key is sealed. Not on plain http, which has no WebCrypto; nor in the desktop
- * app, whose shell moves the key between stores and has to be able to read it (spec/11).
+ * Whether this page's key is sealed. Not on plain http, which has no WebCrypto; nor in a desktop
+ * app whose shell does not keep the key yet and has to be able to read it to take it over.
  */
 const sealsHere = (): boolean =>
   (crypto as Partial<Crypto>).subtle !== undefined && !('patch' in window);
@@ -103,11 +105,13 @@ async function deviceKey(): Promise<SealedKey | { publicKey: string; seed: Uint8
 
 /** This device's public key, base64url, made on first use. */
 export async function devicePublicKey(): Promise<string> {
-  return (await deviceKey()).publicKey;
+  return getDesktopBridge()?.signIn?.devicePublicKey ?? (await deviceKey()).publicKey;
 }
 
 /** `message` signed with this device's key, base64url. */
 export async function signWithDeviceKey(message: string): Promise<string> {
+  const shell = getDesktopBridge()?.signIn;
+  if (shell) return shell.sign(message);
   const key = await deviceKey();
   const bytes = new TextEncoder().encode(message);
   return toBase64Url(

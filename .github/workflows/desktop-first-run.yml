@@ -63,6 +63,8 @@ jobs:
         run: |
           for t in claude node npm brew; do printf '%s: ' "$t"; command -v "$t" || echo none; done
           ls /usr/local/bin/claude /opt/homebrew/bin/claude 2>/dev/null || true
+      - name: The sign-in moves into the key store
+        run: pnpm --filter @patch/desktop smoke:carry
       - name: First run, both paths
         env:
           PATCH_E2E_THIS_COMPUTER: '1'

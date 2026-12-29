@@ -26,6 +26,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   writeFileSync,
@@ -173,7 +174,8 @@ async function quit(app: ElectronApplication, userData: string): Promise<void> {
  */
 async function plainLaunch(c: { home: string; userData: string }): Promise<string[]> {
   const port = await freePort();
-  const child = spawn(APP, [`--remote-debugging-port=${port}`], {
+  // The same copy as `launch`: to the keychain another signature is another app, and it would ask.
+  const child = spawn(DRIVEN, [`--remote-debugging-port=${port}`], {
     env: {
       HOME: c.home,
       PATH: BARE_PATH,
@@ -205,6 +207,26 @@ async function plainLaunch(c: { home: string; userData: string }): Promise<strin
     await Promise.race([exited, new Promise((r) => setTimeout(r, 15_000))]);
     if (child.exitCode === null) child.kill('SIGKILL');
   }
+}
+
+/** What the page is signed in with, as the shell gives it. */
+const signedIn = (page: Page): Promise<{ credential: string; serverOrigin: string }> =>
+  page.evaluate(() => {
+    const { signIn, serverOrigin } = (
+      window as unknown as {
+        patch: { signIn: { credential(): string }; serverOrigin: string };
+      }
+    ).patch;
+    return { credential: signIn.credential(), serverOrigin };
+  });
+
+/** The files under `dir` an agent running as this person could read `secret` out of. */
+function filesHolding(dir: string, secret: string): string[] {
+  const forms = [Buffer.from(secret), Buffer.from(secret, 'utf16le')];
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name))
+    .filter((f) => forms.some((form) => readFileSync(f).includes(form)));
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -408,16 +430,17 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     await newcomerSidebar(welcome);
 
     // The permission mode chosen was written to the server's shared settings.
-    const shared = await welcome.evaluate(async () => {
-      const cred = Object.entries(localStorage).find(([k]) => /credential/i.test(k))?.[1];
-      const r = await fetch(
-        `${(window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin}/api/settings/shared`,
-        {
+    const { credential, serverOrigin } = await signedIn(welcome);
+    const shared = await welcome.evaluate(
+      async ([origin, cred]) => {
+        const r = await fetch(`${origin}/api/settings/shared`, {
           headers: { authorization: `Bearer ${cred}` },
-        },
-      );
-      return (await r.json()) as { settings: { permissionModeDefault: string } };
-    });
+        });
+        return (await r.json()) as { settings: { permissionModeDefault: string } };
+      },
+      [serverOrigin, credential],
+    );
+    expect(filesHolding(computer.userData, credential)).toEqual([]);
     expect(shared.settings.permissionModeDefault).toBe('default');
     expect(existsSync(join(computer.userData, 'connection.json'))).toBe(true);
     await quit(app, computer.userData);
@@ -482,17 +505,17 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   expect(existsSync(claude)).toBe(false);
 
   // Claude sign-in starts in the browser with no terminal: a claude.ai address.
-  const signin = await welcome.evaluate(async () => {
-    const cred = Object.entries(localStorage).find(([k]) => /credential/i.test(k))?.[1];
-    const r = await fetch(
-      `${(window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin}/api/accounts/claude-code/signin`,
-      {
+  const { credential, serverOrigin } = await signedIn(welcome);
+  const signin = await welcome.evaluate(
+    async ([origin, cred]) => {
+      const r = await fetch(`${origin}/api/accounts/claude-code/signin`, {
         method: 'POST',
         headers: { authorization: `Bearer ${cred}` },
-      },
-    );
-    return (await r.json()) as { url: string };
-  });
+      });
+      return (await r.json()) as { url: string };
+    },
+    [serverOrigin, credential],
+  );
   expect(new URL(signin.url).hostname).toBe('claude.com');
 
   // ChatGPT sign-in runs Codex, installed with no npm: it reaches the device code.

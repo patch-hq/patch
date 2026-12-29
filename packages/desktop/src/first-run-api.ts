@@ -4,6 +4,8 @@
 // cannot resolve; `src/first-run/tsconfig.json` type-checks the other side.
 
 import type { Session } from 'electron';
+import type { KeyStore } from './key-store';
+
 export type SetupChoice =
   | { kind: 'local'; name: string }
   | { kind: 'code'; code: string; host: { name: string } }
@@ -38,6 +40,7 @@ export type SherpaPin = 'parakeetLive' | 'parakeetAccurate' | 'kokoro';
 export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   launch(env: {
     userData: string;
+    keyStore: KeyStore;
     home: string;
     resources: string;
     relayUrl: string;
@@ -68,12 +71,15 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   machineName(): string;
   /** Adds those headers to every request the session makes. */
   keyBridgeRequests(session: Session, patchHome: string): void;
-  forgetConnection(userData: string): void;
+  forgetConnection(userData: string, keyStore: KeyStore): void;
   /** Remember the credential the page now holds, so a relaunch hands over that one. */
-  updateCredential(userData: string, credential: string): void;
+  updateCredential(userData: string, keyStore: KeyStore, credential: string): void;
   /** Calls `handler` once when this Mac's server hands over to another machine; returns a stop function. */
   onHandover(userData: string, handler: () => void): () => void;
-  remembered(userData: string): { connection: { mode: 'local' | 'remote' | 'relay' } } | null;
+  remembered(
+    userData: string,
+    keyStore: KeyStore,
+  ): { connection: { mode: 'local' | 'remote' | 'relay' } } | null;
 }
 
 /** Load the bundle. A missing one is a build that was not finished: an error, not a shell without first run. */
