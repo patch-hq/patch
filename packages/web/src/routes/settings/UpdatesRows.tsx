@@ -107,7 +107,7 @@ export function UpdatesStatusRows(): JSX.Element {
   const read = useVersionReport();
   const { data: report, error, isFetching, refetch } = read;
   const { view, retry } = useQueryView(read, ['version']);
-  const { checkShell } = useShell();
+  const { shell, checkShell } = useShell();
   const behind = useBehind();
   const autoUpdate = usePreference((p) => p.autoUpdateHosts);
   const [requested, setRequested] = useState(false);
@@ -178,6 +178,14 @@ export function UpdatesStatusRows(): JSX.Element {
           <button type="button" className="btn" onClick={retry}>
             Retry
           </button>
+        </Row>
+      ) : null}
+      {shell?.downloadUrl ? (
+        <Row title="Available" testid="shell-download">
+          <span className="set-val set-val-available">{shell.availableVersion}</span>
+          <a className="set-link" href={shell.downloadUrl} data-testid="shell-download-link">
+            Download
+          </a>
         </Row>
       ) : null}
       {newer && !autoUpdate ? (
