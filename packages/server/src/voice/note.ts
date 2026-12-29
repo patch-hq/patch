@@ -295,7 +295,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       // hook, and this route); it goes straight to the host link (not the surface
       // ingress path, which strips `source`). The host prepends `[voice • <kind>]`.
       if (!inOwnCall(reply, 'turn', senderOf(auth), chatId)) return reply;
-      deps.hostLink.send(senderOf(auth), {
+      const taken = deps.hostLink.send(senderOf(auth), {
         type: 'chat.input',
         chatId,
         message: text,
@@ -303,6 +303,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         localId: parsed.localId ?? deps.idGenerator(),
         source: { kind: 'voice-app', surfaceKind },
       });
+      // Nobody took the turn: the surface keeps its recording, the only copy, and sends it again.
+      if (!taken) return reply.code(503).send(NO_HOST);
 
       // `transcript` is what Whisper heard; `text` is the turn that was actually
       // injected. The caller echoes `text`, so its local bubble matches the
