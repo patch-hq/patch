@@ -18,9 +18,9 @@ import { SettingsGate } from './components/SettingsGate.js';
 import { AppErrorBoundary } from './components/AppErrorBoundary.js';
 import { PairingScreen } from './components/PairingScreen.js';
 import {
-  acceptHandedCredential,
   loadCredential,
   maybeAcceptDevCredential,
+  takeHandedCredential,
 } from './lib/credential.js';
 import { pairCredential, recordOwner, watchOtherTabs } from './lib/accountData.js';
 import { flushFilesOnLeave } from './files/flushOnLeave.js';
@@ -121,12 +121,12 @@ function StartFailed({ error }: { error: Error }): never {
 // Whose data this browser holds is settled before anything reads it: a credential handed over by the shell
 // for another account leaves the first, and a browser signed in before the owner was kept records it.
 async function start(): Promise<void> {
-  const handed = acceptHandedCredential();
+  const handed = await takeHandedCredential();
   if (handed !== null) await pairCredential(handed);
   else maybeAcceptDevCredential();
   recordOwner();
   // The saved layout and the URL are read once, here; after this the layout is the only state. It writes the
-  // address, so a credential in the address is taken first.
+  // address, so the dev credential in the address is taken first.
   bootLayout();
 }
 

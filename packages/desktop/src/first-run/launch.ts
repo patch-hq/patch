@@ -8,7 +8,7 @@ import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
 import { addBridgeKeyToFetch, newBridgeKey, publishBridgeKey } from '@patch/wire/bridge-key';
 import WebSocket from 'ws';
-import { appUrl, originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
+import { originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
 import { describeFailure } from './failure.js';
 import { joinServer, joinWithCode, type Joined } from './join.js';
 import type { LocalServer } from './local-server.js';
@@ -41,8 +41,10 @@ export interface SetupUi {
 }
 
 export interface Launch {
-  /** The page for the window to load. */
-  appUrl: string;
+  /** Where the window reaches the server. */
+  origin: string;
+  /** The app's credential on that server. */
+  credential: string;
   /** Where Patch runs: this computer, or a server of the user's own. */
   mode: 'local' | 'remote' | 'relay';
   /** This launch answered the first-run question; the welcome steps follow. */
@@ -93,15 +95,16 @@ async function bridgeFor(
   return bridge;
 }
 
-/** Everything a remembered connection needs running on this Mac, and the page it leads to. */
+/** Everything a remembered connection needs running on this Mac, and where the server is then reached. */
 async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Launch> {
-  const { connection } = saved;
+  const { connection, credential } = saved;
   if (connection.mode === 'local') {
     const moved = await opts.afterHandover(saved);
     if (moved) return resume(moved, opts);
     const { server } = await opts.startLocal(saved, () => undefined);
     return {
-      appUrl: appUrl(server.origin, saved.credential),
+      origin: server.origin,
+      credential,
       mode: 'local',
       firstRun: false,
       stop: () => server.stop(),
@@ -113,14 +116,16 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
       opts.patchHome,
     );
     return {
-      appUrl: appUrl(bridge.origin, saved.credential),
+      origin: bridge.origin,
+      credential,
       mode: 'relay',
       firstRun: false,
       stop: () => bridge.close(),
     };
   }
   return {
-    appUrl: appUrl(originOf(connection), saved.credential),
+    origin: originOf(connection),
+    credential,
     mode: 'remote',
     firstRun: false,
     stop: async () => undefined,
@@ -148,7 +153,8 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         );
         writeSaved(opts.file, made);
         return {
-          appUrl: appUrl(server.origin, made.credential),
+          origin: server.origin,
+          credential: made.credential,
           mode: 'local',
           firstRun: true,
           stop: () => server.stop(),
@@ -168,11 +174,7 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
       if (choice.host) {
         try {
           opts.ui.progress('host');
-          await opts.installHost(
-            new URL(launched.appUrl).origin,
-            joined.credential,
-            choice.host.name,
-          );
+          await opts.installHost(launched.origin, joined.credential, choice.host.name);
         } catch (e) {
           await launched.stop();
           throw e;

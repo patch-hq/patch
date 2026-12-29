@@ -19,7 +19,7 @@ export type Connection =
 
 export interface SavedConnection {
   connection: Connection;
-  /** The desktop surface's credential on that server; handed to the page in the URL fragment. */
+  /** The desktop surface's credential on that server. */
   credential: string;
 }
 
@@ -71,22 +71,4 @@ export function writeSaved(file: string, saved: SavedConnection): void {
 /** What the window talks to: this host for a local or bridged server, else the server itself. */
 export function originOf(c: Connection): string {
   return c.mode === 'remote' ? c.server.replace(/\/+$/, '') : `http://127.0.0.1:${c.port}`;
-}
-
-/** The page to load. The credential rides in the fragment: it never leaves the host. */
-export function appUrl(origin: string, credential: string): string {
-  return `${origin}/app/#credential=${credential}`;
-}
-
-/**
- * The welcome steps that follow a first run (spec/05 § Desktop first run), on
- * the same server and with the same handed-over credential as `url`.
- */
-export function welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string {
-  const u = new URL(url);
-  u.pathname = u.pathname.replace(/\/?$/, '/') + 'welcome';
-  // `local`: this computer runs the server and a host. `joined`: it joined an
-  // existing Patch and runs a host (joining always installs one).
-  u.searchParams.set('machine', mode === 'local' ? 'local' : 'joined');
-  return u.toString();
 }
