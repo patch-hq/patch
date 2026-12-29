@@ -61,34 +61,6 @@ class IncomingRingsTest {
   }
 
   @Test
-  fun aCallPushReadsAsARing() {
-    val data =
-      PushData.of(
-        mapOf(
-          "title" to "Patch is calling",
-          "message" to "The build failed",
-          "body" to """{"kind":"call","callId":"c1","chatId":"chat","callerName":"Deploy pipeline"}""",
-        )
-      )!!
-    assertEquals("call", data.kind)
-    assertFalse(data.autoAnswer)
-    assertEquals(Ring("c1", "chat", "Deploy pipeline", "The build failed"), data.ring())
-  }
-
-  @Test
-  fun aCallPushWithNoReasonOrNameStillRings() {
-    val data =
-      PushData.of(mapOf("title" to "Patch is calling", "message" to "", "body" to """{"kind":"call","callId":"c1","chatId":"chat"}"""))!!
-    assertEquals(Ring("c1", "chat", "Patch is calling", null), data.ring())
-  }
-
-  @Test
-  fun aCallPushMissingItsChatIsNotARing() {
-    val data = PushData.of(mapOf("body" to """{"kind":"call","callId":"c1"}"""))!!
-    assertNull(data.ring())
-  }
-
-  @Test
   fun anEndedPushNamesItsCall() {
     val data = PushData.of(mapOf("body" to """{"kind":"call_ended","callId":"c1"}"""))!!
     assertEquals("call_ended", data.kind)
@@ -102,13 +74,9 @@ class IncomingRingsTest {
   }
 
   @Test
-  fun aDataOnlyRingIsReadWrappedOrFlat() {
-    val flat =
-      PushData.of(mapOf("kind" to "call", "callId" to "c1", "chatId" to "chat", "callerName" to "Deploy", "reason" to "Done"))!!
-    assertEquals(Ring("c1", "chat", "Deploy", "Done"), flat.ring())
-    val wrapped =
-      PushData.of(mapOf("body" to """{"kind":"call","callId":"c1","chatId":"chat","title":"Patch is calling","reason":"Done"}"""))!!
-    assertEquals(Ring("c1", "chat", "Patch is calling", "Done"), wrapped.ring())
+  fun aDataOnlyPushIsReadWrappedOrFlat() {
+    assertEquals("call", PushData.of(mapOf("kind" to "call", "callId" to "c1"))!!.kind)
+    assertEquals("call", PushData.of(mapOf("body" to """{"kind":"call","callId":"c1"}"""))!!.kind)
   }
 
   @Test

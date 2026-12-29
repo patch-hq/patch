@@ -47,8 +47,8 @@ async function start() {
   const { useVoiceStore } = await import('../src/stores/voiceStore');
   const { useChatStore } = await import('@patch/client');
   useVoiceStore.getState().setIncoming(null);
-  const stop = ring.startIncomingRing();
-  return { ring, useVoiceStore, useChatStore, stop };
+  ring.startIncomingRing();
+  return { ring, useVoiceStore, useChatStore };
 }
 
 const call = { callId: 'c1', chatId: 'chat1', message: 'The build failed', receivedAt: 1 };
@@ -61,6 +61,16 @@ describe('startIncomingRing', () => {
       expect.objectContaining({ callId: 'c1', chatId: 'chat1', reason: 'The build failed' }),
     );
     expect(typeof (mod.ring.mock.calls[0] as unknown[])[0]).toBe('object');
+  });
+
+  it('a call the records showed before it started rings, and starting twice makes one bridge', async () => {
+    const { ring, useVoiceStore } = await start();
+    ring.stopIncomingRing();
+    useVoiceStore.getState().setIncoming(call);
+    expect(mod.ring).not.toHaveBeenCalled();
+    ring.startIncomingRing();
+    ring.startIncomingRing();
+    expect(mod.ring).toHaveBeenCalledTimes(1);
   });
 
   it('a call with no reason rings with none', async () => {
@@ -139,7 +149,7 @@ describe('startIncomingRing', () => {
   it('off Android there is nothing to ring', async () => {
     rn.Platform.OS = 'test';
     const ring = await import('../src/lib/incomingRing');
-    expect(() => ring.startIncomingRing()()).not.toThrow();
+    expect(() => ring.startIncomingRing()).not.toThrow();
     const { canRingFullScreen } = await import('../src/lib/ringModule');
     await expect(canRingFullScreen()).resolves.toBe(true);
   });
