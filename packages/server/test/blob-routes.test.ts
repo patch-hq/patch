@@ -35,7 +35,7 @@ class FakeBlobHost extends InProcessHostLink {
   }
   override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     const sent = super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.blob.request') return sent;
+    if (event.type !== 'patch.blob.request' || !sent) return sent;
     this.asked.push(event);
     const r = this.respond(event);
     if (r === null) return sent; // never answers
@@ -290,6 +290,7 @@ describe('blob routes', () => {
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }));
     const built = await boot(link);
     link.setStatus('offline');
+    link.reachable = false;
     const res = await built.app.inject({
       method: 'GET',
       headers: built.auth,
@@ -313,7 +314,7 @@ describe('blob routes', () => {
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
     expect(res.statusCode).toBe(504);
-    expect(res.json()).toMatchObject({ error: 'host_timeout' });
+    expect(res.json()).toMatchObject({ error: 'daemon_timeout' });
   });
 
   it('ignores an answer from a host that was not asked', async () => {
@@ -350,6 +351,7 @@ describe('blob routes', () => {
         return entries as unknown as Array<{ result: { $blob: string } }>;
       });
       link.setStatus('offline'); // the host goes away
+      link.reachable = false;
 
       const res = await built.app.inject({
         method: 'GET',

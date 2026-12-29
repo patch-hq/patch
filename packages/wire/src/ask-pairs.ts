@@ -19,6 +19,19 @@ export const ANSWER_TO = {
   'patch.voice.turn_check_request': 'patch.voice.turn_check_response',
   'patch.voice.direct_transcribe_request': 'patch.voice.direct_transcribe_response',
   'patch.voice.direct_speak_request': 'patch.voice.direct_speak_response',
+  'patch.voice.direct_flux_open': 'patch.voice.direct_flux_closed',
+  'patch.attachment.store_request': 'patch.attachment.store_response',
+  'patch.blob.request': 'patch.blob.response',
+  'patch.folders.browse.request': 'patch.folders.browse.response',
+  'patch.host_files.request': 'patch.host_files.response',
+  'patch.mcp_app.request': 'patch.mcp_app.response',
+  'patch.tts.request': 'patch.tts.response',
+  'patch.voiceprint.request': 'patch.voiceprint.response',
+  'patch.recurrence.translate.request': 'patch.recurrence.translate.response',
+  'patch.aws_profile_check.request': 'patch.aws_profile_check.response',
+  'hook.check_request': 'hook.check_result',
+  'patch.browser_use.request': 'patch.browser_use.response',
+  'patch.screen_control.request': 'patch.browser_use.response',
 } as const;
 
 export type AskRequestType = keyof typeof ANSWER_TO;
