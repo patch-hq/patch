@@ -290,6 +290,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     memories,
     requestLog: scheduling.requestLog,
     newChatDrafts: drafts.newChatDrafts,
+    hostFiles: hosts.hostFiles,
     signInLabel,
   });
 

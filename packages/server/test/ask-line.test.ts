@@ -21,6 +21,28 @@ describe('what a push says a chat is asking', () => {
     ]);
   });
 
+  it('an open card names itself, and so does each item left on a to-do card', () => {
+    const row = {
+      decisions: [
+        { id: 'k1', kind: 'yesno', title: 'Merge it?', createdAt: 1 },
+        {
+          id: 'k2',
+          kind: 'todo',
+          title: 'Away',
+          createdAt: 2,
+          items: [
+            { id: 'i1', text: 'Post it', done: false },
+            { id: 'i2', text: 'Pay', done: true },
+          ],
+        },
+      ],
+    } as unknown as ChatSummary;
+    expect(openAsks(row, [])).toEqual([
+      { key: 'card:k1', line: 'Merge it?', cardId: 'k1' },
+      { key: 'item:i1', line: 'Post it', cardId: 'k2' },
+    ]);
+  });
+
   it('a sensitive action says its title and is answered in the chat, where its card is read', () => {
     const sensitive = { title: 'Send a message to Garden' };
     expect(openAsks({} as ChatSummary, [request({ sensitive })])).toEqual([

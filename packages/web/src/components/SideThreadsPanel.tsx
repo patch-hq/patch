@@ -16,6 +16,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type JSX,
@@ -55,6 +56,7 @@ import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
 import { SensitiveCard } from './SensitiveCard.js';
 import { isSubmitChord } from '../lib/submitChord.js';
+import { usePinnedScroll } from '../lib/usePinnedScroll.js';
 
 interface BranchHistoryEvent {
   seq: number;
@@ -434,6 +436,17 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   const unsent = useBranchSends(chatId, branchId, events);
   const sendBack = useSendBackPending(chatId, branchId);
 
+  const stream = usePinnedScroll([data, unsent.length, permissions.length]);
+  // Another thread opens at its newest message, and what was just sent is always brought into view.
+  const justSent = unsent.at(-1)?.localId;
+  const toEnd = (): void => {
+    if (stream.current) stream.current.scrollTop = stream.current.scrollHeight;
+  };
+  useLayoutEffect(toEnd, [branchId]);
+  useLayoutEffect(() => {
+    if (justSent !== undefined) toEnd();
+  }, [justSent]);
+
   const quoted = (() => {
     if (branch.forkFromSeq === null) return null;
     if (branch.parentBranchId === branchGraph?.activeBranchId) {
@@ -463,7 +476,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
           Off <q>{truncate(quoted, QUOTE_MAX)}</q>
         </div>
       ) : null}
-      <div className="stp-stream" data-testid={`stp-stream-${branchId}`}>
+      <div className="stp-stream" ref={stream} data-testid={`stp-stream-${branchId}`}>
         {events.map((e) => {
           const failed = threadError(e);
           if (failed) return <TurnError key={e.seq} chatId={chatId} entry={failed} />;

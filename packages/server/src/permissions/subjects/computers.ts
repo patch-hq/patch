@@ -1,4 +1,4 @@
-import { field, need, orEmpty, textField, timeOf, use, wordsOf, type Subject } from '../stance.js';
+import { field, need, textField, timeOf, use, wordsOf, type Subject } from '../stance.js';
 
 export const changeFolders =
   (op: 'add' | 'remove'): Subject =>
@@ -9,15 +9,25 @@ export const changeFolders =
       { shows: ['hostId', 'path'] },
     );
 
-export const createFolder: Subject = ({ query }) =>
-  need('computer.files', { computer: query['hostId'], op: 'write', path: query['dir'] });
-
-export const browseFolder: Subject = ({ query }) =>
-  need('computer.files', {
-    computer: query['hostId'],
-    op: 'read',
-    path: query['dir'] || 'Its project folders',
-  });
+/** The new-chat picker lists and makes folders by what they really are, as the file routes do. */
+const pickFolder =
+  (op: 'read' | 'write'): Subject =>
+  async ({ query, hostId: from }, look) => {
+    const computer = String(query['hostId'] ?? '');
+    const dir = textField(query, 'dir');
+    if (dir === undefined) {
+      const path = op === 'read' ? 'Its project folders' : undefined;
+      return need('computer.files', { computer, op, path });
+    }
+    const at = await look.file({ from, hostId: computer, op: 'list', path: dir });
+    if ('refusal' in at) return at;
+    return {
+      ...need('computer.files', { computer, op, path: at.path }),
+      query: { ...query, dir: at.path },
+    };
+  };
+export const createFolder = pickFolder('write');
+export const browseFolder = pickFolder('read');
 
 export const changeComponents =
   (op: 'install' | 'remove'): Subject =>
@@ -45,53 +55,62 @@ export const renameComputer: Subject = ({ body }) =>
 export const removeComputer: Subject = ({ params }) =>
   need('computer.remove', { computer: params['hostId'] });
 
-export const readFiles =
-  (what?: string): Subject =>
-  ({ params, query }) =>
-    need('computer.files', {
-      computer: params['hostId'],
-      op: 'read',
-      path: what ?? (query['path'] || 'Its home folder'),
-    });
+export const readFileLists =
+  (what: string): Subject =>
+  ({ params }) =>
+    need('computer.files', { computer: params['hostId'], op: 'read', path: what });
 
+export const readFile =
+  (op: 'list' | 'read' | 'raw' | 'head' | 'status'): Subject =>
+  async ({ params, query, hostId: from }, look) => {
+    const computer = params['hostId']!;
+    const at = await look.file({ from, hostId: computer, op, path: textField(query, 'path') });
+    if ('refusal' in at) return at;
+    return {
+      ...need('computer.files', { computer, op: 'read', path: at.path }),
+      query: { ...query, path: at.path },
+    };
+  };
+
+/** A change to what the body names, judged and made by what that really is. `content` is what the card says of it. */
+const changeFile =
+  (
+    op: 'write' | 'create' | 'mkdir' | 'delete' | 'rename',
+    content: (body: unknown, to?: string) => unknown,
+    more: readonly string[] = [],
+  ): Subject =>
+  async ({ params, body, hostId: from }, look) => {
+    const computer = params['hostId']!;
+    const [path, to] = [textField(body, 'path'), textField(body, 'to')];
+    const at = await look.file({ from, hostId: computer, op, path, to });
+    if ('refusal' in at) return at;
+    return {
+      ...need(
+        'computer.files',
+        {
+          computer,
+          op: op === 'delete' ? 'delete' : 'write',
+          path: at.path,
+          content: content(body, at.to),
+        },
+        { shows: ['path', ...more] },
+      ),
+      body: { ...(body as object), ...at },
+    };
+  };
 /** `baseVersion` can only stop the write, when the file is no longer the one that was read. */
-export const writeFile: Subject = ({ params, body }) => {
-  const content = field(body, 'content');
-  return need(
-    'computer.files',
-    {
-      computer: params['hostId'],
-      op: 'write',
-      path: textField(body, 'path'),
-      content: content === '' ? '(empty: everything in the file is removed)' : content,
-    },
-    { shows: ['path', 'content', 'baseVersion'] },
-  );
-};
-
-const changePath =
-  (op: 'write' | 'delete', content?: string): Subject =>
-  ({ params, body }) =>
-    need(
-      'computer.files',
-      { computer: params['hostId'], op, path: textField(body, 'path'), content },
-      { shows: ['path'] },
-    );
-export const createFile = changePath('write', '(a new, empty file)');
-export const makeFolder = changePath('write', '(a new folder)');
-export const deleteFile = changePath('delete');
-
-export const renameFile: Subject = ({ params, body }) =>
-  need(
-    'computer.files',
-    {
-      computer: params['hostId'],
-      op: 'write',
-      path: textField(body, 'path'),
-      content: `Renamed to ${orEmpty(textField(body, 'to') ?? '')}`,
-    },
-    { shows: ['path', 'to'] },
-  );
+export const writeFile = changeFile(
+  'write',
+  (body) => {
+    const content = field(body, 'content');
+    return content === '' ? '(empty: everything in the file is removed)' : content;
+  },
+  ['content', 'baseVersion'],
+);
+export const createFile = changeFile('create', () => '(a new, empty file)');
+export const makeFolder = changeFile('mkdir', () => '(a new folder)');
+export const deleteFile = changeFile('delete', () => undefined);
+export const renameFile = changeFile('rename', (_body, to) => `Renamed to ${to}`, ['to']);
 
 /** The tool runs for the chat the request names, so another chat's id is left for the card to show as sent. */
 export const callMcpTool: Subject = ({ params, body, chatId }) =>

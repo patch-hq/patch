@@ -40,7 +40,7 @@ import {
   CALL_SOUND_VOLUME_MAX,
   CALL_SOUND_VOLUME_MIN,
 } from './call-sound-volume.js';
-import { DecisionAction, DecisionView } from './decisions.js';
+import { DecisionAction, DecisionAnswer, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
   HostMemoryUpEvent,
@@ -2482,6 +2482,8 @@ export const ChatQueuedEvent = z
     delivery: QueueDelivery.optional(),
     /** The chat that sent it, when another chat did (`chat.message.from`). */
     from: ChatSender.optional(),
+    /** The card it answers, so every surface keeps the card out of its dock while the answer waits. */
+    answers: DecisionAnswer.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -5172,6 +5174,12 @@ export const ChatInputEvent = z
       })
       .strict()
       .optional(),
+    /**
+     * The message answers this decision card (spec/09 § `patch_decide`; protocol 29): its text is the note, or
+     * on a `text` card the answer. Only a person's message may carry it: the server refuses it from an app or
+     * an overheard screen, and the host from anything that is not a person's turn.
+     */
+    answers: DecisionAnswer.optional(),
   })
   .strict();
 export type ChatInputEvent = z.infer<typeof ChatInputEvent>;
@@ -9553,6 +9561,12 @@ export const PatchHostFilesRequestEvent = z
       'recent',
       'tail',
     ]),
+    /**
+     * Asked by a chat's agent (protocol 30; an older host would drop this and act, so it is sent none).
+     * `resolve` does nothing but answer with what `path` and `to` come to on this disk. `run` acts, and only
+     * where they are that already.
+     */
+    forAgent: z.enum(['resolve', 'run']).optional(),
     /** Absolute, normalised. Omitted only on `list` (= home), `places` and `recent`. */
     path: z.string().min(1).optional(),
     /** `rename` only: the absolute destination. */
@@ -9566,6 +9580,7 @@ export const PatchHostFilesRequestEvent = z
   })
   .strict();
 export type PatchHostFilesRequestEvent = z.infer<typeof PatchHostFilesRequestEvent>;
+export type HostFileOp = PatchHostFilesRequestEvent['op'];
 
 export const PatchHostFilesResponseEvent = z
   .object({
@@ -9575,6 +9590,8 @@ export const PatchHostFilesResponseEvent = z
     ok: z.boolean(),
     /** The absolute path acted on (the resolved home for a path-less `list`). */
     path: z.string().optional(),
+    /** What a `rename`'s destination comes to, when that is what was asked. */
+    to: z.string().optional(),
     /** `list`: the parent directory, `null` at `/`. */
     parent: z.string().nullable().optional(),
     /** `list`: directories first, then by name. */
@@ -9611,7 +9628,7 @@ export const PatchHostFilesResponseEvent = z
          * - `too_large` — over the size cap (→ 413).
          * - `binary` — not UTF-8 text (→ 415).
          * - `conflict` — `write` whose `baseVersion` is not what is on disk (→ 409).
-         * - `permission_denied` — the host's user cannot do it (→ 403).
+         * - `permission_denied` — the host's user cannot do it, or an agent asked for the host's key files (→ 403).
          * - `internal` — anything else (→ 502).
          */
         code: z.enum([
@@ -11336,6 +11353,8 @@ export const NotifyEvent = z
     hostId: z.string().min(1).optional(),
     /** `kind: 'report'`: the report a phone's tap opens (spec/09 § `patch_report`). */
     reportId: z.string().min(1).optional(),
+    /** `kind: 'ask'`: the decision card a tap opens in the chat (spec/09 § `patch_decide`). */
+    cardId: z.string().min(1).optional(),
   })
   .strict();
 export type NotifyEvent = z.infer<typeof NotifyEvent>;

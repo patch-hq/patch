@@ -7,7 +7,7 @@ import {
   MAX_DETAILS,
   SensitiveCard,
   SensitiveTooLong,
-  cleanValue,
+  cleanDetail,
 } from './card.js';
 import type { Names } from './define.js';
 import { ACTIONS, type ActionId, type SensitiveUse } from './use.js';
@@ -55,7 +55,7 @@ export function cardOf(
     ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
     ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),
     ...(lastsOf(uses) ? [{ label: 'Covers', value: LASTS_WORDS, kind: 'text' } as const] : []),
-  ].map((d) => ({ ...d, value: cleanValue(d) }));
+  ].map(cleanDetail);
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {
     throw new SensitiveTooLong(`It has ${once.size} details`, MAX_DETAILS);
@@ -67,7 +67,12 @@ export function cardOf(
     details: [...once.values()],
     canAlways: !everyTime && uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
     ...(askedBy !== undefined
-      ? { askedBy: cleanValue({ label: 'Asked by', value: askedBy, kind: 'text' }).slice(0, 200) }
+      ? {
+          askedBy: cleanDetail({ label: 'Asked by', value: askedBy, kind: 'text' }).value.slice(
+            0,
+            200,
+          ),
+        }
       : {}),
   });
 }

@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { fixed, fonts, space, textMin, useTheme } from '../../lib/theme';
 import type { LoadView } from '@patch/client';
+import type { TranscriptScroll } from './useTranscriptScroll';
 import { EMPTY_STATES } from '../../lib/emptyStates';
 import { NotLoaded } from '../NotLoaded';
 import { EmptyChatArt } from '../EmptyChatArt';
@@ -135,31 +136,46 @@ function FloatingButton({
   );
 }
 
-/** Shown only once the reader has scrolled away from the newest message (down) or the start (up). */
+/**
+ * Shown only once the reader has scrolled away from the newest message (down) or the start (up). The first goes to the
+ * oldest card waiting instead while that is out of view, and shows for it at the newest message too.
+ */
 export function ScrollButtons({
   showDown,
   showUp,
   callOn,
+  request,
+  waitingAt,
   onDown,
+  onWaiting,
   onUp,
 }: {
   showDown: boolean;
   showUp: boolean;
   callOn: boolean;
+  /** What the chat is parked on (`needsYouWords`), said while that is out of view. */
+  request: string | null;
+  waitingAt: TranscriptScroll['waitingAt'];
   onDown: () => void;
+  onWaiting: () => void;
   onUp: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  const toWaiting = waitingAt === 'above' || waitingAt === 'below';
+  const words = waitingAt === 'inView' ? null : request;
+  const goes = toWaiting ? 'Go to what is waiting' : 'Scroll to latest message';
+  const Chevron = waitingAt === 'above' ? ChevronUp : ChevronDown;
   return (
     <>
-      {showDown ? (
+      {showDown || toWaiting ? (
         <FloatingButton
           testID="scroll-to-bottom"
-          label="Scroll to latest message"
+          label={words ? `${words}. ${goes}` : goes}
           bottom={space.xl * 2}
-          onPress={onDown}
+          onPress={toWaiting ? onWaiting : onDown}
         >
-          <ChevronDown size={20} color={colors.ink} />
+          <Chevron size={20} color={colors.ink} />
+          {words ? <Text style={{ color: colors.ink, fontSize: textMin }}>{words}</Text> : null}
           {callOn ? <Text style={{ color: colors.ink, fontSize: textMin }}>new</Text> : null}
         </FloatingButton>
       ) : null}

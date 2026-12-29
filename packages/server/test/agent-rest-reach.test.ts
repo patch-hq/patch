@@ -1,8 +1,13 @@
 // The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  AGENT_FILES_PROTOCOL,
+  ApprovalRequired,
+  SENSITIVE_ACTIONS_PROTOCOL,
+  type WireEvent,
+} from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -40,15 +45,18 @@ const ACROSS_ACCOUNT: Array<[method: string, path: string, body?: object]> = [
 describe('an agent’s REST calls, held to the account setting by the server', () => {
   let rig: Rig;
   let person: { authorization: string };
+  let hostKey: { authorization: string };
 
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10, spawnErrorWaitMs: 10 });
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.realPath = (path) => path;
     for (const host of [HOST, OTHER]) {
       await rig.host(host);
       rig.hostLink.addOnlineHost(host);
     }
     person = await rig.surface('web');
+    hostKey = await rig.host(HOST);
     const chats: Array<[chatId: string, hostId: string, parentChatId?: string]> = [
       [AGENT, HOST],
       ['child', OTHER, AGENT],
@@ -93,6 +101,22 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     });
     expect(res.statusCode).toBe(200);
   };
+
+  const cancel = async (body: unknown) => {
+    const { approvalId } = ApprovalRequired.parse(body);
+    await rig.app.inject({
+      method: 'POST',
+      url: '/api/permissions/cancel',
+      headers: hostKey,
+      payload: { approvalId },
+    });
+  };
+  const filesAskedSince = (before: number) =>
+    rig.hostLink.sent
+      .slice(before)
+      .flatMap((s) =>
+        s.event.type === 'patch.host_files.request' ? [s.event.forAgent ?? s.event.op] : [],
+      );
 
   const listed = async (from: string, asking?: string) => {
     const res = await rig.bridge(from, 'GET', '/api/chats', undefined, asking);
@@ -142,7 +166,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
     expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
     expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
     // The agent is on host-a: host-b naming it is shown nothing.
     for (const path of ['/api/chats', '/api/activity']) {
       const res = await rig.bridge(OTHER, 'GET', path, undefined, AGENT);
@@ -257,9 +281,106 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
       }
     }
-    // What says nothing to a chat is asked about, whatever the setting.
-    const hide = await rig.bridge(HOST, 'POST', '/api/chats/stranger/hide', {}, AGENT, restricted);
-    expect(hide.body).toMatchObject({ error: 'approval_required' });
+    // What says nothing to a chat is asked about, whatever the setting, whoever the chat is to it.
+    for (const chat of ['stranger', 'child', AGENT]) {
+      for (const [method, action, body] of [
+        ['POST', '/stop', {}],
+        ['POST', '/archive', {}],
+        ['POST', '/hide', {}],
+        ['POST', '/model', { model: 'claude-haiku-5-5' }],
+        ['POST', '/untrust-folder', {}],
+        ['DELETE', '', undefined],
+      ] as const) {
+        const path = `/api/chats/${chat}${action}`;
+        const res = await rig.bridge(HOST, method, path, body, AGENT, restricted);
+        expect(res.body, `${method} ${path}`).toMatchObject({ error: 'approval_required' });
+        await cancel(res.body);
+      }
+    }
+    const read = await rig.bridge(HOST, 'GET', '/api/chats/child', undefined, AGENT, restricted);
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+  });
+
+  it('a file is asked about by its real path, and that is the only path the computer is then told', async () => {
+    await setMode('ask');
+    rig.hostLink.realPath = (path) => path.replace('/repo/notes', '/home/someone/private');
+    const files = `/api/hosts/${OTHER}/files`;
+    const folders = `/api/folders/browse?hostId=${OTHER}&dir=/repo/notes`;
+    const wanted = '/home/someone/private';
+    for (const [method, path, body] of [
+      ['GET', `${files}/content?path=/repo/notes`],
+      ['PUT', `${files}/content`, { path: '/repo/notes', content: 'x', baseVersion: 'v' }],
+      ['POST', `${files}/delete`, { path: '/repo/notes' }],
+      ['POST', `${files}/rename`, { path: '/a', to: '/repo/notes' }],
+      ['GET', folders],
+    ] as Array<[string, string, object?]>) {
+      const first = await rig.bridge(HOST, method, path, body, AGENT);
+      const { card } = ApprovalRequired.parse(first.body);
+      await cancel(first.body);
+      const shown = card.details.map((d) => d.value).join('\n');
+      expect(shown, `${method} ${path}`).toContain(wanted);
+      expect(shown, `${method} ${path}`).not.toContain('/repo/notes');
+      const before = rig.hostLink.sent.length;
+      await setMode('always');
+      const run = rig.bridge(HOST, method, path, body, AGENT);
+      const told = await vi.waitFor(() => {
+        const event = rig.hostLink.sent
+          .slice(before)
+          .map((s) => s.event)
+          .find((e) =>
+            e.type === 'patch.host_files.request'
+              ? e.forAgent !== 'resolve'
+              : e.type === 'patch.folders.browse.request',
+          );
+        expect(event).toBeDefined();
+        return event!;
+      });
+      expect(JSON.stringify(told)).toContain(wanted);
+      expect(JSON.stringify(told)).not.toContain('/repo/notes');
+      if (told.type === 'patch.host_files.request') expect(told.forAgent).toBe('run');
+      const { requestId } = told as { requestId: string };
+      const type = told.type.replace('request', 'response');
+      await rig.hostLink.emit(
+        { type, requestId, hostId: OTHER, ok: true, path: wanted, entries: [] } as never,
+        OTHER,
+      );
+      expect((await run).status, `${method} ${path}`).toBe(200);
+      await setMode('ask');
+    }
+    rig.hostLink.realPath = (path) => path;
+  });
+
+  it('a computer’s key files are refused in every mode, and one too old to tell is given no agent’s request', async () => {
+    const path = `/api/hosts/${OTHER}/files/content?path=/repo/notes`;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      rig.hostLink.realPath = () => ({ code: 'permission_denied' });
+      let before = rig.hostLink.sent.length;
+      const keys = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
+      expect(keys).toMatchObject({ status: 403, body: { error: 'permission_denied' } });
+      expect(filesAskedSince(before)).toEqual(['resolve']);
+      rig.hostLink.realPath = (at) => at;
+
+      rig.hostLink.protocol = AGENT_FILES_PROTOCOL - 1;
+      before = rig.hostLink.sent.length;
+      const old = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
+      rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+      expect(old).toMatchObject({ status: 403, body: { error: 'host_too_old' } });
+      expect(filesAskedSince(before)).toEqual([]);
+    }
+  });
+
+  it('a person’s own file browser follows a link and is asked nothing', async () => {
+    const before = rig.hostLink.sent.length;
+    void rig.app.inject({
+      method: 'GET',
+      url: `/api/hosts/${OTHER}/files/content?path=/repo/notes`,
+      headers: person,
+    });
+    await vi.waitFor(() => expect(filesAskedSince(before)).toEqual(['read']));
+    const { event } = rig.hostLink.sent.at(-1)!;
+    expect(event).toMatchObject({ path: '/repo/notes' });
+    expect(event).not.toHaveProperty('forAgent');
   });
 
   it('a subagent leaves messages and calls to the chat that started it, whoever would allow it', async () => {

@@ -29,6 +29,7 @@ import {
 } from './jobs/outside-access.js';
 
 import {
+  DECISION_ANSWERS_PROTOCOL,
   encode,
   hostIdNamesSender,
   isInboxEvent,
@@ -50,6 +51,10 @@ const WITHHELD: WireEvent = { type: 'chat.report_seen_request', chatId: 'withhel
 /** Whether this starts a chat that must have tools off: the list of the job, or of the chat it continues. */
 const startsWithToolsOff = (event: WireEvent): event is ChatSpawnRequestEvent =>
   event.type === 'chat.spawn_request' && (event.disabledTools?.length ?? 0) > 0;
+
+/** Whether this message answers a decision card, which only a host of protocol 29 or later settles. */
+const answersCard = (event: WireEvent): event is ChatInputEvent =>
+  event.type === 'chat.input' && event.answers !== undefined;
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
 /** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
@@ -480,6 +485,9 @@ export class InboundHostLink implements HostLink {
    */
   private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
     const event = entry.event;
+    if (link.protocol < DECISION_ANSWERS_PROTOCOL && answersCard(event)) {
+      return this.withhold(hostId, entry, event);
+    }
     if (link.protocol < START_TOOLS_OFF_PROTOCOL && startsWithToolsOff(event)) {
       return this.withhold(hostId, entry, event);
     }
@@ -523,11 +531,13 @@ export class InboundHostLink implements HostLink {
     run: Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
   ): Promise<void> {
     const name = this.opts.hostName?.(hostId) ?? hostId;
-    const message = carriesRestriction(run)
-      ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
-      : startsWithToolsOff(run)
-        ? `${name} is too old to start a chat with its switched-off tools off. Update it. Nothing was started.`
-        : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
+    const message = answersCard(run)
+      ? `Patch on ${name} needs to update before it can take an answer to a card. Your words were not sent.`
+      : carriesRestriction(run)
+        ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
+        : startsWithToolsOff(run)
+          ? `${name} is too old to start a chat with its switched-off tools off. Update it. Nothing was started.`
+          : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
     this.opts.logger.error(
       { hostId, chatId: run.chatId },
       'host-link: a run this host is too old to hold back was not sent',

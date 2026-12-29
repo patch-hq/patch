@@ -54,7 +54,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
   const refuseInput = (
     conn: ConnectedSurface,
     event: { chatId?: string; localId?: string },
-    code: 'input_not_saved' | 'speaker_not_trusted',
+    code: 'input_not_saved' | 'speaker_not_trusted' | 'forbidden',
     message: string,
   ): void => {
     if (event.chatId === undefined) return;
@@ -191,6 +191,14 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       const overheard = event.spoken === true && conn.surfaceKind === 'screen';
       if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
         refuseInput(conn, event, 'speaker_not_trusted', ONE_WAY_UNTRUSTED);
+        return;
+      }
+      // A card is answered by a person: not by an app's words, nor by what a screen's open microphone heard.
+      if (
+        event.answers !== undefined &&
+        (event.fromApp !== undefined || event.spoken === true || conn.surfaceKind === 'screen')
+      ) {
+        refuseInput(conn, event, 'forbidden', 'Only a person can answer a card.');
         return;
       }
       // A message sent is a draft done, whichever surface sent it. Only while the

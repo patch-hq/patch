@@ -8,12 +8,14 @@ import { agentRequest, meaningOf, unshown, use, type Lookups } from './stance.js
 export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
   return async (req, agent, { scopes, agent: stance }) => {
     const never = { status: 403, refusal: permissions.refusal('never_for_agents') };
+    if (!(await permissions.isItself(agent))) return never;
     const request = agentRequest(req, agent);
     const wants = typeof stance === 'string' ? stance : await stance(request, look);
-    if (wants === 'never' || !(await permissions.isItself(agent))) return never;
+    if (wants === 'never') return never;
     // A handler the table gives no host takes a surface.
     const unasked = scopes.includes('host') ? agent : allowedAgent(agent);
     if (wants === 'open') return { caller: unasked };
+    if ('refusal' in wants) return wants;
 
     if (wants.tells && permissions.isRestricted(agent)) return never;
     if (wants.narrows && permissions.isTooOld(agent)) return { caller: agent };
@@ -26,7 +28,10 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
         ? []
         : [use('account.interface', { method: req.method, path: req.url, body: rest })]),
     ];
-    const given = wants.body === undefined ? {} : { body: wants.body };
+    const given = {
+      ...(wants.query === undefined ? {} : { query: wants.query }),
+      ...(wants.body === undefined ? {} : { body: wants.body }),
+    };
     if (first === undefined) return { caller: unasked, ...given };
     const uses: Uses = [first, ...more];
     const invalid = invalidUse(uses);
@@ -42,7 +47,7 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
       runs: {
         route: `${req.method} ${routeOf(req)}`,
         params: request.params,
-        query: request.query,
+        query: wants.query ?? request.query,
         body: meaningOf(body) ?? null,
       },
       ...(lineage === undefined ? {} : { lineage }),

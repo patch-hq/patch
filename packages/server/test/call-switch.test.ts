@@ -50,7 +50,7 @@ function build(
     },
     other: { hostId: 'h2', name: 'Other', folder: '/b' },
   };
-  const { permissions } = permissionsRig(
+  const { permissions, answer } = permissionsRig(
     (chatId) => (chats[chatId] ? ({ chatId, ...chats[chatId] } as never) : undefined),
     opts.mode ?? 'always',
   );
@@ -81,7 +81,7 @@ function build(
   });
   calls.fromHost('h1', { type: 'call.record', record: live });
   const sent = (type: string) => toHost.filter((s) => s.event.type === type);
-  return { calls, switcher, sent };
+  return { calls, switcher, sent, answer };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -343,9 +343,22 @@ describe('what a host may ask of calls on other computers', () => {
     expect(calls.find({ callId: 'call-1' })).toMatchObject({ hostId: 'h1' });
   });
 
+  /** A restricted chat's move, which a person was asked about though it started the other chat, and allowed. */
+  const allowedNote = async ({ switcher, sent, answer }: ReturnType<typeof build>) => {
+    const moving = { ...ask, message: 'go', restricted: true as const };
+    await switcher.fromHost(moving, 'h1');
+    expect(sent('call.take')).toEqual([]);
+    const { sensitive } = sent('patch.call_switch.response')[0]!.event as {
+      sensitive?: { approvalId: string };
+    };
+    answer(sensitive!.approvalId);
+    return { ...moving, approvalId: sensitive!.approvalId };
+  };
+
   it("hands a restricted chat's note on as restricted", async () => {
-    const { switcher, sent } = build({ farStartedHere: true });
-    const moving = switcher.fromHost({ ...ask, message: 'go', restricted: true }, 'h1');
+    const built = build({ farStartedHere: true });
+    const { switcher, sent } = built;
+    const moving = switcher.fromHost(await allowedNote(built), 'h1');
     await settle();
     expect(sent('call.take')).toMatchObject([{ event: { message: 'go', restricted: true } }]);
     const { requestId } = sent('call.take')[0]!.event as { requestId: string };
@@ -354,10 +367,11 @@ describe('what a host may ask of calls on other computers', () => {
   });
 
   it("keeps a restricted chat's note from a computer too old to restrict it", async () => {
-    const { switcher, sent } = build({ unrestricting: ['h2'], farStartedHere: true });
-    await switcher.fromHost({ ...ask, message: 'go', restricted: true }, 'h1');
+    const built = build({ unrestricting: ['h2'], farStartedHere: true });
+    const { switcher, sent } = built;
+    await switcher.fromHost(await allowedNote(built), 'h1');
     expect(sent('call.take')).toEqual([]);
-    expect(sent('patch.call_switch.response')).toMatchObject([
+    expect(sent('patch.call_switch.response').slice(-1)).toMatchObject([
       { event: { ok: false, error: { code: 'host_too_old' } } },
     ]);
   });

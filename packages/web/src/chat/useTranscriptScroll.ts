@@ -76,6 +76,8 @@ export function useTranscriptScroll({
   const streamRef = useRef<HTMLElement>(null);
   // Mirrors `followRef` for the floating down arrow (spec/14 § Main chat panel).
   const [showScrollDown, setShowScrollDown] = useState(false);
+  // Where the waiting card is from what is on screen; null with no `waitingSeq`.
+  const [waitingAt, setWaitingAt] = useState<'above' | 'inView' | 'below' | null>(null);
   // A call is on in this chat, from this surface or another (spec/14 § Main
   // chat panel — Scroll position): its live turns are the point of the view.
   const callOn = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
@@ -338,9 +340,10 @@ export function useTranscriptScroll({
     const box = el.getBoundingClientRect();
     const t = target.getBoundingClientRect();
     const offset = el.scrollTop + (t.top - box.top);
-    // A message taller than the stream can't be centred; show its start.
-    const top =
-      t.height > el.clientHeight ? offset - 16 : offset - (el.clientHeight - t.height) / 2;
+    // The decision dock covers the foot of the stream (its scroll-padding): centre in what is left.
+    // A message taller than that can't be centred; show its start.
+    const room = el.clientHeight - (parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0);
+    const top = t.height > room ? offset - 16 : offset - (room - t.height) / 2;
     followRef.current = false;
     scrolledUpSinceUserMsgRef.current = true;
     setSelfScrollTop(el, Math.max(0, top));
@@ -428,6 +431,30 @@ export function useTranscriptScroll({
     waitingUntilRef.current = 0;
     jumpTo(waitingSeq);
   }, [chatId, waitingSeq]);
+
+  useEffect(() => {
+    if (waitingSeq === null) {
+      setWaitingAt(null);
+      return;
+    }
+    const el = streamRef.current;
+    const card = el?.querySelector(`[data-seq="${String(waitingSeq)}"]`);
+    if (!card) {
+      // Older than the rows drawn (`windowStart`).
+      setWaitingAt('above');
+      return;
+    }
+    const watch = new IntersectionObserver(
+      (seen) => {
+        const last = seen.at(-1)!;
+        if (last.isIntersecting) setWaitingAt('inView');
+        else setWaitingAt(last.boundingClientRect.top < last.rootBounds!.top ? 'above' : 'below');
+      },
+      { root: el },
+    );
+    watch.observe(card);
+    return () => watch.disconnect();
+  }, [chatId, waitingSeq, windowStart]);
 
   // The timeline hydrates over several frames after an open; retry a jump
   // whose message has not rendered yet each time it grows.
@@ -606,6 +633,7 @@ export function useTranscriptScroll({
     windowStart,
     expandTo,
     showScrollDown,
+    waitingAt,
     showScrollUp,
     railPoints,
     callOn,

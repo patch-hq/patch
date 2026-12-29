@@ -47,6 +47,12 @@ export function requireCanonical(path: string | undefined, what = 'path'): strin
   return path;
 }
 
+export const changedOnDisk = (path: string): HostFileError =>
+  new HostFileError(
+    'conflict',
+    `${path} changed on disk since it was opened; reopen it to see the new version`,
+  );
+
 /** Is this buffer text the editor can show and save back byte-for-byte? */
 export function isUtf8Text(bytes: Buffer): boolean {
   if (bytes.includes(0)) return false;

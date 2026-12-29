@@ -154,7 +154,7 @@ test('an empty context (nothing actionable) still returns a non-empty menu', () 
   );
 });
 
-test('"Open Link in Browser" hands only a real web page to the OS, never file:/javascript:/custom schemes', () => {
+test('both "Open Link" items open only a real web page, never file:/javascript:/custom schemes', () => {
   for (const [linkURL, expected] of [
     ['https://example.com/x', true],
     ['http://localhost:3000/a', true],
@@ -164,15 +164,20 @@ test('"Open Link in Browser" hands only a real web page to the OS, never file:/j
     ['ms-msdt:/id', false],
     ['not a url', false],
   ] as const) {
-    const opened: string[] = [];
-    const t = buildContextMenuTemplate(
-      { linkURL, editFlags: flags() },
-      deps({ openExternal: (u) => opened.push(u) }),
-    );
-    const item = t.find((i) => i.label === 'Open Link in Browser');
-    assert.ok(item?.click, 'missing Open Link in Browser');
-    (item.click as () => void)();
-    assert.equal(opened.length === 1, expected, `${linkURL}: opened=${JSON.stringify(opened)}`);
+    for (const [label, dep] of [
+      ['Open Link in Browser', 'openExternal'],
+      ['Open Link in Patch', 'openInPatch'],
+    ] as const) {
+      const opened: string[] = [];
+      const t = buildContextMenuTemplate(
+        { linkURL, editFlags: flags() },
+        deps({ [dep]: (u: string) => opened.push(u) }),
+      );
+      const item = t.find((i) => i.label === label);
+      assert.ok(item?.click, `missing ${label}`);
+      (item.click as () => void)();
+      assert.equal(opened.length === 1, expected, `${label} ${linkURL}: ${JSON.stringify(opened)}`);
+    }
   }
 });
 

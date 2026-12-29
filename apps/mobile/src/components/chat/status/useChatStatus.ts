@@ -10,12 +10,8 @@ import { useAboutContext, useJobName } from './useAboutItems';
 import { useRunningItems } from './useRunningItems';
 import { sortAware, type ChatStatusModel, type StatusItem } from './types';
 
-export function useChatStatus(
-  chatId: string,
-  row: ChatRow | undefined,
-  onReviewPending: () => void,
-): ChatStatusModel {
-  const awareItems = useAwareItems(row, onReviewPending);
+export function useChatStatus(chatId: string, row: ChatRow | undefined): ChatStatusModel {
+  const awareItems = useAwareItems(row);
   const { running, aware: runningErrors, live } = useRunningItems(chatId);
   const artifacts = useArtifacts(chatId);
   const openArtifact = useOpenArtifact();

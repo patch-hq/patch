@@ -40,7 +40,6 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
         asker: { hostId, chatId, approvalId, restricted },
         uses,
         runs: { digest },
-        lineage: 'unless-restricted',
       });
       return permission.ok ? { ok: true } : reply.code(403).send(permission.refusal);
     }),

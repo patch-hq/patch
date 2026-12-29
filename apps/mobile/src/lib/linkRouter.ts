@@ -19,7 +19,7 @@
 // a decision out.
 
 import * as Linking from 'expo-linking';
-import { appPath } from '@patch/wire';
+import { appPath, linkedCardId } from '@patch/wire';
 import { settingsPage } from '@patch/wire/settings';
 import { getRoute } from '../config';
 
@@ -36,8 +36,13 @@ const MANAGER_CHAT = 'thread_manager';
  */
 const CHAT_ID = /^(?!\.\.?$)[^/\\?#%\s]+$/;
 
-export function chatScreen(chatId: string): string | null {
-  return CHAT_ID.test(chatId) ? `/chats/${chatId}` : null;
+/** The route of a chat the app itself lists; with `cardId`, opened on that decision card. */
+export function chatRoute(chatId: string, cardId?: string | null): string {
+  return cardId ? `/chats/${chatId}?card=${encodeURIComponent(cardId)}` : `/chats/${chatId}`;
+}
+
+export function chatScreen(chatId: string, cardId?: string | null): string | null {
+  return CHAT_ID.test(chatId) ? chatRoute(chatId, cardId) : null;
 }
 
 function screenOf(url: string): string | null {
@@ -53,7 +58,7 @@ function screenOf(url: string): string | null {
     case 'new-chat':
       return '/new-chat';
     case 'chats':
-      if (arg !== undefined) return chatScreen(arg);
+      if (arg !== undefined) return chatScreen(arg, linkedCardId(url));
       return query['view'] === 'unread' ? '/(tabs)/chats?view=unread' : null;
     case 'call':
     case 'voice-note': {
@@ -90,5 +95,5 @@ export function chatLinkRoute(href: string): string | null {
   const server = getRoute();
   const path = appPath(href, server?.kind === 'direct' ? server.url : null);
   const chatId = path === null ? undefined : CHAT_PATH.exec(path)?.[1];
-  return chatId === undefined || chatId === 'new' ? null : chatScreen(chatId);
+  return chatId === undefined || chatId === 'new' ? null : chatScreen(chatId, linkedCardId(href));
 }

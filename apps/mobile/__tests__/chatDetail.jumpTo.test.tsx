@@ -226,7 +226,7 @@ describe('jump to a search hit', () => {
     expect(jumps()).toEqual([{ index: 2, viewPosition: 0.5, animated: false }]);
   });
 
-  it('opens at the oldest waiting card when a later one was answered, and Review goes back to it', async () => {
+  it('opens at the oldest waiting card when a later one was answered, and the scroll button goes back to it', async () => {
     const chatId = 'jump-waiting';
     seedChat(chatId);
     message(chatId, 1);
@@ -257,7 +257,18 @@ describe('jump to a search hit', () => {
     expect(jumps().map((j) => j.index)).toEqual([1]);
 
     __resetFlatListCalls();
-    actSync(() => findHost(r.root, byTestId('status-permission')).props['onPress']());
+    const show = (index: number): void =>
+      actSync(() =>
+        r.root
+          .find((n) => typeof n.props['onViewableItemsChanged'] === 'function')
+          .props['onViewableItemsChanged']({ viewableItems: [{ index }] }),
+      );
+    const button = () => findHost(r.root, byTestId('scroll-to-bottom'));
+    show(1);
+    expect(button().props['accessibilityLabel']).toBe('Scroll to latest message');
+    show(0);
+    expect(button().props['accessibilityLabel']).toBe('Needs your approval. Go to what is waiting');
+    actSync(() => button().props['onPress']());
     expect(jumps().map((j) => j.index)).toEqual([1]);
     expect(scrolledToNewest()).toBe(false);
   });

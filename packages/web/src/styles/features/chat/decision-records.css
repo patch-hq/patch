@@ -1,0 +1,54 @@
+/* An answer turn, drawn as a decision record in the transcript (spec/14 § Decision cards). */
+.dc-record {
+  margin: var(--space-md) 0;
+  padding: 10px var(--space-md);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.dc-record .r-head {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: baseline;
+}
+.dc-record .r-kind {
+  color: var(--permission);
+  font-weight: 600;
+  font-size: var(--text-min);
+}
+.dc-record .r-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+.dc-record .r-answer {
+  color: var(--ink);
+}
+.dc-record .r-note {
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+.dc-record.dismissed {
+  opacity: 0.7;
+}
+.dc-record.dismissed .r-answer {
+  color: var(--ink-3);
+}
+.dc-record-wrap .dc-record {
+  margin-bottom: 0;
+}
+.dc-record-wrap .system-context-group {
+  margin: 2px 0 var(--space-md);
+}
+.dc-record.queued {
+  border-style: dashed;
+}
+.dc-record .r-queued {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}

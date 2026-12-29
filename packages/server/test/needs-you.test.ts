@@ -89,8 +89,10 @@ describe('a chat that needs the user', () => {
       kind: 'ask',
       needsYou: true,
       message: 'Christmas list needs you: Pay the label, and 2 more',
+      cardId: 'card1',
     });
     expect(t.bell).toHaveLength(1);
+    expect(t.bell[0]).toMatchObject({ cardId: 'card1' });
     await t.asks('c1', list);
     await pause(50);
     expect(t.pushed).toHaveLength(1);

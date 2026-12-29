@@ -1,6 +1,6 @@
 # Agent permissions: one system
 
-Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_only`, `agentsControlChats` (server `reach-gate.ts`, host `control/caller.ts`, `chat/confinement.ts`), `start_exceeds_parent`, the webhook access list, the subagent and restricted-chat job refusals.
+Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_only`, `agentsControlChats` (server `reach-gate.ts`, host `control/caller.ts`), the webhook access list, the subagent and restricted-chat job refusals.
 
 ## Agreed behaviour
 
@@ -60,7 +60,7 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 ## Cutover
 
 - `spec/10-auth.md` § Callers describes the system and what it does not protect against. Every other spec points to it.
-- `needs_person` is left for what a host's own command line, or a credential in a file, may not do. `host_only`, `start_exceeds_parent` and the words of the old switch are gone.
+- `needs_person` is left for what a host's own command line, or a credential in a file, may not do. `host_only` and the words of the old switch are gone. `start_exceeds_parent` is left for one refusal, a command started from a chat whose shell tool is off; `chat/confinement.ts` makes it, and works out what else a start needs asking about.
 - A chat has the browser sign-ins of the sites its own tabs are on. Any other site, or the whole profile, is a Computers action whose card names the sites and what is done, never a value. A restricted run asks for its own sites too, and asks once a site and turn to use the signed-in browser there: the one action whose approval lasts, stated on it in the list as `lasts`.
 - `agentsControlChats` stays on the wire, worked out from the setting, until the minimum protocols reach 27.
 - End-to-end tests run a real server and a real host with a connected app (`packages/server/test/e2e/`).

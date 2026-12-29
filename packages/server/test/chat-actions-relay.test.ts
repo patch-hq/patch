@@ -146,7 +146,7 @@ const sendResponse = (over: Record<string, unknown> = {}): WireEvent =>
     ...over,
   }) as WireEvent;
 
-/** A restricted chat reaches its own lineage, and asks about anything further. */
+/** What a restricted chat may message without asking: its own lineage. */
 const startedHere = { 'chat-remote': { hostId: 'host-b', parentChatId: 'chat-src' } };
 
 describe('patch.send_to', () => {
@@ -638,6 +638,52 @@ describe('what an agent may do to another chat', () => {
     expect(values).toEqual(
       expect.arrayContaining(['do the thing', 'win', 'Bring it back from the archive']),
     );
+    h.dispose();
+  });
+
+  it('a turn outside content started messages its parent, and asks to stop, snooze, wake or steer it', async () => {
+    const h = harness({
+      chats: { ...chats, parent: { hostId: 'host-b', status: 'archived' } },
+      mode: 'always',
+      protocol: SENSITIVE_ACTIONS_PROTOCOL,
+    });
+    const to = { sourceChatId: 'me', targetChatId: 'parent', restricted: true };
+    for (const frame of [
+      stopFrame(to),
+      snoozeFrame(to),
+      sendFrame({ ...to, confirmArchived: true }),
+      sendFrame({ ...to, targetChatId: 'child', goal: 'win' }),
+    ]) {
+      await h.feed(frame);
+      expect(h.sent, frame.type).toMatchObject([
+        { hostId: 'host-a', event: { ok: false, sensitive: { error: 'approval_required' } } },
+      ]);
+      h.sent.length = 0;
+    }
+    await h.feed(sendFrame({ ...to, targetChatId: 'child' }));
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { type: 'patch.send_to' } }]);
+    h.dispose();
+  });
+
+  it('a chat such a turn started is its own to stop, and one it only wrote to is not', async () => {
+    const h = harness({
+      chats: { ...chats, 'chat-new': { hostId: 'host-b', parentChatId: 'me' } },
+      mode: 'ask',
+      protocol: SENSITIVE_ACTIONS_PROTOCOL,
+    });
+    const from = { sourceChatId: 'me', restricted: true };
+    await h.feed(spawnFrame({ ...from, requestId: 'sp' }));
+    const started = { type: 'patch.spawn.response', requestId: 'sp', ok: true, chatId: 'chat-new' };
+    await h.feed(started as WireEvent, 'host-b');
+    await h.feed(sendFrame({ ...from, targetChatId: 'child' }));
+    h.sent.length = 0;
+    await h.feed(stopFrame({ ...from, targetChatId: 'chat-new' }));
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { type: 'patch.stop' } }]);
+    h.sent.length = 0;
+    await h.feed(stopFrame({ ...from, targetChatId: 'child' }));
+    expect(h.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, sensitive: { error: 'approval_required' } } },
+    ]);
     h.dispose();
   });
 

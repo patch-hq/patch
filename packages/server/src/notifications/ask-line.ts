@@ -8,6 +8,8 @@ export interface Ask {
   key: string;
   line: string;
   actions?: NotifyActions;
+  /** The decision card this ask is, or a to-do item on; a tap opens that card. */
+  cardId?: string;
 }
 
 type PermissionRequest = Extract<WireEvent, { type: 'chat.permission_request' }>;
@@ -67,11 +69,11 @@ export function openAsks(row: ChatSummary, requests: readonly WireEvent[]): Ask[
   if (handoff) asks.push({ key: `handoff:${handoff}`, line: `In the browser: ${handoff}` });
   for (const card of row.decisions ?? []) {
     if (card.items === undefined) {
-      asks.push({ key: `card:${card.id}`, line: card.title });
+      asks.push({ key: `card:${card.id}`, line: card.title, cardId: card.id });
       continue;
     }
     for (const item of card.items.filter((i) => !i.done)) {
-      asks.push({ key: `item:${item.id}`, line: item.text });
+      asks.push({ key: `item:${item.id}`, line: item.text, cardId: card.id });
     }
   }
   if (row.statusKind === 'question' && row.statusDeclared === true && row.statusSummary) {

@@ -1,4 +1,5 @@
 import type { ChatSend } from '../chat-send.js';
+import type { DecisionAnswer } from '../decisions.js';
 import type { Panel } from '../line.js';
 import type { SensitiveCard } from '../sensitive/card.js';
 import type {
@@ -76,6 +77,10 @@ export interface Entry {
   artifactPath?: string;
   /** Set only while the turn is queued: the sender's idempotency key. */
   localId?: string;
+  /** The decision card this unsettled message answers; gone once the host's own turn lands. */
+  answers?: DecisionAnswer;
+  /** The chat refused this turn by name (`chat.error.rejectedLocalId`): it is not sent, and this is why. */
+  refused?: { code: string; message: string };
   /** A request the call's voice agent handed to the chat's agent. */
   voiceHandoff?: boolean;
   branchSendBack?: { fromBranchId: string; fromBranchName: string | null };

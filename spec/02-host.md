@@ -903,6 +903,12 @@ signed out instead passes `profile: 'logged-out'`, which opens a throwaway,
 in-memory browser context with no `userDataDir` and so no cookies to carry —
 closing its tab leaves nothing on disk.
 
+Addresses. The browser is sent only to `http:` and `https:` pages and `about:blank`,
+whoever asks: the agent, a person typing in the live view, or a tab being reopened. Anything
+else (`file:`, `view-source:`, `chrome:`, `data:`) is refused naming the scheme, since a page
+the browser shows is one the agent can read. Chromium itself stops pages, links and redirects
+from leading to the host's files or the browser's own pages.
+
 Installation. Optional, the same Settings → Hosts pattern as the voice
 weight sets (§ Optional components above) — not installed, the
 `patch_browser_*` tools fail saying exactly how to install it, with no
@@ -2035,6 +2041,7 @@ One file service by absolute path, on the host that owns the disk (`03-wire-prot
 
 - Not confined to the project roots. A surface that can reach this can already open a terminal on the host, which reaches every file the host's user can, so a narrower API would guard nothing.
 - A path must be absolute and already normal (no `.` or `..` segments, no doubled or trailing slash); anything else is `path_invalid`, never resolved against something the surface did not name. A `list` with no path lists the host user's home directory and reports its absolute path.
+- An agent's request is held to the real path (`10-auth.md` § Asking a person). The server first has the host resolve it (`forAgent: 'resolve'`): every link followed, and for `create`, `mkdir`, `rename` and `delete`, which act on a name, every link above that name. That path is what the card shows and all the host is then sent (`forAgent: 'run'`). The host resolves it again as it acts and answers `conflict` if it leads anywhere else. A key file of the host (`10-auth.md` § The authority of a turn), or a folder moved with one in it, is `permission_denied` both times. A host below protocol 30 is sent no agent's request (`host_too_old`). A person's requests are not resolved.
 - `list` is one level, the whole folder in one answer (a folder of 10,000 entries is a few hundred KB). Every entry is shown, hidden ones included, directories first then A→Z. A symlink is listed as what it points at; a dangling one as `other`. The directory is probed out of process first, because a macOS privacy prompt would otherwise block an in-process read indefinitely.
 - `read` returns UTF-8 text up to 8 MiB with its `version`, the SHA-256 of the bytes on disk. A directory, a binary file or a larger file is refused with its own code rather than opened mangled or truncated.
 - `write` replaces an existing file's whole content and names the `version` it was edited from. If the file on disk no longer matches, nothing is written and the answer is `conflict`. It never creates a file, writes through a symlink to its target, keeps the file's mode, and commits atomically (temp file, fsync, rename), so a reader sees the old file or the new one.

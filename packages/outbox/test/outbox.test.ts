@@ -570,6 +570,19 @@ describe('outbox', () => {
     });
   });
 
+  it('keeps the card a turn answers through storage and sends it, and sends nothing for a turn that answers none', async () => {
+    const w = world();
+    const box = w.make();
+    const answers = { decisionId: 'k1', picks: ['A'] };
+    const id = await box.enqueue({ ...turn('c1', 'because'), answers });
+    expect(chatInputEvent(box.turn('c1', id)!)).toMatchObject({ message: 'because', answers });
+    const plain = await box.enqueue(turn('c1', 'hello'));
+    expect(chatInputEvent(box.turn('c1', plain)!)).not.toHaveProperty('answers');
+    const resumed = w.make();
+    await resumed.resume();
+    expect(chatInputEvent(resumed.turn('c1', id)!).answers).toEqual(answers);
+  });
+
   it('says on the wire that an MCP app wrote the turn', async () => {
     const box = world().make();
     const fromApp = { server: 'weather', tool: 'forecast' };
