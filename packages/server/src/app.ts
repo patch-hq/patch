@@ -212,8 +212,6 @@ export async function build(opts: BuildOptions = {}): Promise<FastifyInstance> {
   return built.app;
 }
 
-export { SCREEN_PAGE_CSP } from './areas/web.js';
-
 /**
  * Builds the server one area at a time, each only from areas above it, so
  * every dependency exists when it is wanted. Teardown is the reverse of this

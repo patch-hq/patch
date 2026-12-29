@@ -90,6 +90,12 @@
 .permission-buttons button:hover {
   background: var(--bg-soft);
 }
+/* Approving waits until all of the request is drawn. */
+.permission-buttons button:disabled,
+.stp-permission-actions button:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
 /* An unreadable question offers only Cancel, which is not the answer to lead with. */
 :where(.permission:not(.question-card-broken)) .permission-buttons button:first-child {
   background: var(--accent);

@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, type JSX } from 'react';
 import { Check, X } from 'lucide-react';
-import { answerPermission, type PermissionAnswer } from '@patch/client';
+import { answerPermission, CardTexts, useAllShown, type PermissionAnswer } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { CardActions } from './CardActions.js';
 import { RequestBody } from './RequestBody.js';
@@ -24,6 +24,8 @@ export function VoicePermissionBanner(): JSX.Element | null {
     [permission, clear],
   );
 
+  const { allShown, onText } = useAllShown();
+
   // Y and N do what saying yes and no does.
   useEffect(() => {
     if (!permission || !inVoice || permission.sensitive) return;
@@ -33,13 +35,13 @@ export function VoicePermissionBanner(): JSX.Element | null {
       const answer = { y: 'approve', n: 'deny' }[e.key.toLowerCase()] as
         | PermissionAnswer
         | undefined;
-      if (!answer) return;
+      if (!answer || (answer === 'approve' && !allShown)) return;
       e.preventDefault();
       respond(answer);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [permission, inVoice, respond]);
+  }, [permission, inVoice, respond, allShown]);
 
   if (!permission || !inVoice) return null;
 
@@ -54,7 +56,9 @@ export function VoicePermissionBanner(): JSX.Element | null {
         <SensitiveCard card={permission.sensitive} onAnswer={respond} />
       ) : (
         <>
-          <RequestBody request={permission.request} />
+          <CardTexts value={onText}>
+            <RequestBody request={permission.request} />
+          </CardTexts>
           {inCall ? (
             <div className="vp-voicehint" data-testid="voice-permission-voicehint">
               say <strong>yes</strong> / <strong>no</strong>
@@ -73,6 +77,7 @@ export function VoicePermissionBanner(): JSX.Element | null {
               type="button"
               className="btn btn-lg btn-primary"
               data-testid="voice-permission-approve"
+              disabled={!allShown}
               onClick={() => respond('approve')}
             >
               <Check size={14} aria-hidden /> Approve
