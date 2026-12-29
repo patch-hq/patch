@@ -21,9 +21,9 @@ function setup() {
   const ask = (a: { timeoutMs: number | null; survivesUncertainDrop?: boolean }) =>
     asks.ask({
       surfaceId: 's',
-      frame: (requestId) => ({ type: 'q', requestId }),
+      frame: (requestId: string) => ({ type: 'q' as const, requestId }),
       ...a,
-    } as never);
+    });
   return {
     asks,
     ask,
