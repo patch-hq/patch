@@ -2776,6 +2776,9 @@ export const HostHealthEvent = z
     memAvailableBytes: z.number().int().gte(0).optional(),
     swapTotalBytes: z.number().int().gte(0).optional(),
     swapUsedBytes: z.number().int().gte(0).optional(),
+    /** The disk the host keeps its work on; absent when the host cannot measure it. */
+    diskTotalBytes: z.number().int().gte(0).optional(),
+    diskFreeBytes: z.number().int().gte(0).optional(),
     load1: z.number().gte(0),
     cpuCount: z.number().int().gte(1),
     /** Worst delay of the host process's own event loop since the last report. */
@@ -2786,6 +2789,20 @@ export const HostHealthEvent = z
   })
   .strict();
 export type HostHealthEvent = z.infer<typeof HostHealthEvent>;
+
+/**
+ * One resource a host is running short of (spec/03 § Host health). `usedPercent`
+ * is whole percent for memory and disk; for cpu it is the load per core times
+ * 100. `critical` is memory so short the host holds new turns.
+ */
+export const HostStrainItem = z
+  .object({
+    resource: z.enum(['disk', 'memory', 'cpu']),
+    usedPercent: z.number().int().gte(0),
+    critical: z.boolean().optional(),
+  })
+  .strict();
+export type HostStrainItem = z.infer<typeof HostStrainItem>;
 
 /**
  * Host → server: one backend's credential on one host is missing or expired
@@ -4745,6 +4762,8 @@ export const HostInfoEvent = z
     awsProfiles: z.array(AwsProfileInfo).optional(),
     /** The folder each fixed-id chat (the Manager) runs in on this host by default: its own, under its own HOME. */
     chatFolders: z.record(z.string(), z.string()).optional(),
+    /** Server-owned: what this host is short of right now, from its health reports. Absent when nothing is. */
+    strain: z.array(HostStrainItem).optional(),
   })
   .strict();
 export type HostInfoEvent = z.infer<typeof HostInfoEvent>;

@@ -42,6 +42,7 @@ import { SnoozeSheet } from '../src/components/SnoozeSheet';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import { ContextSheet } from '../src/components/chat/ContextSheet';
 import { OfflineLine } from '../src/components/OfflineLine';
+import { HostStrainLine } from '../src/components/HostStrainLine';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import {
@@ -358,6 +359,7 @@ function RootLayout(): React.ReactElement | null {
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
           {onScreen ? null : <OfflineLine />}
+          {onScreen ? null : <HostStrainLine />}
           {onScreen ? null : (
             <SettingsGate quiet>
               <CallStrip />
