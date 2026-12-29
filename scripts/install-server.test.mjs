@@ -150,6 +150,10 @@ test('with no domain it uses <ip>.sslip.io, a name that already resolves to the 
   const r = run(['--print-caddyfile'], { PATCH_INSTALL_PUBLIC_IP: '203.0.113.5' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^203-0-113-5\.sslip\.io \{$/m);
+  // Whoever answers for that name decides where devices send their credentials.
+  assert.match(r.stderr, /depends on sslip\.io.*--domain/);
+  const own = run(['--domain', 'patch.example.com', '--print-caddyfile']);
+  assert.doesNotMatch(own.stderr, /sslip/);
 });
 
 test('an IP that is not an IPv4 address is refused, not turned into a hostname', () => {

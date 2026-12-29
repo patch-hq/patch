@@ -151,9 +151,9 @@ async function main() {
   const repoRoot = path.resolve(desktopDir, '..', '..');
   const flag = process.argv.find((a) => a.startsWith('--target='));
   const target = flag ? flag.slice('--target='.length) : targetFor();
-  const { fetchNode, NODE_PIN } = await import(
-    pathToFileURL(path.join(repoRoot, 'scripts', 'fetch-vendor.mjs')).href
-  );
+  const script = (name) => import(pathToFileURL(path.join(repoRoot, 'scripts', name)).href);
+  const { fetchNode } = await script('fetch-vendor.mjs');
+  const { NODE_PIN } = await script('lib/shipped-node.mjs');
   const vendor = path.join(desktopDir, 'build', 'vendor');
   await fetchNode(vendor, target);
   const nodeDir = path.join(vendor, 'node', `node-v${NODE_PIN}-${target}`);

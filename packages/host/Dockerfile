@@ -4,20 +4,18 @@
 # via `uv run python -m patch_{kokoro,whisper}_sidecar`. Exposes the host's
 # UDS + TCP /healthz on :3001; the audio WSS is on a Unix socket.
 
-ARG NODE_VERSION=22
-
 # ───────── Stage 1: builder ─────────────────────────────────────────────
-FROM node:${NODE_VERSION}-alpine AS builder
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 RUN apk add --no-cache git python3 make g++
 WORKDIR /repo
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
+RUN corepack enable
 
 # Fetch every package in the lockfile before the source arrives, so this layer
-# is cached until the lockfile changes, with no per-package manifest list to drift.
-COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+# is cached until one of these files changes, with no per-package manifest list to drift.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm fetch
 
@@ -39,7 +37,7 @@ RUN pnpm --filter @patch/host deploy --prod --legacy /out/daemon
 # ───────── Stage 2: runtime ─────────────────────────────────────────────
 # Debian-slim (not alpine) so the Python sidecars' native wheels (torch,
 # ctranslate2, onnxruntime) resolve manylinux binaries without a source build.
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
 RUN apt-get update \
   # git + openssh-client are for the TERMINAL sessions (spec/02 § Terminal
   # sessions): the whole point of a shell on the host is cloning a repo onto
@@ -56,8 +54,7 @@ RUN apt-get update \
 RUN ln -sf /usr/lib/x86_64-linux-musl/libc.so /lib/ld-musl-x86_64.so.1 \
   || ln -sf /lib/x86_64-linux-musl/libc.so /lib/ld-musl-x86_64.so.1
 # uv: fast Python package/venv manager the host invokes as `uv run`.
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
-  && ln -s /root/.local/bin/uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 WORKDIR /app
 
 ENV NODE_ENV=production

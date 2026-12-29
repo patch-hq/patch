@@ -34,7 +34,7 @@ Targets are **macOS arm64, Linux x64, Linux arm64**. macOS x64 is not a target:
 needs, which are deliberately not in the repo:
 
 ```
-node/node-v<version>-<os>-<arch>/bin/node    pinned Node (major line from .nvmrc)
+node/node-v<version>-<os>-<arch>/bin/node    pinned Node (scripts/lib/shipped-node.mjs)
 onnxruntime-node/package.json, dist/         the package's own JS
 onnxruntime-node/<os>-<arch>/                the prebuilt addon + its shared library
 models/silero_vad.onnx                       the VAD weights (~2 MB)
