@@ -11,7 +11,7 @@ import {
   signOutWarning,
 } from '@patch/client';
 import { DEVICE_KEYS, claimsOf, loadCredential, saveCredential } from './credential';
-import { base64UrlToBytes } from './deviceKey';
+import { base64UrlToBytes, getOrCreateDeviceKeypair } from './deviceKey';
 import { discardPendingTranscripts } from './transcriptCache';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
@@ -50,10 +50,17 @@ export async function signOutQuestion(message: string): Promise<string> {
   }
 }
 
-/** The account `jwt` names, once its signature is that account's own: the id is its public key. */
+/**
+ * The account `jwt` names, once its signature is that account's own: the id is its public key. It
+ * must be made for this phone's key, or any credential the account ever signed would do.
+ */
 function accountThatSigned(jwt: string): string {
   const [header, payload, signature = ''] = jwt.split('.');
-  const account = claimsOf(jwt)?.accountId;
+  const claims = claimsOf(jwt);
+  if (claims && claims.devicePublicKey !== getOrCreateDeviceKeypair().publicKey) {
+    throw new Error('This server’s credential was not made for this phone');
+  }
+  const account = claims?.accountId;
   try {
     const body = new TextEncoder().encode(`${header}.${payload}`);
     if (account && ed.verify(base64UrlToBytes(signature), body, base64UrlToBytes(account))) {

@@ -11,7 +11,7 @@ vi.mock('../src/lib/bootstrap', () => ({ bootstrap: vi.fn(), teardown: vi.fn() }
 const confirm = vi.hoisted(() => vi.fn<(...args: string[]) => Promise<boolean>>());
 vi.mock('../src/lib/dialogs', () => ({ confirm }));
 
-import { openLink, openPushLink } from '../src/lib/openLink';
+import { openLink, openUntappedLink } from '../src/lib/openLink';
 
 const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
 
@@ -50,26 +50,26 @@ describe('openLink', () => {
   });
 });
 
-describe('openPushLink', () => {
+describe('openUntappedLink', () => {
   it.each(['https://example.com/update.apk', 'https://citymapper.com/directions'])(
     'shows %s and opens it only on a yes',
     async (url) => {
       confirm.mockResolvedValueOnce(false);
-      openPushLink(url);
+      openUntappedLink(url);
       await new Promise((r) => setTimeout(r));
       expect(confirm).toHaveBeenCalledWith('Open this link?', 'Open', url);
       expect(__getOpenedUrls()).toEqual([]);
 
       confirm.mockResolvedValueOnce(true);
-      openPushLink(url);
+      openUntappedLink(url);
       await vi.waitFor(() => expect(__getOpenedUrls()).toEqual([url]));
     },
   );
 
   it('routes one of Patch’s own without asking', () => {
-    openPushLink('patch://chats/c1');
+    openUntappedLink('patch://chats/c1');
     expect(routerMock.navigate).toHaveBeenCalledWith('/chats/c1');
-    openPushLink('patch://hosts/h1/terminal?command=id');
+    openUntappedLink('patch://hosts/h1/terminal?command=id');
     expect(errors()).toEqual(['Couldn’t open page']);
     expect(confirm).not.toHaveBeenCalled();
     expect(__getOpenedUrls()).toEqual([]);

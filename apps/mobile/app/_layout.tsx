@@ -29,7 +29,7 @@ import { startPublishedApkPolling } from '../src/lib/publishedApk';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { resolveNotificationAction } from '../src/lib/notificationLink';
 import { routeLink } from '../src/lib/linkRouter';
-import { openPushLink } from '../src/lib/openLink';
+import { openUntappedLink } from '../src/lib/openLink';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
@@ -240,7 +240,7 @@ function RootLayout(): React.ReactElement | null {
     }
     if (!action) return;
     if (action.type === 'external') {
-      openPushLink(action.url);
+      openUntappedLink(action.url);
     } else if (action.type === 'install') {
       // Updates reads the build from the server; a push never names a download.
       navigateWhenReady('/settings/updates');

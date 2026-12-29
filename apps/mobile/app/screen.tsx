@@ -14,6 +14,7 @@ import { useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
 import { useFootColor } from '../src/lib/statusBarTone';
+import { heldTo } from '../src/lib/heldWebView';
 import { ScreenCallHolder } from '../src/lib/screenCall';
 import {
   onVoiceServiceAction,
@@ -125,8 +126,9 @@ export default function ScreenRoute(): React.ReactElement {
       <WebView
         ref={webView}
         source={{ uri }}
+        {...heldTo(uri.slice(0, uri.indexOf('/app/') + 1))}
         onMessage={(e) => calls.onMessage(e.nativeEvent.data)}
-        injectedJavaScriptBeforeContentLoaded={calls.keyScript}
+        injectedJavaScriptBeforeContentLoaded={calls.keyScript(uri.split('#')[0]!)}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         style={{ flex: 1, backgroundColor: colors.paper }}
         javaScriptEnabled
