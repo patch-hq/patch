@@ -76,6 +76,7 @@ import {
   readFileLists,
   makeFolder,
   readDeviceLog,
+  readReportLog,
   readLog,
   removeComputer,
   renameComputer,
@@ -608,7 +609,7 @@ export const ROUTES = {
   'POST /api/client-crashes': ['account', 'voice', 'screen'],
   'GET /api/client-crashes': ['account'],
   'GET /api/problem-report': ['account'],
-  'POST /api/problem-report/log': ['account'],
+  'POST /api/problem-report/log': agent(['account'], readReportLog),
   'POST /internal/diag/jobs/fire-cron': 'public',
 
   // The apps, their updates and downloads

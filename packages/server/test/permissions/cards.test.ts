@@ -180,7 +180,17 @@ describe('a card shows everything the request does', () => {
     expect(device.lines).toEqual([
       'Does: Reads the log of the device Phone since 1970-01-01T00:00:00.000Z',
     ]);
+    // The same logs as a problem report's rows.
+    const report = { hours: 2, salt: 'salt-salt' };
+    const path = '/api/problem-report/log';
+    const log = async (source: string) => (await cardOf('POST', path, { ...report, source })).lines;
+    expect(await log('host:host-b')).toContain('Does: Reads its log over the last 2 hours');
+    expect(await log('device:srf-phone')).toEqual([
+      'Does: Reads the log of the device srf-phone over the last 2 hours',
+    ]);
     // Past the check, and refused by the route itself.
+    const own = { ...report, hours: 3, source: 'host:host-a' };
+    expect((await ask('POST', path, own)).body).toMatchObject({ error: 'invalid body' });
     expect((await ask('GET', '/api/hosts/host-a/log?lines=0')).body).toMatchObject({
       error: 'invalid_input',
     });

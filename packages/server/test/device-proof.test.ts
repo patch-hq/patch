@@ -121,7 +121,11 @@ describe('a credential whose app proves its device key', () => {
     ],
   ])('a copy of it that %s connects as a terminal does', async (_what, opts) => {
     await connect(proves(phone));
-    expect(await refused(await connect(opts))).toBe(true);
+    const copy = { ...opts, deviceId: 'the-copy', deviceName: 'patch-cli' };
+    expect(await refused(await connect(copy))).toBe(true);
+    // Nor does it name the device it is a copy of.
+    expect(rig.registry.getSurface('srf-phone')).toMatchObject({ deviceId: 'the-phone' });
+    expect(rig.registry.getSurface('srf-phone')?.label).not.toBe('patch-cli');
     expect(await refused(await connect(proves(phone)))).toBe(false);
   });
 

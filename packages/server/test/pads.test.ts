@@ -90,7 +90,7 @@ describe('pads', () => {
       const pad = res.result as { id: string; screens: { id: string; name: string }[] };
       return { ...pad, frameUrl: await padWriteUrl(built.app, bearer, pad.id) };
     };
-    return { built, hostLink, bearer, auth, ask, create };
+    return { built, hostLink, registry, user, bearer, auth, ask, create };
   }
 
   it('an agent creates a Pad; the editor, files and API are served from its signed URL', async () => {
@@ -128,8 +128,8 @@ describe('pads', () => {
     }
   });
 
-  it('every Pad an agent is told of can be read but not written; a surface is given the editor', async () => {
-    const { built, bearer, ask } = await makeApp();
+  it("every Pad an agent is told of can be read but not written; a person's app is given the editor", async () => {
+    const { built, registry, user, bearer, ask } = await makeApp();
     try {
       vi.stubEnv('PATCH_PUBLIC_URL', 'https://patch.test/');
       const files = [{ path: 'index.html', base64: b64(PAGE) }];
@@ -162,6 +162,22 @@ describe('pads', () => {
       expect((await post(surface)).statusCode).toBe(200);
       await readsOnly('collect', (await told({ op: 'collect', padId })).frameUrl);
       await readsOnly('reply', (await told({ op: 'reply', padId, text: 'Done' })).frameUrl);
+
+      // A terminal's credential is a file an agent can read, so it is told what an agent is.
+      const terminal = { surfaceId: 'srf-cli', surfaceKind: 'terminal', label: 'cli' } as const;
+      registry.upsertSurface({ ...terminal, issuedAt: 1 });
+      const cli = await mintSurfaceCredential({ userPrivateKey: user.privateKey, ...terminal });
+      const headers = { authorization: `Bearer ${cli}` };
+      const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
+      await readsOnly('GET pads', (await get('/api/pads')).json().pads[0].frameUrl);
+      await readsOnly('GET pad', (await get(`/api/pads/${padId}`)).json().frameUrl);
+      const renamed = await built.app.inject({
+        method: 'PATCH',
+        url: `/api/pads/${padId}`,
+        headers,
+        payload: { name: 'Links' },
+      });
+      await readsOnly('PATCH pad', renamed.json().frameUrl);
     } finally {
       vi.unstubAllEnvs();
       await built.app.close();

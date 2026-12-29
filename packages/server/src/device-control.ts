@@ -273,22 +273,22 @@ export function registerDeviceControlRoute(
     const account = deps.registry.getAccount();
     if (!account) throw new DeviceRefused('no account');
     const nowSec = Math.floor(now() / 1000);
-    const claims = await verify(token, {
+    const signed = await verify(token, {
       userPublicKey: account.userPublicKey,
       // One not bound to a device key carries no exp; removing the device ends it.
       expectAnyExp: true,
       now: nowSec,
     });
-    if (!isDeviceSurfaceKind(claims.surface_kind)) {
-      throw new DeviceRefused(`${claims.surface_kind} is not a device`);
-    }
+    const kind = deps.registry.surfaceKindOf(signed);
+    if (!isDeviceSurfaceKind(kind)) throw new DeviceRefused(`${kind} is not a device`);
+    const claims = { ...signed, surface_kind: kind };
     if (deps.registry.surfaceCredentialRefusal(claims)) throw new DeviceRefused('device revoked');
     if (requestUnproved(deps.registry, claims, token, proof, nowSec)) throw new DeviceUnproved();
     return {
       deviceId: claims.surface_id,
       label: claims.label,
       accountId: account.accountId,
-      kind: claims.surface_kind,
+      kind,
       expiresAt: claims.exp ?? Infinity,
     };
   };

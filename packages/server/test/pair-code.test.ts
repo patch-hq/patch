@@ -413,6 +413,19 @@ describe('POST /api/auth/pair/code/start and /finish', () => {
     }
   });
 
+  it('a code opened without a kind pairs an app, and no terminal or voice device', async () => {
+    const { app, start, redeem } = await setup();
+    try {
+      const { code } = (await start()).json() as { code: string };
+      for (const clientType of ['surface-cli', 'surface-voice-device']) {
+        expect((await redeem(code, { clientType })).status, clientType).toBe(400);
+      }
+      expect((await redeem(code, { clientType: 'surface-mobile' })).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('holds a typed code opened for Patch Voice to that kind', async () => {
     const { app, start, redeem, registry } = await setup();
     try {

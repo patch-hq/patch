@@ -165,6 +165,23 @@ export const readLog: Subject = ({ params, hostId }) => ({
   freeInOrdinary: params['hostId'] === hostId,
 });
 
+/** The log one row of a problem report names (`source`: `host:<id>` or `device:<id>`), over its last `hours`. */
+export const readReportLog: Subject = ({ body, hostId }, look) => {
+  const [, kind, id] = /^(host|device):(.+)$/.exec(textField(body, 'source') ?? '') ?? [];
+  const hours = field(body, 'hours');
+  const over = typeof hours === 'number' ? ` over the last ${hours} hours` : undefined;
+  return {
+    ...need(
+      'computer.diagnostics',
+      kind === 'host'
+        ? { computer: id, what: over && `Reads its log${over}` }
+        : { what: id && over && `Reads the log of the device ${look.device(id) ?? id}${over}` },
+      { shows: ['source', 'hours', 'salt'] },
+    ),
+    freeInOrdinary: kind === 'host' && id === hostId,
+  };
+};
+
 export const readDeviceLog: Subject = ({ body }) => {
   const device = textField(body, 'device');
   const since = timeOf(field(body, 'sinceMs'));
