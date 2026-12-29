@@ -1031,7 +1031,7 @@
       const boxes = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => $('c' + i));
       // What the other computer is told to run; no code is in it, it prints one.
       const INSTALL_COMMAND =
-        'curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sh';
+        'curl -fsSL https://raw.githubusercontent.com/patch-hq/patch/main/packages/server/release/install-server.sh | sh';
       let pasting = false;
       const typed = () => boxes.map((b) => b.value).join('');
       const clean = (s) => [...s.toUpperCase()].filter((c) => ALPHABET.includes(c));

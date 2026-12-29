@@ -517,9 +517,10 @@ install scripts. Nothing an installed copy downloads can supply or replace it.
 A first install has no key yet: it takes the key with the script. A new host
 trusts the server that gave out its command: the script comes from that server, or
 from GitHub and runs only if its sha256 is the one that server's signed release
-names. A new server takes `install.sh` from the GitHub release it then downloads
-from. That check catches a swapped or damaged file, but not someone who can change
-the script too, so it trusts GitHub and whoever can edit the project's releases.
+names. A new server takes the script from the repository's `main`, which changes only
+by pull request, and the release it installs from GitHub, so whoever can edit a
+release cannot change the key it is checked with. The script on `main` therefore has
+to install the latest stable release, not only the one built from it.
 Every update after a first install trusts only the key. The
 fixed-name downloads on the website are not in the manifest: the Mac app is
 covered by its Developer ID signature, and a first APK or Linux AppImage by
