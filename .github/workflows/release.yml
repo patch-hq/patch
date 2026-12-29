@@ -775,7 +775,7 @@ jobs:
         with:
           name: host-linux-x64
           path: dist/host
-      - name: Build the AppImage, start it and check its size
+      - name: Build the AppImage and the .deb, start the AppImage and check its size
         if: steps.scope.outputs.build == 'true'
         run: |
           set -euo pipefail
@@ -788,10 +788,13 @@ jobs:
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
           REL=packages/desktop/release
           IMAGE="Patch-$VERSION-x86_64.AppImage"
+          DEB="Patch-$VERSION-amd64.deb"
           mkdir -p "$RUNNER_TEMP/out"
-          cp "$REL/latest-linux.yml" "$REL/$IMAGE" "$RUNNER_TEMP/out/"
+          cp "$REL/latest-linux.yml" "$REL/$IMAGE" "$REL/deb/$DEB" "$RUNNER_TEMP/out/"
           grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
-          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
+          # The .deb is not in the feed, which only AppImages read to update.
+          if grep -q "$DEB" "$RUNNER_TEMP/out/latest-linux.yml"; then exit 1; fi
+          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","deb":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" "$DEB" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: artifact
         if: steps.scope.outputs.build == 'true'

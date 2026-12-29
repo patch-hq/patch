@@ -48,3 +48,13 @@ test('the Mac app carries and signs the check helper beside the audio helper', (
     /binaries:\s+- Contents\/Resources\/bin\/patch-audio\s+- Contents\/Resources\/bin\/patch-check/,
   );
 });
+
+test('the build checks the .deb, and a release publishes it beside the AppImage and not in the feed', () => {
+  const repo = path.join(root, '..', '..');
+  const readRepo = (file) => readFileSync(path.join(repo, file), 'utf8');
+  assert.match(readRepo('scripts/build-linux-app.sh'), /scripts\/check-deb\.sh/);
+  const release = readRepo('.github/workflows/release.yml');
+  assert.match(release, /\$REL\/deb\/\$DEB/);
+  assert.match(release, /if grep -q "\$DEB" .*latest-linux\.yml/);
+  assert.match(readRepo('scripts/carry-apps.sh'), /\.deb \/\/ empty/);
+});

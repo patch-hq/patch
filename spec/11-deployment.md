@@ -952,6 +952,12 @@ The Mac app is signed with the project's Apple Developer ID and notarised. Signi
 
 Certificate setup and the failure modes around it are in `docs/desktop-packaging.md`.
 
+## Linux packages
+
+The Linux desktop app comes two ways. The AppImage is the one that updates itself: electron-updater replaces the file from `latest-linux.yml`. The `.deb` (`Patch-<version>-amd64.deb`, package `patchhq`) exists to install the polkit policy that the device check needs (`10-auth.md` § Device check), and removes it with the package. It is built by `scripts/dist.cjs` in a run of its own, on a copy of the unpacked app, so that the AppImage and `latest-linux.yml` are what they would be without it; the feed names the AppImage alone. It is published with each Linux build, named in `desktop-linux-latest.json` as `deb`, carried with the AppImage when a release reuses the last Linux build, and on a stable release also published as `Patch-linux-amd64.deb`. A release from before it has none, and nothing fails for that.
+
+An app installed from the `.deb` does not update itself and never asks for the administrator's password to do so. It checks the server's feed as the AppImage does. When a newer version is there, the updater state names it and gives `downloadUrl`, the server's copy of that version's `.deb`, which the person installs by hand.
+
 ## Desktop app hardening
 
 A person gives the app their microphone, camera and Accessibility permissions, so no other program may run its own code as the app.

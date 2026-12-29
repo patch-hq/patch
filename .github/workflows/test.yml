@@ -458,7 +458,7 @@ jobs:
           node scripts/fetch-vendor.mjs --out="$RUNNER_TEMP/vendor" --targets=linux-x64
           PATCH_BUILD_VENDOR="$RUNNER_TEMP/vendor" PATCH_BUILD_TARGETS=linux-x64 \
             PATCH_BUILD_OUT="$RUNNER_TEMP/host" node scripts/build-host.mjs
-      - name: Build the AppImage, start it and check its size
+      - name: Build the AppImage and the .deb, start the AppImage and check its size
         run: bash scripts/build-linux-app.sh "$RUNNER_TEMP/host"
 
   # The one check branch protection looks at: green only when the plan and every
