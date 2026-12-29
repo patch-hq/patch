@@ -145,8 +145,6 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
   /** The agent's reply to a noise-only transcript is dropped. */
   private suppressReply = false;
   private audioOpen = false;
-  /** The last thing ElevenLabs was given to answer was the user's words, not a push. */
-  private spoken = true;
   /** A reply the user cut off, waiting for ElevenLabs to say what was heard of it. */
   private interrupted?: SpokenReply;
 
@@ -307,7 +305,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
 
   // `user_message` is a turn the agent answers; `contextual_update` would inform it silently.
   speakAbout(text: string): void {
-    this.spoken = false;
+    this.host.whose.given();
     this.sendJson({ type: 'user_message', text });
   }
 
@@ -413,7 +411,8 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
       this.host.call.flush();
       return;
     }
-    this.spoken = true;
+    // Its events do not say which reply a tool call belongs to, so one still going to a push counts as theirs from here.
+    this.host.whose.heard();
     // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
     this.host.userSaid(text, { finished: true });
     this.host.setState('thinking');
@@ -451,6 +450,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
    * as far as the user heard.
    */
   private endAudio(bargedIn: boolean): void {
+    this.host.whose.ended();
     if (bargedIn) {
       // What was heard is ElevenLabs' to say (`agent_response_correction`): the
       // message waits for it rather than guessing from the audio.
@@ -539,7 +539,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
   private async handleToolCall(callId: string, name: string, params: unknown): Promise<void> {
     const args =
       typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {};
-    const { result, isError } = await this.host.callTool(name, args, { spoken: this.spoken });
+    const { result, isError } = await this.host.callTool(name, args);
     if (this.host.closed || this.host.failure.fatal) return;
     this.sendJson({
       type: 'client_tool_result',
@@ -554,7 +554,6 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
   async injectTranscript(text: string): Promise<void> {
     if (!this.host.live) return;
     this.suppressReply = false;
-    this.spoken = true;
     this.sendJson({ type: 'user_message', text });
   }
 

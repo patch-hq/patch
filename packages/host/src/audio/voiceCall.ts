@@ -40,6 +40,7 @@ import type { EngineCosting } from './voiceCost.js';
 import type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
 import type { DirectSurfaceFrame } from './openai-direct.js';
 import type { VoiceSessionLike, VoiceTurnWriter } from './voice-session-like.js';
+import { WhoseReply } from './whoseReply.js';
 
 export type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
 
@@ -79,6 +80,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   private wordsUsed = false;
   /** Who is speaking and what that lets them have (deviceVoice.ts). */
   readonly gate: SpeakerGate;
+  readonly whose = new WhoseReply();
 
   constructor(
     readonly init: SessionInit,
@@ -341,6 +343,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
 
   /** One chunk of the voice's audio, to the surface. */
   playChunk(pcm: Int16Array): void {
+    this.whose.began();
     this.replies.spoken().audio(pcm.length);
     if (this.current !== 'speaking') this.setState('speaking');
     this.deps.sendAudio({
@@ -389,7 +392,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     name: string,
     args: Record<string, unknown>,
     /** What asked for the reply making this call. */
-    { spoken, asked }: ReplyFor,
+    { spoken = this.whose.calledTool(), asked }: ReplyFor = {},
   ): Promise<ToolOutcome> {
     // Decided here, not by the model: a tool call that arrives anyway never runs.
     const refused = this.gate.refusal(name, asked);
@@ -444,6 +447,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
    * `userSaid` or `wordsLost` follows.
    */
   userSpeaking(): void {
+    this.whose.heard();
     if (this.pendingWords) return;
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => (settle = resolve));
@@ -538,6 +542,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   }
 
   injectTranscript(text: string): Promise<void> {
+    this.whose.heard();
     return this.adapter.injectTranscript(text);
   }
 

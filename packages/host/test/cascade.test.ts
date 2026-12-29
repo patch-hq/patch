@@ -548,6 +548,20 @@ describe('CascadeSession — tools and hand-offs', () => {
     expect(last).toEqual({ role: 'user', content: expect.stringContaining('table booked for 7') });
   });
 
+  test('what the user says over a reply to a push is theirs: its hand-off goes through', async () => {
+    const hold = gate();
+    const s = setup([[text('An answer came. ')], handoff, [text('Passed on.')]], {}, [
+      'book a table',
+    ]);
+    s.tts.hold = hold.wait;
+    await open(s);
+    s.session.pushMessage('The agent answered.');
+    await vi.waitFor(() => expect(s.session.getState()).toBe('speaking'));
+    await speak(s.session);
+    hold.release();
+    await vi.waitFor(() => expect(s.passed).toHaveLength(1));
+  });
+
   test('a reply to a push hands nothing off and cannot hang up', async () => {
     const both: Round = [
       {
