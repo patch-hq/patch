@@ -2,8 +2,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckChallenge } from '@patch/wire';
-import { usePresenceStore } from '@patch/client';
-import { androidChecker, INVALIDATED_WORDS } from '../src/lib/androidChecker';
+import { stopWords, usePresenceStore } from '@patch/client';
+import { androidChecker } from '../src/lib/androidChecker';
 import { NativeModules, Platform } from 'react-native';
 import { type KeyState } from '../src/lib/nativeDeviceCheck';
 
@@ -38,9 +38,9 @@ describe('status', () => {
     expect(mod.status).toHaveBeenCalledWith('srf');
   });
 
-  it('says out loud that Android removed the key, and does not replace it', async () => {
+  it('says Android removed the key, and does not replace it', async () => {
     status('invalidated');
-    await expect(androidChecker.status()).rejects.toThrow(INVALIDATED_WORDS);
+    expect(await androidChecker.status()).toBe('invalidated');
     expect(mod.makeKey).not.toHaveBeenCalled();
   });
 
@@ -100,7 +100,9 @@ describe('prove', () => {
   it('says out loud when the key was removed while signing', async () => {
     status('ready');
     mod.sign.mockRejectedValue(refusal('check_invalidated'));
-    await expect(androidChecker.prove(challenge, 'x', false)).rejects.toThrow(INVALIDATED_WORDS);
+    await expect(androidChecker.prove(challenge, 'x', false)).rejects.toThrow(
+      stopWords('invalidated'),
+    );
   });
 
   it('lets any other native refusal through as it is', async () => {

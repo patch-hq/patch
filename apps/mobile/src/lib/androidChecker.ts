@@ -1,7 +1,7 @@
 // This phone's device check (spec/10 § Device check) for the shared flow: a Keystore key that signs with the
 // fingerprint or the screen lock, one key for each surface id (nativeDeviceCheck.ts).
 
-import { usePresenceStore, type DeviceChecker } from '@patch/client';
+import { stopWords, usePresenceStore, type DeviceChecker } from '@patch/client';
 import { deviceIdentity } from './deviceIdentity';
 import { CheckError, keyStatus, makeKey, signCheck } from './nativeDeviceCheck';
 
@@ -11,13 +11,11 @@ const surfaceId = (): string => {
   return id;
 };
 
-export const INVALIDATED_WORDS =
-  "Android reset this device's check. Revoke it on another device, then pair again";
 const LOCKED_WORDS = 'Too many tries. Wait, then approve again';
 
 /** What a native refusal is to a person, for the ones the shared flow has no stop for. */
 function words(e: CheckError): Error {
-  if (e.code === 'check_invalidated') return new Error(INVALIDATED_WORDS);
+  if (e.code === 'check_invalidated') return new Error(stopWords('invalidated'));
   if (e.code === 'check_locked') return new Error(LOCKED_WORDS);
   return e;
 }
@@ -29,7 +27,7 @@ export const androidChecker: DeviceChecker = {
     const { state } = await keyStatus(surfaceId()).catch((e: unknown) => {
       throw e instanceof CheckError ? words(e) : e;
     });
-    if (state === 'invalidated') throw new Error(INVALIDATED_WORDS);
+    if (state === 'invalidated') return 'invalidated';
     if (state === 'no_lock') return 'no-policy';
     if (state === 'unsupported') return 'unsupported';
     return 'ready';

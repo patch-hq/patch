@@ -191,6 +191,13 @@ describe('a sensitive action’s device check (phone)', () => {
     expect(rowsHeld(root).every((f) => typeof f === 'function')).toBe(true);
   });
 
+  it('says Android removed the key, on the card, with how to recover', () => {
+    actSync(() => setAnswering('r1', 'invalidated'));
+    expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
+      "Android reset this phone's check. Unlink this phone in Linked devices on another device, then pair it again.",
+    );
+  });
+
   it('says this device is waiting to be allowed, then what became of it', () => {
     actSync(() => useCheckStore.setState({ join: { phase: 'waiting', id: 'q', expiresAt: 1 } }));
     expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
