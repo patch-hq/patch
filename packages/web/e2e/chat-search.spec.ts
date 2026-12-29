@@ -254,9 +254,12 @@ test.describe('sidebar chat search', () => {
     page,
   }) => {
     const sorts: string[] = [];
-    await stubSearch(page, (route, q) => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await stubSearch(page, async (route, q) => {
       const params = new URL(route.request().url()).searchParams;
       sorts.push(`${params.get('sort')} ${params.get('dir')}`);
+      await held;
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -269,16 +272,26 @@ test.describe('sidebar chat search', () => {
     const trigger = page.getByTestId('cq-sort-trigger');
     await expect(trigger).toHaveText('Relevance');
     await trigger.click();
-    const popup = (await page.getByTestId('cq-sort-popup').boundingBox())!;
-    const button = (await trigger.boundingBox())!;
-    expect(popup.y).toBeGreaterThanOrEqual(button.y + button.height);
-    expect(Math.abs(popup.x + popup.width - (button.x + button.width))).toBeLessThanOrEqual(1);
-    expect(popup.x).toBeGreaterThanOrEqual(0);
+    const expectUnderButton = async (): Promise<void> => {
+      const popup = (await page.getByTestId('cq-sort-popup').boundingBox())!;
+      const button = (await trigger.boundingBox())!;
+      expect(Math.abs(popup.y - (button.y + button.height + 4))).toBeLessThanOrEqual(1);
+      expect(Math.abs(popup.x + popup.width - (button.x + button.width))).toBeLessThanOrEqual(1);
+      expect(popup.x).toBeGreaterThanOrEqual(0);
+    };
+    await expectUnderButton();
+    const before = (await trigger.boundingBox())!;
+    // The counts widen the chips, which moves the button while its menu is open.
+    answer();
+    await expect(page.getByTestId('chat-search-chip-archived')).toHaveText('Archived1');
+    expect((await trigger.boundingBox())!.y).toBeGreaterThan(before.y);
+    await expectUnderButton();
 
     await page.getByTestId('cq-sort-updated').click();
     await expect(trigger).toHaveText('Updated, newest');
     await page.getByTestId('cq-dir-asc').click();
     await expect(trigger).toHaveText('Updated, oldest');
+    await expectUnderButton();
     await expect.poll(() => sorts.at(-1)).toBe('updated asc');
     expect(sorts[0]).toBe('relevance desc');
   });
