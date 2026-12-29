@@ -1,0 +1,79 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop: + in Files",
+   "path": "index.html"
+  },
+  {
+   "id": "d-plus",
+   "name": "Desktop: + in any tab row, chats included",
+   "path": "d-plus.html"
+  },
+  {
+   "id": "d-dialog",
+   "name": "Desktop: New file",
+   "path": "d-dialog.html"
+  },
+  {
+   "id": "d-folder",
+   "name": "Desktop: choosing the folder",
+   "path": "d-folder.html"
+  },
+  {
+   "id": "d-taken",
+   "name": "Desktop: name already used",
+   "path": "d-taken.html"
+  },
+  {
+   "id": "d-find",
+   "name": "Desktop: Find, nothing typed",
+   "path": "d-find.html"
+  },
+  {
+   "id": "d-find-name",
+   "name": "Desktop: Find, a new name",
+   "path": "d-find-name.html"
+  },
+  {
+   "id": "d-find-path",
+   "name": "Desktop: Find, a new path",
+   "path": "d-find-path.html"
+  },
+  {
+   "id": "p-files",
+   "name": "Phone: + in Files",
+   "path": "p-files.html"
+  },
+  {
+   "id": "p-dialog",
+   "name": "Phone: New file",
+   "path": "p-dialog.html"
+  },
+  {
+   "id": "p-taken",
+   "name": "Phone: name already used",
+   "path": "p-taken.html"
+  },
+  {
+   "id": "p-open",
+   "name": "Phone: Open a file, from any chat",
+   "path": "p-open.html"
+  },
+  {
+   "id": "p-chat-dialog",
+   "name": "Phone: New file from a chat",
+   "path": "p-chat-dialog.html"
+  },
+  {
+   "id": "p-find-name",
+   "name": "Phone: a new name typed",
+   "path": "p-find-name.html"
+  },
+  {
+   "id": "p-find-path",
+   "name": "Phone: a new path typed",
+   "path": "p-find-path.html"
+  }
+ ]
+}
