@@ -1,18 +1,10 @@
 // Which files belong to a chat, and reading one: the only place that decides either. A path is judged by where
 // it really leads, and what is read is the file that was judged, whatever its name points at by then.
 
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  realpathSync,
-  type Stats,
-} from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { refuse } from './control/refusal.js';
+import { isOpenAt, metLink, OPEN_NO_LINKS } from './openedFile.js';
 import { escapesFolder } from './pathEscape.js';
 import { prompts } from './promptStore.js';
 
@@ -78,14 +70,15 @@ function realPathOf(path: string): string | undefined {
 function withOpened<T>(absPath: string, use: (fd: number, realPath: string, stat: Stats) => T): T {
   const realPath = realPathOf(absPath);
   if (realPath === undefined) throw new ArtifactNotFoundError(absPath);
-  // Not blocking: a pipe put there would hold the whole host until something wrote to it.
-  const fd = openSync(realPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let fd: number;
   try {
-    const stat = fstatSync(fd);
-    // A folder on the way may have become a link before the open.
-    const there = lstatSync(realPath, { throwIfNoEntry: false });
-    if (!there || !same(there, stat) || realPathOf(realPath) !== realPath) throw changed(realPath);
-    return use(fd, realPath, stat);
+    fd = openSync(realPath, OPEN_NO_LINKS);
+  } catch (err) {
+    throw metLink(err) ? changed(realPath) : err;
+  }
+  try {
+    if (!isOpenAt(fd, realPath)) throw changed(realPath);
+    return use(fd, realPath, fstatSync(fd));
   } finally {
     closeSync(fd);
   }

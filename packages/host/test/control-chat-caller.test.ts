@@ -877,6 +877,28 @@ describe('a chat and those related to it', () => {
     expect(t.closed).toEqual(['tab-child', 'tab-mine']);
   });
 
+  it.each([
+    ['/internal/spawn', false],
+    ['/internal/spawn', true],
+    ['/internal/delegate', false],
+    ['/internal/delegate', true],
+  ] as const)(
+    'what a turn starts by %s is restricted as the turn is: %s',
+    async (url, restricted) => {
+      const t = await setup();
+      // The turn, not the chat: a person made the chat itself.
+      const prompt = { chatId: t.me, message: 'go on', localId: 'turn' };
+      await t.daemon.intake.sendInput({ ...prompt, origin: 'machine', restricted });
+      expect(t.daemon.permissionMode.restrictedNow(t.me)).toBe(restricted);
+      const res = await t.call(chatAuth(t.me), 'POST', url, { folder: t.folder, prompt: 'go' });
+      expect(res.statusCode, res.body).toBe(200);
+      const { id, chatId } = res.json<{ id?: string; chatId?: string }>();
+      const child = (id ?? chatId)!;
+      expect(t.daemon.permissionMode.restrictedNow(child)).toBe(restricted);
+      expect(t.daemon.metaStore.read(child)?.restricted ?? false).toBe(restricted);
+    },
+  );
+
   it('a restricted turn stops an agent unasked only while such a turn’s is all its work', async () => {
     const t = await setup('deny');
     const me = t.daemon.chatState.require(t.me);

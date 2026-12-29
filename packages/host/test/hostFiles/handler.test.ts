@@ -15,11 +15,13 @@ import {
   realpathSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,9 +36,24 @@ import {
 import { handleHostFilesRequest, type HostFilesDeps } from '../../src/hostFiles/handler.js';
 import { MAX_PROJECT_PLACES } from '../../src/hostFiles/places.js';
 
+/** What a test does to the disk in the middle of an operation: `act`, once `calls` calls of `name` have answered. */
+const midway = vi.hoisted(() => ({ name: '', calls: 0, act: (): void => undefined }));
+
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>();
-  return { ...actual, rename: vi.fn(actual.rename) };
+  const watched =
+    <A extends unknown[], R>(name: string, call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      const answer = await call(...args);
+      if (midway.name === name && --midway.calls === 0) midway.act();
+      return answer;
+    };
+  return {
+    ...actual,
+    rename: vi.fn(actual.rename),
+    realpath: watched('realpath', actual.realpath),
+    open: watched('open', actual.open),
+  };
 });
 
 type Response = Extract<WireEvent, { type: 'patch.host_files.response' }>;
@@ -619,6 +636,99 @@ describe('asked by an agent', () => {
       }
     }
     expect(readFileSync(key, 'utf8')).toBe('private');
+  });
+
+  it('runs git in the folder that was judged', async () => {
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', at('repo'), '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+    git('init', '-q');
+    git('add', 'plain.md');
+    git('commit', '-qm', 'one', '--no-verify');
+    writeFileSync(at('repo', 'plain.md'), 'edited');
+    expect(await run({ op: 'head', path: at('repo', 'plain.md') })).toMatchObject({
+      hasBaseline: true,
+      content: 'plain',
+    });
+    const { changed } = await run({ op: 'status', path: at('repo') });
+    expect(changed).toContain(at('repo', 'plain.md'));
+  });
+
+  describe('while a link takes the place of the folder', () => {
+    const SAFE = 'plain';
+    /** `work` holds what was approved, `private` the same names with other contents. */
+    beforeEach(() => {
+      for (const [folder, content] of [
+        ['work', SAFE],
+        ['private', 'private'],
+      ] as const) {
+        mkdirSync(at(folder, 'empty'), { recursive: true });
+        writeFileSync(at(folder, 'f'), content);
+        writeFileSync(at(folder, `only-in-${folder}`), content);
+      }
+    });
+    const tree = (folder: string) =>
+      readdirSync(at(folder)).map((n) => [
+        n,
+        lstatSync(at(folder, n)).isFile() ? readFileSync(at(folder, n), 'utf8') : '',
+      ]);
+    /** Runs what is asked, and puts the link there once `calls` calls of `name` have answered. */
+    const flippedAfter = async (
+      name: 'realpath' | 'open',
+      calls: number,
+      { path, to, ...rest }: Named,
+    ) => {
+      const act = () => {
+        renameSync(at('work'), at('work.was'));
+        symlinkSync(at('private'), at('work'));
+      };
+      Object.assign(midway, { name, calls, act });
+      const res = await run({ ...rest, path: at(path!), ...(to && { to: at(to) }) });
+      expect(lstatSync(at('work')).isSymbolicLink()).toBe(true);
+      return res;
+    };
+    const ops: Named[] = [
+      { op: 'list', path: 'work' },
+      { op: 'read', path: 'work/f' },
+      { op: 'raw', path: 'work/f' },
+      { op: 'tail', path: 'work/f', tailBytes: 99 },
+      { op: 'head', path: 'work/f' },
+      { op: 'status', path: 'work' },
+      { op: 'write', path: 'work/f', content: 'new', baseVersion: contentVersion(SAFE) },
+      // As one who knows what the private file says would.
+      { op: 'write', path: 'work/f', content: 'new', baseVersion: contentVersion('private') },
+      { op: 'create', path: 'work/made' },
+      { op: 'mkdir', path: 'work/made' },
+      { op: 'delete', path: 'work/f' },
+      { op: 'delete', path: 'work/empty' },
+      { op: 'rename', path: 'work/f', to: 'moved' },
+      { op: 'rename', path: 'repo/plain.md', to: 'work/moved' },
+    ];
+
+    it.each(ops)('$op $path does nothing, once its path was judged', async (asked) => {
+      const before = tree('private');
+      const res = await flippedAfter('realpath', asked.to === undefined ? 1 : 2, asked);
+      expect(res).toMatchObject({
+        ok: false,
+        error: { code: 'conflict', message: expect.stringContaining('no longer leads to') },
+      });
+      expect(JSON.stringify(res)).not.toContain('private"');
+      expect(tree('private')).toEqual(before);
+      expect(tree('work.was').map(([name]) => name)).toEqual(['empty', 'f', 'only-in-work']);
+    });
+
+    it.each(ops)('$op $path stays with the one it opened', async (asked) => {
+      const before = tree('private');
+      const res = await flippedAfter('open', 1, asked);
+      expect(JSON.stringify(res)).not.toMatch(/only-in-private|"private"|cHJpdmF0ZQ/);
+      expect(tree('private')).toEqual(before);
+      if (['read', 'tail'].includes(asked.op)) expect(res.content).toBe(SAFE);
+      if (asked.op === 'list') {
+        expect(res.entries!.map((e) => e.name)).toEqual(['empty', 'f', 'only-in-work']);
+      }
+      if (asked.op === 'create' || asked.op === 'mkdir') {
+        expect(existsSync(at('work.was', 'made'))).toBe(true);
+      }
+    });
   });
 
   it('leaves a person’s own requests as they were', async () => {
