@@ -212,6 +212,20 @@ describe('each kind of caller', () => {
       ['POST', '/api/devices', 'POST /api/devices'],
       ['POST', '/api/server-move', 'POST /api/server-move'],
       ['POST', '/api/server-move/confirm', 'POST /api/server-move/confirm'],
+      // What the person pressed, answered or said is theirs to say, as is what reaches an issue.
+      ['POST', '/api/pads/p1/send', 'POST /api/pads/:id/send'],
+      ['POST', '/api/views/v1/marks', 'POST /api/views/:id/marks'],
+      ['POST', '/api/views/v1/send', 'POST /api/views/:id/send'],
+      ['POST', '/api/chats/c1/decisions/d1', 'POST /api/chats/:id/decisions/:decisionId'],
+      [
+        'POST',
+        '/api/chats/c1/artifact/a1/action',
+        'POST /api/chats/:chatId/artifact/:artifactId/action',
+      ],
+      ['POST', '/api/voice/note', 'POST /api/voice/note'],
+      ['POST', '/api/voice/direct/turn', 'POST /api/voice/direct/turn'],
+      ['PUT', '/api/issue-reporting', 'PUT /api/issue-reporting'],
+      ['POST', '/api/issue-reports', 'POST /api/issue-reports'],
     ] as const) {
       const refused = await call(cli, method, url, {});
       expect(refused.statusCode, route).toBe(403);
