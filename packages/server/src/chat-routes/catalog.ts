@@ -30,7 +30,6 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: ChatRoutesDeps
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       const out = hostAsks.unwrap(
         await hostAsks.ask({
-          peerId: hostId,
           surfaceId: senderOf(auth),
           timeoutMs: SKILLS_TIMEOUT_MS,
           frame: (requestId) => ({ type: 'patch.skills.request', requestId, folder, hostId }),
@@ -88,7 +87,6 @@ export function registerCatalogRoutes(app: FastifyInstance, deps: ChatRoutesDeps
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       const out = hostAsks.unwrap(
         await hostAsks.ask({
-          peerId: hostId,
           surfaceId: senderOf(caller),
           timeoutMs: MODELS_TIMEOUT_MS,
           frame: (requestId) => ({ type: 'patch.backends.request', requestId, hostId }),
