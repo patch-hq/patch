@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import {
   TOOLS_WITHOUT_SSH_KEYGEN,
   embeddedKey,
+  embeddedStableKey,
   pathOf,
   throwawaySigner,
   trusting,
@@ -46,6 +47,21 @@ test('both install scripts, the updaters and the signer pin one release key', ()
   assert.equal(embeddedKey(HOST_INSTALLER), published);
   assert.equal(embeddedKey(SERVER_INSTALLER), published);
   assert.equal(inTypeScript?.[1].split(/\s+/).slice(0, 2).join(' '), published);
+});
+
+test('the server and its install script pin one stable key, and it is the published one', () => {
+  const file = join(root, 'release/patch-stable.pub');
+  const published = existsSync(file)
+    ? readFileSync(file, 'utf8').split(/\s+/).slice(0, 2).join(' ')
+    : '';
+  const inTypeScript = /STABLE_PUBLIC_KEY: string \| null = (?:null|'([^']+)');/.exec(
+    readFileSync(join(root, 'packages/auth/src/release.ts'), 'utf8').replace(/=\s+/g, '= '),
+  );
+  assert.ok(inTypeScript);
+  const pinned = embeddedStableKey(SERVER_INSTALLER);
+  assert.equal(inTypeScript[1] ?? '', pinned);
+  // Published first, so that releases are signed with it before anything asks for it.
+  if (pinned !== '') assert.equal(pinned, published);
 });
 
 const TARGET = `${platform()}-${arch()}`;

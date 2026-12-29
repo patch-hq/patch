@@ -121,6 +121,7 @@ const opts = (fetchImpl: typeof fetch, running = '1.0.0'): MirrorOptions => ({
   fetchImpl,
   running,
   publicKey: signer.publicKey,
+  stableKey: signer.stablePublicKey,
 });
 const rel = (tag: string, at: string, prerelease = false, draft = false): Release => ({
   tag_name: tag,
@@ -434,8 +435,19 @@ describe('a release that must not be served', () => {
     ],
     [
       'a development build published as a stable release',
-      /release v1\.2\.4 is signed as a development build, not as stable/,
+      /release v1\.2\.4 is not signed as stable/,
       () => signer.sign(builtRelease('1.2.4'), '1.2.4'),
+    ],
+    [
+      'a release called stable that only the release key signed',
+      /release v1\.2\.4 is not signed as stable/,
+      (good) => ({
+        ...good,
+        'release.json.sig': good['release.json.sig']!.toString().replace(
+          /(?<=END SSH SIGNATURE-----\n)[\s\S]+$/,
+          '',
+        ),
+      }),
     ],
     [
       'a release signed with another key',

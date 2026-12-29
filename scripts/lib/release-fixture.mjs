@@ -8,6 +8,7 @@ import { basename, join } from 'node:path';
 import { signRelease, signStable } from '../sign-release.mjs';
 
 const KEY_LITERAL = /^RELEASE_KEY="(ssh-ed25519 [A-Za-z0-9+/=]+)"$/m;
+const STABLE_KEY_LITERAL = /^STABLE_KEY="(.*)"$/m;
 
 /** The release key an install script carries. */
 export function embeddedKey(script) {
@@ -15,6 +16,10 @@ export function embeddedKey(script) {
   if (!found) throw new Error(`${script} carries no RELEASE_KEY literal`);
   return found[1];
 }
+
+/** The stable key an install script carries: empty when it has none yet. */
+export const embeddedStableKey = (script) =>
+  STABLE_KEY_LITERAL.exec(readFileSync(script, 'utf8'))?.[1];
 
 const sshString = (b) => {
   const len = Buffer.alloc(4);
@@ -24,19 +29,24 @@ const sshString = (b) => {
 const rawPublic = (key) =>
   createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32);
 
-/** A release key and a legacy artifact key that exist only under `root`. */
+/** A release key, a stable key and a legacy artifact key that exist only under `root`. */
 export function throwawaySigner(root) {
   const repoRoot = join(root, 'repo');
   mkdirSync(join(repoRoot, 'release'), { recursive: true });
-  const { privateKey } = generateKeyPairSync('ed25519');
-  const blob = Buffer.concat([
-    sshString(Buffer.from('ssh-ed25519')),
-    sshString(rawPublic(privateKey)),
-  ]);
-  const publicKey = `ssh-ed25519 ${blob.toString('base64')}`;
-  writeFileSync(join(repoRoot, 'release', 'patch-release.pub'), `${publicKey} throwaway\n`);
-  const releaseKeyPath = join(root, 'release.key');
-  writeFileSync(releaseKeyPath, privateKey.export({ format: 'pem', type: 'pkcs8' }));
+  const made = (name) => {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    const blob = Buffer.concat([
+      sshString(Buffer.from('ssh-ed25519')),
+      sshString(rawPublic(privateKey)),
+    ]);
+    const publicKey = `ssh-ed25519 ${blob.toString('base64')}`;
+    writeFileSync(join(repoRoot, 'release', `patch-${name}.pub`), `${publicKey} throwaway\n`);
+    const path = join(root, `${name}.key`);
+    writeFileSync(path, privateKey.export({ format: 'pem', type: 'pkcs8' }));
+    return { publicKey, path };
+  };
+  const { publicKey, path: releaseKeyPath } = made('release');
+  const stable = made('stable');
 
   const seed = randomBytes(32);
   const artifactKeyPath = join(root, 'artifact.key');
@@ -49,6 +59,7 @@ export function throwawaySigner(root) {
 
   return {
     publicKey,
+    stablePublicKey: stable.publicKey,
     /** Signs the flat release folder `dir`, pinning `thirdParty`. */
     sign: (dir, { version = '0.1.1', thirdParty = {} } = {}) => {
       writeFileSync(join(repoRoot, 'release', 'third-party.json'), JSON.stringify(thirdParty));
@@ -63,16 +74,18 @@ export function throwawaySigner(root) {
       });
     },
     /** Signs the release in `dir` again, as stable. */
-    promote: (dir) => signStable({ dir, releaseKeyPath, repoRoot }),
+    promote: (dir) => signStable({ dir, releaseKeyPath, stableKeyPath: stable.path, repoRoot }),
   };
 }
 
-/** A copy of an install script under `root` that trusts `publicKey` instead of the project's. */
-export function trusting(script, root, publicKey) {
+/** A copy of an install script under `root` that trusts these keys instead of the project's. */
+export function trusting(script, root, publicKey, stablePublicKey = '') {
   const copy = join(root, basename(script));
   writeFileSync(
     copy,
-    readFileSync(script, 'utf8').replace(KEY_LITERAL, `RELEASE_KEY="${publicKey}"`),
+    readFileSync(script, 'utf8')
+      .replace(KEY_LITERAL, `RELEASE_KEY="${publicKey}"`)
+      .replace(STABLE_KEY_LITERAL, `STABLE_KEY="${stablePublicKey}"`),
   );
   return copy;
 }

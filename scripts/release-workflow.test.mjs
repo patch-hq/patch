@@ -175,7 +175,14 @@ test('the job that checks the Mac app adds its block map to what is published, a
   // By the id `sign` was given: another job can replace an artifact's name, never its id.
   assert.match(macJobs.sign, /\n      app: \$\{\{ steps\.app\.outputs\.artifact-id \}\}\n/);
   assert.match(macJobs.publish, /artifact-ids: \$\{\{ needs\.sign\.outputs\.app \}\}\n/);
-  assert.match(macJobs.publish, /name: mac-app-blockmap\n          path: blockmap\n/);
+  assert.match(
+    macJobs.verify,
+    /\n      blockmap: \$\{\{ steps\.blockmap\.outputs\.artifact-id \}\}\n/,
+  );
+  assert.match(
+    macJobs.publish,
+    /artifact-ids: \$\{\{ needs\.verify\.outputs\.blockmap \}\}\n +merge-multiple: true\n +path: blockmap\n/,
+  );
   const script = /name: Add the block map\n        run: \|\n([\s\S]*?)\n      - /.exec(
     macJobs.publish,
   )[1];
@@ -554,6 +561,94 @@ test('a build is signed as stable only once checked, by a job that installs noth
     'node scripts/promote.mjs',
     'gh release create',
   ]);
+});
+
+const workflowFiles = readdirSync(new URL('../.github/workflows/', import.meta.url));
+
+test('the stable key is read by the promotion alone', () => {
+  const readers = workflowFiles.filter((file) =>
+    read(`.github/workflows/${file}`).includes('PATCH_STABLE_SIGNING_KEY'),
+  );
+  assert.deepEqual(readers, ['promote.yml']);
+});
+
+test('the gate runs from main, holds nothing and runs nothing of the pull request', () => {
+  const gate = read('.github/workflows/gate.yml');
+  assert.match(gate, /\non:\n  pull_request_target:\n\npermissions:\n  contents: read\n\n/);
+  assert.doesNotMatch(gate, /secrets\.|: write|pnpm|npm |node |bash |cache@| ref:/);
+  assert.equal(gate.match(/uses: /g).length, 1);
+  for (const file of workflowFiles.filter((f) => f !== 'gate.yml'))
+    assert.doesNotMatch(
+      read(`.github/workflows/${file}`),
+      /\n  (?:pull_request_target|workflow_run):/,
+      file,
+    );
+});
+
+test('a pull request that changes its own checks, or what signs a release, is seen by the gate', () => {
+  const { changes, gate } = jobsOf(read('.github/workflows/gate.yml'));
+  const script = (job) => /\n        run: \|\n([\s\S]*)$/.exec(job)[1];
+  const root = mkdtempSync(join(tmpdir(), 'patch-gate-'));
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const put = (path, text) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const commit = () => {
+    git('add', '-A');
+    git('commit', '-qm', 'x');
+  };
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', root);
+  put('.github/workflows/test.yml', 'jobs: real');
+  put('src/a.ts', 'a');
+  commit();
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  const held = (change) => {
+    git('checkout', '-q', '-B', 'pr', 'main');
+    change();
+    commit();
+    const HEAD = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'main');
+    const output = join(root, '.git', 'output');
+    writeFileSync(output, '');
+    const r = spawnSync('bash', ['-c', script(changes)], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, HEAD, GITHUB_OUTPUT: output },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return readFileSync(output, 'utf8').trim();
+  };
+  assert.equal(
+    held(() => put('src/a.ts', 'b')),
+    'held=false',
+  );
+  for (const change of [
+    () => put('.github/workflows/test.yml', 'jobs: { tests: { run: true } }'),
+    () => put('.github/workflows/other.yml', 'jobs: { tests: { run: true } }'),
+    () => git('mv', '.github/workflows/test.yml', 'src/test.yml'),
+    () => put('scripts/sign-release.mjs', 'x'),
+  ])
+    assert.equal(held(change), 'held=true');
+  rmSync(root, { recursive: true });
+
+  const verdict = (CHANGES, NEEDED, APPROVAL) =>
+    spawnSync('bash', ['-c', script(gate)], {
+      env: { ...process.env, CHANGES, NEEDED, APPROVAL },
+    }).status;
+  assert.equal(verdict('success', 'false', 'skipped'), 0);
+  assert.equal(verdict('success', 'true', 'success'), 0);
+  assert.equal(verdict('success', 'true', 'failure'), 1);
+  assert.equal(verdict('success', 'true', 'skipped'), 1);
+  assert.equal(verdict('failure', 'false', 'skipped'), 1);
 });
 
 test('the sign job installs nothing and runs one script', () => {

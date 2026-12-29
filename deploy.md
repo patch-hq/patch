@@ -1,7 +1,8 @@
 # Releasing Patch
 
 Open a PR; when its tests pass it is merged, and the merge is the release.
-`main` is protected: no direct pushes, and the `tests` check must be green.
+`main` is protected: no direct pushes, and the `tests` check must be green
+(§ What a pull request cannot change alone).
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
@@ -129,6 +130,33 @@ The files are those of `dev-<version>-mac` when the build's own Mac app landed a
 A build whose own Mac app has not landed, or landed only after a newer build was released,
 is not promoted.
 
+### The stable key
+
+A release is stable because its signed manifest says so. The release key signs every
+build of `main`, so on its own it does not say that anyone chose this one. A second key
+does: `promote.yml` alone reads it, from the `stable` environment, and a promoted
+release carries both signatures. A server on the stable channel and the server's
+install script then refuse a release that lacks the second. To start using one:
+
+1. Make it, and keep the private half in the password manager:
+
+   ```sh
+   node -e 'const c=require("crypto"),{privateKey:k,publicKey:p}=c.generateKeyPairSync("ed25519"),s=b=>Buffer.concat([Buffer.from([0,0,0,b.length]),b]);fs.writeFileSync("stable.pem",k.export({type:"pkcs8",format:"pem"}),{mode:0o600});fs.writeFileSync("release/patch-stable.pub","ssh-ed25519 "+Buffer.concat([s(Buffer.from("ssh-ed25519")),s(p.export({type:"spki",format:"der"}).subarray(-32))]).toString("base64")+" patch-stable\n")'
+   gh secret set PATCH_STABLE_SIGNING_KEY -R patch-hq/patch --env stable < stable.pem
+   ```
+
+2. Merge a PR that adds `release/patch-stable.pub`. Promotions are signed with both
+   keys from then on, and fail without the secret. Promote a build.
+3. Merge a PR that sets the same public key as `STABLE_PUBLIC_KEY` in
+   `packages/auth/src/release.ts` and `STABLE_KEY` in
+   `packages/server/release/install-server.sh`. Servers ask for it from the first
+   release that contains this. Installed servers from before it read the first signature
+   and still update.
+
+Never store it as a repository secret: any branch's workflow could read it.
+
+### First installs
+
 When a stable release closes a security hole, set `OLDEST_RELEASE` in
 `packages/server/release/install-server.sh` to its version in the next PR. A first
 install has no installed version to compare with, so that is what stops an older
@@ -156,6 +184,16 @@ Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 | Did the install work?         | `journalctl --user -u patch-server-update-*`                                |
 | What is each surface running? | Settings → Updates                                                          |
 
+## What a pull request cannot change alone
+
+A pull request runs its own copy of the workflows, so its `tests` check is only worth
+what that copy is. The `gate` check (`gate.yml`) runs `main`'s copy: it lists the files
+the pull request changes and runs nothing of it. When they include the workflows,
+`scripts/`, `release/`, the release verifier or an installer, the pull request waits for
+the reviewer of the environment named by the repository variable `GATE_ENVIRONMENT`.
+While that variable is not set the gate says which files they are and passes. For it to
+hold against a merge by hand, the `main` ruleset must require `gate` as well as `tests`.
+
 ## Pushing
 
 Every push is public. The pre-push hook (`scripts/push-guard.mjs`) refuses
@@ -165,8 +203,8 @@ anything secret-shaped in the files a push changes.
 
 The release workflow's secrets are listed at the top of `release.yml`. Each is held
 in a GitHub environment (`release`, `stable`, `relay`, `ios`) whose deployment rule is the
-`main` branch alone (`stable` holds a second copy of `PATCH_RELEASE_SIGNING_KEY`, and
-also needs its reviewer's approval): `gh secret set <NAME> --env <environment>`, never without
+`main` branch alone (`stable` holds a second copy of `PATCH_RELEASE_SIGNING_KEY`, alone holds
+`PATCH_STABLE_SIGNING_KEY`, and also needs its reviewer's approval): `gh secret set <NAME> --env <environment>`, never without
 `--env`, because a workflow on any pushed branch can read a repository secret.
 Copies of
 every signing key are in the operator's password manager; losing the Android

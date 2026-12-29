@@ -1,0 +1,77 @@
+# Whether a pull request changes what checks it, or what signs and publishes a release.
+#
+# The `tests` check runs the pull request's own copy of test.yml, so a pull request could make
+# it say anything. This runs main's copy (pull_request_target), reads only the names of the
+# files the pull request changes, and never checks out or runs anything of it. Nothing here may
+# ever do so: this event can write to the caches releases build from.
+#
+# With the repository variable GATE_ENVIRONMENT naming an environment, a pull request that
+# changes one of those files waits for that environment's reviewer (deploy.md § What a pull
+# request cannot change alone). Without it the gate only says so and passes.
+
+name: gate
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      held: ${{ steps.files.outputs.held }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: release
+      - name: Files that only pass with approval
+        id: files
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags --filter=blob:none origin "$HEAD"
+          changed=$(git diff --name-only --no-renames "origin/main...$HEAD" -- .github scripts release \
+            packages/auth/src/release.ts packages/server/release packages/host/installer)
+          held=false
+          if [ -n "$changed" ]; then
+            held=true
+            echo "::notice::this changes what checks or releases Patch: $(paste -sd' ' - <<<"$changed")"
+          fi
+          echo "held=$held" >> "$GITHUB_OUTPUT"
+
+  approval:
+    needs: [changes]
+    if: needs.changes.outputs.held == 'true' && vars.GATE_ENVIRONMENT != ''
+    environment:
+      name: ${{ vars.GATE_ENVIRONMENT }}
+      deployment: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo approved
+
+  # The check to require. It always reports: a skipped job counts as a pass.
+  gate:
+    needs: [changes, approval]
+    if: always() && github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    env:
+      CHANGES: ${{ needs.changes.result }}
+      APPROVAL: ${{ needs.approval.result }}
+      NEEDED: ${{ needs.changes.outputs.held == 'true' && vars.GATE_ENVIRONMENT != '' }}
+    steps:
+      - name: Verdict
+        run: |
+          [ "$CHANGES" = success ] || { echo "could not read what this changes: $CHANGES" >&2; exit 1; }
+          [ "$NEEDED" = false ] || [ "$APPROVAL" = success ] || { echo "not approved: $APPROVAL" >&2; exit 1; }

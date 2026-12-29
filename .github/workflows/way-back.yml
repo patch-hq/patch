@@ -6,12 +6,11 @@
 name: way back proof
 
 on:
-  push:
-    branches: [batch-main-merge, security-batch-2]
   workflow_dispatch:
 
 jobs:
   proof:
+    if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

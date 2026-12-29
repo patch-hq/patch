@@ -536,7 +536,10 @@ makes the same check (`verifyRelease`; the install scripts with
 
 - the signature over `release.json` verifies against the built-in key;
 - the signed version is newer than the one running, which is what stops an
-  older, validly signed release being served again (the server's install script
+  older, validly signed release being served again. For the desktop app that is the version
+  of the app the release carries, which is often older than the release: it comes from
+  `desktop-latest.json` or `desktop-linux-latest.json`, held to the manifest, never from the
+  update feed, which is not signed (the server's install script
   also takes the same version, as a repair, and takes GitHub's latest release only
   if it is signed as stable). A first install has no running version: a host joining
   through a relay takes only the version its join code names, and the server's script
@@ -604,7 +607,13 @@ with one line added to `release.json`, `"channel": "stable"`, and the manifest
 signed again. A development build has no such line. A server on the stable channel
 refuses a release that is not signed as stable, whatever GitHub's prerelease flag
 says; the flag only says where to look. Signing one needs the approval of the
-`stable` environment's reviewer. The fixed-name copies a stable release adds for
+`stable` environment's reviewer. Once `release/patch-stable.pub` names a stable key,
+`release.json.sig` of a stable release holds two signatures over the same bytes, the
+release key's and then the stable key's, and a build that pins the stable key
+(`STABLE_PUBLIC_KEY`, `isStableRelease`) takes only a release with both for a stable one.
+An older build reads the first and ignores the second (deploy.md § The stable key).
+Only a server on the stable channel and the server's install script ask whether a release
+is stable: everything else follows its server. The fixed-name copies a stable release adds for
 the website are not in the manifest, and servers do not mirror them.
 
 The APKs are built under a key made for the run and thrown away; the sign job

@@ -21,7 +21,7 @@ export interface ReleaseManifest {
 export interface ReleaseVerifier {
   verifyRelease(manifest: Uint8Array, signature: string): ReleaseManifest;
   checkReleaseFile(manifest: ReleaseManifest, name: string, sha256Hex: string): void;
-  checkReleaseIsNewer(manifest: ReleaseManifest, running: string): void;
+  checkReleaseIsNewer(manifest: Pick<ReleaseManifest, 'version'>, running: string): void;
   compareVersions(a: string, b: string): number | null;
 }
 
