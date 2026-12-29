@@ -33,6 +33,11 @@ describe('harness traits', () => {
     expect(HARNESS_TRAITS.claude.configDir('/c')).toBe('/c/claude');
     expect(HARNESS_TRAITS.codex.configDir('/c')).toBeUndefined();
     expect(HARNESS_TRAITS.acp.configDir('/c')).toBeUndefined();
+    expect(HARNESS_TRAITS.claude.restrictedConfig?.dir('/c', 'main')).toBe(
+      '/c/claude-restricted/main',
+    );
+    expect(HARNESS_TRAITS.codex.restrictedConfig).toBeUndefined();
+    expect(HARNESS_TRAITS.acp.restrictedConfig).toBeUndefined();
   });
 
   it('codex retries only when the turn says it is safe', () => {

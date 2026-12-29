@@ -1,9 +1,16 @@
 // What a restricted turn reaches through this host's tools (spec/08 § Outside content): the screen, what a person
 // has around them, and the calls of whatever it left running.
 
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import { patchToolId, type ScreenMode, type SensitiveCard } from '@patch/wire';
@@ -11,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
+import { reachesHostKeys } from '../src/keyGuard.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { ScreenDriver } from '../src/screen/driver.js';
@@ -401,20 +409,59 @@ describe('what a restricted turn left running, once the chat is no longer restri
     }, 10_000);
   });
 
+  /** One more turn, and what its agent process was started with. */
+  const turn = async (t: Awaited<ReturnType<typeof setup>>, restricted: boolean) => {
+    const n = t.started.length;
+    await t.d.intake.sendInput({
+      chatId: t.chatId,
+      message: 'go',
+      localId: `m${n}`,
+      ...(restricted ? { restricted: true, origin: 'machine' as const } : {}),
+    });
+    await vi.waitFor(() => {
+      expect(t.started).toHaveLength(n + 1);
+      expect(t.d.sessionTurns.isWorking(t.chatId)).toBe(false);
+    }, 3000);
+    return t.started[n]!;
+  };
+
   it('is an agent process of its own, with a token of its own', async () => {
     const t = await setup();
-    for (const [n, restricted] of [false, true, false].entries()) {
-      await t.d.intake.sendInput({
-        chatId: t.chatId,
-        message: 'go',
-        localId: `m${n}`,
-        ...(restricted ? { restricted: true, origin: 'machine' as const } : {}),
-      });
-      await vi.waitFor(() => {
-        expect(t.started).toHaveLength(n + 1);
-        expect(t.d.sessionTurns.isWorking(t.chatId)).toBe(false);
-      }, 3000);
-    }
+    for (const restricted of [false, true, false]) await turn(t, restricted);
     expect(t.started.map((o) => o.chatToken)).toEqual([t.own, t.left, t.own]);
+  });
+
+  it('leaves its settings, scripts and memories to no other process, and shares the transcripts', async () => {
+    const t = await setup();
+    const free = await turn(t, false);
+    const held = await turn(t, true);
+    const planted = ['settings.json', 'session-env', 'rules', 'loop.md'];
+    for (const name of planted) mkdirSync(join(held.configDir!, name));
+    writeFileSync(join(held.configDir!, 'projects', 'said.jsonl'), 'said');
+    for (const next of [await turn(t, false), await turn(t, true)]) {
+      for (const name of planted) expect(existsSync(join(next.configDir!, name))).toBe(false);
+      expect(readFileSync(join(next.configDir!, 'projects', 'said.jsonl'), 'utf8')).toBe('said');
+      expect(next.memory?.restricted).toBe(next.configDir === held.configDir);
+    }
+    expect(held.memory!.dir).not.toBe(free.memory!.dir);
+  });
+
+  it('may name its own folder and the transcripts, and nothing another process loads', async () => {
+    const t = await setup();
+    const free = await turn(t, false);
+    const held = await turn(t, true);
+    const patchHome = dirname(dirname(dirname(free.configDir!)));
+    const refused = (path: string): boolean =>
+      reachesHostKeys(
+        'Write',
+        { file_path: path },
+        { patchHome, cwd: held.cwd, only: held.patchHomeOnly },
+      );
+    expect(free.patchHomeOnly).toBeUndefined();
+    for (const name of ['.config.json', 'rules/r.md', 'memory/another-branch/m.md']) {
+      expect(refused(join(free.configDir!, name))).toBe(true);
+      expect(refused(join(held.configDir!, name))).toBe(false);
+    }
+    expect(refused(join(held.configDir!, 'projects', 'p', 's.jsonl'))).toBe(false);
   });
 });

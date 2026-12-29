@@ -183,18 +183,16 @@ describe('a restricted run', () => {
     expect(bash(`cat ${home}/host.json`, { only: [root] })).toBe(true);
   });
 
-  it('is asked about at each call, since a person can lift it', async () => {
-    let restricted = true;
-    const [matcher] = hostKeyHooks(() => (restricted ? only : undefined), home);
-    const denied = async (): Promise<boolean> => {
+  it('is held to them by the hook, and an ordinary run is not', async () => {
+    const denied = async (reach?: string[]): Promise<boolean> => {
+      const [matcher] = hostKeyHooks(reach, home);
       const input = { tool_name: 'Read', tool_input: { file_path: join(home, 'host.json') } };
       const out = await matcher!.hooks[0]!({ ...input, cwd: work } as never, undefined, {
         signal: new AbortController().signal,
       });
       return JSON.stringify(out).includes('"deny"');
     };
-    expect(await denied()).toBe(true);
-    restricted = false;
+    expect(await denied(only)).toBe(true);
     expect(await denied()).toBe(false);
   });
 });

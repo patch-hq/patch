@@ -27,11 +27,11 @@ export function restrictedPatchHome(
 ): string[] | undefined {
   if (!restricted) return undefined;
   const chatDir = chatDirOf(host.metaStore, chatId);
-  const configDir = HARNESS_TRAITS[host.chatState.harnessOf(chatId)].configDir(chatDir);
+  const { restrictedConfig } = HARNESS_TRAITS[host.chatState.harnessOf(chatId)];
   return [
     join(patchHomeOf(host.metaStore), 'attachments'),
     join(chatDir, 'repo-plugin'),
-    ...(configDir !== undefined ? [configDir] : []),
+    ...(restrictedConfig?.reach(chatDir) ?? []),
     host.chatState.require(chatId).folder,
   ];
 }

@@ -1474,9 +1474,13 @@ installation), and two parts of it belong to the account, not to one host:
     host sends only the files whose hash changed (`host.memory_up`). The last
     write to reach the server wins; a new file whose name collides is kept as
     `name-2.md`.
-  - A folder a restricted turn has had (`08-triggers-and-jobs.md` § Outside
-    content) is not reported from, whether files were written, edited or deleted,
-    and is made afresh as the next unrestricted turn begins.
+  - A restricted process (`08-triggers-and-jobs.md` § Outside content) runs under
+    a config dir no other process is given
+    (`~/.patch/chats/<id>/claude-restricted/<branch>/`), made afresh each time one
+    starts. Its memory folder is in there and is never reported from, and no other
+    process loads the settings, scripts and `.claude.json` it can change there.
+    The two share only the chat's transcripts, through a link to
+    `claude/projects`, so each still reads what the other was told.
   - Every project's `~/.claude/projects/<project>/memory/` is given the memories
     too, for Claude Code run outside Patch. Nothing is reported from there, since
     a file does not say who wrote it: a memory made outside Patch stays on its

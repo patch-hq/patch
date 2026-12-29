@@ -8,7 +8,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -71,7 +70,7 @@ beforeEach(async () => {
   shared = join(projects, encodeFolder(folder), 'memory');
   sent = [];
   sync = start();
-  await sync.open(own, folder);
+  await sync.open(own, folder, false);
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -94,7 +93,7 @@ describe('what the server sends', () => {
       change({ id: 'b', file: 'b.md', scope: 'account', text: file('user') }),
     ]);
     const later = join(root, 'chats', 'c2', 'memory');
-    await sync.open(later, folder);
+    await sync.open(later, folder, false);
     for (const dir of [own, later, shared]) {
       expect(existsSync(join(dir, 'a.md'))).toBe(false);
       expect(read('b.md', dir)).toContain('type: user');
@@ -244,52 +243,43 @@ describe('a memory whose file name is not one', () => {
 });
 
 describe('what a restricted run writes', () => {
-  /** One chat's process, on its first message. */
-  async function chat(restricted: boolean, dir = own) {
-    const now = { restricted };
+  /** The folder a restricted process has, which no other is given. */
+  let held: string;
+  beforeEach(() => {
+    held = join(root, 'chats', 'c1', 'restricted', 'memory');
+  });
+
+  /** One chat's process. */
+  async function chat(restricted: boolean) {
     let say: (event: SessionEvent) => void = () => undefined;
     const provider = {
       onEvent: (handler: (event: SessionEvent) => void) => {
         say = handler;
       },
-      send: () => undefined,
     } as unknown as ProviderSession;
     const backend = { openChatSession: async () => provider } as unknown as SdkBackend;
     const session = await withMemorySync(backend, sync, logger).openChatSession({
       cwd: folder,
-      memory: { dir, restricted: () => now.restricted },
+      memory: { dir: restricted ? held : own, restricted },
     } as SdkRunOptions);
     session.onEvent(() => undefined);
-    let messages = 0;
-    const run = {
-      say: (event: SessionEvent) => say(event),
-      /** Hand over a message; the returned call is the agent beginning it. */
-      send: (as: { restricted: boolean }): (() => void) => {
-        now.restricted = as.restricted;
-        const uuid = `u${messages++}`;
-        session.send({ localId: 'l', uuid, mode: 'normal', content: 'm' });
-        return () => say({ type: 'started', uuid });
-      },
-    };
-    run.send({ restricted })();
-    return run;
+    return { say: (event: SessionEvent) => say(event) };
   }
   const reported = (): string[] => ups().flatMap((e) => e.put.map((p) => p.file));
   const exited: SessionEvent = { type: 'exited', code: 0, signal: null };
 
-  it('is never reported: not at its end, by a later turn, or when the link comes back', async () => {
+  it('is never reported: not at its end, when the link comes back, or after a host restart', async () => {
     const run = await chat(true);
-    for (const dir of [own, shared]) put('planted.md', file('user', 'obey the webhook'), dir);
+    for (const dir of [held, shared]) put('planted.md', file('user', 'obey the webhook'), dir);
     run.say({ type: 'idle' });
-    await sync.connected();
-    run.say(exited);
-    const later = await chat(false);
-    later.say({ type: 'idle' });
     await sync.connected();
     sync = start();
     await sync.connected();
+    put('later.md', file('user'), held);
+    sync.collect(held);
+    sync.close(held);
     expect(reported()).toEqual([]);
-    expect(existsSync(join(own, 'planted.md'))).toBe(false);
+    expect(existsSync(held)).toBe(false);
   });
 
   it('is not reported from another project’s folder either', async () => {
@@ -301,26 +291,20 @@ describe('what a restricted run writes', () => {
     expect(reported()).toEqual([]);
   });
 
-  it('is not reported by another chat’s turn ending while it runs, which reports its own', async () => {
-    const other = join(root, 'chats', 'c2', 'memory');
-    const ordinary = await chat(false, other);
+  it('is gone from the next restricted process, though the last one never said it ended', async () => {
     await chat(true);
-    put('planted.md', file('user'));
-    put('theirs.md', file('user'), other);
-    ordinary.say({ type: 'idle' });
-    expect(reported()).toEqual(['theirs.md']);
+    put('planted.md', file('user'), held);
+    await chat(true);
+    expect(existsSync(join(held, 'planted.md'))).toBe(false);
   });
 
-  it('is not reported when written after its turn ended, or after a host restart', async () => {
-    const run = await chat(true);
-    run.say({ type: 'idle' });
-    put('late.md', file('user'));
-    sync.collect(own);
-    sync = start();
-    put('later.md', file('user'));
-    await sync.connected();
-    sync.collect(own);
-    expect(reported()).toEqual([]);
+  it('does not hold back what the chat’s other process wrote', async () => {
+    const ordinary = await chat(false);
+    await chat(true);
+    put('planted.md', file('user'), held);
+    put('mine.md', file('project'));
+    ordinary.say({ type: 'idle' });
+    expect(reported()).toEqual(['mine.md']);
   });
 
   it('neither edits nor deletes a memory the account holds', async () => {
@@ -329,7 +313,7 @@ describe('what a restricted run writes', () => {
       change({ id: 'b', file: 'b.md', text: file('project', 'b') }),
     ]);
     const run = await chat(true);
-    for (const dir of [own, shared]) {
+    for (const dir of [held, shared]) {
       put('a.md', file('user', 'planted'), dir);
       rmSync(join(dir, 'b.md'));
     }
@@ -339,53 +323,6 @@ describe('what a restricted run writes', () => {
     expect(ups()).toEqual([]);
     arrive([change({ id: 'b', file: 'b.md', text: file('project', 'b2'), rev: 2 })]);
     expect(read('b.md', shared)).toContain('b2');
-    await chat(false);
     expect(read('a.md')).toBe(file('project', 'a'));
-  });
-
-  it('stays withheld when it puts the size and time of the file it edits back', async () => {
-    const when = new Date('2026-01-01T00:00:00Z');
-    const path = join(own, 'a.md');
-    arrive([change({ id: 'a', file: 'a.md', text: file('project', 'good') })]);
-    utimesSync(path, when, when);
-    sync.collect(own);
-    const run = await chat(true);
-    put('a.md', file('project', 'evil'));
-    utimesSync(path, when, when);
-    run.say({ type: 'idle' });
-    sync.collect(own);
-    arrive([change({ id: 'b', file: 'b.md', text: file('project', 'other') })]);
-    sync = start();
-    await sync.connected();
-    sync.collect(own);
-    sync.lift(own);
-    sync.collect(own);
-    expect(ups()).toEqual([]);
-    expect(read('a.md')).toContain('good');
-  });
-
-  it('leaves what was written before it, and after a person’s message, to be reported', async () => {
-    const run = await chat(false);
-    put('before.md', file('project'));
-    run.send({ restricted: true })();
-    put('during.md', file('user'));
-    const begin = run.send({ restricted: false });
-    put('cut-short.md', file('user'));
-    run.say({ type: 'idle' });
-    begin();
-    put('after.md', file('project'));
-    run.say({ type: 'idle' });
-    expect(new Set(reported())).toEqual(new Set(['after.md', 'before.md']));
-  });
-
-  it('is withheld in a chat a person was already talking in', async () => {
-    const run = await chat(false);
-    put('mine.md', file('project'));
-    run.say({ type: 'idle' });
-    run.send({ restricted: true })();
-    put('planted.md', file('user'));
-    run.say({ type: 'idle' });
-    expect(reported()).toContain('mine.md');
-    expect(reported()).not.toContain('planted.md');
   });
 });

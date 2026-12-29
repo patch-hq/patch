@@ -474,9 +474,10 @@ symlinks, `..`, wildcards and an earlier `cd`. A command that names the Patch
 home and one of these files is refused even when it only mentions them.
 
 A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
-in the Patch home but its attachments, its own agent's folder, and its chat's
-folder where that is in there. This is asked at each call, so it ends when the
-restriction does.
+in the Patch home but its attachments, the config dir restricted processes have
+to themselves, the chat's transcripts, and its chat's folder where that is in
+there. It holds for as long as the agent's process runs, since an unrestricted
+turn has another.
 
 Where it is asked:
 

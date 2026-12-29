@@ -98,7 +98,12 @@ export async function startProcess(
     fork?.throughNativeId === null
       ? undefined
       : (fork?.fromSessionId ?? host.branches.sessionOf(chatId, branch.track));
-  const session = await readySession(host, chatId, harness, resumeId);
+  const restricted = first.restricted || state.restricted === true;
+  const session = await readySession(host, chatId, harness, resumeId, {
+    dirName: branch.dirName,
+    restricted,
+    running: survivor !== undefined,
+  });
   // Resume is a capability: refused, never replaced with a fresh session (spec/02 § Provider adapters).
   if (resumeId !== undefined && !modelHasCapability(state.model, 'resume')) {
     throw new CapabilityUnsupportedError(chatId, 'resume');
@@ -132,7 +137,7 @@ export async function startProcess(
     resumeId,
     turnIds: newSessionId !== undefined ? { promptId: first.uuid, newSessionId } : undefined,
     permissionMode,
-    restricted: first.restricted || state.restricted === true,
+    restricted,
     harness,
   });
   host.opts.logger.info(
@@ -178,12 +183,13 @@ function retireForeignSession(
   }
 }
 
-/** Make the chat's session ready for a process that resumes `sessionId`; the private config dir the provider keeps for the chat, if any. */
+/** Make the chat's session ready for a process that resumes `sessionId`; the private config dir the provider keeps for it, if any. */
 export async function readySession(
   host: ProcessHost,
   chatId: string,
   harness: HarnessId,
   sessionId: string | undefined,
+  process: { dirName: string; restricted: boolean; running: boolean },
 ): Promise<{ configDir?: string }> {
   const traits = HARNESS_TRAITS[harness];
   const chatDir = chatDirOf(host.metaStore, chatId);
@@ -193,6 +199,11 @@ export async function readySession(
       chatDir,
       sessionId,
     });
+  }
+  const { restrictedConfig } = traits;
+  if (process.restricted && restrictedConfig !== undefined) {
+    if (!process.running) restrictedConfig.make(chatDir, process.dirName);
+    return { configDir: restrictedConfig.dir(chatDir, process.dirName) };
   }
   const configDir = traits.configDir(chatDir);
   return configDir !== undefined ? { configDir } : {};

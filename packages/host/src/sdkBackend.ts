@@ -269,8 +269,8 @@ export interface SdkRunOptions {
    * a settings file another chat might be reading. Absent: the provider's own.
    */
   memoryEnabled?: boolean;
-  /** Where this chat's branch, and nothing else, remembers (`memorySync.ts`), and whether its latest turn is a restricted one. */
-  memory?: { dir: string; restricted: () => boolean };
+  /** Where this chat's branch, and nothing else, remembers (`memorySync.ts`), and whether the process is a restricted one, whose memories go no further. */
+  memory?: { dir: string; restricted: boolean };
   /**
    * SDK `options.settingSources` — which filesystem settings layers to load
    * (user/project/local). Omitted ⇒ the SDK default, so every existing call
@@ -304,8 +304,8 @@ export interface SdkRunOptions {
   maxTurns?: number | undefined;
   /** Read, Grep and Glob may not leave this folder. */
   confineReadsTo?: string | undefined;
-  /** Asked at each tool call: the only folders of the Patch home a restricted run may name, or undefined while it is not restricted. */
-  patchHomeOnly?: (() => string[] | undefined) | undefined;
+  /** The only folders of the Patch home a restricted run may name; absent when it is not restricted. */
+  patchHomeOnly?: string[] | undefined;
   /**
    * SDK `options.permissionMode` (spec/13). Defaults to `'auto'`
    * (spec/02-host.md) when unset.

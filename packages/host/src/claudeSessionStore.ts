@@ -12,7 +12,7 @@
 // reseed, strip or annotate a session. What Claude Code wrote is what Claude
 // Code resumes.
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
@@ -22,6 +22,29 @@ import { encodeFolder } from './history.js';
 export function chatClaudeDir(chatDir: string): string {
   return join(chatDir, 'claude');
 }
+
+/**
+ * The config dir of a restricted process (spec/08 § Outside content). Claude Code loads settings, scripts
+ * and memory from wherever it runs, so such a process has one of its own, which no other process is given.
+ */
+export const restrictedClaudeConfig = {
+  dir: (chatDir: string, branchDir: string): string =>
+    join(chatDir, 'claude-restricted', branchDir),
+  /** Nothing an earlier restricted process left is in it. Only the chat's transcripts are shared. */
+  make(chatDir: string, branchDir: string): void {
+    const dir = this.dir(chatDir, branchDir);
+    const transcripts = join(chatClaudeDir(chatDir), 'projects');
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(transcripts, { recursive: true });
+    symlinkSync(transcripts, join(dir, 'projects'));
+  },
+  /** What of the chat's own dir the process may name. */
+  reach: (chatDir: string): string[] => [
+    join(chatDir, 'claude-restricted'),
+    join(chatClaudeDir(chatDir), 'projects'),
+  ],
+};
 
 /** Where Claude Code keeps `sessionId`'s transcript inside the chat's own dir. */
 export function chatTranscriptPath(chatDir: string, folder: string, sessionId: string): string {
