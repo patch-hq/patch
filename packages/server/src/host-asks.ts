@@ -35,12 +35,14 @@ export function hostPeers(link: Link): AskPeers<Frame> {
   };
 }
 
+type Asks = ReturnType<typeof createAsks<Frame & { requestId?: string }, typeof ANSWER_TO>>;
+
 export function createHostAsks(deps: {
   hostLink: Link;
   idGenerator: () => string;
   logger: Pick<Logger, 'warn'>;
   refuseAway: RefuseAway;
-}) {
+}): Asks {
   return createAsks<Frame & { requestId?: string }, typeof ANSWER_TO>(
     hostPeers(deps.hostLink),
     ANSWER_TO,
@@ -54,4 +56,4 @@ export function createHostAsks(deps: {
   );
 }
 
-export type HostAsks = ReturnType<typeof createHostAsks>;
+export type HostAsks = Asks;

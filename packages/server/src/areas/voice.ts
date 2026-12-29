@@ -72,20 +72,15 @@ export function buildVoiceArea(
       : {}),
   });
   registerVoiceprintRoutes(app, {
-    refuseAway: core.refuseAway,
-    logger: log.child({ component: 'voiceprint-routes' }),
     registry,
-    hostLink,
-    idGenerator,
+    hostAsks: core.hostAsks,
     homeHostId: async () => (await core.chatState.open(SPECIAL_THREAD_IDS.manager))?.hostId ?? null,
   });
   registerTtsRoutes(app, {
-    logger: log.child({ component: 'tts-routes' }),
     registry,
     roster: core.store.roster,
-    hostLink,
+    hostAsks: core.hostAsks,
     hosts: () => hub.hosts(),
-    idGenerator,
   });
 
   return { audioCalls };
