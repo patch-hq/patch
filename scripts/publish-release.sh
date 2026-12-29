@@ -4,7 +4,8 @@
 #
 #   bash scripts/publish-release.sh stage <version> <dir>
 #     Uploads <dir> to a draft, which only people who can write to the repository see.
-#     Removes the drafts of releases that were never published.
+#     Removes the drafts of releases that were never published: a Mac app's only once it is hours
+#     old, as the app before can still be on its way.
 #   bash scripts/publish-release.sh publish <version> <dir>
 #     Makes the draft hold exactly <dir>, the signed release, and publishes it.
 #
@@ -49,11 +50,11 @@ drafts() {
     query($owner: String!, $repo: String!) {
       repository(owner: $owner, name: $repo) {
         releases(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
-          nodes { databaseId name isDraft }
+          nodes { databaseId name isDraft createdAt }
         }
       }
     }' \
-    --jq ".data.repository.releases.nodes[] | select(.isDraft and (.name | startswith(\"Staged \") and endswith(\"-mac\") == $mac)) | \"\(.databaseId) \(.name)\"" > "$work/drafts"
+    --jq ".data.repository.releases.nodes[] | select(.isDraft and (.name | startswith(\"Staged \") and endswith(\"-mac\") == $mac)) | \"\(.databaseId) \(.name) \(if $mac and (.createdAt | fromdate) > now - 6 * 3600 then \"kept\" else \"left\" end)\"" > "$work/drafts"
 }
 # The id of this version's draft, or nothing.
 draft() { awk -v version="$version" '$3 == version { print $1 }' "$work/drafts"; }
@@ -79,8 +80,9 @@ wanted() {
 differs() { LC_ALL=C comm "$1" "$work/wanted" <(cut -d' ' -f1-3 "$work/held" | LC_ALL=C sort) | cut -d' ' -f1; }
 # The largest file takes some twenty seconds, but often GitHub leaves one hanging for minutes. So
 # each has a limit of its own, and the others go on meanwhile. After one runs out of time the next
-# attempt has twice as long, in case GitHub is slow.
+# attempt has twice as long, in case GitHub is slow. What is left for `publish` is small.
 limit=60
+[ "$step" = stage ] || limit=30
 upload_one() {
   local file=$1 limit=$2 to=$3 name status=0
   name=$(basename "$file")
@@ -118,8 +120,9 @@ wanted
 retry drafts
 case "$step" in
   stage)
-    while read -r old name; do
-      echo "removing the draft \"$name\""
+    while read -r old _ name left; do
+      [ "$left" = left ] || continue
+      echo "removing the draft of $name"
       retry delete "$old"
     done < "$work/drafts"
     retry create

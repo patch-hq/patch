@@ -6,7 +6,7 @@
   "description": "Patch desktop shell — Electron wrapper around the web SPA (skeleton).",
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc -b && tsc -p src/first-run/tsconfig.json && node scripts/bundle-first-run.mjs && node scripts/copy-setup-page.cjs && node scripts/write-build-info.cjs",
+    "build": "tsc -b && tsc -p src/first-run/tsconfig.json && node scripts/bundle-first-run.mjs && node scripts/copy-shell-pages.cjs && node scripts/write-build-info.cjs",
     "typecheck": "tsc -b && tsc -p src/first-run/tsconfig.json",
     "clean": "rm -rf dist release *.tsbuildinfo",
     "dev": "tsc -b && electron dist/main.js",

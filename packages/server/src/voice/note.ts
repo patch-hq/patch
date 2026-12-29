@@ -38,15 +38,17 @@ import type { Logger } from 'pino';
 import {
   DirectCallUsage,
   VOICE_APP_FORBIDDEN,
+  type AskRequest,
   type VoiceAppSurfaceKind,
   type WireEvent,
 } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
+import type { HostAsks } from '../host-asks.js';
+import type { RefusalWords } from '../peer-asks.js';
 import type { HostLink } from '../host-link.js';
 import { authed, surfaceAuthed } from '../http/authed.js';
 import { senderOf } from '../caller/caller.js';
-import { askAnyHost, hostAsker, type NoAnswer } from './ask-host.js';
 import type { SurfaceCalls } from './surface-calls.js';
 
 /**
@@ -99,6 +101,7 @@ export interface VoiceNoteRouteDeps {
   registry: Registry;
   roster: Roster;
   hostLink: HostLink;
+  hostAsks: HostAsks;
   idGenerator: () => string;
   /** Override the wait for the host's transcript (tests). */
   transcribeTimeoutMs?: number;
@@ -140,11 +143,29 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     return false;
   }
 
-  const askTranscript = hostAsker(
-    deps,
-    ['patch.voice_note.transcribe_response'],
-    deps.transcribeTimeoutMs ?? TRANSCRIBE_REQUEST_TIMEOUT_MS,
-  );
+  /**
+   * Ask whichever linked host will answer, for work with no home (a clip to read has none): the account's default
+   * host first, then each other linked host once, each only when the one before it was not reachable or left.
+   * `offline` then means no host is linked at all.
+   */
+  async function askAnyHost<Q extends AskRequest>(
+    surfaceId: string,
+    timeoutMs: number,
+    frame: (requestId: string) => Q,
+  ): ReturnType<typeof deps.hostAsks.ask<Q>> {
+    const first = deps.hostLink.hostId();
+    const tried = new Set<string>();
+    for (;;) {
+      const online = deps.hostLink.onlineHostIds();
+      const peerId = (first !== null && online.includes(first) ? [first] : [])
+        .concat(online)
+        .find((h) => !tried.has(h));
+      if (peerId === undefined) return { kind: 'offline', peerId: null };
+      tried.add(peerId);
+      const result = await deps.hostAsks.ask({ peerId, surfaceId, timeoutMs, frame });
+      if (result.kind !== 'offline') return result;
+    }
+  }
 
   // Shared multipart parser for both routes: an optional `chatId` field, an
   // optional `surfaceKind` field, and the `audio` file (whose extension/mimetype
@@ -223,29 +244,32 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     engine?: 'whisper',
   ): Promise<{ ok: true; transcript: string } | { ok: false; status: number; body: object }> {
     const audioBase64 = audio.toString('base64');
-    const result = await askAnyHost(askTranscript, deps.hostLink, surfaceId, (requestId) => ({
-      type: 'patch.voice_note.transcribe_request',
-      requestId,
-      surfaceKind,
-      surfaceId,
-      format,
-      audioBase64,
-      ...(engine !== undefined ? { engine } : {}),
-    }));
-    if (result === 'offline') return { ok: false, status: 503, body: NO_HOST };
-    if (result === 'timeout') {
-      return { ok: false, status: 504, body: { error: 'daemon_timeout' } };
-    }
-    if (!result.ok || typeof result.transcript !== 'string') {
-      const code = result.error?.code ?? 'internal';
-      const status = code === 'unsupported_format' ? 400 : 502;
+    const out = deps.hostAsks.unwrap(
+      await askAnyHost(
+        surfaceId,
+        deps.transcribeTimeoutMs ?? TRANSCRIBE_REQUEST_TIMEOUT_MS,
+        (requestId) => ({
+          type: 'patch.voice_note.transcribe_request',
+          requestId,
+          surfaceKind,
+          surfaceId,
+          format,
+          audioBase64,
+          ...(engine !== undefined ? { engine } : {}),
+        }),
+      ),
+      { what: 'transcription failed', statuses: { unsupported_format: 400 } },
+    );
+    if (!('answer' in out)) return { ok: false, status: out.status, body: out.refusal };
+    const { transcript } = out.answer;
+    if (typeof transcript !== 'string') {
       return {
         ok: false,
-        status,
-        body: { error: code, message: result.error?.message ?? 'transcription failed' },
+        status: 502,
+        body: { error: 'internal', message: 'transcription failed' },
       };
     }
-    return { ok: true, transcript: result.transcript };
+    return { ok: true, transcript };
   }
 
   app.post(
@@ -313,8 +337,6 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     }),
   );
 
-  const askTurn = hostAsker(deps, ['patch.voice.turn_check_response'], TURN_CHECK_TIMEOUT_MS);
-
   // POST /api/voice/turn-check — dictation mode (spec/07 § Dictation mode)
   // asks, at a short silence, whether the speaker has finished. The host runs
   // Smart Turn on the clip so far and answers with a probability.
@@ -332,26 +354,24 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (audio.byteLength > MAX_CLIP_BYTES) {
         return reply.code(413).send({ error: 'audio clip too large' });
       }
-      const result = await askAnyHost(askTurn, deps.hostLink, senderOf(auth), (requestId) => ({
-        type: 'patch.voice.turn_check_request',
-        requestId,
-        audioBase64: audio.toString('base64'),
-      }));
-      if (result === 'offline') return reply.code(503).send(NO_HOST);
-      if (result === 'timeout') {
-        return reply.code(504).send({
-          error: 'daemon_timeout',
-          message: 'the host did not answer the turn check — it may need updating',
-        });
+      const out = deps.hostAsks.unwrap(
+        await askAnyHost(senderOf(auth), TURN_CHECK_TIMEOUT_MS, (requestId) => ({
+          type: 'patch.voice.turn_check_request',
+          requestId,
+          audioBase64: audio.toString('base64'),
+        })),
+        {
+          what: 'turn check failed',
+          statuses: { unsupported_format: 400 },
+          timeout: { message: 'the host did not answer the turn check — it may need updating' },
+        },
+      );
+      if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+      const { probability } = out.answer;
+      if (probability === undefined) {
+        return reply.code(502).send({ error: 'internal', message: 'turn check failed' });
       }
-      if (!result.ok || result.probability === undefined) {
-        const code = result.error?.code ?? 'internal';
-        return reply.code(code === 'unsupported_format' ? 400 : 502).send({
-          error: code,
-          message: result.error?.message ?? 'turn check failed',
-        });
-      }
-      return reply.code(200).send({ ok: true, probability: result.probability });
+      return reply.code(200).send({ ok: true, probability });
     }),
   );
 
@@ -397,15 +417,19 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   // chat's host, never on the device. These two routes carry one utterance to
   // be read, or one piece of a reply to be spoken, to the chat's host and back.
   // A failure names the engine; nothing is answered by another engine.
+  const directWords = (what: string): RefusalWords => ({
+    what: `${what} failed`,
+    statuses: { key_missing: 409 },
+    otherStatus: DIRECT_FAILED_STATUS,
+    timeout: {
+      status: DIRECT_FAILED_STATUS,
+      message: `the chat's host did not answer the ${what} — it may be offline or need updating`,
+    },
+  });
   type DirectResponse = Extract<
     WireEvent,
     { type: 'patch.voice.direct_transcribe_response' | 'patch.voice.direct_speak_response' }
   >;
-  const askDirect = hostAsker(
-    deps,
-    ['patch.voice.direct_transcribe_response', 'patch.voice.direct_speak_response'],
-    deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS,
-  );
   /** Streamed speaks waiting on their host: its audio chunks and then its answer. */
   const pendingStream = new Map<
     string,
@@ -443,28 +467,6 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     }
     pendingStream.get(event.requestId)?.final(event);
   });
-  function directFailure(
-    reply: FastifyReply,
-    result: DirectResponse | NoAnswer,
-    what: string,
-  ): FastifyReply {
-    if (result === 'offline') return reply.code(503).send(NO_HOST);
-    if (result === 'timeout') {
-      return reply.code(DIRECT_FAILED_STATUS).send({
-        error: 'daemon_timeout',
-        message: `the chat's host did not answer the ${what} — it may be offline or need updating`,
-      });
-    }
-    const code = result.error?.code ?? 'internal';
-    return reply.code(code === 'key_missing' ? 409 : DIRECT_FAILED_STATUS).send({
-      error: code,
-      message: result.error?.message ?? `${what} failed`,
-      ...(result.error?.retryAfterMs !== undefined
-        ? { retryAfterMs: result.error.retryAfterMs }
-        : {}),
-    });
-  }
-
   const TranscribeBody = z
     .object({
       chatId: z.string().min(1),
@@ -487,17 +489,27 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'transcribe', auth.surfaceId, body.data.chatId)) return reply;
-      const result = await askDirect(chat.hostId, auth.surfaceId, (requestId) => ({
-        type: 'patch.voice.direct_transcribe_request',
-        requestId,
-        ...body.data,
-      }));
-      if (typeof result === 'string' || !result.ok || !('transcript' in result)) {
-        return directFailure(reply, result, 'transcription');
+      const out = deps.hostAsks.unwrap(
+        await deps.hostAsks.ask({
+          peerId: chat.hostId,
+          surfaceId: auth.surfaceId,
+          timeoutMs: deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS,
+          frame: (requestId) => ({
+            type: 'patch.voice.direct_transcribe_request',
+            requestId,
+            ...body.data,
+          }),
+        }),
+        directWords('transcription'),
+      );
+      if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+      const { transcript, costUsd } = out.answer;
+      if (transcript === undefined) {
+        return reply
+          .code(DIRECT_FAILED_STATUS)
+          .send({ error: 'internal', message: 'transcription failed' });
       }
-      return reply
-        .code(200)
-        .send({ ok: true, transcript: result.transcript ?? '', costUsd: result.costUsd ?? null });
+      return reply.code(200).send({ ok: true, transcript, costUsd: costUsd ?? null });
     }),
   );
 
@@ -809,25 +821,29 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       }
       if (!inOwnCall(reply, 'speak', auth.surfaceId, body.data.chatId)) return reply;
       if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
-      const result = await askDirect(chat.hostId, auth.surfaceId, (requestId) => ({
-        type: 'patch.voice.direct_speak_request',
-        requestId,
-        ...body.data,
-      }));
-      if (
-        typeof result === 'string' ||
-        !result.ok ||
-        !('pcmBase64' in result) ||
-        !result.pcmBase64
-      ) {
-        return directFailure(reply, result, 'speech');
+      const out = deps.hostAsks.unwrap(
+        await deps.hostAsks.ask({
+          peerId: chat.hostId,
+          surfaceId: auth.surfaceId,
+          timeoutMs: deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS,
+          frame: (requestId) => ({
+            type: 'patch.voice.direct_speak_request',
+            requestId,
+            ...body.data,
+          }),
+        }),
+        directWords('speech'),
+      );
+      if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+      const { pcmBase64, costUsd } = out.answer;
+      if (!pcmBase64) {
+        return reply
+          .code(DIRECT_FAILED_STATUS)
+          .send({ error: 'internal', message: 'speech failed' });
       }
-      return reply.code(200).send({
-        ok: true,
-        pcmBase64: result.pcmBase64,
-        sampleRate: 24000,
-        costUsd: result.costUsd ?? null,
-      });
+      return reply
+        .code(200)
+        .send({ ok: true, pcmBase64, sampleRate: 24000, costUsd: costUsd ?? null });
     }),
   );
 

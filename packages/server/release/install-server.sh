@@ -1,8 +1,8 @@
 #!/bin/sh
 # Your own Patch server, on a fresh Linux box, in one command, with HTTPS.
 #
-#   curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh
-#   curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh -s -- --domain patch.example.com
+#   curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh
+#   curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh -s -- --domain patch.example.com
 #
 # What it does, and nothing you have to answer:
 #   1. Makes a `patch` user and installs the server release into
@@ -40,7 +40,7 @@ set -eu
 
 DEFAULT_RELEASE_URL="https://github.com/patch-hq/patch/releases/latest/download/patch-server.tar.gz"
 # The oldest release the default address may install (deploy.md § Channels).
-OLDEST_RELEASE="1.1.4627"
+OLDEST_RELEASE="1.1.4816"
 RELEASE_URL="${PATCH_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
 DOMAIN=""
 EMAIL=""
@@ -179,8 +179,8 @@ fi
 # The project's release key (release/patch-release.pub). Whoever serves the
 # download is not trusted: only what this key signed is installed.
 RELEASE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPXqZj6Mp10QzST600xNrZ+BvJtkQkVKrQsgnvy68b2"
-# The key a stable release is signed with too (release/patch-stable.pub); empty until there is one.
-STABLE_KEY=""
+# The key a stable release is signed with too (release/patch-stable.pub).
+STABLE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII3xSawXZnYniQ4gZ4tvbN3zo/pLh8aWtVK2EGuU0Sg9"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
@@ -208,7 +208,6 @@ verified_release() {
 # Whether the verified release is a stable one: it says so, and the stable key signed it second.
 is_stable() {
   grep -qxF '  "channel": "stable",' "${WORK}/release.json" || return 1
-  [ -n "${STABLE_KEY}" ] || return 0
   awk '/BEGIN SSH SIGNATURE/ { n++ } n == 2' "${WORK}/release.json.sig" > "${WORK}/second.sig"
   signed_by "${STABLE_KEY}" "${WORK}/second.sig"
 }

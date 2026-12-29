@@ -5,6 +5,9 @@
 // update: it hands over to a small script that says what is happening and exits.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { versionAtMost } from './updater';
 
 /** The launchd job Squirrel registers for the installer of the app with this bundle id. */
@@ -62,33 +65,10 @@ export function bundleIdOf(bundlePath: string): string {
 // while the installer works (that copy starts it and exits). It is a detached script
 // so it outlives the app, and it closes itself once the app is back.
 //
-// The window is a bare AppKit panel run by osascript (JavaScript): a spinner and a
-// line of text, no buttons and no close box. A plain `display dialog` cannot stay up
-// without a button, and cannot be closed from outside; killing this process closes
-// the window. Dialogs (the long wait, a failed install) are `display dialog`.
-const WINDOW_JS = `
-ObjC.import('Cocoa');
-function run(argv) {
-  const app = $.NSApplication.sharedApplication;
-  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
-  const win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
-    $.NSMakeRect(0, 0, 380, 96), $.NSWindowStyleMaskTitled, $.NSBackingStoreBuffered, false);
-  win.title = 'Patch';
-  const spinner = $.NSProgressIndicator.alloc.initWithFrame($.NSMakeRect(24, 32, 32, 32));
-  spinner.style = $.NSProgressIndicatorStyleSpinning;
-  spinner.indeterminate = true;
-  spinner.startAnimation(null);
-  const text = $.NSTextField.labelWithString(argv[0]);
-  text.frame = $.NSMakeRect(70, 28, 290, 40);
-  win.contentView.addSubview(spinner);
-  win.contentView.addSubview(text);
-  win.level = $.NSFloatingWindowLevel;
-  win.center;
-  win.makeKeyAndOrderFront(null);
-  app.activateIgnoringOtherApps(true);
-  app.run;
-}
-`;
+// The window is update-window/window.js run by osascript, showing update-window.html.
+// The installer replaces the bundle they ship in, so they run from a copy the script
+// deletes when it ends.
+const WINDOW_FILES = ['window.js', 'update-window.html', 'fraunces.woff2', 'figtree.woff2'];
 
 // Waits while the old app is still quitting ($5, 0 for none) or ShipIt holds its PID,
 // then checks the bundle really is the version expected ($6, empty to skip), opens
@@ -96,36 +76,36 @@ function run(argv) {
 // quit, so opening is harmless either way) and waits for it before closing the window.
 // Only one runs at a time: a second one (a copy opened mid-restart) leaves the first to it.
 // Arguments, not interpolation: $1 label, $2 app, $3 seconds before the long-wait
-// question, $4 the flag for opening anyway, $5 old pid, $6 expected version, $7 window text.
-const UPDATING_SCRIPT = `
-label=$1 app=$2 wait=$3 flag=$4 oldpid=$5 version=$6 message=$7
+// question, $4 the flag for opening anyway, $5 old pid, $6 expected version,
+// $7 the state the window opens in, $8 the folder holding the window's files.
+export const UPDATING_SCRIPT = `
+label=$1 app=$2 wait=$3 flag=$4 oldpid=$5 version=$6 state=$7 files=$8
+trap 'rm -rf "$files"' EXIT
 lock="$HOME/Library/Caches/$label.updating"
 if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then exit 0; fi
 echo $$ > "$lock"
 win=
-show() { osascript -l JavaScript -e "$PATCH_UPDATE_WINDOW_JS" "$message" >/dev/null 2>&1 & win=$!; }
 hide() { if [ -n "$win" ]; then kill "$win" 2>/dev/null; wait "$win" 2>/dev/null; fi; win=; }
-trap 'hide; rm -f "$lock"' EXIT
+show() { hide; osascript -l JavaScript "$files/window.js" "$files" "$1" >"$files/answer" 2>/dev/null & win=$!; }
+trap 'hide; rm -rf "$files" "$lock"' EXIT
 busy() { { [ "$oldpid" -gt 0 ] && kill -0 "$oldpid" 2>/dev/null; } || launchctl list "$label" 2>/dev/null | grep -q '"PID"'; }
-show
+show "$state"
 waited=0
 while busy; do
   waited=$((waited + 1))
-  if [ "$waited" -ge "$wait" ]; then
-    hide
-    answer=$(osascript -e 'button returned of (display dialog "The update is still installing. Opening Patch now can stop it from finishing." with title "Patch" buttons {"Keep waiting", "Open Patch anyway"} default button 1)' 2>/dev/null)
-    if [ "$answer" = "Open Patch anyway" ]; then rm -f "$lock"; exec open "$app" --args "$flag"; fi
-    waited=0
-    show
-  fi
+  if [ "$waited" -eq "$wait" ]; then show long-wait; fi
+  case "$(cat "$files/answer")" in
+    open) open "$app" --args "$flag"; exit ;;
+    wait) waited=0; show "$state" ;;
+  esac
   sleep 1
 done
 sleep 1
 if [ -n "$version" ] && [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null)" != "$version" ]; then
-  hide
-  osascript -e 'display dialog "Patch could not finish updating." with title "Patch" buttons {"Open Patch"} default button 1' >/dev/null 2>&1
-  rm -f "$lock"
-  exec open "$app"
+  show failed
+  wait "$win"
+  open "$app"
+  exit
 fi
 sleep 1
 open "$app"
@@ -143,11 +123,16 @@ export interface UpdateWindow {
   appPid: number;
   /** The version the bundle must have afterwards; empty when it is not known. */
   expectedVersion: string;
-  message: string;
+  /** What the window says while it waits: the app is restarting, or was opened mid-install. */
+  state: 'updating' | 'finishing';
 }
 
 /** Start the window and its waiting script, detached so they survive this copy quitting. */
 export function showUpdateWindow(w: UpdateWindow): number {
+  const files = mkdtempSync(join(tmpdir(), 'patch-update-window-'));
+  for (const name of WINDOW_FILES) {
+    writeFileSync(join(files, name), readFileSync(join(__dirname, name)));
+  }
   const helper = spawn(
     '/bin/sh',
     [
@@ -160,13 +145,10 @@ export function showUpdateWindow(w: UpdateWindow): number {
       OPEN_WHILE_INSTALLING_ARG,
       String(w.appPid),
       w.expectedVersion,
-      w.message,
+      w.state,
+      files,
     ],
-    {
-      detached: true,
-      stdio: 'ignore',
-      env: { ...process.env, PATCH_UPDATE_WINDOW_JS: WINDOW_JS },
-    },
+    { detached: true, stdio: 'ignore' },
   );
   helper.unref();
   if (helper.pid === undefined) throw new Error('the update window could not be started');

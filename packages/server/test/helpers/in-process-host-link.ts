@@ -133,8 +133,18 @@ export class InProcessHostLink implements HostLink {
     if (!this.reachable) return false;
     this.sent.push({ surfaceId, event });
     if (this.inbox && isInboxEvent(event))
-      this.inbox.append(this.attachedHostId ?? 'd1', surfaceId, event);
+      this.inbox.append(this.routedTo(event), surfaceId, event);
     return true;
+  }
+
+  /** The host an unaddressed frame goes to: the one it names, else the one this link stands for. */
+  private routedTo(event: WireEvent): string {
+    const named = (event as { hostId?: unknown }).hostId;
+    return typeof named === 'string' && named !== '' ? named : (this.attachedHostId ?? 'd1');
+  }
+
+  sendRouted(surfaceId: string, event: WireEvent): string | null {
+    return this.send(surfaceId, event) ? this.routedTo(event) : null;
   }
 
   /** Test helper: push an event from the host to the server. */

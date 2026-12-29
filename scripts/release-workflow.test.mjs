@@ -143,9 +143,13 @@ test('the iOS app is built with no secret, and signed by a job that installs not
 test('the Mac app is published by one job that installs nothing, with the release key alone', () => {
   for (const [name, text] of Object.entries(macJobs)) {
     const publishes = name === 'publish';
-    assert.equal(/contents: write/.test(text), publishes, `${name} and contents: write`);
+    const writes = publishes || name === 'stage';
+    assert.equal(/contents: write/.test(text), writes, `${name} and contents: write`);
     assert.equal(/secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text), publishes, name);
   }
+  // The job that uploads the draft holds no key and runs nothing a build job made.
+  assert.doesNotMatch(macJobs.stage, /secrets\.|environment:|pnpm|npm |corepack|setup-node|node /);
+  assert.deepEqual(macJobs.stage.match(/publish-release\.sh \w+/g), ['publish-release.sh stage']);
   assert.match(macApp, /\npermissions:\n  contents: read\n/);
   assert.deepEqual(macJobs.publish.match(/secrets\.\w+/g), ['secrets.PATCH_RELEASE_SIGNING_KEY']);
   assert.doesNotMatch(macJobs.publish, /pnpm|npm |corepack|setup-node/);
@@ -155,15 +159,16 @@ test('the Mac app is published by one job that installs nothing, with the releas
 });
 
 test('the Mac app is published only once checked, and only after its own commit was released', () => {
-  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'verify', 'released']);
+  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'verify', 'released', 'stage']);
   assert.deepEqual(needsOf(macJobs.released), ['sign']);
+  assert.deepEqual(needsOf(macJobs.stage), ['sign', 'released']);
+  assert.match(macJobs.stage, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
   // The release is checked as it is to be before any of it goes up, onto the app's own tag.
   const steps = [
     '--mac-app app',
     'check-release.sh assets "$VERSION"',
     '[ "$tagged" != "$SHA" ]',
-    'publish-release.sh stage "$app" assets',
     'publish-release.sh publish "$app" assets',
   ];
   const at = steps.map((x) => macJobs.publish.indexOf(x));
@@ -289,9 +294,7 @@ test('mac-app.yml runs only a commit on main', () => {
 });
 
 test('the Mac app goes once its release is out, and not at all when that run ends without one', () => {
-  const script = /id: release\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n      [#-] /.exec(
-    macJobs.released,
-  )[1];
+  const script = /id: release\n[\s\S]*?\n        run: \|\n([\s\S]*)$/.exec(macJobs.released)[1];
   /** What it says and how often it waited, when each look finds the next of `looks`. */
   const says = (...looks) => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-released-'));
@@ -336,70 +339,54 @@ test('the two workflows that publish never do so at once, and neither gives up i
     /\n    concurrency:\n      group: publish\n      cancel-in-progress: false\n      queue: max\n/;
   assert.match(jobs.sign, lock);
   assert.match(macJobs.publish, lock);
-  // Waiting for the release while holding the lock would keep it from being published.
-  assert.doesNotMatch(macJobs.released, /concurrency/);
+  // Waiting for the release, or uploading, while holding the lock would keep it from being published.
+  for (const name of ['released', 'stage']) assert.doesNotMatch(macJobs[name], /concurrency/);
+  assert.doesNotMatch(macJobs.publish, /publish-release\.sh stage/);
 });
 
-test('the Mac app does not take the lock while a release is on its way to publishing', () => {
-  const script = /name: Give way[\s\S]*?\n        run: \|\n([\s\S]*)$/.exec(macJobs.released)[1];
-  const job = (name, minutes) => ({
-    name,
-    created_at: `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`,
-  });
-  const CHECKING = 'the app is still being checked';
-  /**
-   * How often it waited, when each look finds the next of `looks`: CHECKING, or a release's jobs
-   * and the state GitHub gives its run (null: no release under way).
-   */
-  const waits = (...looks) => {
-    const dir = mkdtempSync(join(tmpdir(), 'patch-give-way-'));
-    mkdirSync(join(dir, 'scripts'));
-    looks.forEach((look, i) => {
-      const checking = look === CHECKING;
-      const { jobs: found = [], status } = checking ? {} : (look ?? {});
-      const runs = [
-        { id: 8, status: 'pending' },
-        ...(status ? [{ id: 7, status }] : []),
-        { id: 6, status: 'completed' },
-      ];
-      const own = [{ name: 'verify', status: checking ? 'in_progress' : 'completed' }];
-      writeFileSync(join(dir, `runs-${i}`), JSON.stringify({ workflow_runs: runs }));
-      writeFileSync(join(dir, `jobs-${i}`), JSON.stringify({ jobs: found }));
-      writeFileSync(join(dir, `own-${i}`), JSON.stringify({ jobs: own }));
-    });
-    writeFileSync(join(dir, 'waited'), '');
-    writeFileSync(
-      join(dir, 'scripts/gh-retry.sh'),
-      'n=$(($(wc -l < waited)))\ncase "$2" in */9/jobs*) f=own ;; */7/jobs*) f=jobs ;; */jobs*) exit 1 ;; *) f=runs ;; esac\njq -r "$4" "$f-$n"\n',
-    );
-    writeFileSync(join(dir, 'sleep'), '#!/bin/sh\necho >> waited\n');
-    chmodSync(join(dir, 'sleep'), 0o755);
-    const { status, stderr } = spawnSync('bash', ['-c', script], {
-      cwd: dir,
-      encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        GITHUB_REPOSITORY: 'o/r',
-        GITHUB_RUN_ID: '9',
-      },
-    });
-    assert.equal(status, 0, stderr);
-    const waited = readFileSync(join(dir, 'waited'), 'utf8').length;
-    rmSync(dir, { recursive: true });
-    return waited;
+test('the Mac app is staged with the newest release, in place of the app that release has', () => {
+  const script =
+    /name: Upload the newest release with this app[\s\S]*?\n        run: \|\n([\s\S]*)$/.exec(
+      macJobs.stage,
+    )[1];
+  const dir = mkdtempSync(join(tmpdir(), 'patch-stage-app-'));
+  const put = (path, text) => {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), text);
   };
-  const release = (status, ...list) => ({ status, jobs: list });
-  assert.equal(waits(null), 0);
-  assert.equal(waits(release('in_progress', job('mac', 5))), 0);
-  assert.equal(waits(release('in_progress', job('mac', 9), job('sign', 0))), 0);
-  const soon = [job('mac', 9), job('tests / checks', 1)];
-  const underWay = release('in_progress', ...soon);
-  assert.equal(waits(underWay, underWay, null), 2);
-  assert.equal(waits(underWay, release('in_progress', ...soon, job('sign', 0))), 1);
-  // While one of its jobs waits for a machine, GitHub gives the whole run as queued.
-  assert.equal(waits(release('queued', ...soon), null), 1);
-  // An answer from before the app is checked would be out of date by the time it is.
-  assert.equal(waits(CHECKING, underWay, null), 2);
+  const app = (version) => [
+    `Patch-${version}-arm64-mac.zip`,
+    `Patch-${version}-arm64.dmg`,
+    'latest-mac.yml',
+  ];
+  for (const name of [...app('1.1.7'), 'Patch-1.1.7-arm64-mac.zip.blockmap', 'desktop-latest.json'])
+    put(`newest/${name}`, 'before');
+  for (const name of ['patch-server.tar.gz', 'Patch-1.1.9-x86_64.AppImage', 'patch-1.1.9.apk'])
+    put(`newest/${name}`, 'release');
+  for (const name of app('1.1.8')) put(`app/${name}`, 'app');
+  put('app/desktop-latest.json', '{"version":"1.1.8"}');
+  put('scripts/newest-release.sh', 'echo dev-1.1.9 1.1.9\n');
+  put('scripts/gh-retry.sh', '[ "$3" = dev-1.1.9 ] && cp -R newest assets\n');
+  put('scripts/publish-release.sh', 'echo "$@"\n');
+  const { status, stdout, stderr } = spawnSync('bash', ['-c', script], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_REPOSITORY: 'o/r' },
+  });
+  assert.equal(status, 0, stderr);
+  assert.equal(stdout, 'stage 1.1.8-mac assets\n');
+  const staged = readdirSync(join(dir, 'assets')).sort();
+  rmSync(dir, { recursive: true });
+  assert.deepEqual(
+    staged,
+    [
+      ...app('1.1.8'),
+      'desktop-latest.json',
+      'patch-server.tar.gz',
+      'Patch-1.1.9-x86_64.AppImage',
+      'patch-1.1.9.apk',
+    ].sort(),
+  );
 });
 
 test('one Mac app is built at a time, and the next does not wait for the last to be published', () => {

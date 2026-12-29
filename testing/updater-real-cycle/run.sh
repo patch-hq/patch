@@ -13,7 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=${UT_WORK:-/tmp/patch-updater-cycle}; export UT_WORK=$WORK
 LABEL=dev.patchhq.updatertest.ShipIt
 UD="$HOME/Library/Application Support/patch-updatertest"
-# The fake osascript comes first on PATH so no dialog or window reaches the screen. `open` passes the
+# The fake osascript comes first on PATH so no window reaches the screen. `open` passes the
 # caller's env, which would override the app's own, hence env -i.
 CLEAN="env -i HOME=$HOME PATH=$HERE/bin:/usr/bin:/bin UT_WORK=$WORK"
 mkdir -p "$WORK"
@@ -56,15 +56,15 @@ case "${1:-}" in
       sleep 1
     done
     sleep 8   # the window closes once the new app is up
-    echo "--- window and dialogs"; cat "$WORK/osascript.log"
+    echo "--- windows"; cat "$WORK/osascript.log"
     echo "--- update log"; cut -c1-170 "$UD/update-log.jsonl" | tail -4
-    grep -q "WINDOW open: Updating Patch" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
+    grep -q "WINDOW open: updating" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
       && [ "$(plutil -extract CFBundleShortVersionString raw "$WORK/inst/PatchUT.app/Contents/Info.plist")" = 1.1.9002 ] \
       && echo "OK: window up for the install, closed when 1.1.9002 was back" || { echo "FAILED"; exit 1; } ;;
   handover)
     reset || exit 1
     pid=$(shipit_pid); echo "freezing ShipIt ($pid) so the install cannot finish"; kill -STOP "$pid"
-    echo "Keep waiting" > "$WORK/answer.txt"; echo install > "$WORK/cmd.txt"
+    echo wait > "$WORK/answer.txt"; echo install > "$WORK/cmd.txt"
     for _ in $(seq 1 30); do pgrep -x PatchUT >/dev/null || break; sleep 1; done
     pgrep -x PatchUT >/dev/null && { echo "app did not quit"; kill -CONT "$pid"; exit 1; }
     env -i HOME="$HOME" PATH="$HERE/bin:/usr/bin:/bin" UT_WORK="$WORK" \
@@ -72,9 +72,9 @@ case "${1:-}" in
     sleep 6; echo "second copy: [$(pgrep -x PatchUT | tr '\n' ' ')] (empty = it handed over and quit)"
     case "${2:-a}" in
       a) sleep 5; kill -CONT "$pid"; sleep 14 ;;
-      b) sleep 125; echo "Open Patch anyway" > "$WORK/answer.txt"; sleep 125; kill -CONT "$pid" 2>/dev/null; sleep 8 ;;
+      b) sleep 125; echo open > "$WORK/answer.txt"; sleep 125; kill -CONT "$pid" 2>/dev/null; sleep 8 ;;
     esac
-    echo "--- window and dialogs"; cat "$WORK/osascript.log"
+    echo "--- windows"; cat "$WORK/osascript.log"
     echo "--- update log"; cut -c1-170 "$UD/update-log.jsonl" | tail -6
     echo "--- app now: [$(pgrep -x PatchUT | tr '\n' ' ')]" ;;
   failed)
@@ -83,10 +83,10 @@ case "${1:-}" in
     echo install > "$WORK/cmd.txt"
     sleep 45
     chflags nouchg "$WORK/inst"
-    echo "--- window and dialogs"; cat "$WORK/osascript.log"
+    echo "--- windows"; cat "$WORK/osascript.log"
     echo "--- update log"; cut -c1-170 "$UD/update-log.jsonl" | tail -4
     echo "--- ShipIt"; grep -a "Beginning\|completed\|Aborting\|rror" ~/Library/Caches/$LABEL/ShipIt_stderr.log | tail -3 | cut -c1-150
-    grep -q "could not finish updating" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
+    grep -q "WINDOW open: failed" "$WORK/osascript.log" && grep -q "WINDOW closed" "$WORK/osascript.log" \
       && echo "OK: window closed, failure said so, Patch offered" || { echo FAILED; exit 1; } ;;
   *) sed -n 2,9p "$0"; exit 2 ;;
 esac

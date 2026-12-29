@@ -525,9 +525,10 @@ install scripts. Nothing an installed copy downloads can supply or replace it.
 A first install has no key yet: it takes the key with the script. A new host
 trusts the server that gave out its command: the script comes from that server, or
 from GitHub and runs only if its sha256 is the one that server's signed release
-names. A new server takes `install.sh` from the GitHub release it then downloads
-from. That check catches a swapped or damaged file, but not someone who can change
-the script too, so it trusts GitHub and whoever can edit the project's releases.
+names. A new server starts with `get-server.sh`, published once on a GitHub release of its
+own (`install-1`) that cannot be edited. It carries both public halves, and runs the latest
+release's `install.sh` only if both signed that release as stable and it names that file. So
+a first install trusts GitHub to keep that one file as it was, and nobody who can only publish.
 Every update after a first install trusts only the key. The
 fixed-name downloads on the website are not in the manifest: the Mac app is
 covered by its Developer ID signature, and a first APK or Linux AppImage by
@@ -617,11 +618,11 @@ refuses a release that is not signed as stable, whatever GitHub's prerelease fla
 says; the flag only says where to look. Signing one needs the approval of the
 `stable` environment's reviewer. The job that holds the keys signs with the runner's own
 OpenSSH and runs nothing from the repository; jobs without a key check the build before it,
-and the result after it. Once `release/patch-stable.pub` names a stable key,
-`release.json.sig` of a stable release holds two signatures over the same bytes, the
-release key's and then the stable key's, and a build that pins the stable key
-(`STABLE_PUBLIC_KEY`, `isStableRelease`) takes only a release with both for a stable one.
-An older build reads the first and ignores the second (deploy.md § The stable key).
+and the result after it. `release.json.sig` of a stable release holds two signatures over
+the same bytes, the release key's and then the stable key's (`release/patch-stable.pub`).
+The server and its install script pin the stable key (`STABLE_PUBLIC_KEY`,
+`isStableRelease`) and take only a release with both for a stable one. A build from before
+the pin reads the first and ignores the second (deploy.md § The stable key).
 Only a server on the stable channel and the server's install script ask whether a release
 is stable: everything else follows its server. The fixed-name copies a stable release adds for
 the website are not in the manifest, and servers do not mirror them.
@@ -659,7 +660,8 @@ signed, notarised and run, and the commit's own release is out, that workflow's
 swaps the Mac app's files, signs `release.json` again with the same release key and
 publishes the whole as a release of its own, tagged `dev-<the app's version>-mac`. The
 version, the commit and every other file stay as they were. The two publishing jobs share
-a lock, and the app, once checked, waits out a release that is about to want it. An app
+a lock. So that the app has it for well under a minute, its large files are uploaded while
+it is being checked, to a draft that is trusted no more than a release's own is. An app
 older than the one the release has is refused. An app that fails
 publishes nothing, and the newest release keeps the last app. A server that already
 serves that version fetches only the files that changed.

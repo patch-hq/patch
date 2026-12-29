@@ -55,6 +55,10 @@ A message the queue held seven days for a host that stayed away is dropped there
 
 Anything else sent to a host — a stop, a queue operation, an RPC — is live: sent now, or logged as not sent. A stop or queue operation that did not reach an away host is said to the person who pressed it, in the one host-away wording (`12-error-and-offline.md` § Host-offline UX); one handed to a socket that is later found dead without the host having spoken in between is reported when the host is found away. Nothing is buffered in memory for a host.
 
+### Asking a host
+
+When the server needs a host's answer (skills, models, a file, a transcript), it asks through `HostAsks` (`packages/server/src/host-asks.ts`) and nowhere else: a route keeps no pending map, timer or listener of its own. The request/answer pair is in `@patch/wire` (`ANSWER_TO`). An ask settles once: with the answer, which only the host that was asked may give (an unaddressed ask is bound to the host the link sent it to); as `offline` the moment the frame does not go or that host's link drops or is forgotten (a host that re-attaches is announced offline first); or as `timeout`, the last resort. A late or repeated answer is ignored. `unwrap` turns the result into the refusal a route sends: 503 in the host-away wording, 504 `daemon_timeout`, or the status the route gives the host's refusal code. `node scripts/host-asks-check.mjs` lists the routes still waiting by hand.
+
 Edits and side threads carry `forkPoint {throughNativeId, fromSessionId?}`, found by the server from its own record of the chat (`forkPointIndex` over the track's entries and their `nativeRef`); the host refuses a fork that arrives without one and never reads its own log to find it.
 
 ## Record import

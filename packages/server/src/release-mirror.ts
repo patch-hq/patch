@@ -211,7 +211,7 @@ export interface MirrorOptions {
   /** The key releases must be signed with; the project's by default. Replaced in tests. */
   publicKey?: string;
   /** The key a stable release must be signed with too; the project's by default. Replaced in tests. */
-  stableKey?: string | null;
+  stableKey?: string;
 }
 
 /**

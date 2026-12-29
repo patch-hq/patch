@@ -1,10 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installerRunning, mustYield, shipItLabel } from './shipit';
+import { UPDATING_SCRIPT, installerRunning, mustYield, shipItLabel } from './shipit';
 
 const LISTING = (pid: string): string => `{
 \t"Label" = "dev.patchhq.app.ShipIt";
@@ -61,25 +69,101 @@ test('an idle installer holds nobody', () => {
   assert.equal(mustYield('x.ShipIt', '1.0.0', '1.1.0', IDLE), false);
 });
 
-test('the helper script is valid shell and the window script compiles', () => {
-  const src = readFileSync(join(__dirname, 'shipit.ts'), 'utf8');
-  const script = /const UPDATING_SCRIPT = `([\s\S]*?)`;/.exec(src)?.[1];
-  assert.ok(script);
-  const check = spawnSync('/bin/sh', ['-n', '-c', script], { encoding: 'utf8' });
-  assert.equal(check.status, 0, check.stderr);
-  if (process.platform === 'darwin') {
-    const js = /const WINDOW_JS = `([\s\S]*?)`;/.exec(src)?.[1];
-    assert.ok(js);
+test(
+  'the window script compiles',
+  { skip: process.platform !== 'darwin' && 'osacompile is macOS only' },
+  () => {
     const dir = mkdtempSync(join(tmpdir(), 'window-js-'));
     try {
       const compiled = spawnSync(
         '/usr/bin/osacompile',
-        ['-l', 'JavaScript', '-o', join(dir, 'w.scpt'), '-e', js],
+        [
+          '-l',
+          'JavaScript',
+          '-o',
+          join(dir, 'w.scpt'),
+          join(__dirname, 'update-window', 'window.js'),
+        ],
         { encoding: 'utf8' },
       );
       assert.equal(compiled.status, 0, compiled.stderr);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  },
+);
+
+/** Stand-ins for the macOS commands the helper runs; each logs what it was asked. */
+const FAKES = {
+  osascript: `echo "window $5" >> "$LOG"
+case "$5" in
+  long-wait) echo "$ANSWER" ;;
+  failed) ;;
+  *) if grep -q long-wait "$LOG"; then rm -f "$BUSY"; fi
+    trap 'exit 0' TERM; while :; do sleep 0.1; done ;;
+esac`,
+  launchctl: `[ ! -e "$BUSY" ] || echo '"PID" = 1;'`,
+  plutil: 'echo "$INSTALLED"',
+  open: 'echo "open $*" >> "$LOG"',
+  pgrep: 'exit 0',
+};
+
+function runHelper(o: { busy: boolean; answer?: string; expected: string; installed: string }) {
+  const home = mkdtempSync(join(tmpdir(), 'update-helper-'));
+  try {
+    const at = (name: string): string => join(home, name);
+    for (const dir of ['bin', 'files', 'Library/Caches']) mkdirSync(at(dir), { recursive: true });
+    for (const [name, body] of Object.entries(FAKES)) {
+      writeFileSync(at(`bin/${name}`), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
+    if (o.busy) writeFileSync(at('busy'), '');
+    const args = ['x.ShipIt', '/P.app', '2', '--anyway', '0', o.expected, 'updating', at('files')];
+    const run = spawnSync('/bin/sh', ['-c', UPDATING_SCRIPT, 'sh', ...args], {
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: {
+        HOME: home,
+        PATH: `${at('bin')}:/usr/bin:/bin`,
+        LOG: at('log'),
+        BUSY: at('busy'),
+        ANSWER: o.answer ?? '',
+        INSTALLED: o.installed,
+      },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(readdirSync(at('Library/Caches')), [], 'the lock is gone');
+    assert.equal(existsSync(at('files')), false, 'the copied window files are gone');
+    return readFileSync(at('log'), 'utf8').trim().split('\n');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
+}
+
+test('an update that installs shows one window, then opens the app', () => {
+  assert.deepEqual(runHelper({ busy: false, expected: '2.0.0', installed: '2.0.0' }), [
+    'window updating',
+    'open /P.app',
+  ]);
+});
+
+test('an update that did not install says so before opening the app', () => {
+  assert.deepEqual(runHelper({ busy: false, expected: '2.0.0', installed: '1.0.0' }), [
+    'window updating',
+    'window failed',
+    'open /P.app',
+  ]);
+});
+
+test('a long wait can be ended by opening the app anyway', () => {
+  assert.deepEqual(
+    runHelper({ busy: true, answer: 'open', expected: '2.0.0', installed: '1.0.0' }),
+    ['window updating', 'window long-wait', 'open /P.app --args --anyway'],
+  );
+});
+
+test('a long wait can be kept, and goes back to the first window', () => {
+  assert.deepEqual(
+    runHelper({ busy: true, answer: 'wait', expected: '2.0.0', installed: '2.0.0' }),
+    ['window updating', 'window long-wait', 'window updating', 'open /P.app'],
+  );
 });
