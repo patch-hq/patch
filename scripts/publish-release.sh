@@ -41,9 +41,19 @@ retry() {
 }
 
 case "$version" in *-mac) mac=true ;; *) mac=false ;; esac
+# The newest hundred without their files. The REST list has every file of each, 12 MB a hundred:
+# all of it takes over a minute.
 drafts() {
-  gh api --paginate "$api?per_page=100" \
-    --jq ".[] | select(.draft and (.name | startswith(\"Staged \") and endswith(\"-mac\") == $mac)) | \"\(.id) \(.name)\"" > "$work/drafts"
+  # shellcheck disable=SC2016 # GraphQL's own variables
+  gh api graphql -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" -f query='
+    query($owner: String!, $repo: String!) {
+      repository(owner: $owner, name: $repo) {
+        releases(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
+          nodes { databaseId name isDraft }
+        }
+      }
+    }' \
+    --jq ".data.repository.releases.nodes[] | select(.isDraft and (.name | startswith(\"Staged \") and endswith(\"-mac\") == $mac)) | \"\(.databaseId) \(.name)\"" > "$work/drafts"
 }
 # The id of this version's draft, or nothing.
 draft() { awk -v version="$version" '$3 == version { print $1 }' "$work/drafts"; }
