@@ -21,6 +21,7 @@ import type { WireEvent } from '@patch/wire';
 import pino from 'pino';
 import { buildAll } from '../src/app.js';
 import { createServer } from '../src/http/create-server.js';
+import { createHostAsks } from '../src/host-asks.js';
 import { registerVoiceNoteRoute } from '../src/voice/note.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -179,6 +180,12 @@ describe('POST /api/voice/note', () => {
       registry: { getSurface: () => ({ surfaceKind: 'mobile' }) } as unknown as Registry,
       roster: { get: async (id: string) => (chats.has(id) ? { chatId: id } : undefined) } as never,
       hostLink,
+      hostAsks: createHostAsks({
+        hostLink,
+        idGenerator: () => `ask-${++n}`,
+        logger: pino({ level: 'silent' }),
+        refuseAway: (hostId) => ({ error: 'host_offline', message: 'away', hostId }),
+      }),
       idGenerator: () => `id-${++n}`,
       ...(opts.timeoutMs !== undefined ? { transcribeTimeoutMs: opts.timeoutMs } : {}),
       surfaceCalls: { startDirect: () => true, endDirect: () => true, holdsDirect: () => true },
@@ -700,7 +707,7 @@ describe('POST /api/voice/note', () => {
 
   it('says at once that the host is offline when the clip could not be sent', async () => {
     const host = new InProcessHostLink();
-    vi.spyOn(host, 'send').mockReturnValue(false);
+    vi.spyOn(host, 'sendTo').mockReturnValue(false);
     const { built } = await makeApp({ host });
     try {
       const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
@@ -794,9 +801,9 @@ describe('POST /api/voice/note', () => {
 
   it('host transcription failure defaults code/message to internal when `error` is omitted', async () => {
     const hostLink = new InProcessHostLink();
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, event) => {
-      origSend(surfaceId, event);
+    const origSend = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = async (hostId, surfaceId, event) => {
+      origSend(hostId, surfaceId, event);
       if (event.type === 'patch.voice_note.transcribe_request') {
         await hostLink.emit({
           type: 'patch.voice_note.transcribe_response',
@@ -1144,6 +1151,11 @@ class FakeTurnHost extends InProcessHostLink {
   lastRequest: Extract<WireEvent, { type: 'patch.voice.turn_check_request' }> | null = null;
   answer: 'ok' | 'missing' | 'silent' = 'ok';
   probability = 0.87;
+
+  /** A frame addressed to the host reaches it as one the server routes there. */
+  override sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
+    return this.send(surfaceId, event);
+  }
 
   override send(surfaceId: string, event: WireEvent): boolean {
     const sent = super.send(surfaceId, event);

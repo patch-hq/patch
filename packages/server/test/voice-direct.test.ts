@@ -19,6 +19,11 @@ class FakeDirectHost extends InProcessHostLink {
   /** How a streamed speak is answered: chunks then the answer, or a death part-way. */
   streaming: 'chunks' | 'dies' | 'out-of-order' | 'hold' = 'chunks';
 
+  /** A frame addressed to the host reaches it as one the server routes there. */
+  override sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
+    return this.send(surfaceId, event);
+  }
+
   override send(surfaceId: string, event: WireEvent): boolean {
     const sent = super.send(surfaceId, event);
     this.sent.push(event);

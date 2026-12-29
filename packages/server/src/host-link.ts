@@ -146,13 +146,15 @@ export interface HostLink {
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /** Told when a host is removed from the account (`forget`): whatever waited on it will never hear from it again. Returns unsub. */
-  onHostForgotten?(handler: (hostId: string) => void): () => void;
+  onHostForgotten(handler: (hostId: string) => void): () => void;
   /**
    * Send an event from a surface up to the host that owns it: the host the
    * frame names, else the host the frame's chat lives on, else the host
    * most recently attached.
    */
   send(surfaceId: string, event: WireEvent): boolean;
+  /** `send`, saying which host the event went to; null when it did not go. */
+  sendRouted(surfaceId: string, event: WireEvent): string | null;
   /**
    * Subscribe to events arriving from any host. The handler is told WHICH
    * host sent the frame — a cross-host relay has to know the source to avoid
@@ -597,15 +599,21 @@ export class InboundHostLink implements HostLink {
   }
 
   send(surfaceId: string, event: WireEvent): boolean {
+    return this.sendRouted(surfaceId, event) !== null;
+  }
+
+  sendRouted(surfaceId: string, event: WireEvent): string | null {
+    const to = (hostId: string): string | null =>
+      this.sendTo(hostId, surfaceId, event) ? hostId : null;
     const named = (event as { hostId?: unknown }).hostId;
     if (typeof named === 'string' && named.length > 0) {
-      return this.sendTo(named, surfaceId, event);
+      return to(named);
     }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
       const host = this.spawning.get(chatId) ?? this.opts.resolveChatHost?.(chatId) ?? null;
       if (host !== null && host.length > 0) {
-        return this.sendTo(host, surfaceId, event);
+        return to(host);
       }
       // The server does not know this chat's host. With ONE host ever registered
       // the default host below IS that chat's host. With more, a guess can
@@ -625,7 +633,7 @@ export class InboundHostLink implements HostLink {
             ? "This chat's host is not known to the server. Message not sent."
             : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
         );
-        return false;
+        return null;
       }
     }
     const registered = this.opts.registeredHostIds?.() ?? [];
@@ -643,9 +651,9 @@ export class InboundHostLink implements HostLink {
           'No host is connected to the server yet. Message not sent.',
         );
       }
-      return false;
+      return null;
     }
-    return this.sendTo(fallback, surfaceId, event);
+    return to(fallback);
   }
 
   /**

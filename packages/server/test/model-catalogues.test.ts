@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
+import { createHostAsks } from '../src/host-asks.js';
 import { ModelCatalogues } from '../src/model-catalogues.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -44,7 +45,12 @@ describe('model catalogues', () => {
     new ModelCatalogues({
       dir: join(dir, 'model-catalogues'),
       hostLink: link,
-      idGenerator: () => `r${++next}`,
+      hostAsks: createHostAsks({
+        hostLink: link,
+        idGenerator: () => `r${++next}`,
+        logger: logger as never,
+        refuseAway: (hostId) => ({ error: 'host_offline', message: 'away', hostId }),
+      }),
       logger: logger as never,
     });
   const accountsChanged = (hostId: string) =>
@@ -61,14 +67,14 @@ describe('model catalogues', () => {
     asked = [];
     answer = () => undefined;
     logger = { warn: vi.fn(), error: vi.fn() };
-    const send = link.send.bind(link);
-    link.send = (surfaceId, event) => {
-      send(surfaceId, event);
+    const send = link.sendTo.bind(link);
+    link.sendTo = (hostId, surfaceId, event) => {
+      send(hostId, surfaceId, event);
       if (event.type !== 'patch.models.request') return true;
       asked.push({ hostId: event.hostId, requestId: event.requestId });
       setImmediate(() => {
         const reply = answer(event.hostId, event.requestId);
-        if (reply) void link.emit(reply, (reply as { hostId: string }).hostId);
+        if (reply) void link.emit(reply, hostId);
       });
       return true;
     };
@@ -177,7 +183,7 @@ describe('model catalogues', () => {
   it('an older ask answering after a newer one does not replace it', async () => {
     const catalogues = make();
     const held: Array<() => void> = [];
-    link.send = (_s, event) => {
+    link.sendTo = (_h, _s, event) => {
       if (event.type === 'patch.models.request') {
         const ids = held.length === 0 ? ['old'] : ['new'];
         held.push(() => void link.emit(good('h1', event.requestId, ids), 'h1'));
@@ -220,10 +226,8 @@ describe('model catalogues', () => {
     expect(readdirSync(file)).toHaveLength(0);
   });
 
-  it('refuses another host answering for this one, or that is too large, and saves nothing', async () => {
+  it('refuses a list that is too large, and saves nothing', async () => {
     const catalogues = make();
-    answer = (_h, r) => good('h2', r, ['a']);
-    expect(await catalogues.read('h1')).toBe('unanswered');
     answer = (h, r) =>
       good(
         h,
@@ -231,7 +235,7 @@ describe('model catalogues', () => {
         Array.from({ length: 5_001 }, (_, i) => `m${i}`),
       );
     expect(await catalogues.read('h1')).toBe('unanswered');
-    expect(logger.error).toHaveBeenCalledTimes(2);
+    expect(logger.error).toHaveBeenCalledTimes(1);
     expect(existsSync(join(dir, 'model-catalogues'))).toBe(false);
   });
 

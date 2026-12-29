@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { PatchModelsResponseEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { hostCalls, type HostCalls } from './chat-routes/host-call.js';
+import type { HostAsks } from './host-asks.js';
 import type { HostLink } from './host-link.js';
 import { writeAtomic } from './shared-settings/index.js';
 
@@ -49,18 +49,16 @@ interface HostEntry {
 export interface ModelCataloguesOptions {
   dir: string;
   hostLink: HostLink;
-  idGenerator: () => string;
+  hostAsks: HostAsks;
   logger: Logger;
   now?: () => number;
 }
 
 export class ModelCatalogues {
   private readonly hosts = new Map<string, HostEntry>();
-  private readonly calls: HostCalls;
   private seq = 0;
 
   constructor(private readonly o: ModelCataloguesOptions) {
-    this.calls = hostCalls(o.hostLink, o.idGenerator);
     this.load();
     o.hostLink.onEvent((event, fromHostId) => {
       if (event.type !== 'host.account' || fromHostId === null) return;
@@ -102,25 +100,19 @@ export class ModelCatalogues {
   }
 
   private async exchange(hostId: string, host: HostEntry, seq: number): Promise<ModelRead> {
-    const r = await this.calls.call(
-      ASKER,
-      'patch.models.response',
-      ASK_TIMEOUT_MS,
-      (requestId) => ({
-        type: 'patch.models.request',
-        requestId,
-        hostId,
-      }),
-    );
-    if (r === 'timeout') {
+    const result = await this.o.hostAsks.ask({
+      peerId: hostId,
+      surfaceId: ASKER,
+      timeoutMs: ASK_TIMEOUT_MS,
+      frame: (requestId) => ({ type: 'patch.models.request', requestId, hostId }),
+    });
+    if (result.kind !== 'answer') {
       this.o.logger.warn({ hostId }, 'host did not answer its model list');
       return 'unanswered';
     }
-    if (r.hostId !== hostId || r.models.length > MAX_MODELS) {
-      this.o.logger.error(
-        { hostId, answeredAs: r.hostId, models: r.models.length },
-        'model list refused',
-      );
+    const r = result.answer;
+    if (r.models.length > MAX_MODELS) {
+      this.o.logger.error({ hostId, models: r.models.length }, 'model list refused');
       return 'unanswered';
     }
     // Errors alone say a backend failed, not that the models are gone: the saved list stays, the errors go on.
