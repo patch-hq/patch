@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { testKeyStore } from '../test-key-store.js';
 import { savedFile, type SavedConnection } from './connection.js';
-import { remembered, updateCredential } from './index.js';
+import { provesRequest } from '@patch/auth';
+import { DEVICE_PROOF_HEADER } from '@patch/wire';
+import { deviceKeyFile, keepSeed, newSeed, readDeviceKey } from '../device-key.js';
+import { remembered, signedInHeaders, updateCredential } from './index.js';
 
 const keyStore = testKeyStore();
 const LOCAL: SavedConnection = {
@@ -51,6 +54,16 @@ test('the first launch leaves neither file with a credential an agent can read',
   assert.deepEqual(remembered(dir, keyStore), REMOTE);
   for (const file of [main(), local()]) assert.ok(!readFileSync(file, 'utf8').includes('old.old'));
   assert.deepEqual(savedFile(local(), keyStore).read(), LOCAL);
+});
+
+test('the app’s own calls carry its device key’s proof, once it has a key', () => {
+  assert.deepEqual(signedInHeaders(dir, keyStore, 'c.c.c'), { authorization: 'Bearer c.c.c' });
+  keepSeed(deviceKeyFile(dir), newSeed(), keyStore);
+  const { publicKey } = readDeviceKey(deviceKeyFile(dir), keyStore);
+  const proof = signedInHeaders(dir, keyStore, 'c.c.c')[DEVICE_PROOF_HEADER]!;
+  const now = Math.floor(Date.now() / 1000);
+  assert.ok(provesRequest(publicKey, 'c.c.c', proof, now));
+  assert.ok(!provesRequest(publicKey, 'another', proof, now));
 });
 
 test('with nothing remembered there is nothing to update', () => {

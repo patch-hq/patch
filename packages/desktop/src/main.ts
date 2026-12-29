@@ -157,7 +157,7 @@ import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
 import { APP_URL } from './web-bundle/app-scheme';
 import { createIpcRegistry } from './ipc-registry';
 import { settleSignIn } from './web-bundle/origin-carry-electron';
-import { readDeviceKey } from './device-key';
+import { deviceKeyFile, readDeviceKey } from './device-key';
 import { osKeyStore } from './key-store';
 import { servePageSignIn } from './page-sign-in';
 import { WebBundleSync } from './web-bundle/sync';
@@ -2249,7 +2249,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     );
     webBundleStore.active(); // missing screens are a fault: stop here, say so
     serveApp(webBundleStore, firstRun.appPolicy(origin));
-    const keyFile = join(userData, 'device-key');
+    const keyFile = deviceKeyFile(userData);
     await settleSignIn({
       candidates: [origin],
       portFile: join(userData, 'web-bundle', 'port.json'),
