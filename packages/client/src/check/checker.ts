@@ -1,6 +1,6 @@
 import type { CheckChallenge, CheckKind, CheckProof } from '@patch/wire';
 
-export type CheckerStatus = 'ready' | 'locked' | 'unsupported' | 'no-policy';
+export type CheckerStatus = 'ready' | 'locked' | 'unsupported' | 'no-policy' | 'invalidated';
 
 /** What a platform supplies: its own way of asking the person to prove it is them. */
 export interface DeviceChecker {

@@ -9,6 +9,7 @@ export type CheckStop =
   | 'cannot-check'
   | 'no-policy'
   | 'locked'
+  | 'invalidated'
   | 'expired'
   | 'update';
 
@@ -31,6 +32,8 @@ export function stopWords(stop: CheckStop, kind?: CheckKind): string {
       return 'Set a screen lock on this device to approve here';
     case 'locked':
       return 'Unlock this device, then approve again';
+    case 'invalidated':
+      return "Android reset this phone's check. Unlink this phone in Linked devices on another device, then pair it again.";
     case 'update':
       return 'Update Patch on this device, or approve on another one';
   }
