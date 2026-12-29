@@ -3,8 +3,10 @@
 
 import { FIRST_TAB, useTabsStore, type FileRef, type PhoneWorkspace } from '@patch/client';
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { File, Folder, MessageSquare, Plus, X } from 'lucide-react-native';
+import { Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
+import { File, Folder, MessageSquare, Plus, X, type LucideIcon } from 'lucide-react-native';
+import { AnchoredMenu } from '../AnchoredMenu';
+import { usePopover } from '../ui/Popover';
 import { baseName } from '../../lib/filePaths';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SubjectContext, useOpenFileScreen, usePaneActive } from '../../lib/workspace';
@@ -23,6 +25,87 @@ export const WorkspaceContext = React.createContext<WorkspaceView>({
   workspace: undefined,
   label: '',
 });
+
+function WorkspaceTab({
+  id,
+  name,
+  icon: Icon,
+  active,
+  onPress,
+  onClose,
+  onLayout,
+}: {
+  id: string;
+  name: string;
+  icon: LucideIcon;
+  active: boolean;
+  onPress: () => void;
+  /** Absent on the first tab, which cannot be closed. */
+  onClose: (() => void) | undefined;
+  onLayout: ((e: LayoutChangeEvent) => void) | undefined;
+}): React.ReactElement {
+  const colors = useTheme();
+  const menu = usePopover();
+  const color = active ? colors.ink : colors.ink3;
+  return (
+    <View
+      ref={menu.ref}
+      collapsable={false}
+      onLayout={onLayout}
+      style={{
+        flexDirection: 'row',
+        height: TAB_HEIGHT,
+        borderTopLeftRadius: radii.md,
+        borderTopRightRadius: radii.md,
+        backgroundColor: active ? colors.paper : 'transparent',
+      }}
+    >
+      <Pressable
+        testID={`tab-${id}`}
+        accessibilityRole="tab"
+        accessibilityLabel={name}
+        accessibilityState={{ selected: active }}
+        onPress={onPress}
+        onLongPress={onClose && menu.open}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.xs + 2,
+          maxWidth: 170,
+          paddingHorizontal: space.md,
+        }}
+      >
+        <Icon size={16} color={color} />
+        <Text numberOfLines={1} style={{ ...typography.meta, flexShrink: 1, color }}>
+          {name}
+        </Text>
+      </Pressable>
+      {active && onClose ? (
+        <Pressable
+          testID="tab-close"
+          accessibilityRole="button"
+          accessibilityLabel={`Close ${name}`}
+          onPress={onClose}
+          style={{
+            width: 36,
+            marginLeft: -space.sm,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <X size={16} color={colors.ink3} />
+        </Pressable>
+      ) : null}
+      {onClose ? (
+        <AnchoredMenu
+          of={menu}
+          items={[{ id: 'close', label: 'Close tab', icon: X, testID: 'tab-menu-close' }]}
+          onSelect={onClose}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 export function TabRow({
   onClose,
@@ -52,62 +135,31 @@ export function TabRow({
           const first = id === FIRST_TAB;
           const active = id === workspace.activeId;
           const name = first ? label : baseName((ref as FileRef).path);
-          const Icon = first ? FirstIcon : File;
-          const color = active ? colors.ink : colors.ink3;
           return (
-            <View
+            <WorkspaceTab
               key={id}
-              {...(active && {
-                onLayout: (e) =>
-                  strip.current?.scrollTo({
-                    x: Math.max(0, e.nativeEvent.layout.x - PEEK),
-                    animated: false,
-                  }),
-              })}
-              style={{
-                flexDirection: 'row',
-                height: TAB_HEIGHT,
-                borderTopLeftRadius: radii.md,
-                borderTopRightRadius: radii.md,
-                backgroundColor: active ? colors.paper : 'transparent',
-              }}
-            >
-              <Pressable
-                testID={`tab-${id}`}
-                accessibilityRole="tab"
-                accessibilityLabel={name}
-                accessibilityState={{ selected: active }}
-                onPress={() => useTabsStore.getState().activate(subject, id)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: space.xs + 2,
-                  maxWidth: 170,
-                  paddingHorizontal: space.md,
-                }}
-              >
-                <Icon size={16} color={color} />
-                <Text numberOfLines={1} style={{ ...typography.meta, flexShrink: 1, color }}>
-                  {name}
-                </Text>
-              </Pressable>
-              {active && onClose ? (
-                <Pressable
-                  testID="tab-close"
-                  accessibilityRole="button"
-                  accessibilityLabel={`Close ${name}`}
-                  onPress={onClose}
-                  style={{
-                    width: 36,
-                    marginLeft: -space.sm,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <X size={16} color={colors.ink3} />
-                </Pressable>
-              ) : null}
-            </View>
+              id={id}
+              name={name}
+              icon={first ? FirstIcon : File}
+              active={active}
+              onPress={() => useTabsStore.getState().activate(subject, id)}
+              onClose={
+                first
+                  ? undefined
+                  : active
+                    ? onClose
+                    : () => useTabsStore.getState().close(subject, id)
+              }
+              onLayout={
+                active
+                  ? (e) =>
+                      strip.current?.scrollTo({
+                        x: Math.max(0, e.nativeEvent.layout.x - PEEK),
+                        animated: false,
+                      })
+                  : undefined
+              }
+            />
           );
         })}
       </ScrollView>

@@ -1,0 +1,24 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "From the chat: hold a file tab",
+   "path": "index.html"
+  },
+  {
+   "id": "after",
+   "name": "After Close tab: still on the chat",
+   "path": "after.html"
+  },
+  {
+   "id": "other",
+   "name": "In a file: hold another tab",
+   "path": "other.html"
+  },
+  {
+   "id": "active",
+   "name": "In a file: hold its own tab",
+   "path": "active.html"
+  }
+ ]
+}
