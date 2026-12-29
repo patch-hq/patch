@@ -41,16 +41,37 @@ export type Detail = z.infer<typeof Detail>;
 
 export const MAX_DETAILS = 40;
 
-/** What does not show on screen, or changes how its neighbours do. The two joiners inside emoji and some scripts are left. */
-const HIDDEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-const mark = (c: string) =>
-  `‹U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}›`;
+/** The scripts whose spelling uses the two joiners. */
+const JOINED = ['Arab', 'Syrc', 'Nkoo', 'Mong', 'Deva', 'Beng', 'Guru', 'Gujr', 'Orya', 'Taml']
+  .concat(['Telu', 'Knda', 'Mlym', 'Sinh', 'Khmr', 'Mymr', 'Tibt'])
+  .map((script) => String.raw`\p{scx=${script}}`)
+  .join('');
+const EMOJI = String.raw`\p{Extended_Pictographic}[\ufe0e\ufe0f\p{Emoji_Modifier}]?`;
+/** Where a character that shows nothing itself is part of what does: an emoji, a keycap, a joined script. */
+const SPELLED = [
+  String.raw`${EMOJI}(?:\u200d${EMOJI})*`,
+  String.raw`[0-9#*]\ufe0f?\u20e3`,
+  String.raw`(?<=[${JOINED}])[\u200c\u200d](?=[\p{L}\p{M}])`,
+].join('|');
+/** What does not show, or draws over its neighbours. Unicode has no property for the blank symbols and overlaid strokes at the end. */
+const HIDDEN = String.raw`[\p{C}\p{Zl}\p{Zp}\p{Me}\p{Default_Ignorable_Code_Point}\u2800\ufffc\u{1d159}\u0334-\u0338\u20d0-\u20f0]`;
+
+const marking = (hidden: string) => {
+  const found = new RegExp(`${SPELLED}|(${hidden})`, 'gu');
+  const mark = (c: string) =>
+    `‹U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}›`;
+  return (text: string): string =>
+    text.replace(found, (spelled: string, c?: string) => (c === undefined ? spelled : mark(c)));
+};
+const markText = marking(HIDDEN);
+/** In a path, a space other than the plain one names another file. */
+const markPath = marking(String.raw`${HIDDEN}|(?! )\p{Zs}`);
 
 /** Text of several lines as a person is shown it, with every hidden character made visible. */
 export const markHidden = (text: string): string =>
   text
     .split(/\r?\n/)
-    .map((l) => l.replace(/\t/g, ' ').replace(HIDDEN, mark))
+    .map((l) => markText(l.replace(/\t/g, ' ')))
     .join('\n');
 
 /** Too long for a person to read on a card, so it cannot be approved. The message says what and by how much. */
@@ -60,10 +81,10 @@ export class SensitiveTooLong extends Error {
   }
 }
 
-const oneLine = (text: string): string => text.replace(HIDDEN, mark).replace(/\s+/g, ' ');
+const oneLine = (text: string): string => markText(text).replace(/\s+/g, ' ');
 const SHOWN: Record<Detail['kind'], (value: string) => string> = {
   text: oneLine,
-  path: (value) => value.replace(HIDDEN, mark),
+  path: markPath,
   quote: markHidden,
 };
 
