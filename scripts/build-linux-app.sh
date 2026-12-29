@@ -24,7 +24,8 @@ cp packages/host/installer/curl-install.sh dist/host/install-host.sh
 pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
 pnpm --filter @patch/desktop dist
 
-sudo apt-get install -y --no-install-recommends xvfb dbus-daemon gnome-keyring libsecret-1-0 >/dev/null
+# Xvfb, and a keyring for the app to keep its sign-in in.
+bash .github/actions/ci-setup/system-packages.sh
 image=$(ls packages/desktop/release/Patch-*-x86_64.AppImage)
 chmod +x "$image"
 # The runner has no FUSE and its kernel refuses Chromium's sandbox to
