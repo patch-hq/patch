@@ -21,8 +21,8 @@ export interface ActionDef {
    * is on and that chat's subagents. What it is good for is its subject and nothing else of the request.
    */
   lasts: boolean;
-  /** Fixed wording. Never built from a request. */
-  title: string;
+  /** Fixed wording, chosen by Patch. Where it is made from the subject it is still wording picked by the route, never text from the request. */
+  title: string | ((subject: never) => string);
   subject: z.ZodTypeAny;
   details(subject: never, names: Names): Detail[];
   /** The chats the action reaches. One in the asking chat's lineage never asks. */
@@ -50,7 +50,7 @@ interface Spec<S extends z.ZodTypeAny> {
   area: Area;
   everyTime?: (subject: z.infer<S>) => boolean;
   lasts?: true;
-  title: string;
+  title: string | ((subject: z.infer<S>) => string);
   subject: S;
   details: (subject: z.infer<S>, names: Names) => Detail[];
   chats?: (subject: z.infer<S>) => string[];
@@ -61,7 +61,7 @@ export function action<S extends z.ZodTypeAny>(spec: Spec<S>): ActionDef {
     area: spec.area,
     everyTime: (spec.everyTime ?? (() => false)) as ActionDef['everyTime'],
     lasts: spec.lasts === true,
-    title: spec.title,
+    title: spec.title as ActionDef['title'],
     subject: spec.subject,
     details: spec.details as ActionDef['details'],
     chats: (spec.chats ?? (() => [])) as ActionDef['chats'],
