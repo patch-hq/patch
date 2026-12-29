@@ -4,13 +4,12 @@
 // answer replaces it, and a refusal is reported only when there is no list to show.
 
 import { api } from '../api/rest';
-import { rowFromServer, useChatStore } from '@patch/client';
+import { createAccountStore, rowFromServer, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
-import { create } from 'zustand';
 
 /** Whether the server answered the last time it was asked for the roster. */
-export const useRosterAnswered = create(() => ({ answered: true }));
+export const useRosterAnswered = createAccountStore(() => ({ answered: true }));
 
 export async function refreshRoster(): Promise<void> {
   try {
