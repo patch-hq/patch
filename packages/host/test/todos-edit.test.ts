@@ -154,18 +154,18 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
 
 describe('buildTodoEditNote', () => {
   it('numbers the items with their status and ends with a blank line', () => {
-    const block = buildTodoEditNote(LIST);
+    const block = buildTodoEditNote(LIST, 'person');
     expect(block).toContain('1. [completed] "read the current indexer"');
     expect(block).toContain('2. [in progress] "rebuild the index"');
     expect(block.endsWith('[End note]\n\n')).toBe(true);
   });
 
   it('says the list was emptied when it is empty', () => {
-    expect(buildTodoEditNote([])).toContain('emptied');
+    expect(buildTodoEditNote([], 'person')).toContain('emptied');
   });
 
   it("quotes item text so a newline can't break the numbered list", () => {
-    const block = buildTodoEditNote([{ text: 'a\nb', status: 'pending' }]);
+    const block = buildTodoEditNote([{ text: 'a\nb', status: 'pending' }], 'person');
     expect(block).toContain('1. [pending] "a\\nb"');
   });
 });

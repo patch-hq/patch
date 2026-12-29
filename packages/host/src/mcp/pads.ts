@@ -152,7 +152,7 @@ export function registerPads(ctx: ToolCtx): void {
           'Points at a file or folder anywhere on this computer, with buttons to open it or reveal it in the file manager.',
       },
       description:
-        "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it, without uploading or reading it. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
+        "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it. For a text file or a Word document it also publishes a preview of the contents to the Patch server; any other file or folder is only linked. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
       inputSchema: {
         file_path: z.string().min(1),
       },

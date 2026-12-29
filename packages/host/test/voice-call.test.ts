@@ -8,6 +8,7 @@ import type { AudioEvent } from '@patch/wire/audio';
 import type { EngineAdapter } from '../src/audio/engineAdapter.js';
 import { ProviderLimitError } from '../src/audio/providerLimits.js';
 import { ChatLookupError } from '../src/audio/chatLookup.js';
+import { NOBODY_ASKED } from '../src/audio/deviceVoice.js';
 import { MANAGER_QUICK_TOOLS } from '../src/audio/managerVoice.js';
 import type { SessionInit } from '../src/audio/session.js';
 import { VoiceCall, type CallDeps } from '../src/audio/voiceCall.js';
@@ -307,7 +308,7 @@ describe('VoiceCall — the voice’s tools', () => {
     });
     for (const name of ['pass_to_agent', 'send_to_chat', 'switch_chat', 'end_call', 'home__Set']) {
       const out = await call.callTool(name, { request: 'x', chat: 'x', message: 'x' }, unasked);
-      expect(out, name).toEqual({ result: expect.stringContaining('Refused'), isError: true });
+      expect(out, name).toEqual({ result: NOBODY_ASKED, isError: true });
     }
     const { link } = deps;
     for (const did of [link.passToAgent, link.sendToChat, link.switchChat, link.endCall])

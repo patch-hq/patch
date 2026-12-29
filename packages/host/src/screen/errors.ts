@@ -52,6 +52,16 @@ export class ScreenStillDrivingError extends Error {
   }
 }
 
+export class ScreenCardWaitingError extends Error {
+  readonly code = 'screen_card_waiting' as const;
+  constructor() {
+    super(
+      "Not run: an approval card on this computer is waiting for the person's answer, and nothing may be pressed or typed on its screen until it is answered. Nobody was asked about this request. You can still read the screen. Carry on with what does not need it, and try again once the card is answered.",
+    );
+    this.name = 'ScreenCardWaitingError';
+  }
+}
+
 export class ScreenBusyError extends Error {
   readonly code = 'screen_busy' as const;
   constructor(chatName: string) {

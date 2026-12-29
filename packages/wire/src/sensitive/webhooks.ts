@@ -19,7 +19,6 @@ export const WEBHOOK_ACTIONS = {
   }),
   'webhook.handshake': action({
     area: 'webhooks',
-    everyTime: () => true,
     title: "Let whoever posts first set a webhook's secret",
     subject: strict({ webhook: optStr }),
     details: (s) => text('Webhook', s.webhook),

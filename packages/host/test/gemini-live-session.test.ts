@@ -1133,7 +1133,7 @@ describe('GeminiLiveSession — only the person sets anything going', () => {
     endTurn(ws);
     handOff(ws);
     await vi.waitFor(() => expect(answered(ws)).toHaveLength(2));
-    expect(answered(ws).every((r) => r.includes('Refused'))).toBe(true);
+    expect(answered(ws).every((r) => r.includes('nobody on the call asked'))).toBe(true);
     expect(passed).toEqual([]);
     endTurn(ws);
     hear(ws, 'list the files');

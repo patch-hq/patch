@@ -279,7 +279,7 @@ describe('the screen, under a restricted turn', () => {
     t.d.permissions.raise(other, { requestId: 'card', tool: 'Bash', args: { command: 'x' } });
     for (const [path, body] of INPUTS) {
       const res = await t.call(`/internal/screen/${path}`, body);
-      expect([res.status, res.body.error]).toEqual([403, 'approval_not_given']);
+      expect([res.status, res.body.error]).toEqual([409, 'screen_card_waiting']);
     }
     expect(t.did).toEqual([]);
     t.d.permissions.respond({ requestId: 'card', decision: 'deny' });
@@ -294,7 +294,7 @@ describe('the screen, under a restricted turn', () => {
         t.d.permissions.raise(t.chatId, { requestId: 'card', tool: 'Bash', args: {} });
       }
     };
-    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(403);
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(409);
     expect(t.did).toEqual(['a']);
   });
 
@@ -324,7 +324,7 @@ describe('the screen, under an ordinary turn', () => {
       }
       for (const [path, body] of INPUTS) {
         const res = await t.call(`/internal/screen/${path}`, body);
-        expect([path, res.status, res.body.error]).toEqual([path, 403, 'approval_not_given']);
+        expect([path, res.status, res.body.error]).toEqual([path, 409, 'screen_card_waiting']);
       }
       expect(t.did).toEqual([]);
       t.d.permissions.respond({ requestId: 'card', decision: 'deny' });
@@ -339,7 +339,7 @@ describe('the screen, under an ordinary turn', () => {
       if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', sensitive);
     };
     const { status, body } = await t.call('/internal/screen/type', TYPE);
-    expect([status, body.error]).toEqual([403, 'approval_not_given']);
+    expect([status, body.error]).toEqual([409, 'screen_card_waiting']);
     expect(t.did).toEqual(['a']);
   });
 

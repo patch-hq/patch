@@ -22,7 +22,7 @@ import type {
 import { harnessOfModel } from './harnesses.js';
 import type { ChatMeta, NewChatMeta } from './meta.js';
 import { ChatNotFoundError } from './chat/errors.js';
-import type { TodoRef } from './todos.js';
+import type { TodoEditor, TodoRef } from './todos.js';
 import type { StoredGoalSet } from './chat/goalSet.js';
 import type { StoredDecision } from './chat/decisions.js';
 
@@ -151,12 +151,12 @@ export interface ChatState {
    */
   lastFiredTodo: TodoRef | null;
   /**
-   * Set when a surface rewrote the task list (spec/02 § Task list). The agent's
+   * Who rewrote the task list since the agent's last turn (spec/02 § Task list). The agent's
    * own TodoWrite state lives inside its session, so the host can only tell
    * it: the next turn is prefixed with a note naming the edited
    * list, and this clears. In-memory only.
    */
-  todosEditedBySurface: boolean;
+  todosEditedBy: TodoEditor | null;
   /**
    * Set when the chat was hidden or shown (spec/04 § Hidden) and the agent has
    * not been told yet: the next turn is prefixed with a note
@@ -385,7 +385,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     todos: meta.todos ?? [],
     decisions: meta.decisions ?? [],
     lastFiredTodo: null,
-    todosEditedBySurface: false,
+    todosEditedBy: null,
     hiddenNotice: null,
     skillsRun: new Set(),
     goalNotice: null,

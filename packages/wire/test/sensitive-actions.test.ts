@@ -106,7 +106,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.accounts': { backend: 'claude', change: 'c' },
   'account.keys': { key: 'k', change: 'c' },
   'account.settings': { changes: [{ path: 'timezone', value: 'UTC' }] },
-  'account.hooks': { hook: 'h', change: 'c', command: 'x', runs: true },
+  'account.hooks': { hook: 'h', change: 'c', command: 'x' },
   'account.commands': { runs: ['c'] },
   'account.auto-answer': {},
   'account.voice-address': {},
@@ -186,7 +186,7 @@ describe('the list of sensitive actions', () => {
     expect(shown).toBeGreaterThan(40);
   });
 
-  it('asks every time for what is left running or open, what a person does in their app, and input to it', () => {
+  it('asks every time for what every computer runs, what a person does in their app, and input to it', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
@@ -194,25 +194,21 @@ describe('the list of sensitive actions', () => {
       'account.bug-report',
       'account.bug-reporting',
       'account.commands',
-      'account.hooks',
       'account.refuse-sign-in',
       'account.tv-bedtime',
       'account.voice-address',
       'account.waiting-sign-ins',
-      'job.outside-access',
-      'webhook.handshake',
     ]);
-    // Taking either away leaves nothing new running.
-    expect(asks('account.hooks', { runs: false })).toBe(false);
-    expect(asks('job.outside-access', { full: false })).toBe(false);
+    expect(asks('account.commands', { runs: ['hooks', 'disableAllHooks'] })).toBe(false);
+    expect(asks('account.commands', { runs: ['hooks', 'statusLine'] })).toBe(true);
     expect(asks('computer.screen', { patch: true })).toBe(true);
   });
 
   it('offers no always for a request with any part that asks every time', () => {
     const change = { action: 'webhook.change', subject: SAMPLES['webhook.change'] } as const;
-    const arm = { action: 'webhook.handshake', subject: { webhook: 'w' } } as const;
+    const answers = { action: 'account.auto-answer', subject: {} } as const;
     expect(cardOf([change], names).canAlways).toBe(true);
-    expect(cardOf([change, arm], names).canAlways).toBe(false);
+    expect(cardOf([change, answers], names).canAlways).toBe(false);
   });
 
   it('names the Patch app as what a call would operate', () => {

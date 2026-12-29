@@ -13,6 +13,7 @@ import {
 } from '../screen/driver.js';
 import {
   ScreenBusyError,
+  ScreenCardWaitingError,
   ScreenDeniedError,
   ScreenDisabledError,
   ScreenReleasedError,
@@ -62,6 +63,7 @@ function screenFailure(err: unknown): Refusal {
     err instanceof ScreenUserDrivingError ||
     err instanceof ScreenStillDrivingError ||
     err instanceof ScreenBusyError ||
+    err instanceof ScreenCardWaitingError ||
     err instanceof ScreenReleasedError
   ) {
     return refuse(409, err.code, err);
