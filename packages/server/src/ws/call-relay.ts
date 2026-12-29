@@ -272,11 +272,12 @@ export class CallRelay {
   /**
    * A surface's command goes to the host its call or chat is on; the surface is told it was handed on. `later`: that
    * host is not linked, so nothing was handed on and nothing is acknowledged: the surface keeps the command for the host's return.
+   * With no host for the call or chat, a surface asking to be on it is refused, so it stops waiting; to end a call that is over is done.
    */
   async command(
     surface: { surfaceId: string; surfaceKind: string },
     event: CallCommandEvent,
-  ): Promise<CallAckEvent | 'later'> {
+  ): Promise<CallAckEvent | 'later' | { refused: string }> {
     if (event.op === 'move' && event.chatId !== undefined && event.callId !== undefined) {
       // To another chat: the server finds both hosts. The surface hears how it went from the call's
       // record, or from `call.refused`; the ack says only that the command arrived.
@@ -290,6 +291,9 @@ export class CallRelay {
         { op: event.op, callId: event.callId, chatId: event.chatId },
         'calls: no host for the command',
       );
+      if (event.op === 'accept' || event.op === 'start') {
+        return { refused: 'That call is over, or its chat is gone' };
+      }
     } else if (!this.d.sendToHost(hostId, surface.surfaceId, stamped)) {
       this.d.logger.warn(
         { hostId, op: event.op },

@@ -273,7 +273,8 @@ export function buildHubArea(
       const { surfaceId, surfaceKind } = auth;
       const ack = await hub.commandCall({ surfaceId, surfaceKind }, parsed.data);
       // Nothing was handed on: say so, so the caller keeps the command rather than reading it as taken.
-      return ack === 'later' ? reply.code(503).send({ error: 'host_offline' }) : ack;
+      if (ack === 'later') return reply.code(503).send({ error: 'host_offline' });
+      return 'refused' in ack ? reply.code(409).send({ error: ack.refused }) : ack;
     }),
   );
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.

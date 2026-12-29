@@ -14,6 +14,7 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { FireDir } from './fire-dir.js';
+import { newMark } from './fire-prompt.js';
 import { nameOf } from './fire-store.js';
 import type { Delivery, Fire, LiveFire } from './fire.js';
 import type { RunTrigger } from './outcomes.js';
@@ -93,7 +94,11 @@ function pending(e: OldPending, state: 'queued' | 'waiting_host'): LiveFire {
           chatId: e.chatId,
           localId: e.localId,
           message: ev.type === 'chat.input' ? ev.message : (ev.prompt ?? ''),
-          source: (ev.source ?? { kind: 'job', jobId: e.jobId }) as JobSource,
+          source: {
+            // A record older than the mark carries a webhook's text without saying so.
+            ...(e.trigger === 'webhook' ? { mark: newMark() } : {}),
+            ...((ev.source ?? { kind: 'job', jobId: e.jobId }) as JobSource),
+          },
           ...(ev.type === 'chat.spawn_request'
             ? {
                 create: {
@@ -273,7 +278,7 @@ export function readLegacyFires(dataDir: string, logger: Logger, now: number): L
 
 /**
  * Webhook deliveries the old outbox was still holding go to the message queue, which
- * keeps them from now on; the directory is renamed `.migrated`.
+ * keeps them from now on, restricted as any delivery is; the directory is renamed `.migrated`.
  */
 export function importWebhookOutbox(
   dataDir: string,
@@ -282,14 +287,14 @@ export function importWebhookOutbox(
 ): void {
   const dir = join(dataDir, 'subscription-outbox');
   if (!existsSync(dir) || existsSync(`${dir}.migrated`)) return;
-  const entries = new FireDir<{ hostId: string | null; event: WireEvent }>(
+  const entries = new FireDir<{ hostId: string | null; event: ChatInputEvent }>(
     dir,
     logger,
     'old webhook delivery',
     'warn',
   ).list();
   for (const { entry } of entries) {
-    if (entry.hostId === null || !send(entry.hostId, entry.event)) {
+    if (entry.hostId === null || !send(entry.hostId, { ...entry.event, restricted: true })) {
       logger.error(
         { hostId: entry.hostId },
         'webhook: an old held delivery could not be handed on',

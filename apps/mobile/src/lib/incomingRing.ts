@@ -49,16 +49,11 @@ function onRingAction(a: RingAction): void {
   else callSurface.decline(a.callId);
 }
 
-/** The last call answered on its own: it can arrive over the connection and as a push, and is answered once. */
-let autoAnswered: string | null = null;
-
 /**
  * Answer an agent's call on its own, in hands-free (Answer automatically in
  * hands-free, spec/07 § Agent-initiated voice): it never rings.
  */
-export function answerOnItsOwn(call: Pick<IncomingCall, 'callId' | 'chatId' | 'message'>): void {
-  if (autoAnswered === call.callId) return;
-  autoAnswered = call.callId;
+function answerOnItsOwn(call: IncomingCall): void {
   startVoiceCall(call.chatId, 'hands-free', {
     answers: call.callId,
     ...(call.message !== undefined ? { callReason: call.message } : {}),
