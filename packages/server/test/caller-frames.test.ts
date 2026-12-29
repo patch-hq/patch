@@ -75,6 +75,7 @@ describe('what each kind of surface may put on the socket', () => {
   it('a screen shows chats, dictates and calls; Patch Voice calls; other hardware has no socket', () => {
     const voice = [
       'hello',
+      'auth.proof',
       'change',
       'surface.heartbeat',
       'surface.foregrounded',

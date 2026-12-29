@@ -195,7 +195,9 @@ describe('a device with only a pairing code', () => {
     const seen: WireEvent[] = [];
     sock.onmessage = (e) => {
       const raw = typeof e.data === 'string' ? Buffer.from(e.data) : Buffer.from(e.data);
-      seen.push(decode(raw));
+      const event = decode(raw);
+      seen.push(event);
+      if (event.type === 'auth.challenge') sock.send(encode({ type: 'auth.proof' }));
     };
     await until(() => sock.readyState === 1);
     sock.send(

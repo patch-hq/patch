@@ -15,6 +15,7 @@ import {
 import { isLocalSurfaceId } from '../local-admin.js';
 import type { Asker } from '../permissions/permit.js';
 import type { Registry } from '../registry.js';
+import { requestUnproved, type ProofRegistry } from './device-proof.js';
 import { FRAMES, type SurfaceFrameType } from './frames.js';
 import type { AgentRoute } from './routes.js';
 
@@ -65,6 +66,8 @@ export interface SurfaceCaller extends Signed {
   surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind> | 'screen';
   /** The chat whose agent this one request is really from, once it has been allowed (`permissions/`). */
   onBehalfOf?: string;
+  /** Its app is known to prove its device key, and this call does not (`device-proof.ts`). */
+  unproved?: boolean;
 }
 export interface DeviceCaller extends Signed {
   kind: 'device';
@@ -122,28 +125,33 @@ export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
   kind: 'agent',
 });
 
-/** What a surface may do. A local credential is a file, like a terminal's, so it may do what a terminal may, whatever its kind. */
-const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly Scope[] =>
-  SURFACE_SCOPES[isLocalSurfaceId(s.surfaceId) ? 'terminal' : s.surfaceKind];
+/** A surface as a row of the registry, a connection or a caller. */
+interface Surface {
+  surfaceKind: SurfaceKind;
+  surfaceId: string;
+  /** This connection or call has not shown the device key its app is known to prove (`device-proof.ts`). */
+  unproved?: boolean;
+}
+
+/**
+ * What a surface may do. A local credential is a file, like a terminal's, and one shown without the
+ * key it goes with may be a copy: either may do what a terminal may, whatever its kind.
+ */
+const scopesOf = (s: Surface): readonly Scope[] =>
+  SURFACE_SCOPES[isLocalSurfaceId(s.surfaceId) || s.unproved ? 'terminal' : s.surfaceKind];
 
 /** Whether a surface may put this frame on the account socket. */
-export const mayPut = (
-  s: { surfaceKind: SurfaceKind; surfaceId: string },
-  frame: SurfaceFrameType,
-): boolean => {
+export const mayPut = (s: Surface, frame: SurfaceFrameType): boolean => {
   const needed: readonly Scope[] = FRAMES[frame];
   return needed.some((scope) => scopesOf(s).includes(scope));
 };
 
 /** Whether words from this surface go to a chat as the owner's: a screen's do only where the owner trusts whoever speaks to it. */
-export const speaksForOwner = (
-  s: { surfaceKind: SurfaceKind; surfaceId: string },
-  trustedDevices: readonly string[],
-): boolean => s.surfaceKind !== 'screen' || trustedDevices.includes(s.surfaceId);
+export const speaksForOwner = (s: Surface, trustedDevices: readonly string[]): boolean =>
+  s.surfaceKind !== 'screen' || trustedDevices.includes(s.surfaceId);
 
 /** Whether this surface is an app with a person at it. */
-export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
-  scopesOf(s).includes('person');
+export const isPersonsApp = (s: Surface): boolean => scopesOf(s).includes('person');
 
 /** Whether a person asked for this themselves, rather than allowing an agent to. */
 export const isPerson = (caller: AuthedCaller): boolean =>
@@ -264,8 +272,11 @@ export async function deriveCaller(
   registry: Pick<
     Registry,
     'getAccount' | 'surfaceCredentialRefusal' | 'registeredHostIds' | 'isDaemonKeySuperseded'
-  >,
+  > &
+    ProofRegistry,
   internal: InternalCallers,
+  /** What the call carries to show it is from the device that signed in. */
+  proof?: string,
 ): Promise<Caller> {
   if (authorization?.startsWith(INTERNAL_SCHEME)) {
     return internal.redeem(authorization.slice(INTERNAL_SCHEME.length)) ?? publicCaller();
@@ -281,14 +292,19 @@ export async function deriveCaller(
     if ((claims.exp === undefined && !device) || registry.surfaceCredentialRefusal(claims)) {
       return publicCaller();
     }
-    return {
-      kind: device ? 'device' : 'surface',
-      accountId: account.accountId,
+    const nowSec = Math.floor(Date.now() / 1000);
+    const surface: Surface = {
       surfaceId: claims.surface_id,
       surfaceKind: claims.surface_kind,
+      ...(requestUnproved(registry, claims, credential, proof, nowSec) ? { unproved: true } : {}),
+    };
+    return {
+      ...surface,
+      kind: device ? 'device' : 'surface',
+      accountId: account.accountId,
       label: claims.label,
       issuedAt: claims.iat,
-      scopes: scopesOf({ surfaceKind: claims.surface_kind, surfaceId: claims.surface_id }),
+      scopes: scopesOf(surface),
       expiresAt: claims.exp ?? null,
     } as AuthedCaller;
   } catch (err) {

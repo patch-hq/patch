@@ -182,7 +182,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
         helloTimeoutMs: deps.helloTimeoutMs,
         surfaceKeepalive: deps.surfaceKeepalive,
         nowSec: deps.nowSec,
-        authenticate: (sock, hello, log) =>
+        authenticate: (sock, hello, log, prove) =>
           authenticate(
             {
               logger,
@@ -215,6 +215,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
             sock,
             hello,
             log,
+            prove,
           ),
       },
       socket,

@@ -380,7 +380,11 @@ describe('voice-app scope', () => {
       }
       const ws = new WebSocket(`ws://127.0.0.1:${listening.port}/ws`);
       const seen: Record<string, unknown>[] = [];
-      ws.on('message', (d) => seen.push(JSON.parse(d.toString()) as Record<string, unknown>));
+      ws.on('message', (d) => {
+        const event = JSON.parse(d.toString()) as Record<string, unknown>;
+        seen.push(event);
+        if (event['type'] === 'auth.challenge') ws.send(JSON.stringify({ type: 'auth.proof' }));
+      });
       await new Promise<void>((r) => ws.once('open', () => r()));
       ws.send(
         JSON.stringify({

@@ -11,8 +11,10 @@
 // discover and the two call shapes diverge enough that sharing would mean a
 // parameter neither caller needs.
 
+import { answerChallenge } from '@patch/client';
 import { helloFrame } from './hello';
 import { loadCredential } from './credential';
+import { signWithDeviceKey } from './deviceKey';
 import { wsUrl } from '../config';
 
 /** How long to wait for the host's ack before giving up. */
@@ -78,7 +80,12 @@ function sendAndAwaitAck(
         return;
       }
       if (typeof parsed !== 'object' || parsed === null) return;
-      if (isAck(parsed as Record<string, unknown>)) settle('sent');
+      const msg = parsed as Record<string, unknown>;
+      if (msg['type'] === 'auth.challenge') {
+        void answerChallenge(cred, msg['challenge'] as string, signWithDeviceKey).then((answer) => {
+          if (!settled) ws.send(JSON.stringify(answer));
+        });
+      } else if (isAck(msg)) settle('sent');
     };
     ws.onerror = (): void => settle('failed');
     ws.onclose = (): void => settle('failed');

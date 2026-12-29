@@ -12,6 +12,7 @@ import type { Scope } from './caller.js';
 export const FRAMES = {
   // The connection and what the surface is showing
   hello: ['account', 'screen', 'voice'],
+  'auth.proof': ['account', 'screen', 'voice'],
   ack: ['account'],
   // Carries another frame, which is judged by its own line.
   change: ['account', 'screen', 'voice'],

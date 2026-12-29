@@ -19,6 +19,8 @@ export interface ConnectedSurface {
   surfaceKind: SurfaceKind;
   /** The wire protocol the app said in its hello. */
   protocol: number;
+  /** Its app is known to prove its device key, and has not on this socket (`caller/device-proof.ts`). */
+  unproved?: boolean;
   /** When its credential runs out (unix seconds) and the socket is closed; null for a screen's, which does not. */
   expiresAt: number | null;
   /**
