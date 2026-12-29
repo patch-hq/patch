@@ -17,8 +17,21 @@ import {
 
 const ASK = { id: 'q1', label: 'MacBook', kind: 'p256' as const, expiresAt: Date.now() + 60_000 };
 
+const stateOf = (enrolled: boolean) => ({
+  protocol: 33 as const,
+  required: true,
+  setUp: true,
+  broken: false,
+  enrolled,
+  devices: [],
+  requests: [ASK],
+});
+const state = { enrolled: true };
+
 beforeEach(() => {
-  useCheckStore.setState({ requests: [] });
+  state.enrolled = true;
+  useCheckStore.setState({ requests: [], join: null, server: stateOf(true) });
+  vi.spyOn(api, 'checkState').mockImplementation(async () => stateOf(state.enrolled));
   vi.spyOn(api, 'checkAllow').mockResolvedValue({ ok: true } as never);
   vi.spyOn(api, 'checkDeny').mockResolvedValue({ ok: true } as never);
 });
@@ -44,6 +57,14 @@ describe('DeviceAskSheet', () => {
     );
     expect(textOf(findHost(r.root, byTestId('device-ask-deny')))).toBe('Deny');
     expect(textOf(findHost(r.root, byTestId('device-ask-allow')))).toBe('Allow');
+  });
+
+  it('does not ask a phone that cannot approve about its own ask', async () => {
+    const r = await shown();
+    state.enrolled = false;
+    actSync(() => useCheckStore.setState({ requests: [ASK], server: stateOf(false) }));
+    await actAsync(async () => {});
+    expect(queryHost(r.root, byTestId('device-ask'))).toBeNull();
   });
 
   it.each([
