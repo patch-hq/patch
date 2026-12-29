@@ -13,6 +13,7 @@ import {
   receiptPath,
   type SourceMarker,
 } from '../../src/server-move/marker.js';
+import { reclaim } from '../../src/server-move/reclaim.js';
 import { existsSync } from 'node:fs';
 
 const HASH = 'a'.repeat(64);
@@ -113,6 +114,18 @@ describe('what a starting server does with its folder', () => {
     expect(boot.kind).toBe('handed-over');
     expect(boot).toMatchObject({ message: expect.stringContaining('Studio') });
     expect(boot).toMatchObject({ message: expect.stringContaining('--reclaim') });
+  });
+
+  it('runs a folder that handed over again only when the machine’s administrator says so', () => {
+    const uid = process.getuid!();
+    const handedOver = source({ state: 'handed-over' });
+    transition(data, source());
+    transition(data, handedOver);
+    const refusing = { dir: join(home, 'missing'), uid };
+    expect(() => reclaim(data, false, Date.now, refusing)).toThrow(/machine's administrator/);
+    expect(readMarker(data)).toEqual(handedOver);
+    reclaim(data, false, Date.now, { dir: home, uid });
+    expect(decideBoot(data)).toEqual({ kind: 'run' });
   });
 
   const incoming = {

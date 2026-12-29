@@ -8,32 +8,13 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.net.Uri
 
-/** A timer going off on this phone (spec/16 § Timers and alarms). */
-data class TimerRing(val timerId: String, val title: String, val body: String)
-
 /**
- * Which timers have stopped ringing, kept apart from Android so it can be tested
- * without a device. A `timer_ended` push can overtake its ring; a timer that has
- * stopped never rings again, however late its ring arrives.
- */
-class TimerRingBook(private val keep: Int = 50) {
-  private val ended = LinkedHashSet<String>()
-
-  fun shouldRing(timerId: String): Boolean = timerId !in ended
-
-  fun end(timerId: String) {
-    ended.remove(timerId)
-    ended.add(timerId)
-    while (ended.size > keep) ended.remove(ended.first())
-  }
-}
-
-/**
- * The notification a timer rings with when it goes off on a put-away phone. It
- * is insistent, so the channel's timer sound (res/raw/patch_timer.wav) repeats
- * until the notification goes: swiped away, tapped, or taken down by a
- * `timer_ended` push when the timer is stopped anywhere else. The sound follows
- * the notification volume and Do Not Disturb, as every Patch notification does.
+ * The notification a timer rings with when it goes off on a put-away phone (spec/16 §
+ * Timers and alarms). It is insistent, so the channel's timer sound
+ * (res/raw/patch_timer.wav) repeats until the notification goes: swiped away, tapped, or
+ * taken down by [end]. The app's JS calls both, from the server's own list of timers
+ * (src/lib/ringWake.ts). The sound follows the notification volume and Do Not Disturb,
+ * as every Patch notification does.
  */
 class TimerRingNotification(private val ctx: Context) {
   companion object {
@@ -42,7 +23,6 @@ class TimerRingNotification(private val ctx: Context) {
     private const val TAG = "patch_timer"
     private const val ID = 4713
     private const val SOUND = "patch_timer"
-    private val book = TimerRingBook()
   }
 
   private val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -63,11 +43,7 @@ class TimerRingNotification(private val ctx: Context) {
     manager.createNotificationChannel(channel)
   }
 
-  fun show(ring: TimerRing) {
-    if (!book.shouldRing(ring.timerId)) {
-      PatchLog.i("PatchTimer", "timer ${ring.timerId} already stopped; not ringing")
-      return
-    }
+  fun show(timerId: String, title: String, body: String) {
     ensureChannel()
     val open =
       ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
@@ -75,7 +51,7 @@ class TimerRingNotification(private val ctx: Context) {
     val content =
       PendingIntent.getActivity(
         ctx,
-        ring.timerId.hashCode(),
+        timerId.hashCode(),
         open,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
@@ -84,18 +60,17 @@ class TimerRingNotification(private val ctx: Context) {
         .setSmallIcon(ctx.applicationInfo.icon)
         .setCategory(Notification.CATEGORY_ALARM)
         .setVisibility(Notification.VISIBILITY_PUBLIC)
-        .setContentTitle(ring.title)
-        .setContentText(ring.body)
+        .setContentTitle(title)
+        .setContentText(body)
         .setContentIntent(content)
         .setAutoCancel(true)
         .build()
         .apply { flags = flags or Notification.FLAG_INSISTENT }
-    manager.notify("$TAG:${ring.timerId}", ID, notification)
-    PatchLog.i("PatchTimer", "timer ${ring.timerId} ringing")
+    manager.notify("$TAG:$timerId", ID, notification)
+    PatchLog.i("PatchTimer", "timer $timerId ringing")
   }
 
   fun end(timerId: String) {
-    book.end(timerId)
     manager.cancel("$TAG:$timerId", ID)
     PatchLog.i("PatchTimer", "timer $timerId stopped ringing")
   }

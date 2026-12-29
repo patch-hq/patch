@@ -5,23 +5,26 @@
 // `require`.
 
 import { hostInstallFailure, noInstallCodeFailure } from './failure.js';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './connection.js';
+import { deviceKeyFile, isSeed, keepSeed, pageStorageFile, readDeviceKey } from '../device-key.js';
+import { sealAs, sealedAs, writeWhole, type KeyStore } from '../key-store.js';
+import { resealOlder, savedFile, type SavedConnection, type SavedFile } from './connection.js';
 
-export { welcomeUrl };
 /** The build calls this to prove the pairing-code WebAssembly loads from the finished bundle. */
 export { loadTypedCode } from '@patch/auth/typed-code';
 export { machineName } from '@patch/wire/machine-name';
 export { keyBridgeRequests } from './bridge-key-requests.js';
 export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 export { PINS, downloadPinned } from '@patch/auth';
+export { isProofForNow } from '@patch/wire';
+import { DEVICE_PROOF_HEADER, requestProofMessage } from '@patch/wire';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
 import { freePort, readLocalSecret, startLocalServer, startLocalService } from './local-server.js';
 import { serviceControl, type ServiceControl } from './server-service.js';
-import { bringUpLocal } from './setup-local.js';
+import { bringUpLocal, type LocalDeps } from './setup-local.js';
 import { repointAfterHandover, watchHandover } from './handover.js';
 
 export type { Launch, SetupUi };
@@ -32,6 +35,8 @@ export const appPolicy = (server: string): string => cspHeader(appCsp(server));
 export interface FirstRunEnv {
   /** Electron's `userData` directory. */
   userData: string;
+  /** What a credential is sealed with on disk. */
+  keyStore: KeyStore;
   /** The user's home, for the host installer. */
   home: string;
   /** The app's `resources` directory, where the server release and host builds ride. */
@@ -54,12 +59,53 @@ export interface FirstRunEnv {
 
 /** The Node the app carries to run this computer's server (electron-builder.yml extraResources). */
 const nodeIn = (env: FirstRunEnv): string => join(env.resources, 'node', 'bin', 'node');
-const connectionFile = (userData: string): string => join(userData, 'connection.json');
+const connectionPath = (userData: string): string => join(userData, 'connection.json');
+const connectionFile = (userData: string, keyStore: KeyStore): SavedFile =>
+  savedFile(connectionPath(userData), keyStore);
 const localHome = (userData: string): string => join(userData, 'server');
-const localCredentialFile = (userData: string): string =>
+/** The sign-in to this computer's own server, kept through a Switch Server so it can be picked up again. */
+const localCredentialPath = (userData: string): string =>
   join(localHome(userData), 'desktop.credential');
+const localCredentialFile = (userData: string, keyStore: KeyStore): SavedFile =>
+  savedFile(localCredentialPath(userData), keyStore);
+
+/**
+ * Brings the files of an older app to the form they are read in. A device key sealed for its purpose says that is
+ * done, so it is sealed last, and from then on no older form is taken.
+ */
+function resealOlderFiles(userData: string, keyStore: KeyStore): void {
+  const keyFile = deviceKeyFile(userData);
+  const seed = existsSync(keyFile)
+    ? keyStore.open(readFileSync(keyFile, 'utf8'), keyFile)
+    : undefined;
+  if (seed !== undefined && !isSeed(seed)) return;
+  for (const file of [connectionPath(userData), localCredentialPath(userData)])
+    resealOlder(file, keyStore, seed === undefined);
+  const held = pageStorageFile(userData);
+  if (existsSync(held)) {
+    const opened = keyStore.open(readFileSync(held, 'utf8'), held);
+    if (sealedAs('page-storage', opened) === null)
+      writeWhole(held, sealAs(keyStore, 'page-storage', opened));
+  }
+  if (seed !== undefined) keepSeed(keyFile, seed, keyStore);
+}
+
+/** What signs a call in as this app, with its device key's proof once it has a key (spec/10 § Proof of the device key). */
+export function signedInHeaders(
+  userData: string,
+  keyStore: KeyStore,
+  credential: string,
+): Record<string, string> {
+  const authorization = `Bearer ${credential}`;
+  const file = deviceKeyFile(userData);
+  if (!existsSync(file)) return { authorization };
+  const at = Math.floor(Date.now() / 1000);
+  const signature = readDeviceKey(file, keyStore).sign(requestProofMessage(credential, at));
+  return { authorization, [DEVICE_PROOF_HEADER]: `${at}.${signature}` };
+}
 
 async function post(
+  env: FirstRunEnv,
   origin: string,
   path: string,
   body: unknown,
@@ -70,7 +116,7 @@ async function post(
     headers: {
       'content-type': 'application/json',
       ...('bearer' in auth
-        ? { authorization: `Bearer ${auth.bearer}` }
+        ? signedInHeaders(env.userData, env.keyStore, auth.bearer)
         : { 'x-patch-local-admin': auth.localSecret }),
     },
     body: JSON.stringify(body),
@@ -98,6 +144,9 @@ export function onHandover(userData: string, handler: () => void): () => void {
 }
 
 export function launch(env: FirstRunEnv): Promise<Launch> {
+  const file = connectionFile(env.userData, env.keyStore);
+  const local = localCredentialFile(env.userData, env.keyStore);
+  const call: LocalDeps['call'] = (...args) => post(env, ...args);
   return launchPatch({
     afterHandover: (saved) =>
       repointAfterHandover(saved, {
@@ -108,16 +157,16 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
           process.platform === 'darwin'
             ? macService(env.home, env.userData).stopAfterHandover()
             : Promise.resolve(),
-        save: (saved) => writeSaved(connectionFile(env.userData), saved),
+        save: file.write,
       }),
-    file: connectionFile(env.userData),
+    file,
     patchHome: join(env.home, '.patch'),
     ui: env.ui,
     label: env.label,
     deviceId: env.deviceId,
     relayUrl: env.relayUrl,
     installHost: async (origin, credential, name) => {
-      const started = await post(origin, '/api/auth/daemon/pair/start', {}, { bearer: credential });
+      const started = await call(origin, '/api/auth/daemon/pair/start', {}, { bearer: credential });
       if (started.status !== 200 || !started.json.nonce) {
         throw noInstallCodeFailure(
           `The server gave no pairing code for this computer: ${started.json.error ?? `HTTP ${started.status}`}`,
@@ -153,7 +202,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
                 })
               : startLocalServer(base);
           },
-          call: post,
+          call,
           localSecret: () =>
             readLocalSecret({
               releaseDir: join(env.resources, 'server'),
@@ -164,13 +213,10 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
           installHost: env.installHost,
           save: (saved) => {
             mkdirSync(localHome(env.userData), { recursive: true });
-            writeSaved(localCredentialFile(env.userData), saved);
-            writeSaved(connectionFile(env.userData), saved);
+            local.write(saved);
+            file.write(saved);
           },
-          recover: () =>
-            existsSync(localCredentialFile(env.userData))
-              ? readSaved(localCredentialFile(env.userData))
-              : null,
+          recover: local.read,
           progress,
           label: env.label,
           deviceId: env.deviceId,
@@ -181,24 +227,31 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
 }
 
 /** Forget which server this app uses; the next launch asks again. Nothing on any server is touched. */
-export function forgetConnection(userData: string): void {
-  rmSync(connectionFile(userData), { force: true });
+export function forgetConnection(userData: string, keyStore: KeyStore): void {
+  connectionFile(userData, keyStore).forget();
 }
 
 /**
- * The page holds a new credential for this server (a sign-in on this device, after
- * the old one was revoked). Remember it, or every launch hands the page the old
- * one again and sends the person back to sign in.
+ * The page holds a new credential for this server (a renewal, or a sign-in on this
+ * device after the old one was revoked), or null once signed out. Remember it, or every
+ * launch hands the page the old one again.
  */
-export function updateCredential(userData: string, credential: string): void {
-  const saved = readSaved(connectionFile(userData));
+export function updateCredential(
+  userData: string,
+  keyStore: KeyStore,
+  credential: string | null,
+): void {
+  const file = connectionFile(userData, keyStore);
+  const saved = file.read();
   if (saved === null) return;
-  const next = { ...saved, credential };
-  writeSaved(connectionFile(userData), next);
-  if (existsSync(localCredentialFile(userData))) writeSaved(localCredentialFile(userData), next);
+  file.write({ ...saved, credential });
+  if (saved.connection.mode === 'local') {
+    localCredentialFile(userData, keyStore).write({ ...saved, credential });
+  }
 }
 
-/** What is remembered, for the shell to know which feed and which services apply. */
-export function remembered(userData: string): SavedConnection | null {
-  return readSaved(connectionFile(userData));
+/** What is remembered, asked first at every launch. */
+export function remembered(userData: string, keyStore: KeyStore): SavedConnection | null {
+  resealOlderFiles(userData, keyStore);
+  return connectionFile(userData, keyStore).read();
 }

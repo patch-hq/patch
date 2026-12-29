@@ -24,7 +24,7 @@ export async function refreshPublishedApk(): Promise<void> {
   try {
     const apk = await fetchPublishedApk();
     usePublishedApkStore.setState({ apk, error: null });
-    if (apk?.needsInstall) await stageApk(apk.url, apk.version);
+    if (apk?.needsInstall) await stageApk(apk);
   } catch (err) {
     if (isNotReached(err)) return;
     usePublishedApkStore.setState({ error: (err as Error).message });

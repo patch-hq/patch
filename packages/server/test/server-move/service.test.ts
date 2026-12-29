@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AuthOkHost, ServerMoveRecord, WireEvent } from '@patch/wire';
+import { LOCAL_ADMIN_HEADER, localAdminToken } from '../../src/local-admin.js';
+import { openServerSecrets } from '../../src/server-secrets.js';
 import { readMarker } from '../../src/server-move/marker.js';
 import { MoveRefused, MoveService, type MoveHosts } from '../../src/server-move/service.js';
 
@@ -10,6 +12,7 @@ const KEY = Buffer.alloc(32, 7).toString('base64');
 let dir: string;
 let data: string;
 let ids = 0;
+let clock = 1000;
 const sent: Array<{ hostId: string; event: WireEvent }> = [];
 const published: Array<ServerMoveRecord | null> = [];
 const calls: string[] = [];
@@ -67,7 +70,7 @@ function make(
       release: () => calls.push('release'),
     },
     newId: () => `move-${++ids}`,
-    now: () => 1000,
+    now: () => clock,
   });
   svc.attach(hosts);
   return svc;
@@ -85,6 +88,7 @@ beforeEach(() => {
   published.length = 0;
   calls.length = 0;
   ids = 0;
+  clock = 1000;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -230,6 +234,19 @@ describe('freezing', () => {
     expect(() => svc.freeze('move-9', 'target')).toThrow(MoveRefused);
     expect(readMarker(data)).toBeNull();
   });
+
+  it('refuses the target itself once it has taken over an hour to get ready, and a new move may start', async () => {
+    const svc = make();
+    await svc.start({ targetHostId: 'target' });
+    clock += 61 * 60 * 1000;
+    expect(() => svc.freeze('move-1', 'target')).toThrow(/not under way/);
+    expect(readMarker(data)).toBeNull();
+    expect(svc.record()).toMatchObject({
+      state: 'failed',
+      reason: expect.stringContaining('within an hour'),
+    });
+    expect((await svc.start({ targetHostId: 'target' })).moveId).toBe('move-2');
+  });
 });
 
 /** The server as a restart finds it: frozen, with the manifest ready. */
@@ -320,6 +337,14 @@ describe('frozen', () => {
     expect(() => svc.commit('move-1', 'target', root)).not.toThrow();
   });
 
+  it('knows after a restart that the target has the keys', async () => {
+    const { svc, root } = await frozen();
+    svc.keys('move-1', 'target');
+    const restarted = make();
+    await restarted.begin();
+    expect(() => restarted.commit('move-1', 'target', root)).not.toThrow();
+  });
+
   it('gives the keys only to the target of a frozen move', async () => {
     const { svc } = await frozen();
     expect(() => svc.keys('move-1', 'old')).toThrow(MoveRefused);
@@ -372,12 +397,48 @@ describe('ending a move before the hand-over', () => {
     expect(svc.record()?.steps.find((s) => s.status === 'failed')?.step).toBe('copy');
   });
 
+  it('says, when it ends after the keys were given, that the target has them', async () => {
+    const { svc } = await frozen();
+    svc.keys('move-1', 'target');
+    svc.abort('move-1', 'target', 'Stopped.');
+    expect(svc.record()?.reason).toMatch(/^Stopped\. Host target already had .* keys.*--recover/);
+  });
+
   it('is too late once the data has been handed over', async () => {
     const { svc, root } = await frozen();
     svc.keys('move-1', 'target');
     svc.commit('move-1', 'target', root);
     expect(() => svc.end('cancelled', 'Cancelled.')).toThrow(/too late/);
     expect(readMarker(data)).toMatchObject({ state: 'handed-over' });
+  });
+
+  it('is ended by a recovery, or not at all when none runs', async () => {
+    make().endForRecovery();
+    const asking = make();
+    await asking.start({ targetHostId: 'target' });
+    asking.endForRecovery();
+    expect(asking.record()).toMatchObject({ state: 'cancelled' });
+    expect(() => asking.freeze('move-1', 'target')).toThrow(MoveRefused);
+  });
+
+  it('while frozen, pairs and recovers nothing, and says how to end the move', async () => {
+    const { buildFrozen } = await import('../../src/server-move/frozen.js');
+    const secrets = openServerSecrets(data);
+    const token = localAdminToken(secrets);
+    rmSync(join(data, 'registry.json'));
+    const asking = make();
+    await asking.start({ targetHostId: 'target' });
+    asking.freeze('move-1', 'target');
+    const app = await buildFrozen({ dataDir: data, moves: make(), secrets, logger: false });
+    for (const url of ['/api/auth/local/pair', '/api/auth/local/recover']) {
+      const ask = (headers: Record<string, string>) =>
+        app.inject({ method: 'POST', url, headers, payload: {} });
+      expect((await ask({})).statusCode).toBe(401);
+      const refused = await ask({ [LOCAL_ADMIN_HEADER]: token });
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json().message).toMatch(/stopped for a move/);
+    }
+    await app.close();
   });
 
   it('says there is nothing to cancel when no move runs', () => {

@@ -9,7 +9,8 @@
 //   server  → {"type":"hello","publicKey":…,"signature":…}   Ed25519 over
 //                                  "patch-relay-v1|<channel>|<nonce>"
 //   server  ← {"type":"ready"}
-//   server  ← {"type":"open","cid":N}          a device arrived
+//   server  ← {"type":"open","cid":N,"from":…}   a device arrived; `from` stands for its
+//                                  address (`hiddenAddress`), absent when not known
 //   server  ↔ binary  [cid u32 BE][opaque bytes]
 //   server  ← {"type":"close","cid":N}         a device left
 //   server  → {"type":"close","cid":N,"reason":…}   drop that device; it is told the reason
@@ -19,20 +20,29 @@
 // Close codes: 4400 bad request, 4401 server not proven, 4404 server offline,
 // 4408 no hello in time, 4409 replaced by a newer connection of the same server,
 // 4410 closed by the server, 4429 channel full, 4503 server went away.
+// An address that connects too often is answered 429, before any WebSocket is opened.
 
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { isIP, type AddressInfo } from 'node:net';
 import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
-import { countedAddress } from './address.js';
+import { countedAddress, hiddenAddress, isLoopbackAddress } from './address.js';
 import { closeReason } from './control.js';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
 import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
 
+/** The headers a proxy in front may write the caller's address in. */
+export const TRUSTED_PROXIES = ['x-forwarded-for', 'cf-connecting-ip'] as const;
+
 export interface RelayServerOptions {
   port: number;
   host?: string;
+  /**
+   * The one of those the proxy on this machine writes; its last entry is the caller. Without
+   * it nobody that proxy speaks for has a known address, so servers are told nothing of theirs.
+   */
+  trustedProxy?: (typeof TRUSTED_PROXIES)[number];
   /** Devices allowed on one channel at once. */
   maxClientsPerChannel?: number;
   /** Largest message the relay forwards. A transport frame is at most ~64 KiB. */
@@ -45,8 +55,12 @@ export interface RelayServerOptions {
   slotLookupsPerMinute?: number;
   /** Pairing-code slot claims one address may make a minute. */
   slotClaimsPerMinute?: number;
-  /** Addresses whose lookups, or claims, are counted at once; past it, a new address is refused until one's minute is up. */
-  maxLookupAddresses?: number;
+  /** Connects one address may make a minute in each role. Not counted for one whose address is not known. */
+  connectsPerMinute?: number;
+  /** Addresses counted at once for each kind of request; past it, the longest counted is forgotten. */
+  maxCountedAddresses?: number;
+  /** Bytes held for sockets slow to take them; past it, the one with the most waiting is dropped. */
+  maxWaitingBytes?: number;
   /** Clock, for tests. */
   now?: () => number;
   /**
@@ -69,11 +83,16 @@ export interface RelayServerHandle {
 
 interface Channel {
   server: WebSocket;
-  clients: Map<number, WebSocket>;
+  clients: Map<number, { ws: WebSocket; from: string | undefined }>;
   nextCid: number;
+  /** Hides devices' addresses from this server (`hiddenAddress`). */
+  key: Uint8Array;
 }
 
 const CHANNEL_RE = /^[A-Za-z0-9_-]{22}$/;
+/** With more than this waiting for a server, a device is read no faster than its server takes what it sends. */
+const SERVER_BACKLOG = 8 * 1024 * 1024;
+const SLOW_DOWN = { error: 'slow down' };
 
 export async function createRelayServer(opts: RelayServerOptions): Promise<RelayServerHandle> {
   const maxClients = opts.maxClientsPerChannel ?? 16;
@@ -83,13 +102,36 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const channels = new Map<string, Channel>();
   const now = opts.now ?? Date.now;
   const slots = new PairSlotDirectory();
-  const maxAddresses = opts.maxLookupAddresses ?? 10_000;
+  const maxAddresses = opts.maxCountedAddresses ?? 10_000;
+  const maxWaiting = opts.maxWaitingBytes ?? 256 * 1024 * 1024;
+  let waiting = 0;
 
-  /**
-   * One address's minute of requests of one kind. Each call counts one more from
-   * `ip`: why it is refused, or null when it may go ahead. The address is the TCP peer's.
-   */
-  function perMinute(limit: number): (ip: string) => string | null {
+  /** The caller's address: the socket's, or what the trusted proxy wrote when the socket is from this machine. */
+  const callerAddress = (req: IncomingMessage): string | undefined => {
+    const { remoteAddress } = req.socket;
+    if (remoteAddress && !isLoopbackAddress(remoteAddress)) return remoteAddress;
+    const written = opts.trustedProxy && req.headers[opts.trustedProxy];
+    const last = written?.toString().split(',').pop()?.trim() ?? '';
+    return isIP(last) ? last : undefined;
+  };
+  const addressOf = (req: IncomingMessage): string =>
+    callerAddress(req) ?? req.socket.remoteAddress ?? '';
+
+  /** Forward a frame; `taken` is called once the socket has taken it, or is gone. */
+  function forward(to: WebSocket, bytes: Buffer, taken?: () => void): void {
+    waiting += bytes.length;
+    to.send(bytes, { binary: true }, () => {
+      waiting -= bytes.length;
+      taken?.();
+    });
+    if (waiting <= maxWaiting) return;
+    let most = to;
+    for (const ws of wss.clients) if (ws.bufferedAmount > most.bufferedAmount) most = ws;
+    most.terminate();
+  }
+
+  /** One address's minute of requests of one kind. Each call counts one more from `ip`: whether it is refused. */
+  function perMinute(limit: number): (ip: string) => boolean {
     /** Oldest window first. */
     const seen = new Map<string, { windowStart: number; count: number }>();
     return (ip) => {
@@ -99,12 +141,17 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
         seen.delete(old);
       }
       const mine = seen.get(ip);
-      if (mine) return ++mine.count <= limit ? null : 'slow down';
-      if (seen.size >= maxAddresses) return 'the relay is busy: try again in a minute';
+      if (mine) return ++mine.count > limit;
+      if (seen.size >= maxAddresses) seen.delete(seen.keys().next().value as string);
       seen.set(ip, { windowStart: t, count: 1 });
-      return null;
+      return false;
     };
   }
+  const connectsPerMinute = opts.connectsPerMinute ?? 120;
+  const connectRefused = {
+    server: perMinute(connectsPerMinute),
+    client: perMinute(connectsPerMinute),
+  };
   const lookupRefused = perMinute(opts.slotLookupsPerMinute ?? 30);
   const claimRefused = perMinute(opts.slotClaimsPerMinute ?? 30);
 
@@ -121,16 +168,18 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     }
     // A server claims a pairing-code slot, signed with its own key.
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
-      const refused = claimRefused(countedAddress(req.socket.remoteAddress ?? ''));
-      if (refused) return json(res, 429, { error: refused });
+      if (claimRefused(countedAddress(addressOf(req), 48))) return json(res, 429, SLOW_DOWN);
       const chunks: Buffer[] = [];
       let size = 0;
       req.on('data', (c: Buffer) => {
         size += c.length;
-        if (size <= 2048) chunks.push(c);
+        if (size <= 2048) return void chunks.push(c);
+        // Nothing more is read: the connection goes with the answer.
+        req.pause();
+        res.once('finish', () => req.destroy());
+        json(res, 413, { error: 'too large' });
       });
       req.on('end', () => {
-        if (size > 2048) return json(res, 413, { error: 'too large' });
         let claim: unknown;
         try {
           claim = JSON.parse(Buffer.concat(chunks).toString());
@@ -149,8 +198,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     // A device asks which servers hold a slot. Rate-limited per address.
     const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
     if (asked && req.method === 'GET') {
-      const refused = lookupRefused(countedAddress(req.socket.remoteAddress ?? ''));
-      if (refused) return json(res, 429, { error: refused });
+      if (lookupRefused(countedAddress(addressOf(req)))) return json(res, 429, SLOW_DOWN);
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });
       json(res, 200, slots.lookup(slot, now()));
@@ -166,19 +214,26 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       socket.destroy();
       return;
     }
+    const channel = url.searchParams.get('channel') ?? '';
+    const role = url.searchParams.get('role');
+    const address = callerAddress(req);
+    if (address && connectRefused[role === 'server' ? role : 'client'](countedAddress(address))) {
+      socket.end(
+        'HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       watchLiveness(ws);
       // An oversized or malformed frame is the sender's fault; `ws` has already
       // closed with the right code, and an unhandled 'error' would take the relay down.
       ws.on('error', () => undefined);
-      const channel = url.searchParams.get('channel') ?? '';
-      const role = url.searchParams.get('role');
       if (!CHANNEL_RE.test(channel) || (role !== 'server' && role !== 'client')) {
         ws.close(4400, 'bad request');
         return;
       }
       if (role === 'server') acceptServer(ws, channel);
-      else acceptClient(ws, channel);
+      else acceptClient(ws, channel, address);
     });
   });
 
@@ -213,19 +268,23 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
         server: ws,
         clients: previous?.clients ?? new Map(),
         nextCid: previous?.nextCid ?? 1,
+        key: previous?.key ?? randomBytes(32),
       };
       channels.set(channel, entry);
       previous?.server.close(4409, 'replaced');
       ws.send(JSON.stringify({ type: 'ready' }));
       // Devices that were on the replaced connection are still here: tell the new one.
-      for (const cid of entry.clients.keys()) ws.send(JSON.stringify({ type: 'open', cid }));
+      for (const [cid, { from }] of entry.clients) {
+        ws.send(JSON.stringify({ type: 'open', cid, from }));
+      }
 
       ws.on('message', (frame: RawData, binary: boolean) => {
         opts.onFrame?.({ channel, from: 'server', binary, bytes: new Uint8Array(frame as Buffer) });
         if (binary) {
           const buf = frame as Buffer;
           if (buf.length < 4) return;
-          entry.clients.get(buf.readUInt32BE(0))?.send(buf.subarray(4), { binary: true });
+          const to = entry.clients.get(buf.readUInt32BE(0))?.ws;
+          if (to) forward(to, buf.subarray(4));
           return;
         }
         try {
@@ -235,7 +294,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
             reason?: unknown;
           };
           if (msg.type === 'close' && typeof msg.cid === 'number') {
-            entry.clients.get(msg.cid)?.close(4410, closeReason(msg.reason));
+            entry.clients.get(msg.cid)?.ws.close(4410, closeReason(msg.reason));
           }
         } catch {
           ws.close(4400, 'bad control message');
@@ -244,12 +303,12 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       ws.once('close', () => {
         if (channels.get(channel) !== entry) return; // replaced: the clients moved with it
         channels.delete(channel);
-        for (const client of entry.clients.values()) client.close(4503, 'server went away');
+        for (const client of entry.clients.values()) client.ws.close(4503, 'server went away');
       });
     });
   }
 
-  function acceptClient(ws: WebSocket, channel: string): void {
+  function acceptClient(ws: WebSocket, channel: string, address: string | undefined): void {
     const entry = channels.get(channel);
     if (!entry) {
       ws.close(4404, 'server offline');
@@ -260,8 +319,9 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       return;
     }
     const cid = entry.nextCid++;
-    entry.clients.set(cid, ws);
-    entry.server.send(JSON.stringify({ type: 'open', cid }));
+    const from = address && hiddenAddress(entry.key, address);
+    entry.clients.set(cid, { ws, from });
+    entry.server.send(JSON.stringify({ type: 'open', cid, from }));
     ws.send(JSON.stringify({ type: 'ready' }));
     ws.on('message', (data: RawData, isBinary: boolean) => {
       opts.onFrame?.({
@@ -279,12 +339,15 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       const framed = Buffer.allocUnsafe(4 + payload.length);
       framed.writeUInt32BE(cid, 0);
       payload.copy(framed, 4);
-      const live = channels.get(channel);
-      live?.server.send(framed, { binary: true });
+      const server = channels.get(channel)?.server;
+      if (!server) return;
+      if (server.bufferedAmount <= SERVER_BACKLOG) return forward(server, framed);
+      ws.pause();
+      forward(server, framed, () => ws.resume());
     });
     ws.once('close', () => {
       const live = channels.get(channel);
-      if (live?.clients.get(cid) !== ws) return;
+      if (live?.clients.get(cid)?.ws !== ws) return;
       live.clients.delete(cid);
       if (live.server.readyState === live.server.OPEN) {
         live.server.send(JSON.stringify({ type: 'close', cid }));
@@ -303,7 +366,8 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const pinger = setInterval(() => {
     slots.sweep(now());
     for (const ws of wss.clients) {
-      if (alive.get(ws) === false) {
+      // A paused socket's answer is waiting to be read.
+      if (alive.get(ws) === false && !ws.isPaused) {
         ws.terminate();
         continue;
       }

@@ -2,7 +2,9 @@
 // way a server and a device drive it, so the same file runs against the Node
 // relay and, through packages/relay-worker/test/run.mjs, the Worker.
 
+import { connect } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { countedAddress } from '../src/address.js';
 import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.js';
 import {
   claimPairSlot,
@@ -26,6 +28,58 @@ const soon = (): number => Date.now() + 5 * 60 * 1000;
 const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const randomSlot = (): string =>
   Array.from({ length: 3 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+
+it('drops a claimed address on the asking device, unless the relay it asked is there too', async () => {
+  const own = ['http://127.0.0.1:3970', 'https://127.1', 'https://localhost', 'https://[::1]'];
+  const listed = ['https://patch.example.test', ...own].map((server) => ({
+    server,
+    serverKey: 'k',
+  }));
+  const answer = (): Promise<Response> =>
+    Promise.resolve(Response.json({ servers: [], direct: listed }));
+  const found = await lookupPairSlot('wss://relay.example.test', 'ABC', answer);
+  expect(found.direct).toEqual(listed.slice(0, 1));
+  expect((await lookupPairSlot('ws://127.0.0.1:1', 'ABC', answer)).direct).toEqual(listed);
+});
+
+it("drops a claimed address on the asking device's network, and claims none there", async () => {
+  const near = [
+    'https://192.168.1.1',
+    'https://10.0.0.5:8443',
+    'https://172.20.0.2',
+    'https://169.254.169.254',
+    'https://100.100.4.4',
+    'https://[fd00::1]',
+    'https://[fe80::1]',
+    'https://[::ffff:192.168.1.1]',
+    'https://router',
+    'https://nas.local',
+    'https://vault.corp.internal',
+  ];
+  const far = ['https://patch.example.test', 'https://172.32.0.1', 'https://[2001:db8::1]'];
+  const listed = [...far, ...near].map((server) => ({ server, serverKey: 'k' }));
+  const answer = (): Promise<Response> =>
+    Promise.resolve(Response.json({ servers: [], direct: listed }));
+  const found = await lookupPairSlot('wss://relay.example.test', 'ABC', answer);
+  expect(found.direct.map((d) => d.server)).toEqual(far);
+  expect((await lookupPairSlot('wss://relay.lan', 'ABC', answer)).direct).toEqual(listed);
+  await expect(
+    claimPairSlot(
+      'wss://relay.example.test',
+      generateServerIdentity(),
+      'ABC',
+      soon(),
+      fetch,
+      near[0],
+    ),
+  ).rejects.toThrow(/on your own network/);
+});
+
+it('counts a whole IPv6 site as one claimant, whichever of its networks it claims from', () => {
+  expect(countedAddress('2001:db8:1:ffff::1', 48)).toBe(countedAddress('2001:db8:1:2::1', 48));
+  expect(countedAddress('2001:db8:2::1', 48)).not.toBe(countedAddress('2001:db8:1::1', 48));
+  expect(countedAddress('::ffff:203.0.113.9', 48)).toBe('203.0.113.9');
+});
 
 describe('pairing-slot directory', () => {
   it('tells a device which server holds a slot: its channel and public key, nothing else', async () => {
@@ -62,6 +116,19 @@ describe('pairing-slot directory', () => {
       servers: unknown[];
     };
     expect(raw.servers).toEqual([]);
+  });
+
+  // The Worker reads a request whole, at its platform's own limit.
+  it.skipIf(external)('stops reading a claim that is longer than one', async () => {
+    const { port, hostname } = new URL(relayHttpUrl(relay.url));
+    const socket = connect(Number(port), hostname);
+    let answer = '';
+    socket.on('data', (d) => (answer += String(d))).on('error', () => undefined);
+    socket.write(
+      `PUT /v1/pair-slot HTTP/1.1\r\nhost: x\r\ncontent-length: 25000000\r\n\r\n${'x'.repeat(4096)}`,
+    );
+    await new Promise((r) => socket.once('close', r));
+    expect(answer).toMatch(/^HTTP\/1\.1 413 /);
   });
 
   it('refuses a public address that is not https, has a path, or was not signed', async () => {
@@ -161,14 +228,16 @@ describe('pairing-slot directory', () => {
     expect(res.status).toBe(400);
   });
 
-  it('slows someone who keeps asking', async () => {
-    const slot = randomSlot();
-    const asks = [];
-    for (let i = 0; i < 70; i++)
-      asks.push(fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot/${slot}`));
-    const statuses = (await Promise.all(asks)).map((r) => r.status);
+  it('slows someone who keeps asking, though they ask for another slot each time', async () => {
+    const ask = async (): Promise<number> =>
+      (await fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot/${randomSlot()}`)).status;
+    const statuses: number[] = [];
+    while (!statuses.includes(429) && statuses.length < 600)
+      statuses.push(...(await Promise.all(Array.from({ length: 35 }, ask))));
     expect(statuses).toContain(429);
-    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(external ? 60 : 5);
+    // The Worker allows 60 a minute, and one new minute may begin while this runs.
+    const most = external ? 120 : 5;
+    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(most);
   });
 
   it.skipIf(external)('forgets a slot when it expires', async () => {

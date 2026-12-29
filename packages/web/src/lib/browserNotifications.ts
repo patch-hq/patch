@@ -6,7 +6,7 @@
 // is reported there, not papered over here.
 
 import { hostSettingsRef } from './hostPath.js';
-import { openPath, openRef } from './open.js';
+import { openChatCard, openRef } from './open.js';
 import { playNotificationSound, type NotificationSoundName } from './notificationSoundSynth.js';
 
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
@@ -14,6 +14,7 @@ export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | '
 export interface BrowserNotifyPayload {
   body: string;
   chatId: string;
+  cardId?: string;
   hostId?: string;
   kind?: string;
   priority?: 'silent' | 'normal' | 'urgent';
@@ -44,7 +45,7 @@ function openTarget(payload: BrowserNotifyPayload): void {
   else if (payload.kind === 'sign-in') openRef({ kind: 'settings', page: 'providers' });
   else if (payload.kind === 'host-health') openRef(hostSettingsRef(payload.hostId));
   else if (CHAT_KINDS.has(payload.kind) && payload.chatId) {
-    openPath(`/chats/${encodeURIComponent(payload.chatId)}`);
+    openChatCard(payload.chatId, payload.cardId);
   }
 }
 

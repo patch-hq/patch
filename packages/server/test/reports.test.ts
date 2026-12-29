@@ -11,6 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { ReportStore } from '../src/reports.js';
+import { admitsHost } from '../src/caller/authority.js';
 import { ROUTES } from '../src/caller/routes.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -197,8 +198,8 @@ describe('report routes', () => {
   });
 
   it('a host may call only the agent route', () => {
-    expect(ROUTES['POST /api/reports/agent']).toContain('host');
-    expect(ROUTES['GET /api/reports']).not.toContain('host');
-    expect(ROUTES['POST /api/reports/:id/done']).not.toContain('host');
+    expect(admitsHost(ROUTES['POST /api/reports/agent'])).toBe(true);
+    expect(admitsHost(ROUTES['GET /api/reports'])).toBe(false);
+    expect(admitsHost(ROUTES['POST /api/reports/:id/done'])).toBe(false);
   });
 });

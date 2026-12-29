@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, CheckCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { errorCopy } from '@patch/wire';
@@ -34,7 +34,8 @@ import { type InboxMode, inboxSession, loadInboxMode, saveInboxMode } from '../s
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { Composer } from '../src/components/Composer';
 import { CardIcon, InboxCardHead } from '../src/components/InboxCardHead';
-import { DecisionCard } from '../src/components/chat/DecisionCards';
+import { InboxDecisionCard } from '../src/components/chat/decisions/InboxDecisionCard';
+import { chatRoute } from '../src/lib/linkRouter';
 import { Seg } from '../src/components/webhooks/Seg';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
 
@@ -227,14 +228,17 @@ function Inbox({
         }
         renderItem={({ item }) => {
           const row = chats[item.chatId];
-          const onOpenChat = (): void => router.push(`/chats/${item.chatId}`);
+          const cardId = item.kind === 'decision' ? item.card.id : undefined;
+          const onOpenChat = (): void => router.push(chatRoute(item.chatId, cardId) as Href);
           return item.kind === 'chat' ? (
             <ChatCard item={item} row={row} onHandled={handle} onOpenChat={onOpenChat} />
           ) : (
-            <DecisionCard
+            <InboxDecisionCard
               chatId={item.chatId}
               card={item.card}
-              listed={{ chatName: nameOf(row), at: item.at, onOpenChat }}
+              chatName={nameOf(row)}
+              at={item.at}
+              onOpenChat={onOpenChat}
             />
           );
         }}

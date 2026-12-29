@@ -29,3 +29,8 @@ export function stripMarkdown(s: string): string {
       .trim()
   );
 }
+
+/** Text someone else wrote, in a message with lines of its own: a line break in it would pass for one of those. */
+export function oneLine(text: string, instead = ' '): string {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, instead);
+}

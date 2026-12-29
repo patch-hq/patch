@@ -2,7 +2,7 @@
 // (src/release-mirror.ts). GitHub is a fake `fetch` here; what is under test is
 // what lands in the folder, and that a bad release leaves it untouched.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
   mkdtempSync,
@@ -17,13 +17,13 @@ import { join } from 'node:path';
 import {
   mergeHostManifests,
   mirrorOnce,
+  newestDevBuild,
   planMirror,
   readAvailableRelease,
   readMirrorState,
   releaseCheckProblem,
   resetReleaseCheckProblem,
   resetReleaseListCache,
-  selectRelease,
   startReleaseMirror,
   type MirrorOptions,
   type Release,
@@ -31,8 +31,12 @@ import {
 import { readChannel, writeChannel } from '../src/release-channel.js';
 import { createSelfUpdater } from '../src/self-update.js';
 import { UpdateControl } from '../src/update-control.js';
+import { build } from '../src/app.js';
+import { Registry } from '../src/registry.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import {
   builtRelease,
+  INSTALL_SCRIPT,
   releaseSigner,
   type ReleaseFiles,
   type ReleaseSigner,
@@ -65,9 +69,9 @@ const manifest = (target: string, over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-/** The files of a signed release of `version`: a build's, plus `extra`, as CI signs them. */
+/** The files of a stable release of `version`: a build's, plus `extra`, as CI signs them. */
 const signed = (version: string, extra: ReleaseFiles = {}) =>
-  signer.sign({ ...builtRelease(version), ...extra }, version);
+  signer.sign({ ...builtRelease(version), ...extra }, version, 'stable');
 
 interface Published {
   tag: string;
@@ -95,7 +99,11 @@ function github(...releases: Published[]) {
   }));
   const downloaded: string[] = [];
   const fetchImpl = (async (url: string) => {
-    if (url.startsWith('https://api.github.com/repos/o/r/releases')) {
+    if (url === 'https://api.github.com/repos/o/r/releases/latest') {
+      const latest = list.find((r) => !r.prerelease);
+      return new Response(JSON.stringify(latest ?? {}), { status: latest ? 200 : 404 });
+    }
+    if (url.startsWith('https://api.github.com/repos/o/r/releases?')) {
       return new Response(JSON.stringify(list), { status: 200 });
     }
     const [tag, name] = url.replace('https://dl.test/', '').split('/') as [string, string];
@@ -113,6 +121,7 @@ const opts = (fetchImpl: typeof fetch, running = '1.0.0'): MirrorOptions => ({
   fetchImpl,
   running,
   publicKey: signer.publicKey,
+  stableKey: signer.stablePublicKey,
 });
 const rel = (tag: string, at: string, prerelease = false, draft = false): Release => ({
   tag_name: tag,
@@ -131,22 +140,19 @@ const folder = (): Record<string, string> =>
       .map((n) => [n, readFileSync(join(dir, n), 'utf8')]),
   );
 
-describe('selectRelease', () => {
+describe('newestDevBuild', () => {
   const list = [
     rel('dev-1.0.9', '2026-10-09T00:00:00Z', true),
     rel('v1.0.0', '2026-10-01T00:00:00Z'),
     rel('v1.1.0', '2026-10-05T00:00:00Z'),
     rel('v2.0.0', '2026-10-08T00:00:00Z', false, true),
   ];
-  it('stable ignores prereleases and drafts and takes the newest of the rest', () => {
-    expect(selectRelease(list, 'stable')?.tag_name).toBe('v1.1.0');
-  });
-  it('dev takes the newest development build, whatever has been promoted since', () => {
+  it('is the newest development build, whatever has been promoted since', () => {
     const promotedLater = [...list, rel('v1.0.8', '2026-10-10T00:00:00Z')];
-    expect(selectRelease(promotedLater, 'dev')?.tag_name).toBe('dev-1.0.9');
+    expect(newestDevBuild(promotedLater)?.tag_name).toBe('dev-1.0.9');
   });
-  it('a channel with nothing in it follows nothing', () => {
-    expect(selectRelease([rel('dev-1', '2026-10-01T00:00:00Z', true)], 'stable')).toBeNull();
+  it('is nothing when only stable releases are published', () => {
+    expect(newestDevBuild([rel('v1.0.0', '2026-10-01T00:00:00Z')])).toBeUndefined();
   });
 });
 
@@ -266,16 +272,22 @@ describe('mirrorOnce', () => {
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
   });
 
-  it('takes the Mac app that lands in a release already served, and fetches nothing else again', async () => {
+  it('takes the release of the version it serves that brings its Mac app, and fetches nothing else again', async () => {
     const app = (version: string) => ({
       [`Patch-${version}-arm64-mac.zip`]: `ZIP ${version}`,
       'desktop-latest.json': `{"file":"Patch-${version}-arm64-mac.zip"}`,
       'patch-1.2.3.apk': 'APK',
     });
-    await mirrorOnce(opts(github(published(await signed('1.2.3', app('1.2.2')))).fetchImpl));
+    const dev = (f: typeof fetch) => ({ ...opts(f, '1.2.3'), channel: 'dev' as const });
+    const first = published(await signed('1.2.3', app('1.2.2')), 'dev-1.2.3', { prerelease: true });
+    await mirrorOnce(dev(github(first).fetchImpl));
     resetReleaseListCache();
-    const { fetchImpl, downloaded } = github(published(await signed('1.2.3', app('1.2.3'))));
-    expect(await mirrorOnce(opts(fetchImpl, '1.2.3'))).toBe('v1.2.3');
+    const second = published(await signed('1.2.3', app('1.2.3')), 'dev-1.2.3-mac', {
+      prerelease: true,
+      at: '2026-10-01T00:30:00Z',
+    });
+    const { fetchImpl, downloaded } = github(first, second);
+    expect(await mirrorOnce(dev(fetchImpl))).toBe('dev-1.2.3-mac');
     expect(readFileSync(join(dir, 'Patch-1.2.3-arm64-mac.zip'), 'utf8')).toBe('ZIP 1.2.3');
     expect(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')).toContain('Patch-1.2.3');
     expect(readFileSync(join(dir, 'patch-1.2.3.apk'), 'utf8')).toBe('APK');
@@ -285,6 +297,26 @@ describe('mirrorOnce', () => {
       'release.json',
       'release.json.sig',
     ]);
+  });
+
+  it("a new host is given the mirrored release's install script, not one left in the folder before it", async () => {
+    writeFileSync(join(dir, 'install.sh'), 'an old script');
+    await mirrorOnce(opts(github(published(await signed('1.2.3'))).fetchImpl));
+    const data = mkdtempSync(join(tmpdir(), 'patch-mirror-data-'));
+    vi.stubEnv('PATCH_DOWNLOADS_DIR', dir);
+    const app = await build({
+      logger: false,
+      registry: Registry.load(data),
+      hostLink: new InProcessHostLink(),
+    });
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/daemon/install.sh' });
+      expect([res.statusCode, res.body]).toEqual([200, INSTALL_SCRIPT]);
+    } finally {
+      await app.close();
+      vi.unstubAllEnvs();
+      rmSync(data, { recursive: true, force: true });
+    }
   });
 
   it('a served file that is not what the release was signed over is fetched again', async () => {
@@ -402,6 +434,22 @@ describe('a release that must not be served', () => {
       }),
     ],
     [
+      'a development build published as a stable release',
+      /release v1\.2\.4 is not signed as stable/,
+      () => signer.sign(builtRelease('1.2.4'), '1.2.4'),
+    ],
+    [
+      'a release called stable that only the release key signed',
+      /release v1\.2\.4 is not signed as stable/,
+      (good) => ({
+        ...good,
+        'release.json.sig': good['release.json.sig']!.toString().replace(
+          /(?<=END SSH SIGNATURE-----\n)[\s\S]+$/,
+          '',
+        ),
+      }),
+    ],
+    [
       'a release signed with another key',
       /not signed by the Patch release key/,
       () => other().sign(builtRelease('1.2.4'), '1.2.4'),
@@ -439,7 +487,7 @@ describe('a release that must not be served', () => {
       resetReleaseListCache();
 
       // Its own server, not the bytes already served: those would not be fetched at all.
-      const good = signer.sign(builtRelease('1.2.4', 'SERVER 1.2.4'), '1.2.4');
+      const good = signer.sign(builtRelease('1.2.4', 'SERVER 1.2.4'), '1.2.4', 'stable');
       const bad = await breakIt(await good);
       await expect(
         mirrorOnce(opts(github(published(bad, 'v1.2.4')).fetchImpl, '1.2.3')),
@@ -553,13 +601,14 @@ describe('never going backwards', () => {
   });
 
   it('switching dev to stable: the same build under its stable tag is already served, an older stable is refused, a newer one is taken', async () => {
-    const files = await signed('1.1.42');
-    const asDev = dev(files, '1.1.42', '2026-10-01T00:00:00Z');
+    const built = await signer.sign(builtRelease('1.1.42'), '1.1.42');
+    const asDev = dev(built, '1.1.42', '2026-10-01T00:00:00Z');
     await check(onDev(github(asDev).fetchImpl, '1.1.42'));
     const before = folder();
 
-    // The promotion re-publishes the same signed files, plus its website copies.
-    const asStable = published({ ...files, 'Patch-android.apk': 'APK' }, 'v1.1.42', {
+    // The promotion publishes the same files signed as stable, plus its website copies.
+    const files = { ...(await signed('1.1.42')), 'Patch-android.apk': 'APK' };
+    const asStable = published(files, 'v1.1.42', {
       at: '2026-10-05T00:00:00Z',
     });
     const promoted = github(asDev, asStable);
@@ -715,8 +764,9 @@ describe('talking to GitHub', () => {
       return inm ? new Response(null, { status: 304 }) : listing(rels);
     }) as typeof fetch;
     // The channel has no release: nothing to mirror, and the second check is a 304.
-    expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
-    expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
+    const onDev: MirrorOptions = { ...opts(fetchImpl), channel: 'dev' };
+    expect(await mirrorOnce(onDev)).toBeNull();
+    expect(await mirrorOnce(onDev)).toBeNull();
     expect(conditional).toEqual([undefined, '"v1"']);
   });
 
@@ -783,8 +833,12 @@ describe('planMirror against the release workflow', () => {
   // upload-artifact paths and release steps, and the wildcard ones with a
   // sample filled in. Directory-wide uploads (`out/*`) are covered by the
   // manifest names the workflow writes into them.
-  const workflow = ['release.yml', 'mac-app.yml']
-    .map((f) => readFileSync(join(import.meta.dirname, '../../../.github/workflows', f), 'utf8'))
+  const workflow = [
+    '.github/workflows/release.yml',
+    '.github/workflows/mac-app.yml',
+    'scripts/carry-apps.sh',
+  ]
+    .map((f) => readFileSync(join(import.meta.dirname, '../../..', f), 'utf8'))
     .join('\n');
   const published = new Set<string>();
   for (const m of workflow.matchAll(

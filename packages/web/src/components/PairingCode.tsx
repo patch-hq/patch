@@ -13,9 +13,11 @@
 import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
+import { useQueryView } from '../lib/useQueryView.js';
+import { LoadState } from './LoadState.js';
 
 export function PairingCode(): JSX.Element {
-  const { data, error, isFetching, refetch } = useQuery({
+  const read = useQuery({
     queryKey: ['daemon-pair-nonce'],
     queryFn: () => api.hostPairStart(),
     // Codes are good for five minutes; re-mint just before that elapses so the
@@ -23,12 +25,17 @@ export function PairingCode(): JSX.Element {
     refetchInterval: 4.5 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read, ['daemon-pair-nonce']);
 
+  if (!data && (view === 'waiting' || view === 'slow')) {
+    return <LoadState view={view} failed={{ text: '' }} onRetry={retry} />;
+  }
   if (error) {
     return (
       <p className="muted" data-testid="pairing-code-error">
         Couldn’t issue a pairing code: {(error as Error).message}{' '}
-        <button type="button" className="btn" onClick={() => void refetch()}>
+        <button type="button" className="btn" onClick={retry}>
           Retry
         </button>
       </p>
@@ -38,7 +45,7 @@ export function PairingCode(): JSX.Element {
   if (!data) {
     return (
       <p className="muted" data-testid="pairing-code-loading">
-        {isFetching ? 'Issuing a code…' : '…'}
+        Issuing a code…
       </p>
     );
   }

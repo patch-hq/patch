@@ -5,7 +5,11 @@
 // CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS set). The process runs under a durable
 // runner, so a restarted host reattaches instead of starting over.
 
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { parseJsonl, pointBefore, transcriptPath } from '../../claudeSessionStore.js';
 import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor } from '../../mcpSupervisor.js';
 import { skillsReloader } from '../../projectSkills.js';
@@ -16,7 +20,7 @@ import type { LiveSettings, ProviderSession, SessionEvent, SessionMessage } from
 import { PushStream } from '../../session/pushStream.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
 import { createLimitEventMemory, createResultCostDelta, type ProcessExit } from './limits.js';
-import { claudeQueryOptions, skillsMissingFromInit } from './options.js';
+import { claudeQueryOptions, reloadPlugins, skillsMissingFromInit } from './options.js';
 import {
   liveRuns,
   permissionModeMismatch,
@@ -69,8 +73,26 @@ function userMessage(m: SessionMessage): SDKUserMessage {
   };
 }
 
+/** The run with its session reopened from before the copies it is to leave out. */
+async function reopened(
+  opts: SdkRunOptions,
+): Promise<{ opts: SdkRunOptions; resumeAt?: string | undefined }> {
+  const { leaveOut, resumeSessionId, configDir } = opts;
+  if (leaveOut === undefined || resumeSessionId === undefined || configDir === undefined)
+    return { opts };
+  const path = transcriptPath(configDir, opts.cwd, resumeSessionId);
+  if (!existsSync(path)) return { opts };
+  const point = pointBefore(parseJsonl(await readFile(path, 'utf8')), leaveOut);
+  // Nothing came before, and claude cannot reopen a session at nothing: the conversation starts over.
+  if (point === null)
+    return { opts: { ...opts, resumeSessionId: undefined, newSessionId: randomUUID() } };
+  return { opts, resumeAt: point };
+}
+
 export class ClaudeSession implements ProviderSession {
   readonly takes = { steer: true, afterTurn: true };
+  readonly given: ReadonlySet<string>;
+  readonly sessionId: string | undefined;
   private handler: (event: SessionEvent) => void = () => undefined;
   private readonly input = new PushStream<SDKUserMessage>();
   private readonly toolNames = new Map<string, string>();
@@ -87,23 +109,33 @@ export class ClaudeSession implements ProviderSession {
     private readonly live: LiveRun,
     private readonly sup: McpSupervisor | undefined,
     private q: CancellableQuery | undefined = undefined,
-  ) {}
+  ) {
+    this.given = durable.said?.given ?? new Set();
+    this.sessionId = opts.newSessionId;
+  }
 
   /** Start claude, or reattach to the one a previous host left running when `opts.durableTurn.attach` is set. */
-  static async start(opts: SdkRunOptions): Promise<ClaudeSession> {
-    if (opts.durableTurn === undefined) throw new Error('a chat session needs a durable runner');
+  static async start(asked: SdkRunOptions): Promise<ClaudeSession> {
+    if (asked.durableTurn === undefined) throw new Error('a chat session needs a durable runner');
+    const { opts, resumeAt } = await reopened(asked);
     const { query } = await loadSdk();
     const built = buildSdkEnv(opts);
     const settings = sdkFlagSettings(opts);
-    const durable = new ClaudeRunner(opts.durableTurn);
-    const sup = built.mcpServers === undefined ? undefined : new McpSupervisor({});
+    const durable = new ClaudeRunner(asked.durableTurn);
+    const sup =
+      built.mcpServers === undefined
+        ? undefined
+        : new McpSupervisor({ folderHeld: opts.folderHeld });
     const live: LiveRun = { mode: opts.permissionMode ?? 'auto' };
     const session = new ClaudeSession(opts, durable, live, sup);
-    const reloadSkills = skillsReloader(projectFolder(opts), () => session.query.reloadPlugins());
+    const reloadSkills = skillsReloader(projectFolder(opts), () =>
+      reloadPlugins(opts, session.query),
+    );
     const options = await claudeQueryOptions(opts, {
       built: { ...built, env: { ...built.env, [SESSION_STATE_ENV]: '1' } },
       settings,
       live,
+      resumeAt,
       durable,
       sup,
       onExit: (exit) => {
@@ -249,7 +281,7 @@ export class ClaudeSession implements ProviderSession {
     if (plan.skip === -1) return;
     if (cost !== undefined) this.opts.onResultCost?.(cost);
     if (skillsMissingFromInit(msg, projectFolder(this.opts)).length > 0)
-      void this.query.reloadPlugins();
+      void reloadPlugins(this.opts, this.query);
     const mismatch = permissionModeMismatch(msg, this.live.mode);
     if (mismatch !== undefined)
       envelopes.unshift(permissionModeMismatchEnvelope(this.live.mode, mismatch));

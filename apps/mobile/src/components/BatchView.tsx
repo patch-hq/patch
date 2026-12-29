@@ -141,7 +141,7 @@ export function BatchView(): React.ReactElement {
         >
           {batch.checkedIn && row ? <ChatStatusBadge row={row} /> : null}
           <Text style={{ ...typography.body, color: colors.ink, flex: 1 }}>
-            {deriveChatTitle({ name: row?.name ?? null, chatId, folder: row?.folder ?? '' })}
+            {deriveChatTitle({ name: row?.name ?? null })}
           </Text>
           {!batch.checkedIn ? (
             <Text style={{ ...typography.meta, color: colors.ink3 }}>waiting</Text>

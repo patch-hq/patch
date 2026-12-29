@@ -80,6 +80,22 @@ describe('webhook ingress rate limiting', () => {
     }
   });
 
+  it('the addresses of one IPv6 network share a bucket, so taking a new one buys nothing', async () => {
+    const { built } = await setup();
+    try {
+      const url = `/api/webhooks/${addressOf(makeJob(built, 'rl-v6'))}`;
+      const from = async (remoteAddress: string) =>
+        (await built.app.inject({ method: 'POST', url, remoteAddress, payload: {} })).statusCode;
+      for (let i = 1; i <= INGRESS_RATE_LIMIT_MAX; i++) {
+        await from(`2001:db8:0:1::${i.toString(16)}`);
+      }
+      expect(await from('2001:db8:0:1:ffff::1')).toBe(429);
+      expect(await from('2001:db8:0:2::1')).toBe(200);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('a 429 for an UNKNOWN address mints no file in the data dir', async () => {
     const { built } = await setup();
     try {

@@ -76,11 +76,12 @@ class OpenAIDirectAdapter implements EngineAdapter {
   /** The voice's words in the chat, one message per reply. */
   private readonly replyTurns = new Map<string, VoiceTurnWriter>();
   /**
-   * The user is speaking or their words have not landed: the voice's words wait,
-   * so the chat reads in order (what was said, then what was answered).
+   * The voice's words, while the user is speaking or their words have not landed:
+   * the chat reads in order (what was said, then what was answered).
    */
-  private userPending = false;
   private readonly heldReplies = new Map<string, AudioDirectTranscriptEvent>();
+  /** Texts to read out, until nobody is talking. */
+  private toRead: string[] = [];
 
   constructor(
     private readonly host: VoiceCall,
@@ -166,20 +167,11 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   speakAbout(text: string): void {
-    this.deps.sendAudio({
-      type: 'audio.direct_say',
-      sessionId: this.host.sessionId,
-      text,
-      verbatim: false,
-    });
+    this.say(text, false);
   }
 
   isIdle(): boolean {
     return this.host.getState() === 'listening';
-  }
-
-  awaitingWords(): boolean {
-    return this.userPending;
   }
 
   reloadTools(): string {
@@ -214,10 +206,13 @@ class OpenAIDirectAdapter implements EngineAdapter {
     // anything else when the user cut it off.
     if (this.host.getState() === 'speaking' && next !== 'speaking') {
       if (next === 'listening') this.host.call.approval.replyEnded();
-      else this.host.call.approval.replyCut({ finished: false, leftMs: 0 });
+      else this.host.call.approval.drop();
     }
     this.host.noteState(next);
-    if (next === 'transcribing') this.userPending = true;
+    if (next === 'transcribing') void this.host.userSpeaking();
+    else if (next === 'listening') this.host.whose.ended();
+    else this.host.whose.began();
+    this.readOut();
     if (next !== 'connecting' && !this.host.live) this.host.attachCall();
     else this.host.call.flush();
   }
@@ -238,6 +233,8 @@ class OpenAIDirectAdapter implements EngineAdapter {
       callId: frame.callId,
       output: JSON.stringify({ result }),
     });
+    // The surface asks for the reply to it at once: nothing else is said first.
+    if (this.isIdle()) this.host.noteState('thinking');
   }
 
   private onUserWords(frame: AudioDirectTranscriptEvent): void {
@@ -248,25 +245,18 @@ class OpenAIDirectAdapter implements EngineAdapter {
     }
     turn?.set(frame.text);
     if (!frame.final) return;
-    turn?.finish();
     this.userTurns.delete(frame.itemId);
-    if (frame.text !== '') {
-      this.host.countTurn();
-      // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-      this.host.answerPermission(frame.text);
-    }
+    this.host.userSaid(frame.text, { finished: true, turn });
     this.releaseHeldReplies();
   }
 
   private releaseHeldReplies(): void {
-    this.userPending = false;
-    this.host.wordsSettled();
     for (const held of this.heldReplies.values()) this.onReplyWords(held);
     this.heldReplies.clear();
   }
 
   private onReplyWords(frame: AudioDirectTranscriptEvent): void {
-    if (this.userPending) {
+    if (this.host.awaitingWords) {
       this.heldReplies.set(frame.itemId, frame);
       return;
     }
@@ -288,16 +278,24 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   async injectTranscript(text: string): Promise<void> {
-    this.say(text, false);
+    if (this.host.live) this.say(text, false);
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */
   async speak(text: string): Promise<void> {
-    this.say(text, true);
+    if (!this.host.live) return;
+    this.toRead.push(text);
+    this.readOut();
   }
 
+  private readOut(): void {
+    if (this.toRead.length === 0 || !this.isIdle()) return;
+    this.say(this.toRead.shift()!, true);
+  }
+
+  /** Have the voice reply to `text`. The call is not quiet again until the surface says so. */
   private say(text: string, verbatim: boolean): void {
-    if (!this.host.live) return;
+    this.host.noteState('thinking');
     this.deps.sendAudio({
       type: 'audio.direct_say',
       sessionId: this.host.sessionId,

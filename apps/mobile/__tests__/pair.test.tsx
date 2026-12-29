@@ -12,7 +12,7 @@
 // persistence are mocked, so this file pins pair.tsx's OWN wiring.
 
 import { lastFailure } from './helpers/errorTitle';
-import { usePresenceStore } from '@patch/client';
+import { credentialFor } from './helpers/accountCredential';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -57,6 +57,8 @@ function renderScanner(): ReturnType<typeof renderRN> {
   return r;
 }
 
+/** What the server issues to this phone's key. */
+let CREDENTIAL: string;
 const NONCE_URL = 'patch-pair://patch.example.dev?nonce=abc123';
 
 beforeEach(() => {
@@ -67,6 +69,7 @@ beforeEach(() => {
   teardownMock.mockClear();
   pairCompleteMock.mockReset();
   clearCredential();
+  CREDENTIAL = credentialFor('A');
 });
 
 describe('Pair — welcome screen', () => {
@@ -165,7 +168,7 @@ describe('Pair — scan handling', () => {
   });
 
   it('a successful scan pairs, saves the credential, and navigates to the chats tab', async () => {
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     await actAsync(async () => {
@@ -180,8 +183,9 @@ describe('Pair — scan handling', () => {
         deviceId: 'android-app-scoped-id',
         label: 'Fairphone 4',
       }),
+      expect.objectContaining({ origin: 'https://patch.example.dev' }),
     );
-    await vi.waitFor(() => expect(loadCredential()).toBe('jwt.token.here'));
+    await vi.waitFor(() => expect(loadCredential()).toBe(CREDENTIAL));
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 
@@ -208,13 +212,13 @@ describe('Pair — scan handling', () => {
       });
     });
     await actAsync(async () => {
-      resolvePair({ credential: 'jwt.token.here' });
+      resolvePair({ credential: CREDENTIAL });
     });
     expect(pairCompleteMock).toHaveBeenCalledTimes(1);
   });
 
   it('the camera reporting the same code twice in one frame pairs once (the nonce is single-use)', async () => {
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     const r = renderScanner();
     const camera = findHost(r.root, byType('CameraView'));
     const scan = (camera.props as { onBarcodeScanned: (r: { data: string }) => void })
@@ -261,12 +265,12 @@ describe('Pair — scan handling', () => {
           ).onBarcodeScanned({ data });
         });
       await scan('not-a-pairing-qr');
-      pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+      pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
       await scan(NONCE_URL);
       expect(pairCompleteMock).not.toHaveBeenCalled();
       vi.advanceTimersByTime(3000);
       await scan(NONCE_URL);
-      await vi.waitFor(() => expect(loadCredential()).toBe('jwt.token.here'));
+      await vi.waitFor(() => expect(loadCredential()).toBe(CREDENTIAL));
     } finally {
       vi.useRealTimers();
     }
@@ -289,6 +293,7 @@ describe('Pair — scan handling', () => {
 describe('Pair — where the code says the server is', () => {
   beforeEach(async () => {
     (await import('./stubs/mmkv')).__clearAllMmkv();
+    CREDENTIAL = credentialFor('A');
     __setCameraPermission({ granted: true });
   });
 
@@ -303,21 +308,21 @@ describe('Pair — where the code says the server is', () => {
 
   it('takes a direct server from the code and keeps it once pairing has worked', async () => {
     const { getRoute } = await import('../src/config');
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     await scan(renderScanner(), 'patch-pair://my-server.example.com?nonce=n1');
     expect(getRoute()).toEqual({ kind: 'direct', url: 'https://my-server.example.com' });
   });
 
   it('reads plain http from the code', async () => {
     const { getRoute } = await import('../src/config');
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     await scan(renderScanner(), 'patch-pair://192.168.1.20:3000?nonce=n1&s=http');
     expect(getRoute()).toEqual({ kind: 'direct', url: 'http://192.168.1.20:3000' });
   });
 
   it('takes a relay from the code when it names one', async () => {
     const { getRoute } = await import('../src/config');
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     await scan(
       renderScanner(),
       'patch-pair://?nonce=n1&relay=wss%3A%2F%2Frelay.example.com&ch=chan&pk=key',
@@ -328,17 +333,22 @@ describe('Pair — where the code says the server is', () => {
     });
   });
 
-  it('aims the pairing call itself at the new server, then puts the old aim back if it fails', async () => {
-    const { getRoute, getServerUrl } = await import('../src/config');
-    let during = '';
+  it('asks the new server itself, and stays with the one it had until that has answered', async () => {
+    const { getRoute, setRoute } = await import('../src/config');
+    const had = { kind: 'direct', url: 'https://patch.test' } as const;
+    setRoute(had);
+    let during: unknown;
     pairCompleteMock.mockImplementation(async () => {
-      during = getServerUrl();
+      during = getRoute();
       throw new Error('expired');
     });
     const r = renderScanner();
     await scan(r, 'patch-pair://other.example.com?nonce=n1');
-    expect(during).toBe('https://other.example.com');
-    expect(getRoute()).toEqual({ kind: 'direct', url: 'https://patch.test' });
+    expect(pairCompleteMock.mock.calls[0]?.[1]).toMatchObject({
+      origin: 'https://other.example.com',
+    });
+    expect(during).toEqual(had);
+    expect(getRoute()).toEqual(had);
     expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('expired');
   });
 
@@ -351,7 +361,7 @@ describe('Pair — where the code says the server is', () => {
   });
 
   it('refuses a code that names neither a server nor a relay', async () => {
-    pairCompleteMock.mockResolvedValue({ credential: 'x' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     const r = renderScanner();
     await scan(r, 'patch-pair://?nonce=n1');
     expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('That’s not a Patch code');
@@ -361,7 +371,7 @@ describe('Pair — where the code says the server is', () => {
 
 it('restarts app services after a replacement server is paired', async () => {
   __setCameraPermission({ granted: true });
-  pairCompleteMock.mockResolvedValue({ credential: 'new.credential.sig' });
+  pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
   const r = renderScanner();
   await actAsync(async () => {
     findHost(r.root, byType('CameraView')).props.onBarcodeScanned({ data: NONCE_URL });
@@ -397,13 +407,16 @@ describe('Pair — pasting a code when there is no server yet', () => {
 
   it('pairs from a pasted code exactly as a scan would', async () => {
     __setCameraPermission({ granted: false });
-    pairCompleteMock.mockResolvedValue({ credential: 'jwt.token.here' });
+    pairCompleteMock.mockResolvedValue({ credential: CREDENTIAL });
     const r = renderScanner();
     paste(r, `  ${NONCE_URL}\n`);
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-code-submit')).props.onPress();
     });
-    expect(pairCompleteMock).toHaveBeenCalledWith(expect.objectContaining({ nonce: 'abc123' }));
+    expect(pairCompleteMock).toHaveBeenCalledWith(
+      expect.objectContaining({ nonce: 'abc123' }),
+      expect.objectContaining({ origin: 'https://patch.example.dev' }),
+    );
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 
@@ -446,23 +459,5 @@ describe('Pair — a camera permission that was refused for good', () => {
     __setCameraPermission({ granted: false, canAskAgain: false });
     const r = renderScanner();
     expect(findHost(r.root, byTestId('pair-code-input'))).toBeTruthy();
-  });
-});
-
-// A credential link is checked and adopted outside this screen
-// (src/lib/credentialLink.ts); the screen moves on when the phone connects.
-describe('Pair — paired by a link while on screen', () => {
-  it('moves on to Chats when the phone connects', () => {
-    usePresenceStore.getState().setConnection('connecting');
-    renderRN(<Pair />);
-    expect(routerMock.replace).not.toHaveBeenCalled();
-    actSync(() => usePresenceStore.getState().setConnection('connected'));
-    expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
-  });
-
-  it('stays put when it opens on a connection left standing by signing out', () => {
-    usePresenceStore.getState().setConnection('connected');
-    renderRN(<Pair />);
-    expect(routerMock.replace).not.toHaveBeenCalled();
   });
 });

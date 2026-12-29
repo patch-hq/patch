@@ -336,6 +336,28 @@ describe('voice-app scope', () => {
       expect(follow).toHaveBeenLastCalledWith(conn, [{ chatId: 'called', after: -1 }]);
     });
 
+    it('stops following a chat once its call there is over', () => {
+      let held = ['called'];
+      const { deps, table } = setup([]);
+      (deps.surfaceCalls as { chatsHeldBy: () => Set<string> }).chatsHeldBy = () => new Set(held);
+      const conn = fakeConn('voice-app');
+      table['feed.follow']!(ask('called'), conn, log);
+      held = [];
+      refollowVoiceApp(deps as never, conn);
+      expect([...conn.followedChats!]).toEqual([]);
+    });
+
+    it('holds no chat for a voice token alone', async () => {
+      const held = built.connections.surfaceCalls;
+      const token = await call(voice, 'POST', '/api/voice/token', {
+        chatId: 'other',
+        role: 'voice-call',
+        surfaceKind: 'mobile',
+      });
+      expect(token.statusCode, token.body).toBe(200);
+      expect([...held.chatsHeldBy('voice-1')]).toEqual([]);
+    });
+
     it('leaves every other surface following what it asks', () => {
       const { table } = setup([]);
       const conn = fakeConn('mobile');
@@ -345,7 +367,7 @@ describe('voice-app scope', () => {
   });
 
   describe('surface.input', () => {
-    it('ignores host-sleep reporting and away from a voice-only app, not from a phone', () => {
+    it('takes host-sleep reporting and away only from an app a person drives', () => {
       const onHostSleep = vi.fn();
       const input = vi.fn();
       const table = surfaceFrames({
@@ -363,12 +385,14 @@ describe('voice-app scope', () => {
       };
       const conn = (surfaceKind: string) =>
         ({ accountId: 'a', surfaceId: 's', surfaceKind }) as never;
-      table['surface.input']!(frame as never, conn('voice-app'), {} as never);
-      expect(onHostSleep).not.toHaveBeenCalled();
-      expect(input.mock.calls[0]![4]).not.toHaveProperty('away');
+      for (const kind of ['voice-app', 'screen', 'terminal']) {
+        table['surface.input']!(frame as never, conn(kind), {} as never);
+        expect(onHostSleep, kind).not.toHaveBeenCalled();
+        expect(input.mock.lastCall![4], kind).not.toHaveProperty('away');
+      }
       table['surface.input']!(frame as never, conn('mobile'), {} as never);
       expect(onHostSleep).toHaveBeenCalledWith('h1', true);
-      expect(input.mock.calls[1]![4]).toMatchObject({ away: 'asleep' });
+      expect(input.mock.lastCall![4]).toMatchObject({ away: 'asleep' });
     });
   });
 
@@ -380,7 +404,11 @@ describe('voice-app scope', () => {
       }
       const ws = new WebSocket(`ws://127.0.0.1:${listening.port}/ws`);
       const seen: Record<string, unknown>[] = [];
-      ws.on('message', (d) => seen.push(JSON.parse(d.toString()) as Record<string, unknown>));
+      ws.on('message', (d) => {
+        const event = JSON.parse(d.toString()) as Record<string, unknown>;
+        seen.push(event);
+        if (event['type'] === 'auth.challenge') ws.send(JSON.stringify({ type: 'auth.proof' }));
+      });
       await new Promise<void>((r) => ws.once('open', () => r()));
       ws.send(
         JSON.stringify({
@@ -552,6 +580,22 @@ describe('voice-app scope', () => {
 
       const phoneList = await call(phone, 'GET', '/api/chats?snoozed=include');
       expect(JSON.stringify(phoneList.json())).toContain('secret preview');
+    });
+
+    it('lists hosts with what a call needs, and a phone gets the whole row', async () => {
+      await hostLink.emit({
+        type: 'host.host',
+        hostId: 'd1',
+        hostName: 'Mac',
+        hostVersion: '1',
+        defaultModel: 'opus',
+        updateAvailable: true,
+      } as never);
+      const hosts = async (token: string) =>
+        (await call(token, 'GET', '/api/hosts')).json().hosts[0] as object;
+      expect(await hosts(phone)).toMatchObject({ defaultModel: 'opus', updateAvailable: true });
+      expect(await hosts(voice)).toMatchObject({ hostName: 'Mac', updateAvailable: false });
+      expect(await hosts(voice)).not.toHaveProperty('defaultModel');
     });
 
     it('answers settings with the keys a call reads and no account state', async () => {

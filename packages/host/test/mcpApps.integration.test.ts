@@ -14,7 +14,7 @@ describe('McpApps with a real server', () => {
     const apps = new McpApps({
       logger,
       serversFor: () => [spec],
-      folderOf: () => '/f',
+      chatOf: () => ({ folder: '/f', disabledTools: undefined }),
       connect: mcpAppConnector(logger),
     });
     const ask = async (op: 'resource' | 'call', tool: string, args?: Record<string, unknown>) => {

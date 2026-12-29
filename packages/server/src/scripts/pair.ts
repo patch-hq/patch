@@ -2,16 +2,27 @@
 // device, and say when it stops working. The first run on a fresh server also
 // makes the account (spec/11 § Pairing the first device).
 //
-//   patch-server pair [--url https://patch.example.com] [--json]
+//   patch-server pair [--url https://patch.example.com] [--recover] [--json]
+//
+// It pairs the account's first app; after that a new device is approved from an
+// app that is signed in. `--recover` is for a person who can use none of theirs:
+// it takes every device and computer off the account, then pairs one app. It asks
+// for the machine's administrator (`administrator.ts`), through sudo unless run by root.
 //
 // Run through the launcher (`<home>/current/patch-server pair`), which loads
-// server.env first, so PORT, PATCH_PUBLIC_URL and the data directory are the
-// running server's own.
+// server.env first, so PATCH_PUBLIC_URL and the data directory are the running
+// server's own.
 
 import { join } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import { defaultServerHome } from '../config.js';
-import { pairNewSurface } from '../pair-admin.js';
+import {
+  leftToReview,
+  pairNewSurface,
+  recoverPairing,
+  type PairAdminResult,
+  type Recovered,
+} from '../pair-admin.js';
 
 function fail(message: string): never {
   process.stderr.write(`patch-server pair: ${message}\n`);
@@ -26,13 +37,17 @@ async function main(): Promise<void> {
     (urlFlag === -1 ? undefined : args[urlFlag + 1]) ??
     process.env['PATCH_PUBLIC_URL'] ??
     process.env['PATCH_SERVER_URL'];
-  const port = process.env['PORT'] ?? '3970';
   const dataDir = process.env['PATCH_DATA_DIR'] ?? join(defaultServerHome(), 'data');
 
-  const out = await pairNewSurface({
-    baseUrl: process.env['PATCH_SOCKET']
-      ? `unix:${process.env['PATCH_SOCKET']}`
-      : `http://127.0.0.1:${port}`,
+  const recover = args.includes('--recover');
+  if (recover) {
+    process.stderr.write(
+      'Taking every device and computer off this account and changing its keys, then pairing one app. Each one has to be added again; chats, jobs and settings stay. This needs the administrator of this machine, so it may ask for your password.\n\n',
+    );
+  }
+  const out: PairAdminResult & Partial<Recovered> = await (
+    recover ? recoverPairing : pairNewSurface
+  )({
     dataDir,
     ...(publicUrl ? { publicUrl } : {}),
   }).catch((err: Error) => fail(err.message));
@@ -40,6 +55,11 @@ async function main(): Promise<void> {
   if (json) {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return;
+  }
+  if (out.left) {
+    process.stdout.write(
+      `Devices signed out: ${out.signedOut}. Computers removed: ${out.hostsRemoved}.\n\n${leftToReview(out.left)}\n`,
+    );
   }
   if (out.createdAccount) process.stdout.write('Made this server’s account.\n\n');
   process.stdout.write('Scan this with Patch on the device you want to add:\n\n');

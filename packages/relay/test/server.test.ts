@@ -13,7 +13,7 @@ let relay: TestRelay;
 let base: string;
 
 beforeEach(async () => {
-  relay = await startRelay({ maxClientsPerChannel: 3 });
+  relay = await startRelay({ maxClientsPerChannel: 3, trustedProxy: 'x-forwarded-for' });
   base = relay.url;
 });
 afterEach(async () => {
@@ -51,7 +51,8 @@ class Tape {
   }
 }
 
-const open = (url: string): Tape => new Tape(new WebSocket(url));
+const open = (url: string, headers: Record<string, string> = {}): Tape =>
+  new Tape(new WebSocket(url, { headers }));
 
 async function connectServer(
   id: ServerIdentity = generateServerIdentity(),
@@ -216,6 +217,42 @@ describe('a client reaching a server', () => {
     expect(a.binaries).toHaveLength(0);
   });
 
+  it('is known by its address when it reconnects, which no server is told or can match with another', async () => {
+    /** What `server` is told of a new device. The Worker sees this machine's own address, whatever `ip` says. */
+    const arrive = async (
+      server: { id: ServerIdentity; tape: Tape },
+      ip = '',
+    ): Promise<{ from: unknown; device: Tape }> => {
+      const before = server.tape.texts.length;
+      const device = open(
+        `${base}/v1/connect?channel=${channelFor(server.id.publicKey)}&role=client`,
+        { 'x-forwarded-for': `192.0.2.1, ${ip}` },
+      );
+      await device.text('ready');
+      const told = await server.tape.until(() =>
+        server.tape.texts.slice(before).find((t) => t['type'] === 'open'),
+      );
+      return { from: told['from'], device };
+    };
+    const server = await connectServer();
+    const first = await arrive(server, '203.0.113.5');
+    expect(first.from).toMatch(/^[\w-]{22}$/);
+    first.device.ws.close();
+    await server.tape.text('close');
+    expect((await arrive(server, '203.0.113.5')).from).toBe(first.from);
+
+    // The server's own newer connection is told the same of the device still here.
+    const again = await connectServer(server.id);
+    expect((await again.tape.text('open'))['from']).toBe(first.from);
+
+    const other = await connectServer();
+    expect((await arrive(other, '203.0.113.5')).from).not.toBe(first.from);
+    if (external) return;
+    expect((await arrive(again, '203.0.113.6')).from).not.toBe(first.from);
+    // The proxy named no one, so nothing is said rather than the proxy's own address.
+    expect((await arrive(other)).from).toBeUndefined();
+  });
+
   it('tells the server when a client leaves, and the client when the server closes it', async () => {
     const { id, tape: server } = await connectServer();
     const channel = channelFor(id.publicKey);
@@ -268,6 +305,69 @@ describe('a client reaching a server', () => {
     expect((await c.closedWith()).code).toBe(4400);
     expect(server.texts.filter((t) => t['type'] === 'open' && t['cid'] === 99)).toHaveLength(0);
   });
+});
+
+// Read from inside the relay, or set smaller than it is deployed with: the Node relay's alone.
+describe.skipIf(external)('what the relay holds for a socket that is not reading', () => {
+  const MiB = 1024 * 1024;
+  const frame = new Uint8Array(64 * 1024);
+
+  it('reads a device no faster than its server takes what it sends, and loses none of it', async () => {
+    await relay.close();
+    let taken = 0;
+    relay = await startRelay({
+      onFrame: (f) => (taken += f.from === 'client' ? f.bytes.length : 0),
+    });
+    base = relay.url;
+    const { id, tape: server } = await connectServer();
+    const device = open(`${base}/v1/connect?channel=${channelFor(id.publicKey)}&role=client`);
+    await device.text('ready');
+    server.ws.pause();
+    const sent = 64 * MiB;
+    for (let n = 0; n < sent; n += frame.length) device.ws.send(frame);
+    for (let was = -1; was !== taken; ) {
+      was = taken;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    // The backlog, and what the system's own buffers take.
+    expect(taken).toBeLessThan(32 * MiB);
+    server.ws.resume();
+    await server.until(
+      () => (server.binaries.length === sent / frame.length ? true : undefined),
+      20_000,
+    );
+  }, 40_000);
+
+  it('drops the one with the most waiting once it holds too much, and no other', async () => {
+    await relay.close();
+    relay = await startRelay({ maxWaitingBytes: 4 * MiB });
+    base = relay.url;
+    const { id, tape: server } = await connectServer();
+    const join = async (): Promise<Tape> => {
+      const tape = open(`${base}/v1/connect?channel=${channelFor(id.publicKey)}&role=client`);
+      await tape.text('ready');
+      return tape;
+    };
+    const stalled = await join();
+    const reading = await join();
+    const [first, second] = await server.until(() => {
+      const cids = server.texts.filter((t) => t['type'] === 'open').map((t) => t['cid'] as number);
+      return cids.length === 2 ? cids : undefined;
+    });
+    const to = (cid: number, bytes: Uint8Array): void => {
+      const framed = Buffer.alloc(4 + bytes.length);
+      framed.writeUInt32BE(cid, 0);
+      framed.set(bytes, 4);
+      server.ws.send(framed);
+    };
+    stalled.ws.pause();
+    for (let n = 0; n < 64 * MiB; n += frame.length) to(first!, frame);
+    expect((await server.text('close'))['cid']).toBe(first);
+    to(second!, Uint8Array.of(7));
+    await reading.until(() => (reading.binaries.length ? true : undefined));
+    expect(reading.closed).toBeNull();
+    stalled.ws.terminate();
+  }, 40_000);
 });
 
 describe('the endpoint', () => {

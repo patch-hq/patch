@@ -162,11 +162,11 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
   const now = host.now();
   const rerun = skillRerunNote(host, state, input.message);
   if (rerun !== undefined) out.push(rerun);
-  // spec/02 § Task list — the user edited the list from a surface; the agent's own TodoWrite
+  // spec/02 § Task list — the list was edited from outside the chat; the agent's own TodoWrite
   // state cannot be written from out here, so it is told once per edit.
-  if (state.todosEditedBySurface) {
-    state.todosEditedBySurface = false;
-    out.push(buildTodoEditNote(state.todos));
+  if (state.todosEditedBy !== null) {
+    out.push(buildTodoEditNote(state.todos, state.todosEditedBy));
+    state.todosEditedBy = null;
   }
   // spec/04 § Hidden — the user hid or showed this chat since the agent's last turn.
   if (state.hiddenNotice !== null) {

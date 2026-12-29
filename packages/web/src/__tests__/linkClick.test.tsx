@@ -93,6 +93,42 @@ describe('useLinkClick', () => {
     expect(openRef).not.toHaveBeenCalled();
   });
 
+  it('opens a framed page’s link in the desktop app only for a live click in that page', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const activation = { isActive: true };
+    vi.stubGlobal('navigator', Object.create(navigator, { userActivation: { value: activation } }));
+    const frames = [0, 1].map(() => document.body.appendChild(document.createElement('iframe')));
+    const [page, other] = frames as [HTMLIFrameElement, HTMLIFrameElement];
+    const ask = (url: string): void => {
+      const data = { type: 'patch:open-link', url };
+      const source = page.contentWindow;
+      window.dispatchEvent(new MessageEvent('message', { data, source }));
+    };
+    setBridge({});
+    const { unmount } = render(<Harness />);
+
+    ask('https://example.com/unclicked');
+    other.focus();
+    ask('https://example.com/another-page-clicked');
+    page.focus();
+    activation.isActive = false;
+    ask('https://example.com/long-after');
+    activation.isActive = true;
+    ask('file:///etc/hosts');
+    expect(open).not.toHaveBeenCalled();
+    ask('https://example.com/clicked');
+    expect(open.mock.calls).toEqual([['https://example.com/clicked', '_blank', 'noopener']]);
+
+    unmount();
+    // In a browser the page opens its own links.
+    setBridge(undefined);
+    render(<Harness />);
+    ask('https://example.com/clicked');
+    expect(open).toHaveBeenCalledTimes(1);
+    for (const frame of frames) frame.remove();
+    vi.unstubAllGlobals();
+  });
+
   it("opens the shell's own request for a web tab, and stops once unmounted", () => {
     let send: (url: string) => void = () => undefined;
     const off = vi.fn();

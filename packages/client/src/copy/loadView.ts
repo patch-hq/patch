@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLinkDown } from '../lib/link.js';
 import { useNow } from '../lib/useNow.js';
 import type { DeviceCopy } from './deviceCopy.js';
@@ -43,17 +43,39 @@ const ORDER: readonly LoadView[] = ['shown', 'loading', 'slow', 'failed', 'waiti
 export const combineViews = (...views: LoadView[]): LoadView =>
   views.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a), 'shown');
 
-/** `loadView` for an owner that cannot say when its ask began: it counts from the first render that saw it pending. */
+/** `loadView` counted from `since`, when the ask now out began; for an owner that cannot say, from the first render that saw it pending. */
 export function useLoadView(facts: LoadFacts & { since?: number | null }): LoadView {
   const linkDown = useLinkDown();
   const began = useRef<number | null>(null);
-  began.current = facts.pending ? (began.current ?? facts.since ?? Date.now()) : null;
+  began.current = facts.pending ? (facts.since ?? began.current ?? Date.now()) : null;
   const now = useNow(facts.pending, 1000, (began.current ?? 0) + SLOW_MS);
   return loadView({
     ...facts,
     linkDown,
     slow: began.current !== null && now - began.current >= SLOW_MS,
   });
+}
+
+/**
+ * `useLoadView` with its Retry: `ask` starts a new ask in place of the one that is out, and the new ask's first
+ * seconds are loading again, so a Retry pressed on a stuck load is seen to do something.
+ */
+export function useRetryView(
+  facts: LoadFacts,
+  ask: () => unknown,
+): { view: LoadView; retry(): void } {
+  const [since, setSince] = useState<number | null>(null);
+  useEffect(() => {
+    if (!facts.pending) setSince(null);
+  }, [facts.pending]);
+  const view = useLoadView({ ...facts, since });
+  return {
+    view,
+    retry() {
+      setSince(Date.now());
+      ask();
+    },
+  };
 }
 
 /** A device copy as a screen reads it. */

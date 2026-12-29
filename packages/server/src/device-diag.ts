@@ -14,6 +14,8 @@ export const DIAG_ANSWER_MS = 20_000;
 const DIAG_COMMAND_MAX_MS = 60_000;
 /** The longest clip a command may carry (the firmware keeps 15 s). */
 export const DIAG_CLIP_MAX_BYTES = 16_000 * 2 * 15;
+/** The most one answer's frames may add up to: the longest clip in base64, its frames' JSON and the text. */
+export const DIAG_ANSWER_MAX_CHARS = 1024 * 1024;
 /**
  * PCM bytes per chunk of a clip: its base64 and the frame around it stay under
  * the device's 4 KB control-socket frame.
@@ -30,7 +32,7 @@ export interface DiagAnswer {
 
 export class DiagError extends Error {
   constructor(
-    readonly code: 'device_offline' | 'device_timeout',
+    readonly code: 'device_offline' | 'device_timeout' | 'device_answer_too_large',
     message: string,
   ) {
     super(message);
@@ -42,7 +44,9 @@ interface Waiting {
   ok: boolean;
   output: string;
   audio: Buffer[];
+  chars: number;
   resolve: (a: DiagAnswer) => void;
+  fail: (code: DiagError['code'], message: string) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -72,22 +76,18 @@ export class DeviceDiag {
     const requestId = randomBytes(8).toString('hex');
     const timeoutMs = (this.deps.timeoutMs ?? diagTimeoutMs)(command, clip?.length ?? 0);
     return new Promise<DiagAnswer>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(requestId);
-        reject(
-          new DiagError(
-            'device_timeout',
-            `the device did not answer within ${Math.round(timeoutMs / 1000)} seconds`,
-          ),
-        );
-      }, timeoutMs);
-      timer.unref();
-      this.waiting.set(requestId, { deviceId, ok: true, output: '', audio: [], resolve, timer });
-      if (!this.sendAll(deviceId, requestId, command, clip)) {
+      const fail: Waiting['fail'] = (code, message) => {
         clearTimeout(timer);
         this.waiting.delete(requestId);
-        reject(new DiagError('device_offline', 'the device is not connected'));
-      }
+        reject(new DiagError(code, message));
+      };
+      const late = `the device did not answer within ${Math.round(timeoutMs / 1000)} seconds`;
+      const timer = setTimeout(() => fail('device_timeout', late), timeoutMs);
+      timer.unref();
+      const empty = { ok: true, output: '', audio: [], chars: 0 };
+      this.waiting.set(requestId, { deviceId, ...empty, resolve, fail, timer });
+      if (!this.sendAll(deviceId, requestId, command, clip))
+        fail('device_offline', 'the device is not connected');
     });
   }
 
@@ -112,6 +112,11 @@ export class DeviceDiag {
   result(deviceId: string, frame: DeviceDiagResultFrame): boolean {
     const w = this.waiting.get(frame.requestId);
     if (!w || w.deviceId !== deviceId) return false;
+    w.chars += JSON.stringify(frame).length;
+    if (w.chars > DIAG_ANSWER_MAX_CHARS) {
+      w.fail('device_answer_too_large', 'the device sent more than an answer may hold');
+      return true;
+    }
     w.ok = w.ok && frame.ok;
     w.output += frame.output;
     if (frame.audio) w.audio.push(Buffer.from(frame.audio, 'base64'));

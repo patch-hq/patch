@@ -108,17 +108,14 @@ describe('JobStore', () => {
     }
   });
 
-  it('saves wakeHost on create, keeps it across a reload and can switch it off', async () => {
+  it('accepts the retired wakeHost from an older build and does not keep it', async () => {
     const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
-    const job = store.create({ ...sampleBody('wake'), wakeHost: true });
-    expect(job.wakeHost).toBe(true);
-    await store.close();
-    const reloaded = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     try {
-      expect(reloaded.get(job.id)?.wakeHost).toBe(true);
-      expect(reloaded.patch(job.id, { wakeHost: false }).wakeHost).toBe(false);
+      const job = store.create({ ...sampleBody('wake'), wakeHost: true });
+      expect(job).not.toHaveProperty('wakeHost');
+      expect(store.patch(job.id, { wakeHost: true })).not.toHaveProperty('wakeHost');
     } finally {
-      await reloaded.close();
+      await store.close();
     }
   });
 
@@ -220,6 +217,32 @@ describe('JobStore', () => {
     const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     try {
       expect(store.list()).toEqual([]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('loads a job saved with the retired time limit, without the limit', async () => {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(dir, 'jobs'), { recursive: true });
+    const job = {
+      id: 'j_old_limit',
+      name: 'old',
+      enabled: true,
+      trigger: { type: 'cron', expression: '*/5 * * * *' },
+      filter: null,
+      action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'hi' },
+      concurrency: 1,
+      timeoutMinutes: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    writeFileSync(join(dir, 'jobs', 'j_old_limit.json'), JSON.stringify(job), 'utf8');
+    const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    try {
+      const loaded = store.get('j_old_limit');
+      expect(loaded?.concurrency).toBe(1);
+      expect(loaded).not.toHaveProperty('timeoutMinutes');
     } finally {
       await store.close();
     }

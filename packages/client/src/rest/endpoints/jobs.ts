@@ -24,7 +24,7 @@ export const jobsApi = {
     ),
   deleteJob: (id: string, signal?: AbortSignal) =>
     request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
-  // Webhooks as their own list (spec/08 § Addresses … § Chat access).
+  // Webhooks as their own list (spec/08 § Addresses).
   createAddress: (body: import('@patch/wire/jobs').WebhookAddressCreate) =>
     request<{ address: import('@patch/wire/jobs').WebhookAddressView; secret?: string }>(
       '/api/addresses',
@@ -80,12 +80,6 @@ export const jobsApi = {
     request<import('@patch/wire/jobs').WebhookRequest>(
       `/api/webhook-requests/${encodeURIComponent(id)}`,
     ),
-  getWebhookAccess: () => request<import('@patch/wire/jobs').WebhookAccess>('/api/webhook-access'),
-  putWebhookAccess: (body: import('@patch/wire/jobs').WebhookAccess) =>
-    request<import('@patch/wire/jobs').WebhookAccess>('/api/webhook-access', {
-      method: 'PUT',
-      body,
-    }),
   /** Every chat's webhook subscriptions and watches. */
   listWebhookSubscriptions: () =>
     request<{ subscriptions: import('@patch/wire/jobs').WebhookSubscriptionRow[] }>(
@@ -101,15 +95,6 @@ export const jobsApi = {
     request<{ state: 'gone' }>(`/api/webhook-subscriptions/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  webhookSubscription: (jobId: string) =>
-    request<{ state: 'pending' | 'allowed' | 'gone'; chatId?: string }>(
-      `/api/webhook-subscriptions/${encodeURIComponent(jobId)}`,
-    ),
-  answerWebhookSubscription: (jobId: string, answer: 'allow' | 'deny') =>
-    request<{ state: 'allowed' | 'gone' }>(
-      `/api/webhook-subscriptions/${encodeURIComponent(jobId)}/${answer}`,
-      { method: 'POST' },
-    ),
   /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */
   listHooks: () => request<{ hooks: Hook[] }>('/api/hooks'),
   getHook: (id: string) => request<Hook>(`/api/hooks/${encodeURIComponent(id)}`),
@@ -127,6 +112,18 @@ export const jobsApi = {
     request<Hook>(`/api/hooks/${encodeURIComponent(id)}/disable`, {
       method: 'POST',
       repeatable: true,
+    }),
+  /**
+   * Run a check once on its host, for a job that may not be saved yet. Nothing
+   * is recorded and nothing starts. Not repeatable: it runs a command.
+   */
+  testGate: (body: import('@patch/wire/jobs').JobGateTestBody, signal?: AbortSignal) =>
+    request<import('@patch/wire/jobs').JobGateTestResult>('/api/jobs/gate-test', {
+      method: 'POST',
+      body,
+      signal,
+      // The command may run for its whole time limit before the host answers.
+      timeoutMs: (body.gate.timeoutMs ?? 60_000) + 15_000,
     }),
   jobWebhooks: (id: string) =>
     request<{ webhooks: unknown[]; last?: WebhookLast }>(

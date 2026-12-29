@@ -12,6 +12,7 @@ export function createUnsupportedScreenDriver(platform: string): ScreenDriver {
     open: no,
     look: no,
     act: no,
+    reachesPatch: no,
     screenshot: no,
     pointer: no,
     keys: no,

@@ -97,14 +97,22 @@ export function lifecycleStamps(
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
 
-/** What a surface is shown of the fields only a person changes: the server's row's word, never the host's raw frame. */
-export function personFieldsOf(
-  row: ChatSummary,
-): Pick<
-  State,
-  'status' | 'archivedAt' | 'deletedAt' | 'pinned' | 'pinnedAt' | 'snoozedUntil' | 'hidden'
-> {
+/** A host's frame with the row's word for every field the server or a person decides, never the host's. */
+export function withServerFields(event: State, row: ChatSummary): State {
+  const {
+    chatStatus: _status,
+    feedPos: _pos,
+    archivedAt: _archived,
+    deletedAt: _deleted,
+    ...facts
+  } = event;
+  void [_status, _pos, _archived, _deleted];
   return {
+    ...facts,
+    ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
+    ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
+    ...(row.continuedFrom !== undefined ? { continuedFrom: row.continuedFrom } : {}),
+    ...(row.continuedIn !== undefined ? { continuedIn: row.continuedIn } : {}),
     status: row.status,
     ...(row.archivedAt !== undefined ? { archivedAt: row.archivedAt } : {}),
     ...(row.deletedAt !== undefined ? { deletedAt: row.deletedAt } : {}),

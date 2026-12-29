@@ -81,7 +81,11 @@ describe('TerminalSessions — PTY sessions', { timeout: 20_000 }, () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pty-'));
     sink = collector();
-    sessions = new TerminalSessions({ runDir: join(dir, '.terminals'), emit: sink.emit });
+    sessions = new TerminalSessions({
+      runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
+      emit: sink.emit,
+    });
     // A plain bash with no profile noise, so assertions read the shell and not
     // whatever this host's login scripts print.
     prevShell = process.env.SHELL;
@@ -216,6 +220,7 @@ describe('TerminalSessions — PTY sessions', { timeout: 20_000 }, () => {
   it('a missing helper is pty_unavailable, never a pipe shell instead (NO FALLBACK)', async () => {
     sessions = new TerminalSessions({
       runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
       emit: sink.emit,
       python: join(dir, 'no-python'),
     });

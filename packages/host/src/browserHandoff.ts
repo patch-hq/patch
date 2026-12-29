@@ -19,7 +19,8 @@ import type {
   BrowserViewInput,
   WireEvent,
 } from '@patch/wire';
-import { addressToUrl, type BrowserManager, type Screencast } from './browser.js';
+import type { BrowserManager, Screencast } from './browser.js';
+import { addressToUrl } from './browserAddress.js';
 import type { Blocker } from './turnControl.js';
 
 /** Input that means the user is working the page, not just looking: it takes the tab over. */
@@ -507,7 +508,7 @@ export class BrowserHandoff {
     this.inputs.delete(`tab:${tabId}`);
     void s.cast?.stop();
     const { browser } = this.opts;
-    if (browser.ownerOf(tabId) === undefined) return;
+    if (!browser.isOpen(tabId)) return;
     void browser.setViewerViewport(tabId, null).catch((err: unknown) => {
       this.opts.logger.warn({ err, tabId }, 'browser view: could not put the agent size back');
     });

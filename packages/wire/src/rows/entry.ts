@@ -1,5 +1,7 @@
 import type { ChatSend } from '../chat-send.js';
+import type { DecisionAnswer } from '../decisions.js';
 import type { Panel } from '../line.js';
+import type { SensitiveCard } from '../sensitive/card.js';
 import type {
   ArtifactTabRef,
   AttachmentRef,
@@ -18,6 +20,8 @@ export interface TurnAttempt {
   /** Set only on an attempt that ended in failure. */
   failure?: TurnFailure;
 }
+
+export type PermissionEnd = 'expired' | 'withdrawn';
 
 /**
  * One thing the chat's log says happened, as every surface draws it. Holds only
@@ -56,9 +60,17 @@ export interface Entry {
   startedAt?: number;
   requestId?: string;
   permissionDescription?: string;
+  /** The description is the agent's own words. */
+  permissionAgentWords?: true;
+  /** `toolArgs.changes` is the change to files the agent's program reported. */
+  permissionFileChanges?: true;
+  /** A sensitive action's card, drawn in place of the tool's arguments. */
+  permissionSensitive?: SensitiveCard;
   permissionResolved?: 'approve' | 'deny';
   /** Approved by the user, then resolved as a deny by an interrupt before it landed. */
   permissionCancelled?: boolean;
+  /** Nobody answered: its time ran out, or it went away with what asked. Absent from a record too old to say. */
+  permissionEnded?: PermissionEnd;
   permissionAnswers?: Record<string, string>;
   /** When the host resolves the request itself, and the window it was given. */
   permissionExpiry?: { at: number; windowMs: number; paused?: boolean };
@@ -69,6 +81,12 @@ export interface Entry {
   artifactPath?: string;
   /** Set only while the turn is queued: the sender's idempotency key. */
   localId?: string;
+  /** The decision card this unsettled message answers; gone once the host's own turn lands. */
+  answers?: DecisionAnswer;
+  /** This unsettled message is a restricted run's own words, and is so when it is sent again. */
+  restricted?: true;
+  /** The chat refused this turn by name (`chat.error.rejectedLocalId`): it is not sent, and this is why. */
+  refused?: { code: string; message: string };
   /** A request the call's voice agent handed to the chat's agent. */
   voiceHandoff?: boolean;
   branchSendBack?: { fromBranchId: string; fromBranchName: string | null };

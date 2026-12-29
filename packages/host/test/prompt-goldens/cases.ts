@@ -21,6 +21,7 @@ import { MANAGER_QUICK_TOOLS, managerHostedInstruction } from '../../src/audio/m
 import {
   callOpening,
   permissionAsk,
+  permissionOnCard,
   continuedMessage,
   hostBackMessage,
   relayPush,
@@ -396,7 +397,8 @@ export function buildPromptGoldens(): Goldens {
     NOW,
   );
   g['voice.call-opening'] = callOpening('The build finished.');
-  g['voice.permission-ask'] = permissionAsk('use Bash: npm test: Run the tests');
+  g['voice.permission-ask'] = permissionAsk('use Bash. npm test. Agent says: Run the tests');
+  g['voice.permission-on-card'] = permissionOnCard('use Bash. npm test. Agent says: Run the tests');
   g['voice.switched'] = switchedMessage('Release', 'THE CHAT AS IT STANDS');
   g['voice.continued'] = continuedMessage('and that is the gist.');
   g['voice.host-back'] = hostBackMessage();
@@ -450,11 +452,18 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Notes added to a chat (each builds `[Note: label] ... [End note]`) ----------------------
   g['note.frame'] = noteBlock('Label', 'Body text.');
-  g['note.todo-list-updated'] = buildTodoEditNote([
-    { text: 'Write tests', status: 'completed' },
-    { text: 'Ship it', status: 'pending', attachments: [{}] as never },
-  ] as never);
-  g['note.todo-list-updated.empty'] = buildTodoEditNote([]);
+  g['note.todo-list-updated'] = buildTodoEditNote(
+    [
+      { text: 'Write tests', status: 'completed' },
+      { text: 'Ship it', status: 'pending', attachments: [{}] as never },
+    ] as never,
+    'person',
+  );
+  g['note.todo-list-updated.by-agent'] = buildTodoEditNote(
+    [{ text: 'Ship it', status: 'pending' }],
+    'agent',
+  );
+  g['note.todo-list-updated.empty'] = buildTodoEditNote([], 'person');
   g['note.todo-fired'] = buildTodoFireNote('Ship it');
   g['note.goal-set'] = buildGoalNote('Ship the release');
   g['note.goal-cleared'] = buildGoalNote(null);

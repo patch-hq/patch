@@ -10,6 +10,8 @@ import type { RingAction } from './incomingRing';
 export interface RingModule {
   ring(call: { callId: string; chatId: string; title: string; reason?: string }): Promise<boolean>;
   endRing(callId: string): Promise<void>;
+  ringTimer(timerId: string, title: string, body: string): Promise<void>;
+  endTimerRing(timerId: string): Promise<void>;
   answeredRing(): Promise<RingAction | null>;
   canRingFullScreen(): Promise<boolean>;
   openFullScreenSettings(): Promise<void>;

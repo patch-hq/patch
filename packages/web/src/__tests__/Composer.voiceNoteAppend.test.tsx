@@ -28,7 +28,7 @@ import { Composer } from '../components/Composer.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { dropUnread, useChatStore, usePresenceStore, useUnreadReads } from '@patch/client';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { recordings } from '../lib/recordings.js';
 import { api } from '../api/rest.js';
@@ -45,6 +45,9 @@ import { toastText } from './helpers/errorTitle.js';
 /** The composer always sits inside the app's router (its model control can open a new chat). */
 const render = (ui: ComponentProps<typeof MemoryRouter>['children']) =>
   rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
+
+/** The note that could not be sent, as the screens draw it. */
+const kept = () => Object.values(useUnreadReads.getState().reads)[0];
 
 describe('voice note — the typed message is appended to, never erased', () => {
   const clip = new Blob(['x'], { type: 'audio/wav' });
@@ -80,6 +83,7 @@ describe('voice note — the typed message is appended to, never erased', () => 
       });
   });
   afterEach(() => {
+    for (const id of Object.keys(useUnreadReads.getState().reads)) dropUnread(id);
     __setRecorderFactoryForTests(null);
     voiceNote.mockRestore();
     useVoiceStore.getState().endNote();
@@ -142,16 +146,16 @@ describe('voice note — the typed message is appended to, never erased', () => 
     });
 
     // The note waits on the device, with Retry and Discard, and its typed words ride in it.
-    const waiting = useDictationSessionStore.getState().session!;
-    expect(waiting.phase).toBe('error');
-    expect(waiting.error).toBe('Not sent: groq 500');
+    const waiting = kept()!;
+    expect(useDictationSessionStore.getState().session).toBeNull();
+    expect(waiting.state).toMatchObject({ kind: 'refused', detail: 'groq 500' });
     expect(await recordings.store.list('test-account')).toHaveLength(1);
     expect(input().value).toBe('');
     // No orphaned "Transcribing…" bubble left behind.
     const timeline = useChatStore.getState().timelines['c1'] ?? [];
     expect(timeline.filter((e) => e.transcribing === true)).toHaveLength(0);
     // Discarding the note gives the typed words back. If this regresses, a failed note eats a half-written message.
-    act(() => waiting.controls.cancel());
+    act(() => waiting.discard());
     await waitFor(() => expect(input().value).toBe('remind me to buy milk'));
     await waitFor(async () => expect(await recordings.store.list('test-account')).toEqual([]));
   });
@@ -169,7 +173,7 @@ describe('voice note — the typed message is appended to, never erased', () => 
       transcript: 'buy oat milk',
       text: 'remind me to buy oat milk',
     });
-    await act(async () => useDictationSessionStore.getState().session!.controls.retry!());
+    await act(async () => kept()!.retry());
     await waitFor(() => expect(voiceNote).toHaveBeenCalledTimes(2));
     expect(voiceNote.mock.calls[1]![3]).toBe(first);
     expect(voiceNote.mock.calls[1]![2]).toBe('remind me to');
@@ -214,7 +218,7 @@ describe('voice note — the typed message is appended to, never erased', () => 
     await act(async () => {
       await sendVoiceNote();
     });
-    act(() => useDictationSessionStore.getState().session!.controls.cancel());
+    act(() => kept()!.discard());
     // The owed text was typed FIRST, so it leads — nothing is overwritten.
     await waitFor(() => expect(input().value).toBe('remind me to and also'));
   });
@@ -227,7 +231,7 @@ describe('voice note — the typed message is appended to, never erased', () => 
     await act(async () => {
       await sendVoiceNote();
     });
-    act(() => useDictationSessionStore.getState().session!.controls.cancel());
+    act(() => kept()!.discard());
     await waitFor(() =>
       expect(useVoiceStore.getState().composerRestore).toEqual({
         chatId: 'c1',

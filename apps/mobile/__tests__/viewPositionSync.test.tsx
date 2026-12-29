@@ -454,6 +454,12 @@ describe('handover push data', () => {
     ).toBeNull();
   });
 
+  it('refuses one dated ahead of now, which would shut out the real ones', () => {
+    const now = 1_000_000;
+    expect(positionFromPush(pushData({ updatedAt: now + 60_000 }), now)).not.toBeNull();
+    expect(positionFromPush(pushData({ updatedAt: now + 86_400_000 }), now)).toBeNull();
+  });
+
   it('counts pushes, and a push older than what was applied is dropped', () => {
     receiveHandoverPush(pushData({ updatedAt: 300 }));
     receiveHandoverPush(pushData({ updatedAt: 200 }));

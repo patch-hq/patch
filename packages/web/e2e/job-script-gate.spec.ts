@@ -53,10 +53,9 @@ const GATED_JOB = {
 };
 
 const HOSTS = [{ hostId: 'd1', roots: [FOLDER], recent: [] }];
-const GATE_SWITCH = '.je label.toggle:has([data-testid="job-gate-on"])';
 
 test.describe('script job — the command', () => {
-  test('is a real code editor that Edit grows to working height', async ({ page }) => {
+  test('is a real code editor that the expand button grows to working height', async ({ page }) => {
     await stubEditor(page, { jobs: [SCRIPT_JOB], hosts: HOSTS });
     await page.goto(editJob(JOB_ID));
     await expect(page.getByTestId('job-name')).toHaveValue(SCRIPT_JOB.name);
@@ -67,14 +66,14 @@ test.describe('script job — the command', () => {
     await expect(editor.getByText('QUIET_FROM=23')).toBeVisible();
     await expect(page.getByTestId('group-instructions')).toHaveCount(0);
 
-    const body = editor.locator('.job-script-editor-body');
-    const collapsed = (await body.boundingBox())?.height ?? 0;
-    expect(collapsed).toBeGreaterThan(0);
+    const body = editor.locator('.jf-command-body');
+    await expect(body).toHaveCSS('max-height', '240px');
     await page.getByTestId('job-script-expand').click();
-    await expect(page.getByTestId('job-script-expand')).toHaveText('Collapse');
-    await expect
-      .poll(async () => (await body.boundingBox())?.height ?? 0)
-      .toBeGreaterThan(collapsed);
+    await expect(page.getByTestId('job-script-expand')).toHaveAttribute(
+      'aria-label',
+      'Make smaller',
+    );
+    await expect(body).toHaveCSS('max-height', '640px');
     // Collapsed or expanded it is the same editable editor: proved by typing.
     await cm.locator('.cm-content').click();
     await page.keyboard.press('Control+End');
@@ -93,27 +92,23 @@ test.describe('script job — the command', () => {
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.press('Backspace');
     await page.getByTestId('job-save').click();
-    await expect(page.locator('.je-error').first()).toBeVisible();
+    await expect(page.locator('.jf-problem').first()).toBeVisible();
     expect(writes.patches).toEqual([]);
   });
 });
 
 test.describe('gated job — the decision and the work are separate', () => {
-  test('the gate is its own section, editable, with its exit-code contract', async ({ page }) => {
+  test('the check is its own box under When, editable and testable', async ({ page }) => {
     await stubEditor(page, { jobs: [GATED_JOB], hosts: HOSTS });
     await page.goto(editJob(JOB_ID));
     await expect(page.getByTestId('job-name')).toHaveValue('Foreman');
-    await expect(page.getByTestId('job-more-toggle')).toContainText('Check command');
-    await page.getByTestId('job-more-toggle').click();
-
-    await expect(page.getByTestId('job-gate-on')).toBeChecked();
-    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute('data-host-id', 'd1');
-    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute('data-folder', FOLDER);
-    await expect(page.getByTestId('job-gate-timeout')).toHaveValue('120000');
+    await expect(page.getByTestId('job-run-check')).toHaveClass(/on/);
     const editor = page.getByTestId('job-gate-editor');
     await expect(editor.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
     await expect(editor).toContainText('QUIET_FROM=23');
-    await expect(editor.getByText('Command')).toHaveAttribute('title', /Exit 1.*must print why/);
+    await expect(page.getByTestId('job-gate-test')).toBeVisible();
+    // The check runs where the job does, so it has no folder of its own to pick.
+    await expect(page.getByTestId('job-gate-folder')).toHaveCount(0);
     // The action is still the job's own.
     await expect(page.getByTestId('job-chat-mode')).toHaveValue('spawn');
   });
@@ -121,8 +116,7 @@ test.describe('gated job — the decision and the work are separate', () => {
   test('unticking the gate posts gate: null, so it actually clears', async ({ page }) => {
     const writes = await stubEditor(page, { jobs: [GATED_JOB], hosts: HOSTS });
     await page.goto(editJob(JOB_ID));
-    await page.getByTestId('job-more-toggle').click();
-    await page.locator(GATE_SWITCH).click();
+    await page.getByTestId('job-run-always').click();
     await expect(page.getByTestId('job-gate-editor')).toHaveCount(0);
     await page.getByTestId('job-save').click();
     // Omitting the key would leave the stored gate in place.
@@ -135,20 +129,10 @@ test.describe('gated job — the decision and the work are separate', () => {
     const writes = await stubEditor(page, { skills: { skills: ['foreman'] }, hosts: HOSTS });
     await page.goto(NEW_JOB);
     await page.getByTestId('job-name').fill('new watcher');
-    await page.getByTestId('job-more-toggle').click();
     await expect(page.getByTestId('job-gate-editor')).toHaveCount(0);
-    await page.locator(GATE_SWITCH).click();
+    await page.getByTestId('job-run-check').click();
     const editor = page.getByTestId('job-gate-editor');
     await expect(editor.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
-    const spawn = page.getByTestId('job-spawn-folder');
-    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute(
-      'data-folder',
-      (await spawn.getAttribute('data-folder')) ?? '',
-    );
-    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute(
-      'data-host-id',
-      (await spawn.getAttribute('data-host-id')) ?? '',
-    );
     await editor.locator('.cm-content').click();
     await page.keyboard.type('test -s queue || exit 1');
     await page.getByTestId('job-spawn-skill').selectOption('foreman');

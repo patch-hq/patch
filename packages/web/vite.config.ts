@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin, type Rollup } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readBuildInfo, buildInfoDefines } from './build-info';
@@ -15,18 +15,32 @@ const BUILD_INFO = readBuildInfo();
  * what SPA it is actually serving (`GET /api/version`) — it must not have to
  * parse minified JS to find out, and the content hash alone can't be mapped back
  * to a commit.
+ *
+ * A build is named by its app entry, which is what the server reports on
+ * `auth.ok`. Every page is told that name, whichever script it runs itself.
  */
-const emitVersionJson = {
-  name: 'patch-emit-version-json',
-  apply: 'build' as const,
-  generateBundle(this: { emitFile: (f: Record<string, unknown>) => void }) {
+const nameTheBuild: Plugin = {
+  name: 'patch-name-the-build',
+  apply: 'build',
+  generateBundle(_options, bundle) {
     this.emitFile({
       type: 'asset',
       fileName: 'version.json',
-      source: JSON.stringify(BUILD_INFO, null, 2),
+      source: JSON.stringify({ ...BUILD_INFO, bundle: appEntry(bundle) }, null, 2),
     });
   },
+  transformIndexHtml: (_html, { bundle }) => [
+    { tag: 'meta', attrs: { name: 'patch-bundle', content: appEntry(bundle!) } },
+  ],
 };
+
+function appEntry(bundle: Rollup.OutputBundle): string {
+  const entry = Object.values(bundle).find(
+    (f) => f.type === 'chunk' && f.isEntry && f.name === 'index',
+  );
+  if (!entry) throw new Error('the build has no app entry to be named by');
+  return entry.fileName;
+}
 
 // The web SPA is served by Caddy under `/app/` in production, so all asset
 // URLs need to be prefixed with `/app/`. The Vite dev server uses the same
@@ -62,7 +76,7 @@ const devAuthSeed = {
 
 export default defineConfig({
   base: '/app/',
-  plugins: [react(), tailwindcss(), devAuthSeed, emitVersionJson],
+  plugins: [react(), tailwindcss(), devAuthSeed, nameTheBuild],
   // @patch/client has its own install of these; two copies would split every store and hook.
   resolve: { dedupe: ['react', 'react-dom', 'zustand'] },
   define: buildInfoDefines(BUILD_INFO),

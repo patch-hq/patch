@@ -1,6 +1,8 @@
 // How a voice call reaches the account's chats: one lookup, one delivery path, per-call voice, the Manager's voice tools. The Daemon is attached later.
 
-import { mayReach } from './chat/confinement.js';
+import { sensitiveIn, throwIfSensitive, type Asking } from './permission/asking.js';
+import type { ApprovalGate } from './permission/gate.js';
+import { bedtimeUse } from './permission/uses.js';
 import { archiveCancelledNote, type ArchiveCancelled } from '@patch/wire';
 import { prompts } from './promptStore.js';
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
@@ -27,16 +29,14 @@ export interface ChatVoiceWiringDeps {
   settings: Pick<HostSettings, 'voiceStartMessages'>;
   serverAsk: ServerAsk;
   serverApi: Pick<ServerApiClient, 'request'>;
-  peekFromServer: (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    limit: number;
-  }) => Promise<{ chat_state: unknown }>;
-  replyFromServer: (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    localId: string;
-  }) => Promise<string>;
+  peekFromServer: (
+    req: { sourceChatId: string; targetChatId: string; limit: number },
+    asking: Asking,
+  ) => Promise<{ chat_state: unknown }>;
+  replyFromServer: (
+    req: { sourceChatId: string; targetChatId: string; localId: string },
+    asking: Asking,
+  ) => Promise<string>;
   sendToViaServer: RemoteHost['sendToViaServer'];
   audioServer: () => AudioServerHandle | undefined;
   /** True while a device has a direct call open on the chat. */
@@ -63,18 +63,24 @@ export interface ChatVoiceWiring {
   lookup: ReturnType<typeof createChatLookup>;
   chatVoice: ChatVoice;
   managerVoice: ReturnType<typeof createManagerVoiceTools>;
-  /** Give the wiring the Daemon, once, when it is built. */
-  attach(daemon: Daemon): void;
+  /** Give the wiring the Daemon and its gate, once, when they are built. */
+  attach(daemon: Daemon, gate: ApprovalGate): void;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWiring {
   const { settings, serverAsk, logger } = deps;
-  let attached: Daemon | undefined;
-  const daemon = (): Daemon => {
+  let attached: { daemon: Daemon; gate: ApprovalGate } | undefined;
+  const parts = (): { daemon: Daemon; gate: ApprovalGate } => {
     if (!attached) throw new Error('chat voice wiring used before the Daemon was attached');
     return attached;
+  };
+  const daemon = (): Daemon => parts().daemon;
+  // A call's voice is an agent: what it asks of another chat is asked as the chat the call is on.
+  const gate: Pick<ApprovalGate, 'withApproval' | 'run'> = {
+    withApproval: (chatId, attempt, options) => parts().gate.withApproval(chatId, attempt, options),
+    run: (chatId, work, options) => parts().gate.run(chatId, work, options),
   };
 
   const runningAudio = (): AudioServerHandle => {
@@ -87,8 +93,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
   const accountChatEntries = async (
     callerChatId: string,
     scope: 'all' | 'open',
+    asking?: Asking,
   ): Promise<ChatEntry[]> => {
-    const account = await serverAsk.accountChats(callerChatId, scope);
+    const account = await serverAsk.accountChats(callerChatId, scope, asking);
     return account.map((e) => {
       const chatStatus = e['chatStatus'];
       const state =
@@ -111,11 +118,18 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
   };
 
   const lookup = createChatLookup({
-    listChats: (callerChatId) => accountChatEntries(callerChatId, 'all'),
-    listOpenChats: (callerChatId) => accountChatEntries(callerChatId, 'open'),
+    listChats: (callerChatId, scope) =>
+      gate.withApproval(callerChatId, (asking) => accountChatEntries(callerChatId, scope, asking)),
+    chatsUnasked: accountChatEntries,
     peekChat: async (chatId, callerChatId) =>
-      (await deps.peekFromServer({ sourceChatId: callerChatId, targetChatId: chatId, limit: 1 }))
-        .chat_state as never,
+      (
+        await gate.withApproval(callerChatId, (asking) =>
+          deps.peekFromServer(
+            { sourceChatId: callerChatId, targetChatId: chatId, limit: 1 },
+            asking,
+          ),
+        )
+      ).chat_state as never,
   });
 
   const deliver = createChatDelivery({ sendToViaServer: deps.sendToViaServer });
@@ -141,6 +155,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
       get permissions() {
         return daemon().permissions;
       },
+      get chatState() {
+        return daemon().chatState;
+      },
     },
     startMessages: () => settings.voiceStartMessages,
     sessionsOnChat: (chatId) => deps.audioServer()?.sessionsOnChat(chatId) ?? [],
@@ -159,18 +176,16 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     openCallIdsOn: (chatId) => deps.audioServer()?.openCallIdsOn(chatId) ?? [],
     lookup,
     deliver: ({ callerChatId, chatId, message, localId }) =>
-      deliver({ callerChatId, chatId, message, localId, revealTarget: true }),
+      gate.withApproval(callerChatId, (asking) =>
+        deliver({ callerChatId, chatId, message, localId, revealTarget: true }, asking),
+      ),
     awaitReply: ({ callerChatId, chatId, localId }) =>
-      deps.replyFromServer({ sourceChatId: callerChatId, targetChatId: chatId, localId }),
+      gate.withApproval(callerChatId, (asking) =>
+        deps.replyFromServer({ sourceChatId: callerChatId, targetChatId: chatId, localId }, asking),
+      ),
     isLocal: (chatId) => daemon().chatState.has(chatId),
     isRestricted: (chatId) => daemon().permissionMode.restrictedNow(chatId),
-    spokenReaches: (fromChatId, chatId) =>
-      mayReach(
-        fromChatId,
-        chatId,
-        daemon().chatState,
-        !daemon().permissionMode.restrictedNow(fromChatId) || daemon().opts.agentsControlChats(),
-      ),
+    gate,
     endCall: (sessionId) => runningAudio().endSession(sessionId),
     retargetCall: (sessionId, chatId) => runningAudio().retargetCall(sessionId, chatId),
     ledger: deps.voiceLedger,
@@ -216,13 +231,23 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     managerPrompt: () => prompts.text('agent.manager-prompt'),
     lookup,
     timers: serverAsk.timers,
-    screens: serverAsk.screens,
+    screens: (req) => {
+      const { use } = bedtimeUse(req);
+      const run = () => serverAsk.screens(req);
+      return gate.run(MANAGER_CHAT_ID, { uses: use ? [use] : [], value: req, run });
+    },
     archiveChat: async (chatId) => {
       // The server knows the owner, whichever host that is, and forwards.
-      const ans = await deps.serverApi.request({
-        method: 'POST',
-        path: `/api/chats/${encodeURIComponent(chatId)}/archive`,
-        body: { archived: true },
+      const ans = await gate.withApproval(MANAGER_CHAT_ID, async (asking) => {
+        const answer = await deps.serverApi.request({
+          method: 'POST',
+          path: `/api/chats/${encodeURIComponent(chatId)}/archive`,
+          body: { archived: true },
+          chatId: MANAGER_CHAT_ID,
+          ...asking,
+        });
+        throwIfSensitive(sensitiveIn(answer));
+        return answer;
       });
       if (ans.status < 200 || ans.status >= 300) {
         throw new Error(`The Patch server refused to archive the chat (status ${ans.status}).`);
@@ -247,9 +272,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     lookup,
     chatVoice,
     managerVoice,
-    attach(d) {
+    attach(d, itsGate) {
       if (attached) throw new Error('chat voice wiring: Daemon attached twice');
-      attached = d;
+      attached = { daemon: d, gate: itsGate };
     },
   };
 }

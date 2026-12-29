@@ -16,6 +16,7 @@ export const webCredentialPlatform: CredentialPlatform = {
   load: loadCredential,
   renew: renewal.renew,
   ensureDeviceKey: renewal.ensureDeviceKey,
+  sign: signWithDeviceKey,
   refused: (reason) =>
     window.dispatchEvent(new CustomEvent(CREDENTIAL_REJECTED_EVENT, { detail: reason })),
 };

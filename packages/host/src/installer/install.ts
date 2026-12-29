@@ -99,13 +99,12 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
   }
 
   const installDir = stageArtifact(ctx.artifactDir, patchHome, build);
-  const settings = {
+  const settings = writeMachineSettings(patchHome, {
     serverUrl,
     hostName: host,
     env: machineEnv,
     ...((ctx.relay ?? stored.relay) ? { relay: (ctx.relay ?? stored.relay)! } : {}),
-  };
-  writeMachineSettings(patchHome, settings);
+  });
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
   await commit(ctx, act, patchHome, false);
   await runPostTasks(

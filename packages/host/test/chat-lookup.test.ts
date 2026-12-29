@@ -120,11 +120,46 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
 const CALLER = 'c-caller';
 const OPEN_CHATS = CHATS.filter((c) => c.status !== 'archived');
 const makeLookup = (
-  listChats: () => Promise<ChatEntry[]> = async () => CHATS,
-  listOpenChats: () => Promise<ChatEntry[]> = async () => OPEN_CHATS,
-) => ({
-  peekChat,
-  tools: createChatLookup({ now: () => NOW, listChats, listOpenChats, peekChat }),
+  all: () => Promise<ChatEntry[]> = async () => CHATS,
+  open: () => Promise<ChatEntry[]> = async () => OPEN_CHATS,
+) => {
+  const listed = (_caller: string, scope: 'all' | 'open') => (scope === 'open' ? open() : all());
+  return {
+    peekChat,
+    tools: createChatLookup({ now: () => NOW, listChats: listed, chatsUnasked: listed, peekChat }),
+  };
+};
+
+describe('naming a chat', () => {
+  const lookup = (own: ChatEntry[]) => {
+    const listChats = vi.fn(async () => CHATS);
+    const peek = vi.fn(async () => ({}));
+    const chatsUnasked = async () => own;
+    return {
+      listChats,
+      peek,
+      tools: createChatLookup({ now: () => NOW, listChats, chatsUnasked, peekChat: peek }),
+    };
+  };
+  const garden = CHATS.find((c) => c.name?.toLowerCase().includes('garden'))!;
+
+  test('asks to see every chat only when the caller’s own do not hold the name', async () => {
+    const own = lookup([garden]);
+    await own.tools.chatStatus(garden.name!, CALLER);
+    await own.tools.chatStatus(garden.chatId, CALLER);
+    expect(own.listChats).not.toHaveBeenCalled();
+    const none = lookup([]);
+    await none.tools.chatStatus(garden.name!, CALLER);
+    expect(none.listChats).toHaveBeenCalledWith(CALLER, 'all');
+  });
+
+  test('a full id says which chat by itself, so only its use is asked about', async () => {
+    const id = '01M3N32N9T7V75JCV7XHY9NRHM';
+    const { tools, listChats, peek } = lookup([]);
+    await tools.chatStatus(id, CALLER);
+    expect(listChats).not.toHaveBeenCalled();
+    expect(peek).toHaveBeenCalledWith(id, CALLER);
+  });
 });
 
 describe('find_chats', () => {
@@ -452,7 +487,7 @@ describe('chat_status', () => {
     const tools = createChatLookup({
       now: () => NOW,
       listChats: async () => CHATS,
-      listOpenChats: async () => OPEN_CHATS,
+      chatsUnasked: async () => CHATS,
       peekChat: peek,
     });
     const out = await tools.chatStatus('garden', CALLER);
@@ -467,7 +502,7 @@ describe('chat_status', () => {
     const tools = createChatLookup({
       now: () => clock,
       listChats: async () => CHATS,
-      listOpenChats: list,
+      chatsUnasked: list,
       peekChat: vi.fn(),
     });
     await tools.openChatsRoster(CALLER);
@@ -519,6 +554,7 @@ describe('chat_status', () => {
   test('a server that cannot be read is an error, not a shorter answer', async () => {
     const tools = createChatLookup({
       listChats: async () => CHATS,
+      chatsUnasked: async () => CHATS,
       peekChat: async () => {
         throw new Error('the link to the Patch server is down');
       },

@@ -108,12 +108,15 @@ async function register(chatId: string): Promise<void> {
   serviceEvents?.();
   const offActions = onVoiceServiceAction(onServiceAction);
   const offOutputs = onCallOutputs(onOutputs);
-  serviceEvents = () => {
+  const mine = (): void => {
     offActions();
     offOutputs();
   };
+  serviceEvents = mine;
   // The microphone service is refused without the permission, and this runs on the press.
   if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
+  // The call was refused or ended meanwhile, and the service released with it.
+  if (serviceEvents !== mine) return;
   await startVoiceAudioService(chatId, serviceState(chatId));
 }
 

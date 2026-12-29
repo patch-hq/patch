@@ -1,14 +1,11 @@
 // The mode gate every screen call passes (spec/02 § Screen control — Mode): whether this chat may
 // use the computer now, asking the person when it may not. It says nothing of who has the screen.
 
-import type { ScreenMode } from '@patch/wire';
+import { SCREEN_CONTROL_TOOL, type ScreenMode } from '@patch/wire';
 import type { PermissionResult } from '../chat/permissions.js';
 import { abortable } from './abortable.js';
 import { ScreenDeniedError, ScreenDisabledError } from './errors.js';
 import type { ScreenCall } from './session.js';
-
-/** The permission card's tool label; surfaces key "Always allow on <host>" off it. */
-export const SCREEN_CONTROL_TOOL = 'Screen control';
 
 /** Untouched this long, the computer counts as not in use (spec: 2 minutes, fixed). */
 export const IDLE_FOR_MS = 2 * 60_000;
@@ -49,10 +46,12 @@ export class ScreenGate {
   }
 
   /** Lets the call through, or fails it; may wait on the chat's permission card. */
-  async pass(call: ScreenCall): Promise<void> {
+  async pass(call: ScreenCall, once: boolean): Promise<void> {
     const { chatId } = call;
     const mode = this.deps.mode();
     if (mode === 'disabled') throw new ScreenDisabledError();
+    // Allowing one call says nothing about the chat's next.
+    if (once) return;
     // With Computer use off for the account, nothing is allowed without asking: the card's
     // Approve is what turns it on.
     const on = this.deps.experimental();

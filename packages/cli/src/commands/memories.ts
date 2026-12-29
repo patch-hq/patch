@@ -6,7 +6,7 @@
 import { Command } from 'commander';
 import type { MemoryList } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
 
 const server = (opts: CommonOpts) => getTransport({ ...opts, remote: true });
 
@@ -44,9 +44,11 @@ export function registerMemoriesCommands(program: Command): void {
   memories
     .command('remove <id>')
     .description('Delete one memory, on every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (id: string, opts: CommonOpts) => {
+    .action(async (id: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Delete memory ${id} from every host?`);
         emitJson(await server(opts).delete<unknown>(`/api/memories/${encodeURIComponent(id)}`));
       });
     });

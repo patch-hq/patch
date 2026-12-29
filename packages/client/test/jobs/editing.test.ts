@@ -232,10 +232,8 @@ describe('the body a save sends', () => {
         group: ' G ',
         gate: { hostId: 'h', folder: '/f', command: 'true' },
         window: { start: '09:00', end: '17:00', timezone: 'UTC' },
-        timeoutMinutes: 30,
         queueing: { mode: 'queue' },
         oneOff: true,
-        wakeHost: true,
         carry: { autonomyPrompt: 'p' },
       }),
     );
@@ -246,10 +244,8 @@ describe('the body a save sends', () => {
         group: 'G',
         gate: { command: 'true' },
         window: { start: '09:00' },
-        timeoutMinutes: 30,
         queueing: { mode: 'queue' },
         oneOff: true,
-        wakeHost: true,
         autonomyPrompt: 'p',
       },
     });
@@ -271,10 +267,8 @@ describe('the body a save sends', () => {
       action: { ...spawn, prompt: 'other' },
       gate: { hostId: 'h', folder: '/f', command: 'true' },
       window: { start: '09:00', end: '17:00', timezone: 'UTC' },
-      timeoutMinutes: 5,
       queueing: { mode: 'queue' },
       oneOff: true,
-      wakeHost: true,
     };
     expect(Object.keys((toBody(changed) as { body: object }).body).sort()).toEqual(
       [
@@ -285,9 +279,7 @@ describe('the body a save sends', () => {
         'name',
         'oneOff',
         'queueing',
-        'timeoutMinutes',
         'trigger',
-        'wakeHost',
         'window',
       ].sort(),
     );

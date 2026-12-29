@@ -12,22 +12,20 @@
 //   patch://voice-note?chat=<id>   → that chat (the Manager when none is named)
 //   patch://new-chat               → the new-chat sheet
 //   patch://settings/<page>        → a page of the settings registry
-//   http(s)://…                    → the browser
-//   patch://pair?credential=…      → refused; in a test build, a request to pair, which the user confirms
+//   <this phone's server>/app/chats/<id> → that chat
+//   any other http(s)://…          → the browser
 //
 // Kept pure so it is testable without a renderer; src/lib/openLink.ts carries
 // a decision out.
 
 import * as Linking from 'expo-linking';
+import { appPath, linkedCardId } from '@patch/wire';
 import { settingsPage } from '@patch/wire/settings';
-import { parseCredentialLink } from './credentialLink';
-import { takesTestLinks } from './testLinks';
+import { getRoute } from '../config';
 
 export type LinkDecision =
   | { kind: 'screen'; route: string }
   | { kind: 'browser'; url: string }
-  /** `server` is the origin of the server the link names, or null when it names none. */
-  | { kind: 'pair'; link: string; server: string | null }
   | { kind: 'refused'; reason: string };
 
 const MANAGER_CHAT = 'thread_manager';
@@ -38,8 +36,13 @@ const MANAGER_CHAT = 'thread_manager';
  */
 const CHAT_ID = /^(?!\.\.?$)[^/\\?#%\s]+$/;
 
-export function chatScreen(chatId: string): string | null {
-  return CHAT_ID.test(chatId) ? `/chats/${chatId}` : null;
+/** The route of a chat the app itself lists; with `cardId`, opened on that decision card. */
+export function chatRoute(chatId: string, cardId?: string | null): string {
+  return cardId ? `/chats/${chatId}?card=${encodeURIComponent(cardId)}` : `/chats/${chatId}`;
+}
+
+export function chatScreen(chatId: string, cardId?: string | null): string | null {
+  return CHAT_ID.test(chatId) ? chatRoute(chatId, cardId) : null;
 }
 
 function screenOf(url: string): string | null {
@@ -55,7 +58,7 @@ function screenOf(url: string): string | null {
     case 'new-chat':
       return '/new-chat';
     case 'chats':
-      if (arg !== undefined) return chatScreen(arg);
+      if (arg !== undefined) return chatScreen(arg, linkedCardId(url));
       return query['view'] === 'unread' ? '/(tabs)/chats?view=unread' : null;
     case 'call':
     case 'voice-note': {
@@ -70,29 +73,27 @@ function screenOf(url: string): string | null {
 }
 
 export function routeLink(url: string): LinkDecision {
-  if (/^https?:\/\//i.test(url)) return { kind: 'browser', url };
-  if (!/^patch:\/\//i.test(url)) {
-    return { kind: 'refused', reason: `Patch does not open this kind of link: ${url}` };
+  if (/^https?:\/\//i.test(url)) {
+    const chat = chatLinkRoute(url);
+    return chat === null ? { kind: 'browser', url } : { kind: 'screen', route: chat };
   }
-  try {
-    const pair = parseCredentialLink(url);
-    if (pair && !takesTestLinks()) {
-      return { kind: 'refused', reason: 'Pair by scanning a code, not from a link' };
-    }
-    if (pair) return { kind: 'pair', link: url, server: pair.server };
-  } catch (e) {
-    return { kind: 'refused', reason: (e as Error).message };
+  // A refused link is named without its query, which can carry a secret.
+  const named = url.split(/[?#]/)[0];
+  if (!/^patch:\/\//i.test(url)) {
+    return { kind: 'refused', reason: `Patch does not open this kind of link: ${named}` };
   }
   const route = screenOf(url);
   return route === null
-    ? { kind: 'refused', reason: `There is no screen at ${url}` }
+    ? { kind: 'refused', reason: `There is no screen at ${named}` }
     : { kind: 'screen', route };
 }
 
-const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/(.+)$/;
+const CHAT_PATH = /^\/chats\/([^?#]+)/;
 
-/** The in-app route for a markdown link to another chat (`/chats/<id>` or `patch://chats/<id>`), else null. */
+/** The in-app route for a link to a chat, in any form `appPath` reads, else null. */
 export function chatLinkRoute(href: string): string | null {
-  const m = CHAT_LINK.exec(href);
-  return !m || m[1] === 'new' ? null : chatScreen(m[1]!);
+  const server = getRoute();
+  const path = appPath(href, server?.kind === 'direct' ? server.url : null);
+  const chatId = path === null ? undefined : CHAT_PATH.exec(path)?.[1];
+  return chatId === undefined || chatId === 'new' ? null : chatScreen(chatId, linkedCardId(href));
 }

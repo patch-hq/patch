@@ -273,7 +273,10 @@ export function registerDoctorCommand(program: Command): void {
             checks['authMe'] = await t.get<unknown>('/api/auth/me');
             checks['authVia'] = 'host';
           } else {
-            const rest = new RestClient({ serverUrl: config.serverUrl, bearer: bearerToken() });
+            const rest = new RestClient({
+              serverUrl: config.serverUrl,
+              bearer: bearerToken(config),
+            });
             checks['authMe'] = await rest.get<unknown>('/api/auth/me');
             checks['authVia'] = 'credential';
           }

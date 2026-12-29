@@ -6,10 +6,11 @@ import { z } from 'zod';
 import { type ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
 import { MAX_DATA_BYTES } from '../artifact-live.js';
-import { artifactPublished, readArtifactStorage } from '../artifacts.js';
+import { readArtifactStorage } from '../artifact-storage.js';
+import { artifactPublished } from '../artifacts.js';
 import { authed, called } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
-import { chatToChange, knownChat } from './shared.js';
+import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const PAGE = 200;
@@ -46,13 +47,14 @@ const artifactRow = (e: ChatArtifactEvent) => ({
 /** The most of a page's saved state an agent is given in the list. */
 const SAVED_MAX_CHARS = 16_000;
 
-/** The row with what the user has ticked, picked or typed on the page, for an agent to read. */
+/** The row with what the page saved, for an agent to read: its script wrote it, whatever the user did there. */
 function withSaved(deps: ChatRoutesDeps, e: ChatArtifactEvent) {
   const saved = readArtifactStorage(deps.artifactsDir, e.chatId, e.artifactId);
   const chars = JSON.stringify(saved).length;
   if (Object.keys(saved).length === 0) return artifactRow(e);
   return {
     ...artifactRow(e),
+    savedBy: "the page's own script, not the user",
     saved: chars > SAVED_MAX_CHARS ? `${chars} characters, too many to list` : saved,
   };
 }
@@ -74,10 +76,9 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   app.get(
     '/api/chats/:id/artifacts',
     called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
-      async (req, reply, caller) => {
+      async (req, reply) => {
         const withState = req.query.saved === 'true';
-        // An agent reads the pages of the chats it reaches, as it may change them.
-        if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
+        if (!(await knownChat(deps, reply, req.params.id))) return reply;
         const wantArchived = req.query.archived === 'true';
         const archivedState = readArchived(deps.artifactsDir, req.params.id);
         const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]
@@ -108,13 +109,13 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   app.put(
     '/api/chats/:id/artifacts/:artifactId/data',
     { bodyLimit: MAX_DATA_BYTES + 1024 },
-    called<{ Params: { id: string; artifactId: string } }>(async (req, reply, caller) => {
+    called<{ Params: { id: string; artifactId: string } }>(async (req, reply) => {
       const { id, artifactId } = req.params;
       const parsed = DataBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await chatToChange(deps, req, reply, caller, id))) return reply;
+      if (!(await knownChat(deps, reply, id))) return reply;
       if (
         !/^[0-9a-f]{2,64}$/.test(artifactId) ||
         !artifactPublished(deps.artifactsDir, id, artifactId)
@@ -132,12 +133,12 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   // Hides artifacts from the Artifacts list, or brings them back with `archived: false`; republishing restores one.
   app.post(
     '/api/chats/:id/artifacts/archive',
-    called<{ Params: { id: string } }>(async (req, reply, caller) => {
+    called<{ Params: { id: string } }>(async (req, reply) => {
       const parsed = ArchiveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const known = await latestArtifacts(deps.records, req.params.id);
       const unknown = parsed.data.artifactIds.filter((id) => !known.has(id));
       if (unknown.length > 0) {

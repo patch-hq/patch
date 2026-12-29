@@ -17,6 +17,7 @@
 //   FAKE_ACP_LOG        file every request is appended to, as JSON lines
 //   FAKE_ACP_NEED_KEY   when set, session/new refuses unless FAKE_ACP_KEY is set
 //   FAKE_ACP_NO_LOAD    when set, the agent does not advertise loadSession
+//   FAKE_ACP_LOAD_SAYS_NO_MODES  when set, session/load answers without its modes
 
 import { agent, ndJsonStream, RequestError } from '@agentclientprotocol/sdk';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -100,7 +101,9 @@ const app = agent({ name: 'fake-acp' })
       });
     }
     return {
-      modes: { availableModes: MODES, currentModeId: s.mode },
+      ...(process.env.FAKE_ACP_LOAD_SAYS_NO_MODES
+        ? {}
+        : { modes: { availableModes: MODES, currentModeId: s.mode } }),
       models: { ...MODELS, currentModelId: s.model },
     };
   })

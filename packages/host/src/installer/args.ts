@@ -46,7 +46,7 @@ export const USAGE = `patch host installer
   --server <url>            the patch server this host reports to
   --host-name <name>        what to call this host (default: the computer's own name)
   --non-interactive         never prompt; used when a surface runs the install
-  --post-only               re-run the steps after an update (skill, CLI, sandbox, cleanup)
+  --post-only               re-run the steps after an update (skill, CLI, sandboxes)
   -h, --help                this
 
   PATCH_JOIN_CODE           the code in an Add a computer or server command (reports progress; a

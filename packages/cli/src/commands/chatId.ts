@@ -7,7 +7,7 @@
 // special thread's `thread_manager`-style id) is passed through untouched.
 
 import type { Transport } from '../transport/index.js';
-import { listAccountChats, requireCallerChat } from './_common.js';
+import { findInChats, requireCallerChat, type ChatSummary } from './_common.js';
 
 const ULID_LENGTH = 26;
 const ULID_PREFIX = /^[0-9A-HJKMNP-TV-Z]+$/;
@@ -30,7 +30,13 @@ export async function resolveChatId(t: Transport, id: string): Promise<string> {
   if (id.length >= ULID_LENGTH && ULID_PREFIX.test(id.toUpperCase())) return id;
   if (UUID.test(id.toLowerCase())) return id.toLowerCase();
   if (t.kind === 'uds') requireCallerChat('finding a chat');
-  const { chats } = await listAccountChats(t, 'include');
+  const found = await findInChats(t, (chats) => matchChat(chats, id));
+  if (found !== undefined) return found;
+  throw new Error(`no chat on this account has an id starting ${id} or is named ${id}`);
+}
+
+/** The id of the one chat `id` starts or names; an error when it fits several. */
+function matchChat(chats: ChatSummary[], id: string): string | undefined {
   const upper = id.toUpperCase();
   const lowerId = id.toLowerCase();
   const byId = chats.filter(
@@ -52,5 +58,5 @@ export async function resolveChatId(t: Transport, id: string): Promise<string> {
       `${id} is ambiguous: ${byName.length} chats have that name (${byName.map((c) => c.chatId).join(', ')})`,
     );
   }
-  throw new Error(`no chat on this account has an id starting ${id} or is named ${id}`);
+  return undefined;
 }

@@ -58,6 +58,7 @@ class FakeClock implements CallLineClock {
 function rig() {
   const sent: CallRequest[] = [];
   const ended: string[] = [];
+  const refused = { count: 0 };
   const store: CallStore = {
     calls: EMPTY_CALL_SET,
     incomingCall: null,
@@ -73,6 +74,9 @@ function rig() {
     markCallEnded(id) {
       ended.push(id);
     },
+    callRefused() {
+      refused.count++;
+    },
   };
   const surface = new CallSurface({
     surfaceId: () => 'me',
@@ -80,10 +84,46 @@ function rig() {
     store: () => store,
     commands: { request: (r) => sent.push(r) },
   });
-  return { store, surface, sent, ended };
+  return { store, surface, sent, ended, refused };
 }
 
 describe('CallSurface', () => {
+  const ringing = record({ state: 'ringing', surfaceId: null, surfaceKind: null });
+  const theirs = record({ surfaceId: 'you', state: 'connecting', rev: 2 });
+
+  it.each([
+    ['its record says so', { record: theirs }],
+    ['the whole set says so', { records: [theirs] }],
+    ['it is over and gone from the set', { records: [] }],
+    ['it ended first', { record: { ...ringing, state: 'ended' as const, rev: 2 } }],
+  ])('an answered ring another device got is not waited on: %s', (_how, event) => {
+    const { surface, refused } = rig();
+    surface.apply({ record: ringing });
+    surface.request({ op: 'accept', callId: 'c1' });
+    surface.apply({ record: record({ callId: 'c2', surfaceId: 'you' }) });
+    surface.apply({ records: [ringing] });
+    expect(refused.count).toBe(0);
+    surface.apply(event);
+    surface.apply(event);
+    expect(refused.count).toBe(1);
+  });
+
+  it('answering a call already known to be on another device is refused at once', () => {
+    const { surface, refused } = rig();
+    surface.apply({ record: theirs });
+    surface.request({ op: 'accept', callId: 'c1' });
+    expect(refused.count).toBe(1);
+  });
+
+  it('an answer the host gives to this surface is not refused', () => {
+    const { surface, refused } = rig();
+    surface.apply({ record: ringing });
+    surface.request({ op: 'accept', callId: 'c1' });
+    surface.apply({ record: record({ state: 'connecting', rev: 2 }) });
+    surface.apply({ record: record({ surfaceId: 'you', rev: 3 }) });
+    expect(refused.count).toBe(0);
+  });
+
   it('ends, pauses and resumes the call this surface holds, and nothing else', () => {
     const { store, surface, sent, ended } = rig();
     surface.apply({ record: record() });

@@ -1,0 +1,13 @@
+/* A sensitive action's card (components/SensitiveCard.tsx). */
+.sensitive-title {
+  margin: 0;
+  font-weight: 600;
+}
+.permission-sensitive:focus,
+.permission-sensitive:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sensitive-card .kbd-hint {
+  margin-left: var(--space-sm);
+}

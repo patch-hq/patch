@@ -4,7 +4,15 @@
 // to be working, so the server is there and not answering.
 
 import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
-import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
+import {
+  DEVICE_PROOF_HEADER,
+  NEEDS_PROOF_ERROR,
+  NOT_FOUND_CODE,
+  SESSION_EXPIRED,
+  isExpiredAnswer,
+  sendRenewing,
+} from '@patch/wire';
+import { requestProof } from '../lib/deviceProof.js';
 import {
   credentialPlatform,
   platform,
@@ -29,6 +37,11 @@ export class ApiError extends Error {
   get code(): string {
     return errorFields(this.body, this.status).code;
   }
+  /** The thing asked about does not exist: the server said so by its code, which a proxy's bare 404 never carries. */
+  get isNotFound(): boolean {
+    const body = this.body as Record<string, unknown> | null;
+    return this.status === 404 && typeof body === 'object' && body?.['code'] === NOT_FOUND_CODE;
+  }
   /** The server's own sentence, when it sent one. */
   get detail(): string | null {
     return errorFields(this.body, this.status).detail;
@@ -51,6 +64,8 @@ export interface RequestOptions {
   body?: unknown;
   /** Sent as well as the credential. */
   headers?: Record<string, string>;
+  /** Asked of this server and not the paired one: it is sent no credential. */
+  to?: { origin: string; fetch: typeof fetch };
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
   signal?: AbortSignal | undefined;
@@ -265,8 +280,15 @@ function attemptWatched<T>(
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers(init.headers);
-  const credential = credentialPlatform().load();
-  if (credential) headers.set('authorization', `Bearer ${credential}`);
+  // The address and the credential are read together, so one server's never goes to another.
+  const url = init.to ? `${init.to.origin}${path}` : platform().serverUrl(path);
+  const credential = init.to ? null : credentialPlatform().load();
+  if (credential) {
+    headers.set('authorization', `Bearer ${credential}`);
+    const proving = requestProof(credential);
+    const proof = proving && (await proving);
+    if (proof) headers.set(DEVICE_PROOF_HEADER, proof);
+  }
   let body: RequestBody | null = null;
   if (init.form) {
     const made = await restPlatform().multipart(init.form.fields ?? {}, init.form.parts);
@@ -280,10 +302,10 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
     ? restPlatform().streamFetch
     : init.onProgress && restPlatform().reportsUploads()
       ? progressFetch(init.onProgress)
-      : fetch;
+      : (init.to?.fetch ?? fetch);
   let res: Response;
   try {
-    res = await send(platform().serverUrl(path), {
+    res = await send(url, {
       method: init.method ?? 'GET',
       headers,
       body,
@@ -309,14 +331,25 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
  * and ask again. A renewal the server refuses signs out like any refusal. A 401 otherwise signs
  * nothing out: only the socket's verdict does, since a REST 401 cannot tell a revoked credential
  * from an expired one on a server too old to name it.
+ *
+ * A call made before the server had asked this app for proof of its key is asked again once it has.
  */
 function renewing<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const credential = credentialPlatform();
+  let unproved = false;
   return sendRenewing<T>({
     loadCredential: credential.load,
     send: run,
-    isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
+    isExpired: (e) => {
+      if (!(e instanceof ApiError)) return false;
+      unproved = (e.body as { error?: unknown } | null)?.error === NEEDS_PROOF_ERROR;
+      return unproved || isExpiredAnswer(e.status, e.message);
+    },
     renew: async () => {
+      if (unproved) {
+        await untilConnected(signal);
+        return { kind: 'renewed' };
+      }
       const outcome = await credential.renew();
       if (outcome.kind !== 'failed') return outcome;
       await untilConnected(signal);

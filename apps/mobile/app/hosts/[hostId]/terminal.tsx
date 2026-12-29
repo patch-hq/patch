@@ -21,7 +21,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useLocalSearchParams } from 'expo-router';
-import { getRandomBytes } from 'expo-crypto';
+import { getRandomBytes, randomUUID } from 'expo-crypto';
 import { RotateCcw } from 'lucide-react-native';
 import { folderName, errorCopy } from '@patch/wire';
 import { api } from '../../../src/api/rest';
@@ -30,6 +30,8 @@ import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { PlacesList } from '../../../src/components/HostPlaces';
 import { startFolders, takeTerminalCommand } from '../../../src/lib/hostTerminal';
 import { useGoBack } from '../../../src/lib/goBack';
+import { heldTo } from '../../../src/lib/heldWebView';
+import { openUntappedLink } from '../../../src/lib/openLink';
 import { KEY_BAR, applyCtrl, keySequence, type BarKey } from '../../../src/lib/terminalKeys';
 import { buildTerminalPage, pageCall, parsePageMessage } from '../../../src/lib/terminalPage';
 import { useFolderStore } from '../../../src/stores/folderStore';
@@ -139,6 +141,7 @@ function TerminalSession({
   const appCursor = React.useRef(false);
   const [ctrl, setCtrl] = React.useState(false);
 
+  const [pageKey] = React.useState(() => randomUUID());
   const page = React.useMemo(
     () =>
       buildTerminalPage(
@@ -149,8 +152,9 @@ function TerminalSession({
           selection: colors.accentSoft,
         },
         textMin,
+        pageKey,
       ),
-    [colors],
+    [colors, pageKey],
   );
 
   const inject = (js: string): void => {
@@ -244,7 +248,7 @@ function TerminalSession({
   const onMessage = (event: WebViewMessageEvent): void => {
     let msg;
     try {
-      msg = parsePageMessage(event.nativeEvent.data);
+      msg = parsePageMessage(event.nativeEvent.data, pageKey);
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.title('terminalFailed'), {
         detail: e as Error,
@@ -277,6 +281,10 @@ function TerminalSession({
       case 'resize':
         size.current = { cols: msg.cols, rows: msg.rows };
         if (live) getWs().safeSend({ type: 'patch.terminal.resize', sessionId, ...size.current });
+        return;
+      case 'link':
+        // The output that drew the link chose its address, whatever words it is under.
+        openUntappedLink(msg.url);
         return;
       case 'modes':
         appCursor.current = msg.appCursor;
@@ -369,7 +377,7 @@ function TerminalSession({
         ref={webRef}
         testID="terminal-webview"
         source={{ html: page }}
-        originWhitelist={['*']}
+        {...heldTo(null)}
         onMessage={onMessage}
         javaScriptEnabled
         keyboardDisplayRequiresUserAction={false}

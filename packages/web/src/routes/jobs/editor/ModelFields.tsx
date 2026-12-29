@@ -1,8 +1,10 @@
-import { usePreferencesStore, usePresenceStore, usePreference, useHostModels } from '@patch/client';
-import type { JSX } from 'react';
+import { usePreferencesStore, usePresenceStore, useJobDefaultLabel } from '@patch/client';
+import { useRef, useState, type JSX } from 'react';
 import { accountChoice, accountRows } from '@patch/wire';
 import { formatReset } from '../../../lib/usage.js';
+import { ModelPicker } from '../../../components/ModelPicker.js';
 import { Field } from './Field.js';
+import { Select } from '../../../components/Select.js';
 
 interface Props {
   hostId: string;
@@ -11,34 +13,31 @@ interface Props {
   error?: string | undefined;
 }
 
-/** The chosen host's live model catalogue; `Job default` stores no model so every fire takes the account's. */
+/** The model a job's chat starts on: the New chat list, led by "Job default", which stores no model. */
 export function ModelField({ hostId, value, onChange, error }: Props): JSX.Element {
-  const jobDefaultModel = usePreference((p) => p.jobDefaultModel);
-  const catalog = useHostModels(hostId === '' ? null : hostId);
-  const known = catalog.models.some((m) => m.id === value);
-  const models =
-    value && !known ? [{ id: value, label: value }, ...catalog.models] : catalog.models;
-  const defaultLabel =
-    catalog.models.find((m) => m.id === jobDefaultModel)?.label ?? jobDefaultModel;
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const jobDefault = useJobDefaultLabel(hostId === '' ? null : hostId);
+  const pick = (model: string): void => {
+    setOpen(false);
+    onChange(model);
+  };
   return (
-    <Field
-      label="Model"
-      error={
-        error ?? (catalog.status === 'error' ? (catalog.error ?? 'Models unavailable') : undefined)
-      }
-    >
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        data-testid="job-spawn-model"
-      >
-        <option value="">{`Job default (${defaultLabel})`}</option>
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.label}
-          </option>
-        ))}
-      </select>
+    <Field label="Model" error={error} group>
+      <ModelPicker
+        hostId={hostId === '' ? null : hostId}
+        selected={value === '' ? null : value}
+        lead={{ label: jobDefault, onPick: () => pick('') }}
+        onSelect={pick}
+        withholdSpent={false}
+        open={open}
+        onToggle={() => setOpen(!open)}
+        anchorRef={anchorRef}
+        testId="job-spawn-model"
+        variant="field"
+        compact
+        disabled={hostId === ''}
+      />
     </Field>
   );
 }
@@ -70,7 +69,7 @@ export function AccountField({
   if (!choosable) return null;
   return (
     <Field label="Account">
-      <select
+      <Select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         data-testid="job-spawn-account"
@@ -80,7 +79,7 @@ export function AccountField({
             {o.detail ? `${o.label} · ${o.detail}` : o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }

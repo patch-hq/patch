@@ -162,6 +162,8 @@ export interface ConfirmDialog {
   cancelLabel: string;
   /** Render the confirm button in the danger style (destructive actions). */
   danger: boolean;
+  /** The button focused as it opens. On `cancel`, Enter confirms only from the confirm button itself. */
+  startOn: 'confirm' | 'cancel';
 }
 
 /**
@@ -200,6 +202,7 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  startOn?: ConfirmDialog['startOn'];
 }
 
 /** A named control on a toast — the label is the button's text. */
@@ -604,6 +607,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           confirmLabel: opts.confirmLabel ?? 'Confirm',
           cancelLabel: opts.cancelLabel ?? 'Cancel',
           danger: opts.danger ?? false,
+          startOn: opts.startOn ?? 'confirm',
         },
       });
     });

@@ -223,19 +223,26 @@ export function stopOffered(
   return status.state === 'waiting_for_user' && status.waitingOn !== 'question';
 }
 
-/** What the header pill says for a chat parked on the person, or null. */
-export function headerPill(
-  status: Pick<StatusLike, 'state' | 'message' | 'waitingOn'> | null | undefined,
-): { text: string } | null {
+/**
+ * What the scroll-to-bottom button says while the request a chat is parked on is out of view, or null. A chat waiting
+ * only on its decision cards has no request in the transcript, and its dock says so.
+ */
+export function needsYouWords(row: {
+  chatStatus?: Pick<StatusLike, 'state' | 'message' | 'waitingOn'> | null | undefined;
+  decisions?: readonly unknown[] | undefined;
+  pendingPermissions: readonly unknown[];
+}): string | null {
+  const status = row.chatStatus;
   if (status?.state !== 'waiting_for_user') return null;
   if (status.waitingOn === 'handoff') {
     const why = status.message?.trim();
-    return { text: why ? `Needs you: ${why}` : 'Needs you' };
+    return why ? `Needs you: ${why}` : 'Needs you';
   }
   if (status.waitingOn === 'question') {
-    return { text: 'Needs your answer' };
+    const onlyCards = (row.decisions?.length ?? 0) > 0 && row.pendingPermissions.length === 0;
+    return onlyCards ? null : 'Needs your answer';
   }
-  return { text: 'Needs your approval' };
+  return 'Needs your approval';
 }
 
 /** The send button's label while the turn is parked on a hand-off a message cancels and a message is typed. */

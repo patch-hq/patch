@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CallRecord, WireEvent } from '@patch/wire';
-import { reachGate } from '../src/reach-gate.js';
+import type { CallRecord, SensitiveActionsMode, WireEvent } from '@patch/wire';
 import { CallRelay } from '../src/ws/call-relay.js';
 import { CallSwitcher } from '../src/ws/call-switch.js';
+import { permissionsRig } from './helpers/permissions-rig.js';
 
 const live: CallRecord = {
   callId: 'call-1',
@@ -18,7 +18,7 @@ const live: CallRecord = {
 
 /**
  * Two hosts, `h1` with the chat `near` and `h2` with `far` and `other`, none started by another;
- * `old` hosts cannot move calls. Agents control chats unless `switchOn` is false.
+ * `old` hosts cannot move calls. Agents may do anything unless `mode` says otherwise.
  */
 function build(
   opts: {
@@ -26,7 +26,9 @@ function build(
     offline?: string[];
     unrestricting?: string[];
     starting?: string[];
-    switchOn?: boolean;
+    mode?: SensitiveActionsMode;
+    /** `near` started `far`, so it reaches it without asking. */
+    farStartedHere?: boolean;
   } = {},
 ) {
   const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never;
@@ -35,17 +37,22 @@ function build(
     toHost.push({ hostId, event });
     return true;
   };
-  const chats: Record<string, { hostId: string; name: string | null; folder: string }> = {
+  const chats: Record<
+    string,
+    { hostId: string; name: string | null; folder: string; parentChatId?: string }
+  > = {
     near: { hostId: 'h1', name: 'Near', folder: '/a' },
-    far: { hostId: 'h2', name: null, folder: '/work/garden' },
+    far: {
+      hostId: 'h2',
+      name: null,
+      folder: '/work/garden',
+      ...(opts.farStartedHere ? { parentChatId: 'near' } : {}),
+    },
     other: { hostId: 'h2', name: 'Other', folder: '/b' },
   };
-  const gate = reachGate(
-    {
-      open: async (chatId: string) =>
-        chats[chatId] ? ({ chatId, ...chats[chatId] } as never) : undefined,
-    },
-    () => opts.switchOn ?? true,
+  const { permissions, answer } = permissionsRig(
+    (chatId) => (chats[chatId] ? ({ chatId, ...chats[chatId] } as never) : undefined),
+    opts.mode ?? 'always',
   );
   const calls = new CallRelay({
     logger,
@@ -58,7 +65,7 @@ function build(
     logger,
     calls,
     chat: async (chatId) => chats[chatId],
-    gate,
+    permissions,
     restricts: (hostId) => !(opts.unrestricting ?? []).includes(hostId),
     isOnline: (hostId) => !(opts.offline ?? []).includes(hostId),
     callMoves: (hostId) => ![...(opts.old ?? []), ...(opts.starting ?? [])].includes(hostId),
@@ -74,7 +81,7 @@ function build(
   });
   calls.fromHost('h1', { type: 'call.record', record: live });
   const sent = (type: string) => toHost.filter((s) => s.event.type === type);
-  return { calls, switcher, sent };
+  return { calls, switcher, sent, answer };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -246,7 +253,7 @@ const ask: Switch = {
   targetChatId: 'far',
 };
 
-const forbidden = { ok: false, error: { code: 'forbidden' } };
+const forbidden = { ok: false, error: { code: 'forbidden' }, sensitive: expect.anything() };
 
 describe('what a host may ask of calls on other computers', () => {
   it.each<[string, Partial<Switch>, string]>([
@@ -260,15 +267,15 @@ describe('what a host may ask of calls on other computers', () => {
       { spoken: true, sourceChatId: 'other', fromChatId: 'near' },
       'h2',
     ],
-  ])('with the switch off, refuses a move by %s', async (_who, change, from) => {
-    const { switcher, sent } = build({ switchOn: false });
+  ])('when Off, refuses a move by %s', async (_who, change, from) => {
+    const { switcher, sent } = build({ mode: 'off' });
     await switcher.fromHost({ ...ask, ...change }, from);
     expect(sent('patch.call_switch.response')).toMatchObject([{ event: forbidden }]);
     expect(sent('call.take')).toEqual([]);
   });
 
-  it("with the switch off, moves a call to any chat on the user's spoken request", async () => {
-    const { switcher, sent } = build({ switchOn: false });
+  it("when Off, moves a call to any chat on the user's spoken request", async () => {
+    const { switcher, sent } = build({ mode: 'off' });
     const moving = switcher.fromHost({ ...ask, spoken: true }, 'h1');
     await settle();
     expect(sent('call.take')).toMatchObject([{ hostId: 'h2', event: { chatId: 'far' } }]);
@@ -277,7 +284,7 @@ describe('what a host may ask of calls on other computers', () => {
     await moving;
   });
 
-  it('refuses a chat another computer holds even with the switch on', async () => {
+  it('refuses a chat another computer holds under Always allow too', async () => {
     const { switcher, sent } = build();
     await switcher.fromHost({ ...ask, sourceChatId: 'far' }, 'h1');
     expect(sent('patch.call_switch.response')).toMatchObject([{ event: forbidden }]);
@@ -287,8 +294,8 @@ describe('what a host may ask of calls on other computers', () => {
     ['end', { kind: 'end' as const }],
     ['play', { kind: 'play' as const, pcm24: 'AAAA' }],
     ['say', { kind: 'say' as const, text: 'hello' }],
-  ])('with the switch off, refuses to %s on a chat not reached', async (_what, action) => {
-    const { switcher, sent } = build({ switchOn: false });
+  ])('when Off, refuses to %s on a chat not reached', async (_what, action) => {
+    const { switcher, sent } = build({ mode: 'off' });
     await switcher.fromHost(
       {
         type: 'patch.call_action',
@@ -336,9 +343,22 @@ describe('what a host may ask of calls on other computers', () => {
     expect(calls.find({ callId: 'call-1' })).toMatchObject({ hostId: 'h1' });
   });
 
+  /** A restricted chat's move, which a person was asked about though it started the other chat, and allowed. */
+  const allowedNote = async ({ switcher, sent, answer }: ReturnType<typeof build>) => {
+    const moving = { ...ask, message: 'go', restricted: true as const };
+    await switcher.fromHost(moving, 'h1');
+    expect(sent('call.take')).toEqual([]);
+    const { sensitive } = sent('patch.call_switch.response')[0]!.event as {
+      sensitive?: { approvalId: string };
+    };
+    answer(sensitive!.approvalId);
+    return { ...moving, approvalId: sensitive!.approvalId };
+  };
+
   it("hands a restricted chat's note on as restricted", async () => {
-    const { switcher, sent } = build();
-    const moving = switcher.fromHost({ ...ask, message: 'go', restricted: true }, 'h1');
+    const built = build({ farStartedHere: true });
+    const { switcher, sent } = built;
+    const moving = switcher.fromHost(await allowedNote(built), 'h1');
     await settle();
     expect(sent('call.take')).toMatchObject([{ event: { message: 'go', restricted: true } }]);
     const { requestId } = sent('call.take')[0]!.event as { requestId: string };
@@ -347,10 +367,11 @@ describe('what a host may ask of calls on other computers', () => {
   });
 
   it("keeps a restricted chat's note from a computer too old to restrict it", async () => {
-    const { switcher, sent } = build({ unrestricting: ['h2'] });
-    await switcher.fromHost({ ...ask, message: 'go', restricted: true }, 'h1');
+    const built = build({ unrestricting: ['h2'], farStartedHere: true });
+    const { switcher, sent } = built;
+    await switcher.fromHost(await allowedNote(built), 'h1');
     expect(sent('call.take')).toEqual([]);
-    expect(sent('patch.call_switch.response')).toMatchObject([
+    expect(sent('patch.call_switch.response').slice(-1)).toMatchObject([
       { event: { ok: false, error: { code: 'host_too_old' } } },
     ]);
   });

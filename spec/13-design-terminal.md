@@ -41,6 +41,12 @@ One concession: a single-line status strip at the top of the terminal, showing c
 - `🟢 connected` → `🟠 reconnecting` → `🔴 offline`.
 - Hideable with `--no-status`.
 
+## Permission prompts
+
+A request for approval replaces the input line with all the tool was given, as the other apps' card says it (`requestView`, `14-design-web.md` § Main chat panel): each value by name, an argument's own name in quotes, a change as its lines, the agent's own words under `Agent says`, hidden characters marked. One longer than the screen is read a page at a time (space or down, up to go back), and `a` or `y` approves only on the last page. `d`, `n` or Esc denies on any. No key counts until none has been pressed for a second, so the end of what was being typed answers nothing. Requests are asked one at a time, oldest first, and one answered on another device goes.
+
+A sensitive action (`10-auth.md` § Callers) shows its title and is answered in the Patch app. A question shows with its options and is answered by typing.
+
 ## Flag pass-through
 
 The CLI accepts flags that map to SDK `query()` options on the host side. Common ones:
@@ -50,7 +56,7 @@ $ patch --folder ~/code/x --model opus
 $ patch --folder ~/code/x --dangerously-skip-permissions
 ```
 
-The CLI translates these into the host's spawn-chat RPC. Unknown flags are forwarded as SDK options where they map cleanly; otherwise the CLI errors clearly. Reopening an existing chat is `patch chats resume` (`17-cli.md` § Commands), not a flag.
+The CLI translates these into the host's `/internal/spawn`. Unknown flags are forwarded as SDK options where they map cleanly; otherwise the CLI errors clearly. Reopening an existing chat is `patch chats resume` (`17-cli.md` § Commands), not a flag.
 
 ## Subcommands
 

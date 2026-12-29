@@ -313,6 +313,8 @@ export const DeviceTvConfigFrame = z
       .nullable(),
     /** The night (`YYYY-MM-DD`) the PIN was last entered on, or null. */
     unlockedNight: z.string().nullable(),
+    /** The server's clock, in ms since the epoch: whoever holds the remote can set the TV's own. */
+    now: z.number().int().positive(),
   })
   .strict();
 export type DeviceTvConfigFrame = z.infer<typeof DeviceTvConfigFrame>;

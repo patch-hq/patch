@@ -8,7 +8,9 @@ import {
   type McpServerConfig,
   type SettingsChangedEvent,
   type SharedSecrets,
+  type SharedSettings,
 } from '@patch/wire';
+import { SettingsError } from './types.js';
 
 /** Changes when the secret does, and says nothing about it: the secrets are long random strings. */
 function rev(value: string): string {
@@ -51,6 +53,47 @@ export function splitClaudeEnv(text: string): { text: string; env?: string } {
   const { env, ...rest } = JSON.parse(text) as Record<string, unknown>;
   if (env === undefined) return { text };
   return { text: JSON.stringify(rest, null, 2), env: JSON.stringify(env) };
+}
+
+/** Whether a definition is one `heldMcpServers` marked, its command or address held back. */
+const isMarked = (s: McpServerConfig): boolean =>
+  'command' in s ? s.command.startsWith('held:') : s.url.startsWith('https://held.invalid/');
+
+type WithSecrets = Partial<Pick<SharedSettings, 'harnessMcpServers' | 'claudeSettingsJson'>>;
+
+/**
+ * A change as it is stored, with what its writer was not shown put back: a marked definition is the stored one of
+ * that name, switched as the change says, and Claude Code's `env` stays unless the text has one. An app a person
+ * drives (`shownAll`) sees the `env`, so leaving it out removes it.
+ */
+export function withHeldBack(
+  change: WithSecrets,
+  stored: SharedSettings,
+  { shownAll }: { shownAll: boolean },
+): WithSecrets {
+  const { harnessMcpServers: servers, claudeSettingsJson: text } = change;
+  const { env } = splitClaudeEnv(stored.claudeSettingsJson);
+  const keepsEnv =
+    text !== undefined && !shownAll && env !== undefined && splitClaudeEnv(text).env === undefined;
+  return {
+    ...(servers && {
+      harnessMcpServers: servers.map((s) => {
+        if (!isMarked(s)) return s;
+        const known = stored.harnessMcpServers.find((k) => k.name === s.name);
+        if (known) return { ...known, enabled: s.enabled, voice: s.voice, voiceOff: s.voiceOff };
+        throw new SettingsError(
+          400,
+          'invalid_input',
+          `${s.name} has no command or address: give its whole definition to rename it`,
+        );
+      }),
+    }),
+    ...(text !== undefined && {
+      claudeSettingsJson: keepsEnv
+        ? JSON.stringify({ ...JSON.parse(text || '{}'), env: JSON.parse(env) }, null, 2)
+        : text,
+    }),
+  };
 }
 
 /** What names a held-back `env` in `held`. */

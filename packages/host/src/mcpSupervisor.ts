@@ -17,13 +17,15 @@ import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 export const MCP_CONNECT_WAIT_MS = 5_000;
 
 export interface McpStatusSource {
-  mcpServerStatus(): Promise<{ name: string; status: string; error?: string }[]>;
+  mcpServerStatus(): Promise<{ name: string; status: string; scope?: string; error?: string }[]>;
   reconnectMcpServer(name: string): Promise<void>;
 }
 
 export interface McpSupervisorOptions {
   /** Omit when the query is built after its hooks; call `bind` once it exists. */
   query?: McpStatusSource;
+  /** Once the folder is held its own servers stay down: to reconnect one, claude reads its command again. */
+  folderHeld?: (() => boolean) | undefined;
   /** Backoff between attempts per server: first, then doubling up to max. */
   baseDelayMs?: number;
   maxDelayMs?: number;
@@ -39,6 +41,7 @@ const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeou
 
 export class McpSupervisor {
   private q: McpStatusSource | undefined;
+  private readonly folderHeld: (() => boolean) | undefined;
   private readonly base: number;
   private readonly max: number;
   private readonly poll: number;
@@ -55,6 +58,7 @@ export class McpSupervisor {
 
   constructor(opts: McpSupervisorOptions) {
     this.q = opts.query;
+    this.folderHeld = opts.folderHeld;
     this.base = opts.baseDelayMs ?? 2_000;
     this.max = opts.maxDelayMs ?? 60_000;
     this.poll = opts.pollMs ?? 5_000;
@@ -100,6 +104,7 @@ export class McpSupervisor {
         if (this.down.delete(s.name)) this.restored.add(s.name);
       } else if (s.status === 'failed') {
         this.down.add(s.name);
+        if (s.scope === 'project' && this.folderHeld?.() === true) continue;
         if (!this.inflight.has(s.name) && (this.nextTry.get(s.name) ?? 0) <= this.clock) {
           pending.push(this.reconnect(s.name, s.error));
         }

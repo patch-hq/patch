@@ -185,7 +185,7 @@ asked of either host, so a chat whose host is offline moves the same way. The
 picker lists every host (offline ones disabled), the chat's own host included
 for a move to another folder there, then the chosen host's folders,
 pre-selecting the one named like the chat's current folder, else the first that
-host offers; any absolute path can be typed. The Manager moves the same way (Manager ⋯ → Move to…, Settings → Manager → Home host) but keeps its id and its record: sending the draft does not spawn a new chat. The server switches the chat's row to the new host, so the old host's entries are refused from then on, reads the record's high-water mark, and queues `chat.moved` to both hosts and the draft to the new one. The old host stops the thread and keeps its folder; the new host continues the record from `nextSeq`, on the branch the chat was on (`chat.moved` carries the branch list and active branch, so an edited chat does not fall back to its main branch). The provider session stays behind, and so does every branch's, so the draft's summary is the new session's first message.
+host offers; any absolute path can be typed. The Manager moves the same way (Manager ⋯ → Move to…, Settings → Manager → Home host) but keeps its id and its record: sending the draft does not spawn a new chat. The server switches the chat's row to the new host, so the old host's entries are refused from then on, reads the record's high-water mark, and queues `chat.moved` to both hosts and the draft to the new one. The old host stops the thread and keeps its folder; the new host continues the record from `nextSeq`, on the branch the chat was on (`chat.moved` carries the branch list and active branch, so an edited chat does not fall back to its main branch). The provider session stays behind, and so does every branch's, so the draft's summary is the new session's first message. An agent that moves it this way is asked for as moving the Manager, and its prompt reaches the Manager as a message from that agent's chat.
 
 ## Effort
 
@@ -238,7 +238,7 @@ Each turn resumes the chat's provider session through the adapter's own resume. 
 
 A provider session that is gone — deleted by the provider's own retention, refused as unresumable, failed twice in a row, made by another provider (a chat switched in place before linked chats), or never recorded — stays gone. Patch does not rebuild it. The chat stays readable from the record, `sessionId` is cleared, and a divider in the transcript (a `system` message flagged `sessionGone`) says the model's memory of the chat ended there and why. The next message starts a new provider session that knows nothing of what came before. To carry context over, the divider offers Start a linked chat: the provider-switch flow on the chat's own model (§ Provider switches), whose drafted first message the user reads, edits and sends; it is not offered once the chat has been continued. A turn re-sent on a fresh session after its session failed carries a note saying the new session has no memory of the chat. A job's `continue` action into such a chat still runs.
 
-A turn on another account of the same provider resumes the same session; the provider's own resume carries it across accounts. Patch never carries a session into another provider, and never adds unseen text to a message: "Continue" after a stopped turn sends exactly "Continue".
+A turn on another account of the same provider resumes the same session; the provider's own resume carries it across accounts. Codex opens only threads kept in the account's own home, so the host links the thread's one file into the home of the account it moves to. Patch never carries a session into another provider, and never adds unseen text to a message: "Continue" after a stopped turn sends exactly "Continue".
 
 A chat whose folder no longer exists is found when the chat is loaded (`02-host.md` § Chat loading) and flagged `folderMissing` in its own `meta.json`. An archived or deleted chat is flagged quietly: no per-start warning, no status change, nothing returns to the active list. Any other chat is reported failed with `folder_missing`, so the reason input fails is visible before the user types. The flag clears when the folder is back.
 
@@ -303,7 +303,7 @@ A chat takes in messages the person did not write: another chat's `patch_send_to
 - One reading. `inboundOf` in `@patch/wire/rows` decides what such a message is, from the typed record every surface already reads and never from the message's text: a message with `from` (the sending chat, as the server stamped it, `03-wire-protocol.md` § Cross-chat tools) is "From <chat>", a trigger line (`03-wire-protocol.md` § System lines) is "Automatic" with the trigger's own words ("Scheduled wake", "Job fired", "Chats finished"). The host labels the turn for the agent from the same facts, so the agent is told what the person sees. A message whose text begins with something that reads as a sender (`[from <chat>; chat <id>]`) is that text, in whatever row its real origin gives it.
 - Old records. Before `from`, the sending host wrote `[from <chat>; chat <id>] ` in front of the message. That tag is read in one case only: a recorded user message with `origin: 'machine'` and no `line`, which nothing writes any more. Such a record still draws its "From <chat>" row.
 - Older surfaces. A message from another chat also carries the generic `trigger` line with the chat's name as its detail, so a surface that does not know `from` draws it as "Automatic", never as the person's own.
-- A Pad, a view and an MCP app. What one of these writes into the chat is not something the person typed, even when they pressed Send there: a Pad's batch carries its notes and changes (and the agent's own `patch_pad_collect` lands the same batch), a view's Send carries its marks, and an MCP app's frame chooses its own text, which is sent only after the person clicks Send on the surface's own control (`14-design-web.md` § MCP Apps). The server states which it was on `chat.input` (`source` kind `pad`, `view` or `mcp-app`, `03-wire-protocol.md` § Surface → Host) and the host records it on the message as `panel` (`pad`, `view`, `mcp_app`). `inboundOf` reads it as "From" with the name: "Pad <name>", "View <title>", "App <server> · <tool>". Text that merely starts with `[Pad]` names nothing.
+- A Pad, a view and an MCP app. What one of these writes into the chat is not something the person typed, even when they pressed Send there: a Pad's batch carries its notes and changes (and the agent's own `patch_pad_collect` lands a batch that says the person has not sent it), a view's Send carries its marks, and an MCP app's frame chooses its own text, which is sent only after the person clicks Send on the surface's own control (`14-design-web.md` § MCP Apps). The server states which it was on `chat.input` (`source` kind `pad`, `view` or `mcp-app`, `03-wire-protocol.md` § Surface → Host) and the host records it on the message as `panel` (`pad`, `view`, `mcp_app`). `inboundOf` reads it as "From" with the name: "Pad <name>", "View <title>", "App <server> · <tool>". Text that merely starts with `[Pad]` names nothing.
 - An MCP app's message. The surface drawing the app declares it (`chat.input.fromApp`, the server and tool). The server builds the `mcp-app` source from that and drops any `source` a surface sent, so a surface can only ever say a message is less the person's, never more. Such a message does not count as the person's activity: it does not send the chat's pending Pad changes or take a chat out of Hidden.
 - Older surfaces, again. `panel` is beside the `trigger` line, not on it. The line keeps a shape every surface reads: source `pad` with the Pad's name for a Pad (its own line, as before), the generic `automated` with the name as its detail for a view or an app. So none of these draws as the person's bubble on a surface that does not know `panel`.
 - Done and Reject are buttons that send fixed words with nothing written by anyone else; a recorded `user_done` or `user_rejected` line stays the person's and keeps its own line. Nothing writes one any more.
@@ -411,7 +411,7 @@ A side branch can post its conclusion back into its parent branch's track two wa
 
 1. The host generates a short summary of the branch's own conclusion — a cheap one-shot model query reading what the branch was asked and what it last said, the same mechanism a collapsed tool run's label uses (`chat.tool_run_summary`).
 2. It posts a quiet row into the PARENT branch's track right now: an ordinary `chat.message` (`role: 'system'`, `branchSendBack: {fromBranchId, fromBranchName}`), reading `From <branch name>: <summary>`. Live-emitted when the parent is the active branch (the one view a surface draws for this chat); otherwise it lands on the parent's own track, same as any other side-branch content.
-3. The SAME summary goes to the parent's agent as a note (§ Notes to the agent) on the parent's NEXT turn, so the agent reads it as part of that turn rather than having to notice the row.
+3. The SAME summary goes to the parent's agent as a note (§ Notes to the agent) on the parent's NEXT turn, so the agent reads it as part of that turn rather than having to notice the row. When the branch's latest turn was restricted, the turn that carries the note is restricted too, even when a person's message starts it (`08-triggers-and-jobs.md` § Outside content).
 4. The branch is marked `sentBack: true` (carried on `chat.branches`) and the summariser's own failure (no account with credit, provider error, timeout) is recorded as the row's text rather than silently saying nothing — NO FALLBACK to pretending it worked.
 
 ### Switching tracks
@@ -634,7 +634,9 @@ not registered first. The roots are what the picker OFFERS at the top level —
 the shortcuts to where you work — not a boundary on where you may go. Going up
 from a registered root returns to that shortcut list; going up from anywhere
 else is simply the parent, ending at `/`. A path that does not exist or cannot
-be read is still `folder_not_found`, never a listing of something else. The
+be read is still `folder_not_found`, never a listing of something else. An
+agent that names a folder to list or make is answered by the file service
+instead, which holds it to the folder's real path (`02-host.md` § Files). The
 client renders the tree with a breadcrumb of the current path and a "use this
 folder" action at any level. This is the mechanism behind the mobile/web folder
 browser (`15-design-mobile.md` § New chat flow); the flat published
@@ -684,23 +686,57 @@ Trusted folders are:
   `.git` file is never taken as proof;
 - Patch's own scratch folders for chats (`<patchHome>/threads`).
 
-A host with no list writes one from the folders it already uses: those of its
-chats and of its folder registry. The host reads the file when it starts. A
+A host that has never had a list writes one from the folders it already uses: those
+of its chats and of its folder registry. That it has is kept in a file agents are kept
+out of, so once a list has gone nothing is trusted, and an error says so. The host reads the file when it starts. A
 file it cannot read or parse does not stop it: nothing on it is trusted, an
 error naming the file is logged, and the file is left alone; if a person then
 trusts a folder, a copy is first kept as `trusted-folders.json.unreadable-<ms>`
 (for a link to nothing, a link to the same place) and the new list replaces the
-original. The original is never moved away first: with no file there, the next
-start would trust every folder in use.
+original.
 A change applies from a chat's next message.
+
+A folder whose own config changed while outside content was at work on the host
+(`08-triggers-and-jobs.md` § Outside content) is not trusted, on the list or not,
+until a person trusts it again. Its config here is what runs or allows something
+with nobody asking: `.mcp.json`, `.claude/settings.json`,
+`.claude/settings.local.json`, `.claude/hooks`, `.codex/config.toml`,
+`.codex/hooks.json`, `.codex/rules`, `.gemini/settings.json`, and the files of the
+folder these name, such as a hook's script, with the files those name in turn. Before a restricted process or
+`patch_watch` command starts, the host notes how the config stands in the chat's
+folder, every listed folder and the folders above them, in
+`<patchHome>/folder-config-holds.json`, so a host restart loses nothing. When the
+last of that work ends, folders that stand as they did are dropped from the note.
+A note that cannot be read holds every folder until a person trusts it again.
+It is not known who made a change, so a person's own made in that time is held
+too. It is judged by what the files say and not by what the run was seen to do, so
+it does not matter how they were written. It does not cover:
+
+- a folder neither listed nor the chat's own (a worktree, a folder beneath a
+  listed one);
+- skills, commands, agents and `CLAUDE.md`, which act only once an agent or a
+  person takes them up, as the rest of the folder's files do;
+- a hook's script, for a process that had already loaded that hook: it runs the
+  script as it is now;
+- what a hook reaches without naming a file: the scripts `npm run` finds in `package.json`,
+  a `Makefile`, an installed package, a path the script puts together;
+- a process a restricted run left behind outside its process group.
+
+A process already running in the folder loads nothing more from it once the folder is
+no longer trusted, held or untrusted by a person. Claude Code reads its settings again
+whenever one of its files changes, so while that lasts the host refuses it every such
+change, the user's own settings included (it reads all of them on any), and has it
+neither reload its plugins nor reconnect a server of the folder's. Codex reads the
+folder's config only as a session starts. An ACP agent has one session per process; whether
+one reads its settings during it has not been tested.
 
 Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
 a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
 
 - The host says `folderUntrusted` on every `chat.state`. A folder that is
   missing is not called untrusted.
-- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open to account
-  callers only (no host, host CLI or agent). The server sends the chat's host
+- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open only to an
+  app a person drives (no CLI, host or agent). The server sends the chat's host
   `chat.trust_folder_request {chatId}`, and the host takes the folder from the
   chat. The frame is not accepted on a surface or host socket, and the host has
   no control route or agent tool for it.
@@ -711,11 +747,11 @@ a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
 A person untrusts a folder from the chat's ⋯ menu, "Untrust folder":
 
 - The host says `folderCanUntrust` on every `chat.state`: true only when the
-  folder itself is listed and taking it off would leave it untrusted. A folder
+  folder is trusted, is itself listed, and taking it off would leave it untrusted. A folder
   trusted through a folder above it, its repository or Patch's scratch folders
   is not offered the action.
 - It is `POST /api/chats/:id/untrust-folder` and
-  `chat.untrust_folder_request {chatId}`, under the same rules as trusting. A
+  `chat.untrust_folder_request {chatId}`, from any account caller. A
   host that can no longer make it untrusted answers `chat.error`
   `folder_untrust_failed`.
 - Whatever was trusted only through that entry (folders beneath it, a

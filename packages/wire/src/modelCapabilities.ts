@@ -72,6 +72,39 @@ export const HARNESS_PERMISSION_MODES = Object.fromEntries(
 ) as unknown as Record<HarnessId, readonly PermissionMode[]>;
 
 /**
+ * The mode a new chat on `model` starts in when nobody names one: the account's choice, or Ask first where
+ * the model's provider cannot run that at all. A mode only some of the provider's models run stays as chosen
+ * and is degraded, out loud, when a turn runs.
+ */
+export const newChatMode = (
+  chosen: PermissionMode,
+  model: string | null | undefined,
+): PermissionMode =>
+  HARNESS_PERMISSION_MODES[harnessForModel(model)].includes(chosen) ? chosen : 'default';
+
+/** A mode as a chat holds it: what it allows depends on the provider that runs it. */
+export interface ModeOnModel {
+  mode: PermissionMode;
+  model: string | null | undefined;
+}
+
+/**
+ * How much each mode lets an agent do unasked; only the order means anything. Claude's `default` and
+ * `acceptEdits` ask before every command, and its `auto` before risky ones. Codex runs commands and
+ * edits in the folder unasked in both its asking modes, held to its sandbox, and has no `auto`. An ACP
+ * agent has no sandbox and asks what it chooses to.
+ */
+const FREEDOM: Record<HarnessId, Record<PermissionMode, number>> = {
+  claude: { plan: 0, default: 1, acceptEdits: 2, auto: 5, bypassPermissions: 6 },
+  codex: { plan: 0, default: 3, acceptEdits: 3, auto: 3, bypassPermissions: 6 },
+  acp: { plan: 0, default: 4, acceptEdits: 5, auto: 4, bypassPermissions: 6 },
+};
+const freedom = ({ mode, model }: ModeOnModel): number => FREEDOM[harnessForModel(model)][mode];
+
+/** Whether `a` leaves an agent more freedom than `b` does. */
+export const isWiderMode = (a: ModeOnModel, b: ModeOnModel): boolean => freedom(a) > freedom(b);
+
+/**
  * Per-provider refinement by model id, for modes only some of its models run.
  * A provider with no entry runs every mode it declares on every model.
  */

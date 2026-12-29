@@ -84,7 +84,10 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
       ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
+      generateChatId: () => 'caller-1',
     });
+    // The upload is judged against the chat's own folder, so the caller must be a chat that has one.
+    await daemon.spawner.spawn({ folder, permissionMode: 'default' });
     const socketPath = join(home, 'host.sock');
     app = await buildControl(
       testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),
@@ -220,7 +223,7 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
     await json('patch_browser_navigate', { tabId, action: 'reload' });
     expect((await json('patch_browser_read', { tabId, mode: 'text' }))['text']).toBe('in');
 
-    const got = await json('patch_browser_state', { tabId, action: 'get', domain: '127.0.0.1' });
+    const got = await json('patch_browser_state', { tabId, action: 'get', sites: [base] });
     expect(got['state'].cookies[0]).toMatchObject({ name: 'cs', value: 'tok' });
     const file = join(folder, 'state.json');
     const saved = await json('patch_browser_state', { tabId, action: 'save', path: file });

@@ -1,4 +1,4 @@
-import { api as sharedApi } from '@patch/client';
+import { api as sharedApi, outbox } from '@patch/client';
 // spec/14 § Inbox — every decision and waiting chat in one list, one at a time or all unfolded.
 import { serverRead } from '@patch/client/testing';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -385,15 +385,14 @@ describe('InboxPage — decisions in the list', () => {
     expect(all()).toEqual(['first chat', 'second chat']);
   });
 
-  it('answering takes the card away at once; a refusal brings it back with the reason', async () => {
-    vi.mocked(api.settleDecision).mockRejectedValueOnce(new Error('host offline'));
+  it('answering sends a message that names the card, and settles nothing by request', async () => {
     withDecisions();
     mount();
     fireEvent.click(screen.getByTestId('decision-yes'));
-    expect(all()).toEqual(['first chat', 'second chat']);
-    expect(api.settleDecision).toHaveBeenCalledWith('d', 'x', { action: 'answer', picks: ['Yes'] });
-    await waitFor(() => expect(all()).toContain('christmas'));
-    expect(screen.getByTestId('decision-error').textContent).toBe('host offline');
+    await waitFor(() =>
+      expect(outbox.turns().map((t) => t.answers)).toEqual([{ decisionId: 'x', picks: ['Yes'] }]),
+    );
+    expect(api.settleDecision).not.toHaveBeenCalled();
   });
 });
 

@@ -238,7 +238,10 @@ for (const mode of ['call', 'hands-free'] as const) {
               expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
                 `${engine} failed: ${sentence}`,
               );
-              expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('1011');
+              // Compare the text only: the `at` timestamp can contain "1011" by chance.
+              expect(
+                JSON.stringify(useUiStore.getState().errors.map((e) => ({ ...e, at: 0 }))),
+              ).not.toContain('1011');
               // Audio released; nothing reopened a session on another engine.
               expect(sock.close).toHaveBeenCalled();
               expect(voiceTokenMock).toHaveBeenCalledTimes(1);

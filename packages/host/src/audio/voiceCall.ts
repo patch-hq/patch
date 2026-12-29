@@ -7,33 +7,55 @@
 // its provider's protocol; it tells the call what happened through the
 // `VoiceCall` it is given.
 
-import type { SpeakerStamp } from '@patch/wire';
 import type { AudioSessionMode, AudioVideoFrameEvent, VoiceHandoff } from '@patch/wire/audio';
 import { ChatLookupError } from './chatLookup.js';
 import { CallFailure } from './callFailure.js';
-import { mayUseTool, SpeakerGate } from './deviceVoice.js';
+import { mayUseTool, NOBODY_ASKED, SpeakerGate } from './deviceVoice.js';
 import { Keepalive } from './keepalive.js';
 import {
+  LIST_CARDS_TOOL_NAME,
+  LIST_SCREENS_TOOL_NAME,
+  LIST_TIMERS_TOOL_NAME,
   MANAGER_QUICK_TOOLS,
   MANAGER_QUICK_TOOL_NAMES,
   managerHostedInstruction,
+  TV_STATUS_TOOL_NAME,
 } from './managerVoice.js';
 import { ProviderLimitError } from './providerLimits.js';
 import { ReplyLine, type ReplyCut } from './replyLine.js';
 import type { SessionInit, SessionState } from './session.js';
 import type { VoiceProvider } from './toolSchemas.js';
 import {
+  CHAT_STATUS_TOOL_NAME,
+  CHECK_STATUS_TOOL_NAME,
+  FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
+  LOOK_BACK_TOOL_NAME,
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
   voiceAgentInstructions,
 } from './voiceAgent.js';
 import { VoiceAgentCall, type DeclaredTool } from './voiceAgentCall.js';
 import type { EngineCosting } from './voiceCost.js';
-import type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
+import type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
 import type { DirectSurfaceFrame } from './openai-direct.js';
-import type { VoiceSessionLike } from './voice-session-like.js';
+import type { VoiceSessionLike, VoiceTurnWriter } from './voice-session-like.js';
+import { WhoseReply, type Said } from './whoseReply.js';
 
-export type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
+export type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
+
+/** The tools that only read. Every other one, an MCP server's too, may do something, and waits for the person's words. */
+const READING_TOOLS: ReadonlySet<string> = new Set([
+  CHECK_STATUS_TOOL_NAME,
+  LOOK_BACK_TOOL_NAME,
+  FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
+  CHAT_STATUS_TOOL_NAME,
+  LIST_TIMERS_TOOL_NAME,
+  LIST_SCREENS_TOOL_NAME,
+  LIST_CARDS_TOOL_NAME,
+  TV_STATUS_TOOL_NAME,
+]);
 
 export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements VoiceSessionLike {
   readonly adapter: A;
@@ -52,12 +74,15 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   private micQueue: Array<() => void | Promise<void>> = [];
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private readonly keepalive: Keepalive;
+  /** The user has spoken, `due` times, and their words are not in yet. */
+  private pendingWords:
+    | { settled: Promise<boolean>; settle: (said: boolean) => void; due: number }
+    | undefined;
   /** The user's last words were a permission's answer and are used up. */
   private wordsUsed = false;
-  /** Hand-offs waiting to learn whether the words they came from were an answer. */
-  private wordsWaiters: Array<() => void> = [];
   /** Who is speaking and what that lets them have (deviceVoice.ts). */
   readonly gate: SpeakerGate;
+  readonly whose = new WhoseReply();
 
   constructor(
     readonly init: SessionInit,
@@ -165,11 +190,6 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       vadEvents: this.adapter.vadEvents?.() ?? 0,
       turns: this.turns,
     };
-  }
-
-  /** A spoken turn of the user's was written into the chat. */
-  countTurn(): void {
-    this.turns += 1;
   }
 
   /** Tell the surface the state, when it changed. */
@@ -325,6 +345,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
 
   /** One chunk of the voice's audio, to the surface. */
   playChunk(pcm: Int16Array): void {
+    this.whose.began();
     this.replies.spoken().audio(pcm.length);
     if (this.current !== 'speaking') this.setState('speaking');
     this.deps.sendAudio({
@@ -372,8 +393,21 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   async callTool(
     name: string,
     args: Record<string, unknown>,
-    /** Who the reply making this call was asked for, from an engine that asks for its replies. */
-    asked?: SpeakerStamp,
+    /** What asked for the reply making this call. */
+    { spoken, asked }: ReplyFor = {},
+  ): Promise<ToolOutcome> {
+    if (spoken !== undefined) return this.runTool(name, args, spoken, asked);
+    const persons = this.whose.calledTool();
+    const outcome = await this.runTool(name, args, persons, asked);
+    this.whose.answered(persons);
+    return outcome;
+  }
+
+  private async runTool(
+    name: string,
+    args: Record<string, unknown>,
+    spoken: Said,
+    asked: ReplyFor['asked'],
   ): Promise<ToolOutcome> {
     // Decided here, not by the model: a tool call that arrives anyway never runs.
     const refused = this.gate.refusal(name, asked);
@@ -381,11 +415,14 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       this.log('tool refused for this speaker', { tool: name, args }, 'warn');
       return { result: refused, isError: true };
     }
+    // A provider takes what an agent wrote as if the person had said it: only their own words set anything going.
+    if (!READING_TOOLS.has(name) && !(typeof spoken === 'boolean' ? spoken : await spoken)) {
+      this.log('tool refused: nobody on the call asked for it', { tool: name, args }, 'warn');
+      return { result: NOBODY_ASKED, isError: true };
+    }
     if (name === PASS_TO_AGENT_TOOL_NAME || name === SEND_TO_CHAT_TOOL_NAME) {
       // The provider hears the user itself, and may act on a yes before its words are in.
-      if (this.call.approval.open && this.adapter.awaitingWords?.() === true) {
-        await new Promise<void>((resolve) => this.wordsWaiters.push(resolve));
-      }
+      if (this.call.approval.open) await this.pendingWords?.settled;
       if (this.wordsUsed) {
         this.log('hand-off refused: the words were a permission answer', { tool: name, args });
         return {
@@ -418,28 +455,83 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     }
   }
 
+  // --- the user's words ----------------------------------------------------------------
+
   /**
-   * The user's finished words, from every engine: a yes or no to the permission this
-   * call asked about answers it, from the owner alone. True when they were that and
-   * nothing more, and so are not to be answered or passed on.
+   * The user is speaking, from an engine whose replies can come before their words.
+   * `userSaid` or `wordsLost` follows each time, and says whether there were any.
    */
-  answerPermission(words: string): boolean {
-    this.wordsUsed =
-      this.gate.acting === 'owner' && this.call.approval.answer(words, this.replies.leftMs());
-    this.wordsSettled();
+  userSpeaking(): Said {
+    if (!this.pendingWords) {
+      let settle!: (said: boolean) => void;
+      const settled = new Promise<boolean>((resolve) => (settle = resolve));
+      this.pendingWords = { settled, settle, due: 0 };
+      this.wordsUsed = false;
+    }
+    this.pendingWords.due += 1;
+    this.whose.heard(this.pendingWords.settled);
+    return this.pendingWords.settled;
+  }
+
+  get awaitingWords(): boolean {
+    return this.pendingWords !== undefined;
+  }
+
+  /**
+   * The user's words, from every engine; empty when there were none. `finished`: the engine
+   * knows no more of the utterance follows. They are written in the chat (`turn`: the message
+   * their first words began; `written`: how they read there), and a yes or no to the permission
+   * this call asked about answers it. True when they were that and nothing more, and so are not
+   * to be answered or passed on.
+   */
+  userSaid(
+    words: string,
+    as: { finished: boolean; turn?: VoiceTurnWriter | undefined; written?: string },
+  ): boolean {
+    // On a direct call the surface is where the words came from.
+    if (!this.takesDirect()) {
+      this.deps.sendAudio({
+        type: 'audio.transcript_final',
+        sessionId: this.sessionId,
+        text: words,
+      });
+    }
+    if (words === '') as.turn?.finish();
+    else {
+      this.turns += 1;
+      const turn = as.turn ?? this.deps.timeline.beginTurn(this.call.chatId, 'user');
+      turn.set(as.written ?? words);
+      turn.finish();
+      this.wordsUsed = this.call.approval.answer(words, {
+        finished: as.finished,
+        leftMs: this.replies.leftMs(),
+      });
+    }
+    this.settleWords(words !== '');
     return this.wordsUsed;
   }
 
-  /** The user's words are in, or are not coming: a hand-off held for them goes on. */
-  wordsSettled(): void {
-    const waiters = this.wordsWaiters;
-    this.wordsWaiters = [];
-    for (const go of waiters) go();
+  /** What the user said could not be read: whatever it was, it put the question behind them. */
+  wordsLost(): void {
+    this.call.approval.drop();
+    this.settleWords(false);
+  }
+
+  /** Words settle it at once; a sound with none does when no other is still waiting for its words. */
+  private settleWords(said: boolean): void {
+    const pending = this.pendingWords;
+    if (!pending || (!said && --pending.due > 0)) return;
+    this.pendingWords = undefined;
+    pending.settle(said);
   }
 
   /** The chat stopped for an approval, or one was settled: ask about what is waiting at the next quiet moment. */
   permissionWaiting(): void {
     this.call.flush();
+  }
+
+  playClip<T>(play: () => Promise<T>): Promise<T> {
+    return this.call.approval.whileClipPlays(play).finally(() => this.permissionWaiting());
   }
 
   // --- the rest of VoiceSessionLike ----------------------------------------------------
@@ -471,11 +563,20 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   }
 
   injectTranscript(text: string): Promise<void> {
+    this.whose.heard();
     return this.adapter.injectTranscript(text);
   }
 
-  speak(text: string): Promise<void> {
-    return this.adapter.speak(text);
+  /** Never through the voice's conversation: there, what an agent wrote would read as the person's words. */
+  async speak(text: string): Promise<void> {
+    if (this.adapter.speak) return this.adapter.speak(text);
+    if (!this.live) return;
+    try {
+      await this.playClip(() => this.deps.readOut!(text));
+    } catch (err) {
+      const reason = (err as Error).message;
+      this.failure.report(`A line could not be read out: ${reason}`, 'voice_tool_failed');
+    }
   }
 
   takesVideo(): boolean {
@@ -503,10 +604,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     this.shut = true;
     this.log('closing', { reason });
     this.keepalive.stop();
+    this.pendingWords?.settle(false);
     this.adapter.settle?.();
     this.replies.flush();
     this.call.close(reason);
-    this.wordsSettled();
     this.setupFailed(new Error('session closed'));
     await this.adapter.close();
   }

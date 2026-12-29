@@ -1,4 +1,4 @@
-import type { AttachmentRef } from '@patch/wire';
+import type { AttachmentRef, DecisionAnswer } from '@patch/wire';
 import { headCodePoints } from '@patch/wire';
 import {
   editEntry,
@@ -27,7 +27,14 @@ export interface OptimisticActions {
     content: string,
     localId: string,
     attachments?: AttachmentRef[],
-    opts?: { localAttachments?: LocalAttachment[]; dedupeAgainstPersisted?: boolean },
+    opts?: {
+      localAttachments?: LocalAttachment[];
+      dedupeAgainstPersisted?: boolean;
+      /** The decision card this message answers, until the host settles it. */
+      answers?: DecisionAnswer;
+      /** A restricted run wrote it. */
+      restricted?: true;
+    },
   ): void;
   /** Patch an outgoing turn (upload progress, refs); a key set to `undefined` is cleared. */
   patchLocalMessage(chatId: string, localId: string, patch: Partial<ChatEventEntry>): void;
@@ -129,6 +136,8 @@ export function optimisticActions(
           localId,
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
           ...(local.length > 0 ? { localAttachments: local } : {}),
+          ...(opts?.answers ? { answers: opts.answers } : {}),
+          ...(opts?.restricted ? { restricted: true as const } : {}),
         },
         content,
       );

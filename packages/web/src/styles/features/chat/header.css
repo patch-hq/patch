@@ -274,7 +274,7 @@
      centred at --measure, so the lane starts where the column ends. When the
      panel is too narrow to leave a gutter it falls back to the panel edge. */
   right: max(2px, calc(var(--measure-slack) - 30px));
-  bottom: 56px;
+  bottom: max(56px, calc(var(--dock-h) + 16px));
   width: 24px;
   display: flex;
   flex-direction: column;
@@ -356,8 +356,11 @@
 .scroll-down-btn {
   position: absolute;
   right: 0;
-  bottom: 12px;
+  /* 12px above the dock, which hangs 16px below this edge; `--dock-h` adds 24px to its height. */
+  bottom: max(12px, calc(var(--dock-h) - 28px));
   min-width: 36px;
+  /* The anchor has no width, so nothing but this keeps the words on one line. */
+  width: max-content;
   height: 36px;
   border-radius: 18px;
   gap: var(--space-xs);
@@ -371,6 +374,16 @@
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
   cursor: pointer;
+}
+
+.scroll-down-btn svg {
+  flex: none;
+}
+.scroll-down-new {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* "Thinking…" typing indicator — three dots blinking together on one beat

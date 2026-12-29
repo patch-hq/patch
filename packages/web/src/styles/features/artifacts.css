@@ -90,3 +90,22 @@
   background: var(--bg-soft);
   color: var(--ink-2);
 }
+.page-ask {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--line);
+}
+.page-ask-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 30vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.page-ask-from {
+  font-size: var(--text-min);
+  color: var(--text-muted);
+}

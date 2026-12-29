@@ -98,39 +98,6 @@ describe('device identity on connect', () => {
     }
   });
 
-  it('the newer sign-in connecting merges the older one, and sends it away if connected', async () => {
-    const h = await setup();
-    try {
-      // Listed twice under one id, as servers before this rule could leave them.
-      h.registry.upsertSurface({
-        surfaceId: 'phone-old',
-        surfaceKind: 'mobile',
-        label: 'Fairphone 4',
-        issuedAt: 1,
-        deviceId: 'android-1',
-      });
-      const old = await h.connect('phone-old', {
-        deviceId: 'android-1',
-        deviceName: 'Fairphone 4',
-      });
-      await old.connect();
-      await old.waitFor('auth.ok');
-      const revoked = old.waitFor('auth.revoked');
-      const mine = await h.connect('phone-new', {
-        deviceId: 'android-1',
-        deviceName: 'Fairphone 4',
-      });
-      await mine.connect();
-      await mine.waitFor('auth.ok');
-      await revoked;
-      expect(h.registry.getSurface('phone-old')?.revoked).toBe(true);
-      expect(h.registry.getSurface('phone-new')?.revoked).toBeUndefined();
-      await mine.close();
-    } finally {
-      await h.app.close();
-    }
-  });
-
   it('a hello with no device identity is refused', async () => {
     const h = await setup();
     try {

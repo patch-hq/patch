@@ -13,6 +13,7 @@ import {
   type DeliveryState,
   useChatStore,
   useLinkDown,
+  useTurnText,
 } from '@patch/client';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
@@ -168,7 +169,7 @@ function MessageEntryBody({
   // Long user messages collapse (accordion).
   const [expanded, setExpanded] = useState(false);
   // Control markers render as their UI affordance elsewhere, never as text.
-  const text = stripControlTokens(entry.content ?? '');
+  const text = stripControlTokens(useTurnText(chatId, entry));
   // Streaming frames are throttled so the markdown parse stays affordable. A hook: keep above every conditional return.
   const renderedText = useStreamingMarkdownText(text, entry.streaming === true);
   // A voice reply's words not yet said (still to be spoken, or never, after a cut).
@@ -208,8 +209,29 @@ function MessageEntryBody({
   // A queued answer is drawn as its record too, without the queue's edit and cancel: the card is
   // already settled on the host, so changing the queued turn would leave the agent unanswered.
   const decision = entry.role === 'user' ? parseDecisionTurn(text) : null;
+  // A turn sent from this browser draws its files from the local copies — they are on screen before any upload lands.
+  const attachments =
+    entry.localAttachments && entry.localAttachments.length > 0 ? (
+      <MessageAttachments
+        chatId={chatId}
+        attachments={entry.localAttachments}
+        {...(entry.attachments ? { refs: entry.attachments } : {})}
+      />
+    ) : entry.attachments && entry.attachments.length > 0 ? (
+      <MessageAttachments chatId={chatId} attachments={entry.attachments} />
+    ) : null;
+  const deliveryLine =
+    delivery && deliveryId ? (
+      <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />
+    ) : null;
   if (decision)
-    return <DecisionRecordCard record={decision} sent={text} queued={entry.queued === true} />;
+    return (
+      <>
+        <DecisionRecordCard record={decision} sent={text} queued={entry.queued === true} />
+        {attachments}
+        {deliveryLine}
+      </>
+    );
   // Only a SETTLED user turn is editable.
   const editable =
     entry.role === 'user' &&
@@ -406,16 +428,7 @@ function MessageEntryBody({
           </button>
         </div>
       ) : null}
-      {/* A turn sent from this browser draws its files from the local copies — they are on screen before any upload lands. */}
-      {entry.localAttachments && entry.localAttachments.length > 0 ? (
-        <MessageAttachments
-          chatId={chatId}
-          attachments={entry.localAttachments}
-          {...(entry.attachments ? { refs: entry.attachments } : {})}
-        />
-      ) : entry.attachments && entry.attachments.length > 0 ? (
-        <MessageAttachments chatId={chatId} attachments={entry.attachments} />
-      ) : null}
+      {attachments}
       {/* A parked turn shows a chip saying when it goes in. */}
       {entry.queued ? (
         <QueuedTools
@@ -429,9 +442,7 @@ function MessageEntryBody({
           onUnqueue={onUnqueue}
         />
       ) : null}
-      {delivery && deliveryId ? (
-        <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />
-      ) : null}
+      {deliveryLine}
       {/* The per-message meta strip: facts ABOUT the turn rather than of it. */}
       {canSideThread ||
       canCopy ||

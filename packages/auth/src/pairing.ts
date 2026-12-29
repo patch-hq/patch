@@ -62,8 +62,8 @@ export function createPairingNonce(opts: CreatePairingNonceOptions = {}): Create
 export interface PairingNonceRecord {
   nonce: string;
   expiresAt: number;
-  /** The only kind of surface this nonce pairs, when the opener named one. */
-  surfaceKind?: SurfaceKind;
+  /** The kinds of surface this nonce pairs; no other completes it. */
+  surfaceKinds: readonly SurfaceKind[];
 }
 
 export interface CompletePairingOptions {
@@ -109,9 +109,7 @@ export async function completePairing(
   if (!record) throw new PairingNonceUnknownError();
   if (record.expiresAt <= nowMs) throw new PairingNonceExpiredError();
   // Before the nonce is reserved, so the wrong device does not burn it.
-  if (record.surfaceKind !== undefined && record.surfaceKind !== opts.surface.kind) {
-    throw new PairingKindRefusedError();
-  }
+  if (!record.surfaceKinds.includes(opts.surface.kind)) throw new PairingKindRefusedError();
 
   // The device public key is used as a credential binding and (by the server)
   // to address the relay WS — it must be a well-formed Ed25519 public key.
@@ -166,6 +164,8 @@ export interface PairingNonceStore {
    * callers both reach `take`, but only one gets the record back.
    */
   take(nonce: string): PairingNonceRecord | undefined;
+  /** Forget every nonce, so none issued before now pairs anything. */
+  clear(): void;
 }
 
 export interface InMemoryPairingNonceStoreOptions {
@@ -217,6 +217,9 @@ export class InMemoryPairingNonceStore implements PairingNonceStore {
     if (record === undefined) return undefined;
     this.records.delete(nonce);
     return record;
+  }
+  clear(): void {
+    this.records.clear();
   }
   /** Remove all expired entries. `nowMs` is unix milliseconds. */
   prune(nowMs: number = Date.now()): void {

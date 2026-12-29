@@ -32,8 +32,8 @@ describe('shapeRuns', () => {
     expect(shapeRuns(runs, undefined, { ...opts, showHeld: true }).history).toHaveLength(4);
   });
 
-  it('says "held" once a gate has held a fire', () => {
-    expect(shapeRuns([run(1, 'gate-held')], undefined, opts).heldWord).toBe('held');
+  it('says "skipped" once a check has turned a fire away', () => {
+    expect(shapeRuns([run(1, 'gate-held')], undefined, opts).heldWord).toBe('skipped');
   });
 
   it('lists running and queued fires first and does not repeat them in history', () => {

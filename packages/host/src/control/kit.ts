@@ -1,66 +1,190 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { RateLimiter } from '../rate-limit.js';
+import { everyTimeOf, type SensitiveUse } from '@patch/wire';
 import type { RouteDef, RouteParts, RouteResult } from '@patch/wire/control';
+import type { Asking } from '../permission/asking.js';
+import { spentFailure, type ApprovalGate } from '../permission/gate.js';
+import { freely, type Work } from '../permission/work.js';
+import { saidWords } from '../permission/words.js';
+import type { ChatPermissionMode } from '../permissionMode.js';
+import type { RateLimiter } from '../rate-limit.js';
+import { callerOf } from './caller.js';
 import { Refusal, parse, parseCli } from './errors.js';
 
 export interface RouteKitDeps {
   limiter: RateLimiter;
+  gate: Pick<ApprovalGate, 'withApproval' | 'run'>;
+  restriction: () => Pick<ChatPermissionMode, 'restrictedNow' | 'forRestrictedCaller'>;
+}
+
+type Ctx<D extends RouteDef> = RouteParts<D> & { req: FastifyRequest; reply: FastifyReply };
+type Answer<D extends RouteDef> = RouteResult<D> | Promise<RouteResult<D>>;
+
+/** Sends one request to the server with what it needs to know about who asks, again once a person has approved it. */
+export type Attempt = <T>(send: (asking: Asking) => Promise<T>) => Promise<T>;
+
+type AskingCtx<D extends RouteDef> = Ctx<D> & { attempt: Attempt };
+type Prepare<D extends RouteDef> = (
+  ctx: AskingCtx<D>,
+) => Work<RouteResult<D>> | Promise<Work<RouteResult<D>>>;
+
+interface ToolCall<D extends RouteDef> {
+  /** What a restricted turn asks about, and any turn if it asks every time. Absent, the call as it was sent. */
+  use?: SensitiveUse;
+  /** This call reaches nothing beyond the calling chat, so a restricted turn makes it unasked too. */
+  own?: boolean;
+  run: () => Answer<D>;
+}
+type PrepareTool<D extends RouteDef> = (
+  ctx: Ctx<D>,
+  restricted: boolean,
+) => ToolCall<D> | Promise<ToolCall<D>>;
+
+const STANCE = Symbol('stance');
+
+/**
+ * What a route lets an agent do, stated by every route: `open`, `serverDecides`, `asks` or `switchedOn`. A
+ * person's own terminal is held to none of them.
+ */
+export type Stance<D extends RouteDef> = { readonly [STANCE]: true } & (
+  | { kind: 'open'; handle: (ctx: Ctx<D>) => Answer<D> }
+  | { kind: 'server'; handle: (ctx: AskingCtx<D>) => Answer<D> }
+  | { kind: 'asks'; prepare: Prepare<D> }
+  | { kind: 'switched-on'; prepare: PrepareTool<D> }
+);
+
+/**
+ * The route reads or acts on the calling chat alone, or gives the tools process what it starts from: nothing in
+ * it needs a person's leave, whatever started the turn.
+ */
+export const open = <D extends RouteDef>(handle: (ctx: Ctx<D>) => Answer<D>): Stance<D> => ({
+  [STANCE]: true,
+  kind: 'open',
+  handle,
+});
+
+/** The server runs the request and decides about it: whatever is sent goes through `attempt`. */
+export const serverDecides = <D extends RouteDef>(
+  handle: (ctx: AskingCtx<D>) => Answer<D>,
+): Stance<D> => ({ [STANCE]: true, kind: 'server', handle });
+
+/**
+ * This host runs the request. `prepare` checks and resolves it once, changing nothing, and says what it needs;
+ * what it returns runs when the person has allowed that. Work that turns out to be the server's to decide
+ * needs nothing here and goes through `attempt`.
+ */
+export const asks = <D extends RouteDef>(prepare: Prepare<D>): Stance<D> => ({
+  [STANCE]: true,
+  kind: 'asks',
+  prepare,
+});
+
+/**
+ * A read of Patch, or a tool a person switched on that reaches what is around them: a screen, a timer, this
+ * computer. A turn of theirs is held to that switch, and asks only about a use that asks every time; a
+ * restricted turn asks the person about every call but one that says it is the chat's `own`. `prepare` refuses
+ * what cannot run before anyone is asked.
+ */
+export const switchedOn = <D extends RouteDef>(prepare: PrepareTool<D>): Stance<D> => ({
+  [STANCE]: true,
+  kind: 'switched-on',
+  prepare,
+});
+
+/** Aborted when the connection goes before it was answered. */
+export function goneSignal(reply: FastifyReply): AbortSignal {
+  const gone = new AbortController();
+  reply.raw.once('close', () => {
+    if (!reply.raw.writableFinished) gone.abort();
+  });
+  return gone.signal;
 }
 
 export type RouteKit = ReturnType<typeof createRouteKit>;
 
-/** What every control route shares: rate limiting and registration from the contract. */
-export function createRouteKit({ limiter }: RouteKitDeps) {
-  type Handler<D extends RouteDef> = (
-    ctx: RouteParts<D> & { req: FastifyRequest; reply: FastifyReply },
-  ) => RouteResult<D> | Promise<RouteResult<D>>;
+/** What every control route shares: its stance, rate limiting and registration from the contract. */
+export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
+  const toolWork = async <D extends RouteDef>(
+    prepare: PrepareTool<D>,
+    ctx: Ctx<D>,
+  ): Promise<Work<RouteResult<D>>> => {
+    const caller = callerOf(ctx.req);
+    const restricted = caller.kind === 'chat' && restriction().restrictedNow(caller.chatId);
+    const { use, own, run } = await prepare(ctx, restricted);
+    const asked = (restricted && !own) || (use !== undefined && everyTimeOf(use));
+    if (caller.kind === 'host' || !asked) return freely(run);
+    const { method, url: path } = ctx.req;
+    const asSent = { method, path, body: saidWords(ctx.body) };
+    return {
+      uses: [use ?? { action: 'account.interface', subject: asSent }],
+      value: { method, path, body: ctx.body },
+      run,
+    };
+  };
+
+  const answer = async <D extends RouteDef>(
+    stance: Stance<D>,
+    ctx: Ctx<D>,
+  ): Promise<RouteResult<D>> => {
+    if (stance.kind === 'open') return stance.handle(ctx);
+    const caller = callerOf(ctx.req);
+    const left = goneSignal(ctx.reply);
+    let approved = false;
+    const attempt: Attempt = (send) =>
+      caller.kind === 'host'
+        ? send({})
+        : gate.withApproval(caller.chatId, send, { left, onApproved: () => (approved = true) });
+    try {
+      if (stance.kind === 'server') return await stance.handle({ ...ctx, attempt });
+      const work =
+        stance.kind === 'asks'
+          ? await stance.prepare({ ...ctx, attempt })
+          : await toolWork(stance.prepare, ctx);
+      return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, { left }));
+    } catch (err) {
+      // Offline, the request never left and the approval still stands for the repeat.
+      const offline = err instanceof Refusal && err.code === 'link_offline';
+      throw approved && !offline ? spentFailure(err) : err;
+    }
+  };
 
   const register = <D extends RouteDef>(
     app: FastifyInstance,
     entry: D,
-    handler: Handler<D>,
+    stance: Stance<D>,
     parseBody: typeof parse,
-    before?: (req: FastifyRequest) => void,
   ): void => {
     app.route({
       method: entry.method,
       url: entry.path,
+      config: { stance: stance.kind },
       handler: async (req, reply) => {
-        before?.(req);
-        return handler({
+        const ctx = {
           params: entry.params ? parseBody(entry.params, req.params) : req.params,
           query: req.query,
           body: entry.body ? parseBody(entry.body, req.body) : undefined,
           req,
           reply,
-        } as Parameters<Handler<D>>[0]);
+        } as Ctx<D>;
+        const caller = req.controlCaller;
+        return caller?.kind === 'chat' && caller.restricted
+          ? restriction().forRestrictedCaller(caller.chatId, () => answer(stance, ctx))
+          : answer(stance, ctx);
       },
     });
   };
 
   return {
     /**
-     * Registers `entry` at its method and path. The body is parsed against the entry's
-     * schema and the params against theirs (a mismatch is a 400 `invalid_input`, params first);
-     * query is typed but left as received, for a handler that validates it itself. `before` runs first,
-     * for a refusal that does not depend on the input (a feature switched off, a caller the route is not for).
+     * Registers `entry` at its method and path. The body is parsed against the entry's schema and the params
+     * against theirs (a mismatch is a 400 `invalid_input`, params first); query is typed but left as received,
+     * for a handler that validates it itself.
      */
-    route<D extends RouteDef>(
-      app: FastifyInstance,
-      entry: D,
-      handler: Handler<D>,
-      before?: (req: FastifyRequest) => void,
-    ): void {
-      register(app, entry, handler, parse, before);
+    route<D extends RouteDef>(app: FastifyInstance, entry: D, stance: Stance<D>): void {
+      register(app, entry, stance, parse);
     },
     /** `route` for the CLI's routes, whose body mismatch is a 400 `bad_request` carrying the field errors. */
-    cliRoute<D extends RouteDef>(
-      app: FastifyInstance,
-      entry: D,
-      handler: Handler<D>,
-      before?: (req: FastifyRequest) => void,
-    ): void {
-      register(app, entry, handler, parseCli, before);
+    cliRoute<D extends RouteDef>(app: FastifyInstance, entry: D, stance: Stance<D>): void {
+      register(app, entry, stance, parseCli);
     },
     /** One slot of `key`'s window, or a 429 saying when the next frees. */
     limit(key: string): void {
@@ -81,4 +205,13 @@ export function createRouteKit({ limiter }: RouteKitDeps) {
       );
     },
   };
+}
+
+/** Start-up fails on a route registered without a stance. */
+export function requireStances(app: FastifyInstance): void {
+  app.addHook('onRoute', ({ method, url, config }) => {
+    if ((config as { stance?: string } | undefined)?.stance === undefined) {
+      throw new Error(`control: ${String(method)} ${url} says nothing about what an agent may do`);
+    }
+  });
 }

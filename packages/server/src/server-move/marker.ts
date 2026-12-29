@@ -32,6 +32,8 @@ const SourceMarker = z
     rootHash: z.string().length(64).optional(),
     files: z.number().int().nonnegative().optional(),
     bytes: z.number().int().nonnegative().optional(),
+    /** The target has taken the keys; a hand-over without them would leave it unable to read its secrets. */
+    keysTaken: z.literal(true).optional(),
     at: z.number().int(),
   })
   .strict();
@@ -98,10 +100,10 @@ export function transition(dataDir: string, next: Marker | null): void {
   writeDurably(markerPath(dataDir), `${JSON.stringify(Marker.parse(next))}\n`);
 }
 
-/** Add facts to the current source marker without changing its state (the manifest, once computed). */
+/** Add facts to the current source marker without changing its state (the manifest, once computed; the keys, once taken). */
 export function annotateSource(
   dataDir: string,
-  facts: Pick<SourceMarker, 'rootHash' | 'files' | 'bytes'>,
+  facts: Partial<Pick<SourceMarker, 'rootHash' | 'files' | 'bytes' | 'keysTaken'>>,
 ): SourceMarker {
   const current = readMarker(dataDir);
   if (current?.role !== 'source' || current.state !== 'frozen') {

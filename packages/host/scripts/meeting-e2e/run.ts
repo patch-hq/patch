@@ -294,7 +294,7 @@ async function main(): Promise<number> {
       logFile: electronLog,
       env: {
         ...process.env,
-        PATCH_SERVER_URL: `http://127.0.0.1:${SERVER_PORT}/app/chats/${chatId}#credential=${stack.jwt}`,
+        PATCH_DESKTOP_SERVER_URL: `http://127.0.0.1:${SERVER_PORT}/app/chats/${chatId}`,
         PATCH_USER_DATA_DIR: join(work, 'electron-data'),
         PATCH_AUDIO_TAP_FILE: built.callWav,
         PATCH_AUDIO_MIC_FEED: micFeed.path,
@@ -324,6 +324,8 @@ async function main(): Promise<number> {
     .contexts()[0]!
     .pages()
     .find((p) => p.url().includes('/app/'))!;
+  await page.evaluate(`localStorage.setItem('patch.credential.v1', ${JSON.stringify(stack.jwt)})`);
+  await page.goto(`http://127.0.0.1:${SERVER_PORT}/app/chats/${chatId}`);
 
   // Count the microphone opens: the first, and one for each device change followed.
   await page.evaluate(`(() => {

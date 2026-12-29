@@ -55,9 +55,7 @@ describe('reduceEvents', () => {
     expect(reduceEvents(base(), [{ type: 'host.hello' } as unknown as WireEvent], all)).toBeNull();
   });
 
-  it('ignores retracted chats and pending-spawn errors', () => {
-    const ledger = { ...emptyLedger(), retracted: new Set(['c1']) };
-    expect(reduceEvents(base({ ledger }), [note(1)], all)).toBeNull();
+  it('ignores pending-spawn errors', () => {
     const err = {
       type: 'chat.error',
       chatId: 'pending-spawn',

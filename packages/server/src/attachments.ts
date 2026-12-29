@@ -73,16 +73,7 @@
 // 404; the host offline → 503 `host_offline` with its id; the host being silent → 504; a host-side write failure → 502. The
 // attachment is NEVER silently dropped.
 
-import {
-  createReadStream,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -99,10 +90,9 @@ import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
-import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 import type { MediaLinks } from './media-links.js';
-import { safeChatId } from './chat-id.js';
 import { serveContent } from './http/content.js';
 
 const STORE_REQUEST_TIMEOUT_MS = 30_000;
@@ -165,22 +155,18 @@ function deleteStoredFile(dir: string, id: string): void {
 
 /** Stream a stored attachment back. `mimeType` is whatever the uploader's
  *  multipart part claimed. */
-async function sendStored(
+function sendStored(
   reply: import('fastify').FastifyReply,
   dataPath: string,
   sidecar: AttachmentSidecar,
-  width?: number,
+  width?: string,
 ): Promise<import('fastify').FastifyReply> {
-  const thumb =
-    width !== undefined && isResizable(sidecar.mimeType)
-      ? await resizeImage(readFileSync(dataPath), sidecar.mimeType, width)
-      : undefined;
-  if (!thumb) reply.header('content-length', statSync(dataPath).size);
   return serveContent(reply, {
-    body: thumb ?? createReadStream(dataPath),
+    body: { file: dataPath },
     type: sidecar.mimeType,
     cacheControl: 'private, no-cache',
     filename: sidecar.name,
+    width,
   });
 }
 
@@ -418,7 +404,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // to the agent otherwise.
       const dataBase64 = (modelBytes ?? bytes).toString('base64');
       deps.logger.info({ chatId, id }, 'attachment: sent to host');
-      const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
+      const result = await awaitHostStore(senderOf(auth), (requestId) => ({
         type: 'patch.attachment.store_request',
         requestId,
         chatId,
@@ -481,18 +467,16 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         return reply.code(401).send({ error });
       }
       const { chatId, id } = req.params;
-      if (!ID_RE.test(id) || !safeChatId(chatId)) {
+      if (!ID_RE.test(id)) {
         return reply.code(404).send({ error: 'not found' });
       }
-      const thumb = parseThumbWidth(req.query.w);
-      if (!thumb.ok) return reply.code(400).send({ error: 'bad_width', message: thumb.message });
       const dir = join(deps.attachmentsDir, chatId);
       const dataPath = join(dir, id);
       const sidecar = readSidecar(dir, id);
       if (!existsSync(dataPath) || !sidecar) {
         return reply.code(404).send({ error: 'attachment not found' });
       }
-      return sendStored(reply, dataPath, sidecar, thumb.width);
+      return sendStored(reply, dataPath, sidecar, req.query.w);
     },
   );
 
@@ -516,7 +500,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         held.filter((a) => a.id !== id),
       );
       deleteStoredFile(join(deps.attachmentsDir, chatId), id);
-      requestHostDelete(auth.surfaceId, chatId, id, ref.name);
+      requestHostDelete(senderOf(auth), chatId, id, ref.name);
       return reply.code(200).send({ ok: true });
     }),
   );
@@ -697,7 +681,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
             return reply.code(500).send({ error: 'internal' });
           }
           const dataBase64 = (modelBytes ?? bytes).toString('base64');
-          const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
+          const result = await awaitHostStore(senderOf(auth), (requestId) => ({
             type: 'patch.attachment.store_request',
             requestId,
             chatId,

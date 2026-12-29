@@ -8,7 +8,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
   "patch": [
     {
       "name": "link_file",
-      "description": "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it, without uploading or reading it. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
+      "description": "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it. For a text file or a Word document it also publishes a preview of the contents to the Patch server; any other file or folder is only linked. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
       "blurb": "Points at a file or folder anywhere on this computer, with buttons to open it or reveal it in the file manager.",
       "signature": "file_path: string",
       "params": []
@@ -78,7 +78,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_artifact",
-      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir); HTML only; 2 MB max. For a page whose contents change, pass data: the path of a .json file beside it (an object or list, 1 MB max). The page reads patch.data and redraws in patch.on('data', fn); from then on just edit that file and every open copy updates, with no republish. To hear back, the page calls patch.state({...}) with what the user has set (kept quietly: you get the latest with the next message) and patch.act('Step done', detail) for an action. Declare its actions in the page as <script type=\"application/json\" id=\"patch-actions\">{\"Step done\":{\"wake\":true},\"Ingredient ticked\":{\"wake\":false}}</script>: only one with wake true starts you, as a [Page] message, and a quick run of them arrives as one.",
+      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir); HTML only; 2 MB max. For a page whose contents change, pass data: the path of a .json file beside it (an object or list, 1 MB max). The page reads patch.data and redraws in patch.on('data', fn); from then on just edit that file and every open copy updates, with no republish. To hear back, the page calls patch.state({...}) with what the user has set (kept with the page; the user sees it and sends it with their next Send) and patch.act('Step done', detail) for an action. Declare its actions in the page as <script type=\"application/json\" id=\"patch-actions\">{\"Step done\":{\"wake\":true},\"Ingredient ticked\":{\"wake\":false}}</script>: only one with wake true starts you, as a [Page] message, once the user presses Send on it.",
       "blurb": "Publishes an HTML file from the chat folder as a page you can open — the artifact appears as a card in the chat.",
       "signature": "path: string, title?: string, data?: string",
       "params": []
@@ -358,13 +358,17 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_browser_state",
-      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set.",
+      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set. It works on the sites your own tabs are on; name any other in `sites`, or in what you set or load. A person is asked before get or save on the \"logged-in\" profile, and before anything on another site. To use a site you need neither: open it.",
       "blurb": "Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.",
-      "signature": "tabId: string, action: string, domain?: string, path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
+      "signature": "tabId: string, action: string, sites?: literal | string[], path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
       "params": [
         {
           "path": "tabId",
           "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        },
+        {
+          "path": "sites",
+          "description": "get/save/clear: whose sign-ins, as addresses ([\"https://example.com\"]) or \"all\". Default: the sites your own tabs are on."
         },
         {
           "path": "path",
@@ -394,7 +398,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_browser_tabs",
-      "description": "List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.",
+      "description": "List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across this chat, the one that started it and those it started. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.",
       "blurb": "Lists every open browser tab on this computer.",
       "signature": "(no params)",
       "params": []
@@ -479,7 +483,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_capture_screen",
-      "description": "Read the screen of the REAL Patch app that the user captured with \"Capture this screen\" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured: ask the user to run the capture action and call again.",
+      "description": "Read the screen of the REAL Patch app that the user captured for this chat with \"Capture this screen\" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured for this chat: ask the user to open this chat, run the capture action and call again.",
       "blurb": "Reads the real Patch screen the user captured, so the agent sees what they see.",
       "signature": "surface?: string",
       "params": []
@@ -589,14 +593,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_list_chats",
-      "description": "List all chats the user has. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
-      "blurb": "Lists every chat the user has.",
+      "description": "List the user's chats. The user may be asked to allow this; you are then shown every chat or refused, never part of the list. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+      "blurb": "Lists the user's chats.",
       "signature": "scope?: string",
       "params": []
     },
     {
       "name": "patch_list_open_chats",
-      "description": "List EVERY open chat: not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId (only to pass to patch_spawn as `host`), name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
+      "description": "List every open chat (as patch_list_chats): not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId (only to pass to patch_spawn as `host`), name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
       "blurb": "Lists every open chat on the account, newest activity first, a page at a time.",
       "signature": "offset?: number, limit?: number, hidden?: boolean, jobs?: boolean",
       "params": [
@@ -665,7 +669,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_notify",
-      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed, nothing reaches the user until the snooze ends.",
+      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an https link, which an installed app may open, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed, nothing reaches the user until the snooze ends.",
       "blurb": "Sends the user a notification they did not ask for, at a chosen importance.",
       "signature": "message: string, importance: string, deepLink?: string, quickReplies?: string[], spoken?: string",
       "params": []
@@ -679,7 +683,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_pad_collect",
-      "description": "Collect the user's pending changes on a Pad this chat owns — the same as them pressing Send in the Pad. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
+      "description": "Collect the pending changes on a Pad this chat owns without waiting for the user to press Send; the message says they have not. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
       "blurb": "Collects the changes you made on a Pad but have not sent, as if you had pressed Send.",
       "signature": "padId: string",
       "params": [
@@ -698,7 +702,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_pad_list",
-      "description": "List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones the user made and has not sent: collect them with patch_pad_collect instead of asking the user to press Send.",
+      "description": "List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones made on the Pad that the user has not sent: collect them with patch_pad_collect instead of asking the user to press Send.",
       "blurb": "Lists the Pads this chat owns and whether a batch is waiting on the agent.",
       "signature": "(no params)",
       "params": []
@@ -748,13 +752,13 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_play_audio",
-      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or an http(s) URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
+      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or a public https URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
       "blurb": "Plays an audio file (a path on this computer or a URL) into the user's open voice call, after what the voice is saying.",
       "signature": "source: string, chatId?: string",
       "params": [
         {
           "path": "source",
-          "description": "Absolute path of an audio file on this computer, or an http(s) URL."
+          "description": "Absolute path of an audio file on this computer, or a public https URL."
         },
         {
           "path": "chatId",
@@ -787,7 +791,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_act",
-      "description": "Act on a control by its `ref` from patch_screen_look: \"press\" (a button, checkbox, menu item), \"focus\", \"set_value\" (`value` into a field), \"show_menu\", or \"raise\" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "Act on a control by its `ref` from patch_screen_look: \"press\" (a button, checkbox, menu item), \"focus\", \"set_value\" (`value` into a field), \"show_menu\", or \"raise\" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Presses, focuses, fills or raises a control by its ref.",
       "signature": "ref: string, action: string, value?: string",
       "params": [
@@ -799,21 +803,21 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_keys",
-      "description": "Press keys into whatever has focus, in order: names (\"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"a\") or chords (\"Meta+c\", \"Shift+Tab\", \"Control+l\"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "Press keys into whatever has focus, in order: names (\"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"a\") or chords (\"Meta+c\", \"Shift+Tab\", \"Control+l\"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Presses keys or chords into whatever has focus on this computer.",
       "signature": "keys: string[]",
       "params": []
     },
     {
       "name": "patch_screen_look",
-      "description": "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Reads an app's accessibility tree: its windows and controls, each with a ref.",
       "signature": "app?: string, maxChars?: number",
       "params": []
     },
     {
       "name": "patch_screen_mouse",
-      "description": "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Clicks, drags or scrolls at a point on the screen and returns a screenshot.",
       "signature": "action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number",
       "params": [
@@ -825,14 +829,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_open",
-      "description": "Open an app by name (\"Google Chrome\", \"Calculator\"), a file or folder by absolute `path`, or a `url`, through the system's own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "Open an app by name (\"Google Chrome\", \"Calculator\"), a file or folder by absolute `path`, or a `url`, through the system's own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Opens an app, file or address on this computer.",
       "signature": "app?: string, path?: string, url?: string",
       "params": []
     },
     {
       "name": "patch_screen_screenshot",
-      "description": "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Takes a picture of this computer's screen.",
       "signature": "(no params)",
       "params": []
@@ -846,14 +850,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_type",
-      "description": "Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act \"focus\", or a click). Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
+      "description": "Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act \"focus\", or a click). Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person presses Take over or Stop, the call fails and says what to do next.",
       "blurb": "Types text into whatever has focus on this computer.",
       "signature": "text: string",
       "params": []
     },
     {
       "name": "patch_search_chats",
-      "description": "Search every chat on the account through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.",
+      "description": "Search the user's chats (as patch_list_chats) through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.",
       "blurb": "Searches every chat on the account by name, folder, summary and message text.",
       "signature": "query: string, limit?: number",
       "params": [
@@ -878,15 +882,11 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_send_to",
       "description": "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
       "blurb": "Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).",
-      "signature": "chatId: string, message: string, voicePrefix?: string, localId?: string, confirmArchived?: boolean, goal?: string",
+      "signature": "chatId: string, message: string, localId?: string, confirmArchived?: boolean, goal?: string",
       "params": [
         {
           "path": "chatId",
           "description": "The target chat's id (from patch_list_chats)."
-        },
-        {
-          "path": "voicePrefix",
-          "description": "Tag prepended to the delivered turn to mark it as spoken input. Leave unset for ordinary text."
         },
         {
           "path": "confirmArchived",
@@ -968,8 +968,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_snooze",
-      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents reach other chats, folders and computers' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
-      "blurb": "Snoozes or unsnoozes another chat, when you have allowed agents to control chats.",
+      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      "blurb": "Snoozes or unsnoozes another chat.",
       "signature": "chatId: string, until: string",
       "params": [
         {
@@ -1015,7 +1015,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_subscribe",
-      "description": "Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.",
+      "description": "Wake this chat with each matching request. May ask the user first. Lasts until you unsubscribe.",
       "blurb": "Wakes this chat when a webhook or group gets a matching request.",
       "signature": "webhook?: string, group?: string, filter: string, description: string",
       "params": [
@@ -1093,14 +1093,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_template_save",
-      "description": "Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace that template; without it a new one is made. Save one when the user asks for it.",
+      "description": "Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace a template; the user is asked first if another chat or the user saved it. Without it a new one is made. Save one when the user asks for it.",
       "blurb": "Keeps a page as a template any chat can use.",
       "signature": "path: string, name: string, data?: string, templateId?: string",
       "params": []
     },
     {
       "name": "patch_template_use",
-      "description": "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it with the same templateId.",
+      "description": "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it: with the same templateId to replace it (the user is asked first if this chat did not save it), or without one to make a new template.",
       "blurb": "Copies a template's page and example data into the chat's folder.",
       "signature": "templateId: string, path: string",
       "params": []
@@ -1465,7 +1465,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "show_secret",
-          "description": "Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret."
+          "description": "Include the secret. Asks the user first. To get a new one, use patch_webhook_rotate_secret."
         }
       ]
     },
@@ -1554,7 +1554,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_webhook_request",
-      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.",
+      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret).",
       "blurb": "Reads one request in full, with why it was turned away if it was.",
       "signature": "id: string",
       "params": [

@@ -15,6 +15,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { RemoteSpawnError } from '../src/control/errors.js';
+import { testGate } from './helpers/gate.js';
 import { testControlDeps, testChatToken } from './helpers/controlDeps.js';
 import { loopbackServer } from './helpers/loopbackServer.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
@@ -58,6 +59,7 @@ describe('patch_spawn as the agent sees it', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs: new MemoryJobsStore(),
+        gate: testGate('approve'),
         spawnViaServer: async (req) => {
           if (req.host === 'host-logged-out') {
             throw new RemoteSpawnError(

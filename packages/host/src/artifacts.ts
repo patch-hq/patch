@@ -6,15 +6,22 @@
 // artifact id, and shipping the page to the server (which owns the public
 // origin) over the `patch.artifact.publish_{request,response}` pair.
 //
-// NO FALLBACK anywhere: a path outside the chat folder, a non-HTML file, an
+// NO FALLBACK anywhere: a missing file, a non-HTML file, an
 // oversize page, a downed link or a server-side write failure all raise. The
 // tool never hands back a URL the server cannot serve.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { relative, resolve, basename, extname } from 'node:path';
+import { resolve, basename, extname } from 'node:path';
 import type { ArtifactTabRef, WireEvent } from '@patch/wire';
-import { escapesFolder } from './pathEscape.js';
+import {
+  ArtifactInputError,
+  ownFile,
+  pinFile,
+  readPinned,
+  type ChatFileRoots,
+  type PinnedFile,
+  type SizeLimit,
+} from './chatFiles.js';
 import { imageSize } from './imageSize.js';
 import type { LinkPort } from './linkPort.js';
 import { PatchArtifactPublishResponseEvent } from '@patch/wire';
@@ -23,56 +30,15 @@ import { PatchArtifactPublishResponseEvent } from '@patch/wire';
 export const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024;
 const HTML_EXT = /\.html?$/i;
 
-export class ArtifactInputError extends Error {
-  override readonly name = 'ArtifactInputError';
-}
-export class ArtifactNotFoundError extends Error {
-  override readonly name = 'ArtifactNotFoundError';
-}
-
-/** The folders a chat's file tools may read from: its own folder, and `extraRoots` it owns besides. */
-export interface ChatFileRoots {
-  folder: string;
-  extraRoots: readonly string[];
-}
-
-/**
- * Resolve `path` to an absolute file the chat may publish from: inside `folder`,
- * or inside one of `extraRoots` (the chat's own config dir, where its session
- * files and scratch output live). `path` may be absolute or folder-relative —
- * the agent has usually just been handling absolute paths — and containment,
- * not the spelling of the argument, is the boundary. A file outside `folder` is
- * keyed by its absolute path, so it cannot collide with a same-named file in it.
- */
-export function resolveChatFile(
-  folder: string,
-  path: string,
-  extraRoots: readonly string[],
-): { absPath: string; relPath: string } {
-  const absPath = resolve(folder, path);
-  const relPath = relative(resolve(folder), absPath);
-  if (!escapesFolder(relPath)) return { absPath, relPath };
-  if (extraRoots.some((r) => !escapesFolder(relative(resolve(r), absPath)))) {
-    return { absPath, relPath: absPath };
-  }
-  const roots = [`the chat folder ${resolve(folder)}`, ...extraRoots.map((r) => resolve(r))];
-  throw new ArtifactInputError(`path must resolve inside ${roots.join(' or ')} (got ${path})`);
-}
-
-/** An artifact source: a chat file (see `resolveChatFile`) that is HTML. */
-export function resolveArtifactPath(
-  folder: string,
-  path: string,
-  extraRoots: readonly string[] = [],
-): { absPath: string; relPath: string } {
+/** `path`, which must name an HTML file. */
+export function htmlPath(path: string): string {
   if (path.length === 0) throw new ArtifactInputError('path is required');
-  const resolved = resolveChatFile(folder, path, extraRoots);
-  if (!HTML_EXT.test(resolved.relPath)) {
+  if (!HTML_EXT.test(path)) {
     throw new ArtifactInputError(
-      `artifacts are HTML only — write a .html file (got ${basename(resolved.relPath)})`,
+      `artifacts are HTML only — write a .html file (got ${basename(path)})`,
     );
   }
-  return resolved;
+  return path;
 }
 
 /** Extensions `view_file` can put on screen, and what each one renders as. */
@@ -146,108 +112,76 @@ export const MAX_VIEW_FILE_BYTES = MAX_VIEW_VIDEO_BYTES;
 
 export type ViewFileKind = 'image' | 'pdf' | 'audio' | 'video' | 'html' | 'file';
 
-/** A `view_file` target: a chat file (see `resolveChatFile`) of a kind it can show. */
-export function resolveViewFilePath(
-  folder: string,
-  path: string,
-  extraRoots: readonly string[] = [],
-): { absPath: string; relPath: string; kind: ViewFileKind; mime: string } {
+/** What `view_file` shows a file called `path` as. */
+function viewKind(path: string): { kind: ViewFileKind; mime: string } {
   if (path.length === 0) throw new ArtifactInputError('file_path is required');
-  const { absPath, relPath } = resolveChatFile(folder, path, extraRoots);
-  const ext = extname(relPath).toLowerCase();
+  const ext = extname(path).toLowerCase();
   const imageMime = VIEW_IMAGE_MIME[ext];
-  if (imageMime) return { absPath, relPath, kind: 'image', mime: imageMime };
-  if (ext === '.pdf') return { absPath, relPath, kind: 'pdf', mime: VIEW_PDF_MIME };
+  if (imageMime) return { kind: 'image', mime: imageMime };
+  if (ext === '.pdf') return { kind: 'pdf', mime: VIEW_PDF_MIME };
   const audioMime = VIEW_AUDIO_MIME[ext];
-  if (audioMime) return { absPath, relPath, kind: 'audio', mime: audioMime };
+  if (audioMime) return { kind: 'audio', mime: audioMime };
   const videoMime = VIEW_VIDEO_MIME[ext];
-  if (videoMime) return { absPath, relPath, kind: 'video', mime: videoMime };
-  if (HTML_EXT.test(relPath)) return { absPath, relPath, kind: 'html', mime: 'text/html' };
+  if (videoMime) return { kind: 'video', mime: videoMime };
+  if (HTML_EXT.test(path)) return { kind: 'html', mime: 'text/html' };
   const fileMime = VIEW_FILE_MIME[ext];
-  if (fileMime) return { absPath, relPath, kind: 'file', mime: fileMime };
+  if (fileMime) return { kind: 'file', mime: fileMime };
   throw new ArtifactInputError(
     `view_file shows images (${Object.keys(VIEW_IMAGE_MIME).join(', ')}), videos (${Object.keys(VIEW_VIDEO_MIME).join(', ')}), .pdf, audio (${Object.keys(VIEW_AUDIO_MIME).join(', ')}), .html and ` +
       `downloadable documents (${Object.keys(VIEW_FILE_MIME).join(', ')}) — ` +
-      `${basename(relPath)} is none of these. Use Read for text.`,
+      `${basename(path)} is none of these. Use Read for text.`,
   );
 }
 
-const VIEW_LIMITS: Record<ViewFileKind, [label: string, max: number]> = {
-  image: ['image', MAX_VIEW_IMAGE_BYTES],
-  pdf: ['pdf', MAX_VIEW_PDF_BYTES],
-  audio: ['audio', MAX_VIEW_PDF_BYTES],
-  video: ['video', MAX_VIEW_VIDEO_BYTES],
-  file: ['file', MAX_VIEW_FILE_BYTES],
-  html: ['page', MAX_ARTIFACT_BYTES],
+const VIEW_LIMITS: Record<ViewFileKind, SizeLimit> = {
+  image: { label: 'image', max: MAX_VIEW_IMAGE_BYTES },
+  pdf: { label: 'pdf', max: MAX_VIEW_PDF_BYTES },
+  audio: { label: 'audio', max: MAX_VIEW_PDF_BYTES },
+  video: { label: 'video', max: MAX_VIEW_VIDEO_BYTES },
+  file: { label: 'file', max: MAX_VIEW_FILE_BYTES },
+  html: { label: 'page', max: MAX_ARTIFACT_BYTES },
 };
 
-/** The size of a file under `limit` bytes; a missing file is `ArtifactNotFoundError`, a directory or oversize one `ArtifactInputError`. */
-export function statWithin(absPath: string, label: string, limit: number): number {
-  let size: number;
-  try {
-    const stat = statSync(absPath);
-    if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${absPath}`);
-    size = stat.size;
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    throw code === 'ENOENT' || code === 'ENOTDIR' ? new ArtifactNotFoundError(absPath) : err;
-  }
-  if (size > limit) {
-    throw new ArtifactInputError(`${label} is ${size} bytes — the limit is ${limit}`);
-  }
-  return size;
+/** The HTML file at `path`, judged and ready to read. */
+export const pinArtifact = (roots: ChatFileRoots, path: string): PinnedFile =>
+  pinFile(roots, htmlPath(path), { label: 'artifact', max: MAX_ARTIFACT_BYTES });
+
+function readPage(file: PinnedFile, label: string): string {
+  const html = readPinned(file).toString('utf8');
+  if (html.trim().length === 0) throw new ArtifactInputError(`${label} is empty: ${file.relPath}`);
+  return html;
 }
 
-/** The HTML of an artifact file; see `resolveChatFile` for where it may live. */
-export function readArtifactSource(
-  folder: string,
-  path: string,
-  extraRoots: readonly string[],
-): { relPath: string; html: string } {
-  const { absPath, relPath } = resolveArtifactPath(folder, path, extraRoots);
-  statWithin(absPath, 'artifact', MAX_ARTIFACT_BYTES);
-  const html = readFileSync(absPath, 'utf8');
-  if (html.trim().length === 0) throw new ArtifactInputError(`artifact file is empty: ${path}`);
-  return { relPath, html };
+export const readArtifact = (file: PinnedFile): string => readPage(file, 'artifact file');
+
+export type PinnedView = PinnedFile & { kind: ViewFileKind; mime: string };
+
+/** The file at `path`, judged and of a kind `view_file` can show. */
+export function pinView(roots: ChatFileRoots, path: string): PinnedView {
+  const shownAs = viewKind(path);
+  return { ...pinFile(roots, path, VIEW_LIMITS[shownAs.kind]), ...shownAs };
 }
 
 export interface ViewFileContent {
-  relPath: string;
-  absPath: string;
-  kind: ViewFileKind;
   /** A page, wrapped as a document. */
   html?: string;
   /** Everything else, served byte-for-byte under its own content-type: an `<img>`, a player or the browser's PDF viewer needs real bytes, not a wrapper page. */
   raw?: { contentType: string; base64: string; filename: string };
   /** A picture's real size, so the chat can reserve its box before the `<img>` loads. */
   imageSize?: { width: number; height: number };
-  /** Bytes of a video or download file. */
-  fileBytes?: number;
+  /** What a video or download file holds. */
+  data?: Buffer;
 }
 
-/** A `view_file` target read from disk; see `resolveChatFile` for where it may live. */
-export function readViewFile(
-  folder: string,
-  filePath: string,
-  extraRoots: readonly string[],
-): ViewFileContent {
-  const { absPath, relPath, kind, mime } = resolveViewFilePath(folder, filePath, extraRoots);
-  const [label, max] = VIEW_LIMITS[kind];
-  const bytes = statWithin(absPath, label, max);
-  if (kind === 'html') {
-    const source = readFileSync(absPath, 'utf8');
-    if (source.trim().length === 0) throw new ArtifactInputError(`file is empty: ${filePath}`);
-    return { relPath, absPath, kind, html: toDocument(source, basename(relPath)) };
-  }
-  const data = readFileSync(absPath);
+export function readView(file: PinnedView): ViewFileContent {
+  const { relPath, kind, mime } = file;
+  if (kind === 'html') return { html: toDocument(readPage(file, 'file'), basename(relPath)) };
+  const data = readPinned(file);
   const size = kind === 'image' ? imageSize(data) : undefined;
   return {
-    relPath,
-    absPath,
-    kind,
     raw: { contentType: mime, base64: data.toString('base64'), filename: basename(relPath) },
     ...(size ? { imageSize: size } : {}),
-    ...(kind === 'video' || kind === 'file' ? { fileBytes: bytes } : {}),
+    ...(kind === 'video' || kind === 'file' ? { data } : {}),
   };
 }
 
@@ -457,7 +391,7 @@ export class ArtifactAutoRepublisher {
     try {
       const roots = this.opts.rootsOf(chatId);
       if (roots === undefined) throw new Error('chat no longer known');
-      const { html } = readArtifactSource(roots.folder, path, roots.extraRoots);
+      const html = readArtifact(ownFile(roots, pinArtifact(roots, path)));
       const { url } = await this.opts.publish({
         chatId,
         artifactId: known.artifactId,

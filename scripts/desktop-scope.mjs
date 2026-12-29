@@ -70,8 +70,11 @@ function main() {
     console.log('build');
     return;
   }
+  // It comes from a file of the last release, read before any signature is checked.
+  if (!/^[0-9a-f]{7,40}$/.test(base))
+    throw new Error(`desktop-scope: ${JSON.stringify(base)} is not a commit`);
   // NO FALLBACK: a base this checkout cannot resolve is an error, not a guess.
-  const changed = execFileSync('git', ['diff', '--name-only', `${base}`, 'HEAD'], {
+  const changed = execFileSync('git', ['diff', '--name-only', base, 'HEAD'], {
     encoding: 'utf8',
   })
     .split('\n')

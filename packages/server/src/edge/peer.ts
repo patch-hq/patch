@@ -5,6 +5,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { isIP } from 'node:net';
+import { countedAddress, isLoopbackAddress } from '@patch/relay';
 
 /** The one forwarding header a local proxy is believed on (`PATCH_TRUSTED_PROXY`). */
 export const TRUSTED_PROXIES = ['none', 'x-forwarded-for', 'cf-connecting-ip'] as const;
@@ -12,15 +13,22 @@ export type TrustedProxy = (typeof TRUSTED_PROXIES)[number];
 
 export interface Peer {
   /**
-   * What limits are counted against. An IP address when one is known; `relay`
+   * An IP address when one is known; `relay`
    * for everything the relay tunnel carries (the tunnel hides the device's
    * address), and `unix` for a Unix-socket remote that named no one.
    */
   address: string;
   /** `direct`: the remote itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
   kind: 'direct' | 'proxy' | 'relay';
-  /** Through the relay: the tunnel's own id for the device (`signedIn`). */
+  /**
+   * A direct remote on the server's own machine. A proxy there reads the same only if it adds no forwarding
+   * header and also hides the name it was asked for.
+   */
+  here?: true;
+  /** Through the relay: the tunnel's own id for the device (`signedIn`), new each time it connects. */
   device?: string;
+  /** Through a relay that says: what stands for the device's address, the same when it reconnects. */
+  from?: string;
 }
 
 /**
@@ -32,7 +40,10 @@ export const RELAY_MARKER = {
   value: randomBytes(32).toString('base64url'),
 } as const;
 
-/** Beside the marker, the tunnel's id for the device a request came from. Read only with the marker. */
+/**
+ * Beside the marker, the tunnel's id for the device a request came from, then `.`
+ * and what stands for its address when the relay says. Read only with the marker.
+ */
 export const RELAY_DEVICE_HEADER = 'x-patch-relay-device';
 
 /** Headers a proxy adds to say it is speaking for someone else. */
@@ -46,15 +57,16 @@ const FORWARDING_HEADERS = [
   'via',
 ] as const;
 
-export function isLoopbackAddress(ip: string): boolean {
-  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1] ?? ip;
-  return isIP(v4) === 4 ? v4.startsWith('127.') : v4 === '::1';
-}
-
 function sameSecret(given: string, secret: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Whether a request names this machine as itself, or by the address it reached: a proxy passes on the name it was asked for. */
+function asksForThisMachine(host: string | undefined, own: string | undefined): boolean {
+  const name = (host ?? 'localhost').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return name === 'localhost' || name === own?.replace(/^::ffff:/i, '') || isLoopbackAddress(name);
 }
 
 /** The address the trusted header names: its last entry, which is the hop the proxy itself wrote. */
@@ -65,55 +77,48 @@ function forwardedAddress(headers: IncomingHttpHeaders, header: string): string 
 }
 
 /**
- * `remote` is the socket's remote address, undefined for a Unix socket. Only a
- * remote on this machine can be a proxy or the relay tunnel; from anyone else
- * every forwarding header and the relay marker are the caller's own words and
- * are not read.
+ * `remote` is the socket's remote address, undefined for a Unix socket, and
+ * `own` the server's end of it: they are equal when this machine calls itself.
+ * Only a remote on this machine can be a proxy or the relay tunnel; from anyone
+ * else every forwarding header and the relay marker are the caller's own words
+ * and are not read.
  */
 export function peerOf(
   remote: string | undefined,
   headers: IncomingHttpHeaders,
   trustedProxy: TrustedProxy,
+  own?: string,
 ): Peer {
-  if (remote !== undefined && !isLoopbackAddress(remote))
+  if (remote !== undefined && remote !== own && !isLoopbackAddress(remote))
     return { address: remote, kind: 'direct' };
   const marker = headers[RELAY_MARKER.name];
   if (typeof marker === 'string' && sameSecret(marker, RELAY_MARKER.value)) {
-    const device = headers[RELAY_DEVICE_HEADER];
+    const [device, from] = headers[RELAY_DEVICE_HEADER]?.toString().split('.') ?? [];
     return {
       address: 'relay',
       kind: 'relay',
-      ...(typeof device === 'string' ? { device } : {}),
+      ...(device ? { device } : {}),
+      ...(from ? { from } : {}),
     };
   }
   const local = remote ?? 'unix';
-  if (!FORWARDING_HEADERS.some((h) => headers[h] !== undefined)) {
-    return { address: local, kind: 'direct' };
+  const forwarded = FORWARDING_HEADERS.some((h) => headers[h] !== undefined);
+  if (!forwarded && asksForThisMachine(headers.host, own)) {
+    return { address: local, kind: 'direct', here: true };
   }
   const named = trustedProxy === 'none' ? undefined : forwardedAddress(headers, trustedProxy);
   return { address: named ?? local, kind: 'proxy' };
 }
 
 /**
- * What a peer's limits are counted under. The kind is part of it, so a program
- * on this machine is never counted with the callers a proxy or the tunnel
- * speaks for, whose address can be the same loopback one.
- */
-export function limitKey(peer: Peer): string {
-  return `${peer.kind}|${peer.address}`;
-}
-
-/**
- * One caller, as finely as it can be told apart: a relayed device by the
- * tunnel's id for it, anyone else by what their limits are counted under. A
- * device gets a new id by reconnecting, so whatever is counted per caller needs
- * a bound on the total too.
+ * What a peer's limits are counted under, an IPv6 address as its /64. The kind is
+ * part of it, so a program on this machine is never counted with the callers a proxy or the tunnel
+ * speaks for, whose address can be the same loopback one. A relayed device is
+ * counted by what stands for its address. A relay that does not say leaves only
+ * its id, new each time it connects, so the edge also limits those as a whole.
  */
 export function callerKey(peer: Peer): string {
-  return peer.device === undefined ? limitKey(peer) : `${limitKey(peer)}|${peer.device}`;
-}
-
-/** The caller is a program on the server's own machine, so `localhost` there is this server. */
-export function peerIsHere(peer: Peer): boolean {
-  return peer.kind === 'direct' && isLoopbackAddress(peer.address);
+  const key = `${peer.kind}|${countedAddress(peer.address)}`;
+  const device = peer.from ?? peer.device;
+  return device === undefined ? key : `${key}|${device}`;
 }

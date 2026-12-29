@@ -4,7 +4,7 @@
 // movement, full-screen programs and line editing all render the way the
 // shell meant them — inside a WebView, because React Native has no terminal
 // widget. The page is dumb on purpose: it draws what it is given and reports
-// keystrokes, size changes and the cursor-key mode back. Everything that
+// keystrokes, size changes, tapped links and the cursor-key mode back. Everything that
 // decides anything (sticky Ctrl, the key bar, the session itself) lives in
 // tested TypeScript on the React Native side.
 //
@@ -38,6 +38,7 @@ const PageMessage = z.discriminatedUnion('type', [
     cols: z.number().int().positive(),
     rows: z.number().int().positive(),
   }),
+  z.object({ type: z.literal('link'), url: z.string() }),
   z.object({ type: z.literal('modes'), appCursor: z.boolean() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
@@ -45,14 +46,18 @@ type PageMessage = z.infer<typeof PageMessage>;
 
 /**
  * Decode one message from the page. NO FALLBACK: something the page should
- * never send throws, naming what arrived, instead of being ignored.
+ * never send throws, naming what arrived, instead of being ignored. So does a
+ * message without `key`, which only the page the app built carries.
  */
-export function parsePageMessage(raw: string): PageMessage {
+export function parsePageMessage(raw: string, key: string): PageMessage {
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
     throw new Error(`terminal page sent something that is not JSON: ${raw.slice(0, 80)}`);
+  }
+  if ((json as { key?: unknown } | null)?.key !== key) {
+    throw new Error('a message came from something other than the terminal page');
   }
   const parsed = PageMessage.safeParse(json);
   if (!parsed.success) {
@@ -69,8 +74,8 @@ export function pageCall(method: 'write' | 'reset' | 'focus', arg?: string): str
   return `window.__patch.${method}(${args});true;`;
 }
 
-/** The whole page, as an inline HTML document. */
-export function buildTerminalPage(theme: TerminalPageTheme, fontSize: number): string {
+/** The whole page, as an inline HTML document that puts `key` on every message. */
+export function buildTerminalPage(theme: TerminalPageTheme, fontSize: number, key: string): string {
   const options = JSON.stringify({
     fontFamily: 'monospace',
     fontSize,
@@ -86,10 +91,14 @@ export function buildTerminalPage(theme: TerminalPageTheme, fontSize: number): s
   });
   const boot = `
 (function () {
-  function post(m) { window.ReactNativeWebView.postMessage(JSON.stringify(m)); }
+  var key = ${JSON.stringify(key)};
+  function post(m) { m.key = key; window.ReactNativeWebView.postMessage(JSON.stringify(m)); }
   window.onerror = function (msg) { post({ type: 'error', message: String(msg) }); };
   try {
-    var term = new Terminal(${options});
+    var options = ${options};
+    // xterm's own handler opens a link in place of this page.
+    options.linkHandler = { activate: function (e, url) { post({ type: 'link', url: url }); } };
+    var term = new Terminal(options);
     var fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(document.getElementById('t'));

@@ -14,10 +14,12 @@ import {
   deliveryIdOf,
   useChatStore,
   useDeliveryState,
+  useTurnText,
 } from '@patch/client';
 import { space, useTheme } from '../../../lib/theme';
 import { MessageBody } from './MessageBody';
 import { DecisionRecordCard } from './DecisionRecordCard';
+import { MessageAttachments } from './MessageAttachments';
 import { MessageFooter } from './MessageFooter';
 import type { QueuedActions } from '../../MessageActions';
 import { canSendNow, promoteMessage, unqueueMessage } from '@patch/client';
@@ -91,7 +93,8 @@ function MessageBubbleBody({
   const chip = queueChip({ position: queuePos ?? 1, delivery: heldDelivery, pause });
   const isUser = (entry.role ?? 'assistant') === 'user';
   const localId = entry.localId;
-  const record = isUser ? parseDecisionTurn(entry.content ?? '') : null;
+  const turnText = useTurnText(chatId, entry);
+  const record = isUser ? parseDecisionTurn(turnText) : null;
   const queued: QueuedActions | undefined =
     entry.queued && queuePos !== undefined && localId !== undefined
       ? {
@@ -108,11 +111,11 @@ function MessageBubbleBody({
       : undefined;
   if (record !== null)
     return (
-      <DecisionRecordCard
-        record={record}
-        turnText={entry.content ?? ''}
-        queued={entry.queued === true}
-      />
+      <View>
+        <DecisionRecordCard record={record} turnText={turnText} queued={entry.queued === true} />
+        <MessageAttachments chatId={chatId} entry={entry} />
+        <MessageFooter chatId={chatId} entry={entry} delivery={delivery} deliveryId={deliveryId} />
+      </View>
     );
   return (
     <View
@@ -135,7 +138,7 @@ function MessageBubbleBody({
         {entry.voice && !isUser ? <CallMark /> : null}
         <MessageBody
           chatId={chatId}
-          entry={entry}
+          entry={entry.answers ? { ...entry, content: turnText } : entry}
           isUser={isUser}
           delivery={delivery}
           folder={folder}

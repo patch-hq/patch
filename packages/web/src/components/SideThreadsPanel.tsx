@@ -10,46 +10,64 @@
 // A side branch's content is PULL-based, not push-based (spec/04 §
 // Parallel branches — "no surface renders a second track" until this panel):
 // nothing broadcasts it live, so each tab polls `GET /api/chats/:id/history`
-// for its own branch while that branch is `running`, and once on open
-// otherwise. The branch's `running`/name/sentBack fields DO arrive live on
+// for its own branch while that branch is `running`, and reads it on open and
+// on every `chat.branches`. The branch's `running`/name/sentBack fields DO arrive live on
 // `chat.branches` — that is what drives the tab's status dot without polling.
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
-import { modelHasCapability, type ChatBranch } from '@patch/wire';
+import { errorCopy, modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import {
-  changeNow,
+  answerPermission,
+  CardTexts,
+  useAllShown,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
+  type PermissionAnswer,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
   sendBackToChat,
   ownThreadEvents,
+  threadError,
+  useBranchSends,
+  useDeliveryState,
+  useDraftSend,
+  useSendBackPending,
+  type BranchSend,
 } from '@patch/client';
+import { DeliveryLine } from '../chat/timeline/DeliveryStatus.js';
+import { TurnError } from '../chat/timeline/TurnError.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSideThreadsStore, orderTabs } from '../stores/sideThreadsStore.js';
 import { startSideThread, openSideThreadDraft } from '../lib/sideThreadActions.js';
 import { api } from '../api/rest.js';
+import { useQueryView } from '../lib/useQueryView.js';
+import { LoadState } from './LoadState.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
+import { RequestBody } from './RequestBody.js';
+import { SensitiveCard } from './SensitiveCard.js';
 import { isSubmitChord } from '../lib/submitChord.js';
+import { usePinnedScroll } from '../lib/usePinnedScroll.js';
 
 interface BranchHistoryEvent {
   seq: number;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  localId?: string;
 }
 
 const QUOTE_MAX = 90;
@@ -80,6 +98,47 @@ function tabStatus(branch: ChatBranch, needsYou: boolean): 'running' | 'needs-yo
   if (needsYou) return 'needs-you';
   if (branch.running) return 'running';
   return 'idle';
+}
+
+function ThreadPermission({
+  permission,
+  onAnswer,
+}: {
+  permission: PendingPermission;
+  onAnswer: (answer: PermissionAnswer) => void;
+}): JSX.Element {
+  const { allShown, onText } = useAllShown();
+  return (
+    <div className="stp-permission" data-testid="stp-permission-card">
+      {permission.sensitive ? (
+        <SensitiveCard card={permission.sensitive} onAnswer={onAnswer} />
+      ) : (
+        <>
+          <CardTexts value={onText}>
+            <RequestBody request={permission} />
+          </CardTexts>
+          <div className="stp-permission-actions">
+            <button
+              type="button"
+              data-testid="stp-permission-deny"
+              onClick={() => onAnswer('deny')}
+            >
+              Deny
+            </button>
+            <button
+              type="button"
+              className="stp-approve"
+              data-testid="stp-permission-approve"
+              disabled={!allShown}
+              onClick={() => onAnswer('approve')}
+            >
+              Approve
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function StatusDot({ status }: { status: 'running' | 'needs-you' | 'idle' }): JSX.Element {
@@ -128,6 +187,21 @@ export function SideThreadsReconciler(): null {
     const newId = sideIds.find((id) => !seen.has(id));
     if (newId) openThread(chatId, newId);
   }, [chatId, branchGraph, pendingNewTab, openThread]);
+  // Every `chat.branches` says a thread may have moved on: a turn started or settled, or the link came back.
+  // Reading only while one is `running` would miss a turn's last words, and a quick turn altogether.
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      useChatStore.subscribe(({ branchGraphs: now }, { branchGraphs: before }) => {
+        if (now === before) return;
+        for (const id of Object.keys(now)) {
+          if (now[id] !== before[id]) {
+            void queryClient.invalidateQueries({ queryKey: ['side-thread-history', id] });
+          }
+        }
+      }),
+    [queryClient],
+  );
   return null;
 }
 
@@ -321,10 +395,12 @@ export function SideThreadsPanel({
 
 function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft }): JSX.Element {
   const closeDraft = useSideThreadsStore((s) => s.closeDraft);
+  const expecting = useSideThreadsStore((s) => s.pendingNewTab[chatId] ?? false);
   const [text, setText] = useState('');
+  const asked = useDraftSend(chatId, draft, expecting);
   const send = (): void => {
     const trimmed = text.trim();
-    if (trimmed === '') return;
+    if (trimmed === '' || asked) return;
     startSideThread(chatId, draft.seq, trimmed, draft.fromBranchId);
   };
   return (
@@ -337,7 +413,8 @@ function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft })
         <textarea
           data-testid="stp-draft-composer"
           autoFocus
-          value={text}
+          readOnly={asked !== null}
+          value={asked?.message ?? text}
           placeholder="Ask a side question…"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -346,15 +423,37 @@ function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft })
             send();
           }}
         />
+        {asked ? (
+          <DeliveryLine chatId={asked.lane} localId={asked.localId} state={asked.state} />
+        ) : null}
         <div className="stp-composer-row">
           <button type="button" className="stp-cancel" onClick={() => closeDraft(chatId)}>
             Cancel
           </button>
-          <button type="button" className="stp-send" data-testid="stp-draft-send" onClick={send}>
+          <button
+            type="button"
+            className="stp-send"
+            data-testid="stp-draft-send"
+            disabled={asked !== null}
+            onClick={send}
+          >
             Send
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A message on its way to the thread, until the thread's own transcript has it. */
+function UnsentMessage({ chatId, send }: { chatId: string; send: BranchSend }): JSX.Element {
+  const state = useDeliveryState(chatId, send.localId, { lane: send.lane });
+  return (
+    <div className="msg msg-user" data-testid="stp-unsent">
+      <div className="content md">
+        <Markdown content={send.message} />
+      </div>
+      <DeliveryLine chatId={send.lane} localId={send.localId} state={state} />
     </div>
   );
 }
@@ -368,19 +467,32 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   const permissions = useChatStore(
     (s) => s.sideThreadPermissions[`${chatId}::${branchId}`] ?? EMPTY_PERMISSIONS,
   );
-  const resolveSideThreadPermission = useChatStore((s) => s.resolveSideThreadPermission);
   const [text, setText] = useState('');
 
-  const { data } = useQuery({
+  const read = useQuery({
     queryKey: ['side-thread-history', chatId, branchId],
     queryFn: () => api.getChatHistory(chatId, { branchId }),
     refetchInterval: branch.running ? 2000 : false,
-    placeholderData: keepPreviousData,
   });
+  const { data } = read;
+  const load = useQueryView(read, ['side-thread-history', chatId, branchId]);
   const events = ownThreadEvents(
     (data?.events ?? []) as unknown as BranchHistoryEvent[],
     branch.forkFromSeq,
   );
+  const unsent = useBranchSends(chatId, branchId, events);
+  const sendBack = useSendBackPending(chatId, branchId);
+
+  const stream = usePinnedScroll([data, unsent.length, permissions.length]);
+  // Another thread opens at its newest message, and what was just sent is always brought into view.
+  const justSent = unsent.at(-1)?.localId;
+  const toEnd = (): void => {
+    if (stream.current) stream.current.scrollTop = stream.current.scrollHeight;
+  };
+  useLayoutEffect(toEnd, [branchId]);
+  useLayoutEffect(() => {
+    if (justSent !== undefined) toEnd();
+  }, [justSent]);
 
   const quoted = (() => {
     if (branch.forkFromSeq === null) return null;
@@ -398,8 +510,10 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    sendToBranch(chatId, branchId, trimmed);
     setText('');
+    void sendToBranch(chatId, branchId, trimmed).then((kept) => {
+      if (!kept) setText((now) => (now === '' ? trimmed : `${trimmed}\n${now}`));
+    });
   };
 
   return (
@@ -409,62 +523,44 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
           Off <q>{truncate(quoted, QUOTE_MAX)}</q>
         </div>
       ) : null}
-      <div className="stp-stream" data-testid={`stp-stream-${branchId}`}>
-        {events.map((e) => (
-          <div key={e.seq} className={`msg msg-${e.role}`} data-testid="stp-msg">
-            <div className="content md">
-              <Markdown content={e.content} />
+      <div className="stp-stream" ref={stream} data-testid={`stp-stream-${branchId}`}>
+        <LoadState
+          view={load.view}
+          failed={errorCopy.title('loadListFailed')}
+          onRetry={load.retry}
+        />
+        {events.map((e) => {
+          const failed = threadError(e);
+          if (failed) return <TurnError key={e.seq} chatId={chatId} entry={failed} />;
+          return (
+            <div key={e.seq} className={`msg msg-${e.role}`} data-testid="stp-msg">
+              <div className="content md">
+                <Markdown content={e.content} />
+              </div>
+              <button
+                type="button"
+                className="stp-branch-again"
+                title="Open side thread"
+                aria-label="Open side thread"
+                data-testid={`stp-branch-again-${e.seq}`}
+                onClick={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
+              >
+                <GitFork size={13} aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              className="stp-branch-again"
-              title="Open side thread"
-              aria-label="Open side thread"
-              data-testid={`stp-branch-again-${e.seq}`}
-              onClick={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
-            >
-              <GitFork size={13} aria-hidden="true" />
-            </button>
-          </div>
+          );
+        })}
+        {unsent.map((s) => (
+          <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
         {permissions.map((p) => (
-          <div className="stp-permission" key={p.requestId} data-testid="stp-permission-card">
-            <div className="stp-permission-tool">{p.tool}</div>
-            {p.description ? <div className="stp-permission-desc">{p.description}</div> : null}
-            <div className="stp-permission-actions">
-              <button
-                type="button"
-                data-testid="stp-permission-deny"
-                onClick={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: false,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-              >
-                Deny
-              </button>
-              <button
-                type="button"
-                className="stp-approve"
-                data-testid="stp-permission-approve"
-                onClick={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: true,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-              >
-                Approve
-              </button>
-            </div>
-          </div>
+          <ThreadPermission
+            key={p.requestId}
+            permission={p}
+            onAnswer={(answer) =>
+              answerPermission({ chatId, branchId, requestId: p.requestId }, answer)
+            }
+          />
         ))}
       </div>
       <div className="stp-tfoot">
@@ -482,11 +578,14 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
           type="button"
           className="stp-send-back"
           data-testid="stp-send-back"
-          disabled={branch.sentBack === true}
+          disabled={branch.sentBack === true || sendBack !== null}
           onClick={() => sendBackToChat(chatId, branchId)}
         >
           {branch.sentBack ? 'Sent back' : 'Send back to chat'}
         </button>
+        {sendBack ? (
+          <DeliveryLine chatId={sendBack.lane} localId={sendBack.localId} state={sendBack.state} />
+        ) : null}
       </div>
       <div className="stp-composer">
         <textarea

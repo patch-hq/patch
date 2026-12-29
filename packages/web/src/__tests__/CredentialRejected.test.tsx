@@ -6,6 +6,7 @@
 // bar blinking forever with no route back to sign-in, because the sign-in screen
 // only appears when NO credential is stored.
 
+import { IDBFactory } from 'fake-indexeddb';
 import { usePresenceStore } from '@patch/client';
 import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { TEST_CREDENTIAL } from './helpers/fakeSocket.js';
@@ -161,6 +162,7 @@ describe('a 4401 that is not a refusal', () => {
 
   beforeEach(async () => {
     FakeWS.install();
+    vi.stubGlobal('indexedDB', new IDBFactory());
     heard = [];
     useUiStore.setState({ errors: [] });
     const { api } = await import('@patch/client');
@@ -182,7 +184,8 @@ describe('a 4401 that is not a refusal', () => {
     sock.open();
     return { ws, sock };
   }
-  const settle = () => new Promise((r) => setTimeout(r, 0));
+  // Long enough for the device key to be read from its database.
+  const settle = () => new Promise((r) => setTimeout(r, 50));
 
   it('renews an expired credential, keeps the session and dials again', async () => {
     const { ws, sock } = await connect();
@@ -246,7 +249,9 @@ describe('a 4401 that is not a refusal', () => {
     });
     await settle();
     expect(bind).toHaveBeenCalledTimes(1);
-    expect((bind.mock.calls[0] as [{ publicKey: string }])[0].publicKey).toBe(devicePublicKey());
+    expect((bind.mock.calls[0] as [{ publicKey: string }])[0].publicKey).toBe(
+      await devicePublicKey(),
+    );
     expect(localStorage.getItem('patch.credential.v1')).toBe(KEYLESS_RENEWED);
     ws.close();
   });

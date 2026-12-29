@@ -79,6 +79,8 @@ export interface ChoiceOption {
   value: string | number | boolean;
   label: string;
   hint?: string | undefined;
+  /** Choosing this asks first; the person must confirm before it is saved. */
+  confirm?: { title: string; message: string; action: string } | undefined;
 }
 
 export interface ChoiceEntry extends Labelled {

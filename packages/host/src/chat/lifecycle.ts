@@ -162,7 +162,9 @@ export class ChatLifecycle {
         if (state.status === desired) return null;
         state.status = desired;
         state.archivedAt = archived ? now : null;
-        return { status: desired, archivedAt: state.archivedAt };
+        const patch = { status: desired, archivedAt: state.archivedAt };
+        if (desired === 'active') return patch;
+        return { ...patch, tokenEpoch: (this.host.metaStore.read(chatId)?.tokenEpoch ?? 0) + 1 };
       },
       { emit: false },
     );

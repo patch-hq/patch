@@ -64,7 +64,7 @@ vi.mock('@patch/wire', async (importOriginal) => {
 // path is the path marked `?link=test`, so a test sees what the element was
 // handed without every fetch mock having to answer for links.
 vi.mock('../../../client/dist/rest/endpoints/media.js', () => ({
-  mediaApi: { mediaLinks: vi.fn(), viewArtifact: vi.fn() },
+  mediaApi: { mediaLinks: vi.fn(), viewArtifact: vi.fn(), actOnArtifact: vi.fn() },
 }));
 beforeEach(async () => {
   // A link kept from the test before would be there at the first render.
@@ -126,8 +126,23 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 }
 
 // jsdom ships no IntersectionObserver and does no layout. The stub behaves as
-// a real one does at the start — reports every observed element as on screen —
-// and lets a test move one: `intersect(el, false)` is "scrolled out of view".
+// a real one does at the start — reports every observed element, as on screen
+// unless `startOffScreen` says not — and lets a test move one:
+// `intersect(el, false)` is "scrolled out of view".
+let startsOffScreen: (el: Element) => boolean = () => false;
+/** Test helper: what is out of view when it is first drawn, for this test. */
+export function startOffScreen(which: (el: Element) => boolean): void {
+  startsOffScreen = which;
+}
+function placed(el: Element, isIntersecting: boolean): Partial<IntersectionObserverEntry> {
+  const box = new DOMRect(0, isIntersecting ? 0 : -100, 10, 10);
+  return {
+    target: el,
+    isIntersecting,
+    boundingClientRect: box,
+    rootBounds: new DOMRect(0, 0, 100, 100),
+  };
+}
 type IoCallback = (entries: Partial<IntersectionObserverEntry>[]) => void;
 const observed = new Map<Element, Set<IoCallback>>();
 class FakeIntersectionObserver {
@@ -136,9 +151,7 @@ class FakeIntersectionObserver {
     const set = observed.get(el) ?? new Set();
     set.add(this.cb);
     observed.set(el, set);
-    queueMicrotask(() => {
-      if (observed.get(el)?.has(this.cb)) this.cb([{ target: el, isIntersecting: true }]);
-    });
+    this.cb([placed(el, !startsOffScreen(el))]);
   }
   unobserve(el: Element): void {
     observed.get(el)?.delete(this.cb);
@@ -154,9 +167,9 @@ if (typeof globalThis.IntersectionObserver === 'undefined') {
   globalThis.IntersectionObserver =
     FakeIntersectionObserver as unknown as typeof IntersectionObserver;
 }
-/** Test helper: report `el` as on screen (true) or scrolled out of view (false). */
+/** Test helper: report `el` as on screen (true) or scrolled out of view above it (false). */
 export function intersect(el: Element, isIntersecting: boolean): void {
-  for (const cb of observed.get(el) ?? []) cb([{ target: el, isIntersecting }]);
+  for (const cb of observed.get(el) ?? []) cb([placed(el, isIntersecting)]);
 }
 
 // jsdom ships no `Element.scrollIntoView` either. The sidebar calls it to bring
@@ -190,6 +203,7 @@ beforeEach(async () => {
 // everything a test may mock (windows, navigation).
 afterEach(async () => {
   cleanup();
+  startsOffScreen = () => false;
   // Unsent attachments live in a module-level store keyed by chat.
   useComposerAttachmentStore.getState()._reset();
   // Unsent text lives in a module-level store keyed by chat too.

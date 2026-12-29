@@ -23,6 +23,8 @@ vi.mock('../lib/meetingCapture.js', () => ({
 
 import { startMeeting, endMeeting, NO_PARTICIPANTS_AFTER_MS } from '../lib/meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { meetingClipStore } from '../lib/meetingClipStore.js';
+import { __resetMeetingAudioForTests } from '../lib/meetingAudio.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { outbox, usePresenceStore } from '@patch/client';
 
@@ -48,13 +50,17 @@ describe('meeting speaker names (desktop shell)', () => {
     }),
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     send.mockReset();
+    await meetingClipStore.clear();
+    __resetMeetingAudioForTests();
     vi.useRealTimers();
     useMeetingStore.getState().reset();
     // A host that keeps no clips: the clips go as today's frames.
     usePresenceStore.setState({ connection: 'connected', hostOnline: true });
-    useMeetingStore.setState({ byChat: { c1: { id: 'm', status: 'running' } as never } });
+    useMeetingStore.setState({
+      byChat: { c1: { id: 'm', status: 'running', audio: { received: {}, failed: 0 } } as never },
+    });
     Object.defineProperty(globalThis.navigator, 'mediaDevices', {
       value: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) },
       configurable: true,
@@ -105,6 +111,9 @@ describe('meeting speaker names (desktop shell)', () => {
 
   it('sends the last clip to the host before it says the meeting has ended', async () => {
     await startMeeting('c1');
+    useMeetingStore.setState({
+      byChat: { c1: { id: 'm', status: 'running', audio: { received: {}, failed: 0 } } as never },
+    });
     send.mockClear();
     lastClip = CLIP;
     endMeeting('c1');
@@ -121,10 +130,11 @@ describe('meeting speaker names (desktop shell)', () => {
   });
 
   it('an End tells a host that keeps clips which ones this device still holds', async () => {
+    await startMeeting('c1');
     useMeetingStore.setState({
       byChat: { c1: { id: 'm', status: 'running', audio: { received: {}, failed: 0 } } as never },
     });
-    await startMeeting('c1');
+
     onClip('mic', CLIP);
     onClip('mic', CLIP);
     await vi.waitFor(() =>

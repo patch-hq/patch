@@ -126,12 +126,10 @@ class _Engine:
             return self._voice_packs[voice]
         import torch
 
-        voice_file = os.path.join(self._paths.voices, f"{voice}.pt")
-        if not os.path.isfile(voice_file):
-            raise RuntimeError(
-                f"Kokoro voice '{voice}' not found at {voice_file} (NO SILENT FALLBACK)."
-            )
-        pack = torch.load(voice_file, weights_only=True)
+        file = f"{voice}.pt"
+        if file not in os.listdir(self._paths.voices):
+            raise RuntimeError(f"Kokoro voice '{voice}' is not installed.")
+        pack = torch.load(os.path.join(self._paths.voices, file), weights_only=True)
         self._voice_packs[voice] = pack
         logger.info("loaded voice pack: %s", voice)
         return pack

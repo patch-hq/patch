@@ -26,7 +26,7 @@ export function useAddressList(): {
     addresses: data?.addresses ?? [],
     loaded: isSuccess,
     error: error as Error | null,
-    ...useQueryView(read),
+    ...useQueryView(read, ['addresses']),
   };
 }
 
@@ -46,7 +46,7 @@ export function useGroupList(): {
     groups: data?.groups ?? [],
     loaded: isSuccess,
     error: error as Error | null,
-    ...useQueryView(read),
+    ...useQueryView(read, ['webhook-groups']),
   };
 }
 

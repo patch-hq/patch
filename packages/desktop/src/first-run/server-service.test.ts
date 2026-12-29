@@ -14,6 +14,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeServer, withLocalSecret } from '../test-release.js';
 import { freePort, startLocalService } from './local-server.js';
 import {
   SERVER_SERVICE_LABEL,
@@ -45,12 +46,8 @@ function release(root: string, gitSha = 'abc1234', name = 'server-release'): str
       serverSha: gitSha,
     }),
   );
-  writeFileSync(
-    join(dir, 'server/dist/index.js'),
-    `require('node:http').createServer((q, r) => { r.setHeader('content-type','application/json'); r.end(JSON.stringify({ ok: true, gitSha: ${JSON.stringify(gitSha)} })); }).listen(Number(process.env.PORT), process.env.HOST);
-process.on('SIGTERM', () => process.exit(0));`,
-  );
-  return dir;
+  writeFileSync(join(dir, 'server/dist/index.js'), fakeServer(gitSha));
+  return withLocalSecret(dir);
 }
 
 const nodePath = process.execPath;
@@ -64,6 +61,7 @@ test('the agent runs the launcher from the install home and comes back whenever 
   assert.match(plist, /<string>\/h\/server\/current\/patch-server<\/string>/);
   assert.doesNotMatch(plist, /<string>\/bin\/sh<\/string>/, 'the entry must not be named sh');
   assert.ok(plist.includes(`<string>${process.execPath}</string>`));
+  assert.match(plist, /<string>--disable-sigusr1<\/string>\s*<string>-e<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
   assert.match(plist, /<key>KeepAlive<\/key><dict><key>SuccessfulExit<\/key><false\/><\/dict>/);
   assert.match(plist, /<key>PORT<\/key><string>21000<\/string>/);
@@ -254,7 +252,7 @@ test("the service starts from the home's own copy of the release and stop() leav
     assert.equal((await fetch(`${server.origin}/api/healthz`)).status, 200);
     await server.stop();
     assert.equal(
-      (await fetch(`${server.origin}/api/healthz`)).status,
+      (await fetch(`${server.address}/api/healthz`)).status,
       200,
       'quitting the app leaves it running',
     );

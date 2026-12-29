@@ -71,7 +71,7 @@ These are hard limits on what can be tested programmatically via CLI tools. Some
 ### Workarounds
 
 - **Tauri webview testing**: Test the web content separately via Playwright against the same URL the webview loads. Test the native shell (tray, window) via AppleScript.
-- **Electron webview testing**: Launch with `--remote-debugging-port=9222`, then connect Chrome DevTools MCP for full web interaction within the native window.
+- **Electron webview testing**: Run it from source with `--remote-debugging-port=9222` (`electron.md`), then connect Chrome DevTools MCP for full web interaction within the native window.
 
 ## General Limitations
 

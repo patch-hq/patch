@@ -38,12 +38,14 @@ describe('device log puller', () => {
         return { status: 200, body: { device: "Tom's Pixel", content: '{"t":1}\n{"t":2}\n' } };
       },
     });
-    const saved = await puller.pull("tom's pixel", '2h');
+    const saved = await puller.pull("tom's pixel", 2_800_000, { chatId: 'c1', restricted: true });
     expect(asked).toEqual([
       {
         method: 'POST',
         path: '/api/devices/log-pull',
         body: { device: "tom's pixel", sinceMs: 2_800_000 },
+        chatId: 'c1',
+        restricted: true,
       },
     ]);
     expect(saved.lines).toBe(2);
@@ -59,6 +61,6 @@ describe('device log puller', () => {
         body: { message: 'developer logging is off: `patch settings set developer-logging on`' },
       }),
     });
-    await expect(puller.pull('Pixel', undefined)).rejects.toThrow(/developer logging is off/);
+    await expect(puller.pull('Pixel', 0)).rejects.toThrow(/developer logging is off/);
   });
 });

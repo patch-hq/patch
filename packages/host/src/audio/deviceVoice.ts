@@ -92,8 +92,10 @@ export function mayUseTool(role: VoiceProfileAccess, tool: string): boolean {
 export const SPEAKER_SETUP_HINT =
   'The owner can change this in Patch under Settings, Voice calls: by setting up their voice, or by trusting everyone who speaks to this device.';
 /** The answer to a request made in too few words to tell who made it. */
-export const TOO_SHORT_TO_TELL =
+const TOO_SHORT_TO_TELL =
   'Refused: that was too short to tell who is speaking. Ask them to say it again as a full sentence.';
+/** The answer to a tool call that no words on the call led to. */
+export const NOBODY_ASKED = 'Not done: nobody on the call asked for this. Ask the user first.';
 
 type Log = (event: string, fields?: Record<string, unknown>, level?: 'info' | 'warn') => void;
 

@@ -52,7 +52,6 @@ import {
 import { CALL_RESUME_DELAYS_MS } from '@patch/wire/call-line';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { startDirectCall } from '../lib/direct/directCall.js';
 import {
   callCommands,
@@ -60,6 +59,8 @@ import {
   usePreferencesStore,
   usePresenceStore,
   requirePreferences,
+  dropUnread,
+  useUnreadReads,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -73,6 +74,9 @@ import type {
   OpenAudioSessionOpts,
 } from '../lib/audioSession.js';
 import { toastText } from './helpers/errorTitle.js';
+
+/** The note that could not be sent, as the screens draw it. */
+const kept = () => Object.values(useUnreadReads.getState().reads)[0];
 
 // --- call (audio-session) stub -------------------------------------------
 let lastCallbacks: AudioSessionCallbacks | null = null;
@@ -161,7 +165,7 @@ describe('voiceController', () => {
     useUiStore.getState().clearToasts();
     fakeHost();
     clearCalls();
-    useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
+    useVoiceStore.setState({ note: null, call: null, session: null });
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -200,6 +204,7 @@ describe('voiceController', () => {
       .mockResolvedValue({ ok: true, transcript: 'check the oven', text: 'check the oven' });
   });
   afterEach(() => {
+    for (const id of Object.keys(useUnreadReads.getState().reads)) dropUnread(id);
     __setAudioOpenerForTests(null);
     __setRecorderFactoryForTests(null);
     __setPreviewFactoryForTests(null);
@@ -368,7 +373,7 @@ describe('voiceController', () => {
     expect(tl.some((e) => e.transcribing === true)).toBe(false);
     expect(tl.some((e) => e.role === 'user')).toBe(false);
     // The note is kept on the device, waiting with Retry and Discard.
-    expect(useDictationSessionStore.getState().session?.error).toBe('Not sent: groq 500');
+    expect(kept()?.state).toMatchObject({ kind: 'refused', detail: 'groq 500' });
   });
 
   it('sendVoiceNote does NOT echo an empty/whitespace-only returned transcript', async () => {
@@ -387,7 +392,7 @@ describe('voiceController', () => {
     await startVoiceNote('c1', 'ptt');
     await sendVoiceNote();
     expect(useVoiceStore.getState().note).toBeNull();
-    expect(useDictationSessionStore.getState().session?.phase).toBe('error');
+    expect(kept()?.state.kind).toBe('refused');
   });
 
   it('a failed recorder start surfaces a toast and clears the note', async () => {
@@ -984,7 +989,7 @@ describe('startCall follows the account call mode', () => {
     vi.mocked(startDirectCall).mockClear();
     fakeHost();
     clearCalls();
-    useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
+    useVoiceStore.setState({ note: null, call: null, session: null });
     __setAudioOpenerForTests(stubOpener);
   });
   afterEach(() => {

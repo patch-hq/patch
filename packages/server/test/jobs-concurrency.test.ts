@@ -403,44 +403,7 @@ describe('job concurrency gate', () => {
     disp.close();
   });
 
-  it('releases a wedged slot after the bounded wait and records it loudly', async () => {
-    vi.useFakeTimers();
-    const errors: string[] = [];
-    const logger = {
-      ...silentLogger,
-      error: (_o: unknown, msg?: string) => {
-        errors.push(String(msg));
-      },
-    } as unknown as typeof silentLogger;
-    const link = new InProcessHostLink();
-    const disp = new JobDispatcher({
-      dataDir: dir,
-      logs: new JobLogs(dir),
-      hostLink: link,
-      chatStatus: feed,
-      logger,
-      idGenerator: seqIds(),
-      slotTimeoutMs: 60_000,
-    });
-    const job = makeJob({ concurrency: 1 });
-    await disp.dispatch(job, { n: 1 }, 'webhook');
-    await disp.dispatch(job, { n: 2 }, 'webhook');
-    // The chat starts working and then dies without ever reporting idle.
-    const first = spawnedChatIds(link)[0] as string;
-    await link.emit(spawnedEvent(first));
-    feed.emit(stateEvent(first, 'running'));
-
-    vi.advanceTimersByTime(60_001);
-    await disp.settled();
-
-    expect(spawnedChatIds(link)).toHaveLength(2); // queue moved on
-    expect(readRuns(dir).some((r) => r.status === 'slot-timeout')).toBe(true);
-    expect(errors.some((m) => m.includes('slot'))).toBe(true);
-    disp.close();
-    vi.useRealTimers();
-  });
-
-  it("a job's own timeoutMinutes bounds its slot and stops the chat", async () => {
+  it('never releases a slot because of time, and stops nothing, however long the chat works', async () => {
     vi.useFakeTimers();
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
@@ -451,31 +414,54 @@ describe('job concurrency gate', () => {
       logger: silentLogger,
       idGenerator: seqIds(),
     });
-    const sent: WireEvent[] = [];
-    link.onEvent(() => undefined);
-    const origSend = link.send.bind(link);
-    link.send = ((surfaceId: string, ev: WireEvent) => {
-      sent.push(ev);
-      return origSend(surfaceId, ev);
-    }) as typeof link.send;
-    const job = makeJob({ concurrency: 1, timeoutMinutes: 10 });
+    // A job saved before the time limit was removed still carries one; it does nothing.
+    const job = makeJob({ concurrency: 1, timeoutMinutes: 1 });
     await disp.dispatch(job, { n: 1 }, 'webhook');
     await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
     await link.emit(spawnedEvent(first));
     feed.emit(stateEvent(first, 'running'));
 
-    vi.advanceTimersByTime(10 * 60_000 - 1);
-    expect(spawnedChatIds(link)).toHaveLength(1);
-    vi.advanceTimersByTime(2);
+    vi.advanceTimersByTime(48 * 60 * 60_000);
     await disp.settled();
 
+    expect(spawnedChatIds(link)).toHaveLength(1);
+    expect(link.sent.some((s) => s.event.type === 'chat.stop_request')).toBe(false);
+    expect(readRuns(dir).some((r) => r.status === 'slot-timeout')).toBe(false);
+    expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
+
+    feed.emit(stateEvent(first, 'idle'));
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2);
-    expect(sent).toContainEqual({ type: 'chat.stop_request', chatId: first });
-    const run = readRuns(dir).find((r) => r.status === 'slot-timeout');
-    expect(run?.error).toContain(first);
     disp.close();
     vi.useRealTimers();
+  });
+
+  it('releases the slots of a host that is removed from the account', async () => {
+    const link = new InProcessHostLink();
+    const disp = new JobDispatcher({
+      dataDir: dir,
+      logs: new JobLogs(dir),
+      hostLink: link,
+      chatStatus: feed,
+      logger: silentLogger,
+      idGenerator: seqIds(),
+    });
+    const job = makeJob({ concurrency: 1 });
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
+    const first = spawnedChatIds(link)[0] as string;
+    await link.emit(spawnedEvent(first));
+    feed.emit(stateEvent(first, 'running'));
+    expect(spawnedChatIds(link)).toHaveLength(1);
+
+    // The host goes without ever reporting the chat finished, then is removed.
+    link.forget('d1');
+    await disp.settled();
+
+    expect(disp.counts(JOB_ID).inFlight).toBe(0);
+    expect(link.sent.some((s) => s.event.type === 'chat.stop_request')).toBe(false);
+    disp.close();
   });
 
   it('never refuses a fire, even well past the old cap — a fire waits, it is never refused', async () => {
@@ -637,103 +623,6 @@ describe('job concurrency gate', () => {
     expect(spawnedChatIds(link2)).toHaveLength(1);
     expect(second.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
     second.close();
-  });
-
-  it('an unresolvable chat gives its slot back through the bounded wait, loudly', async () => {
-    vi.useFakeTimers();
-    const errors: string[] = [];
-    const logger = {
-      ...silentLogger,
-      warn: () => {},
-      error: (_o: unknown, msg?: string) => {
-        errors.push(String(msg));
-      },
-    } as unknown as typeof silentLogger;
-    const link = new InProcessHostLink();
-    const first = new JobDispatcher({
-      dataDir: dir,
-      logs: new JobLogs(dir),
-      hostLink: link,
-      chatStatus: feed,
-      logger,
-      idGenerator: seqIds(),
-      slotTimeoutMs: 60_000,
-    });
-    const job = makeJob({ concurrency: 1 });
-    await first.dispatch(job, { n: 1 }, 'webhook');
-    await first.dispatch(job, { n: 2 }, 'webhook');
-    first.close();
-
-    const link2 = new InProcessHostLink();
-    const second = new JobDispatcher({
-      dataDir: dir,
-      logs: new JobLogs(dir),
-      hostLink: link2,
-      chatStatus: feed,
-      logger,
-      idGenerator: seqIds(),
-      slotTimeoutMs: 60_000,
-      // Nothing ever resolves this chat — it really is gone.
-    });
-    link2.setStatus('offline');
-    link2.setStatus('online');
-    feed.sync('d1');
-    expect(spawnedChatIds(link2)).toHaveLength(0); // held, not forgotten
-
-    vi.advanceTimersByTime(60_001);
-    await second.settled();
-
-    // The queue moves, and the wedge is visible where the user looks.
-    expect(spawnedChatIds(link2)).toHaveLength(1);
-    expect(readRuns(dir).some((r) => r.status === 'slot-timeout')).toBe(true);
-    expect(errors.some((m) => m.includes('slot'))).toBe(true);
-    second.close();
-    vi.useRealTimers();
-  });
-
-  it('the bounded wait counts from when the slot was taken, not from boot', async () => {
-    vi.useFakeTimers();
-    // An explicit wall clock: the point of the test is elapsed time ACROSS a
-    // restart, which the timer clock alone can't express.
-    let clock = 1_000_000;
-    const link = new InProcessHostLink();
-    const first = new JobDispatcher({
-      dataDir: dir,
-      logs: new JobLogs(dir),
-      hostLink: link,
-      chatStatus: feed,
-      logger: silentLogger,
-      idGenerator: seqIds(),
-      slotTimeoutMs: 60_000,
-      nowMs: () => clock,
-    });
-    const job = makeJob({ concurrency: 1 });
-    await first.dispatch(job, { n: 1 }, 'webhook');
-    await first.dispatch(job, { n: 2 }, 'webhook');
-    // Most of the bound is spent before the restart.
-    clock += 50_000;
-    first.close();
-
-    const link2 = new InProcessHostLink();
-    const second = new JobDispatcher({
-      dataDir: dir,
-      logs: new JobLogs(dir),
-      hostLink: link2,
-      chatStatus: feed,
-      logger: silentLogger,
-      idGenerator: seqIds(),
-      slotTimeoutMs: 60_000,
-      nowMs: () => clock,
-    });
-    link2.setStatus('offline');
-    link2.setStatus('online');
-
-    // Restarting must not hand the slot another full bound.
-    vi.advanceTimersByTime(10_001);
-    await second.settled();
-    expect(spawnedChatIds(link2)).toHaveLength(1);
-    second.close();
-    vi.useRealTimers();
   });
 
   it('a reconnect flush respects the limit instead of dumping the backlog', async () => {

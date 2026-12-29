@@ -44,6 +44,10 @@ let socketHeaders: IncomingHttpHeaders[];
 let unread: number;
 /** Body bytes the target has read. */
 let received: number;
+/** A download far larger than the kernel takes in for sockets nobody reads. */
+const LARGE = 192 * 1024 * 1024;
+/** Bytes of it the target has given out. */
+let handedOut: number;
 
 // These tests push megabytes through real encryption and real sockets; on a
 // busy machine that takes seconds, and only a deadline in the code under test
@@ -77,6 +81,7 @@ beforeEach(async () => {
   socketHeaders = [];
   unread = 0;
   received = 0;
+  handedOut = 0;
   relay = await startRelay();
   target = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://x').pathname;
@@ -88,6 +93,15 @@ beforeEach(async () => {
       res.writeHead(401).end('no');
     } else if (pathname === '/unread') {
       unread++;
+    } else if (pathname === '/large') {
+      const more = (): void => {
+        while (handedOut < LARGE) {
+          handedOut += MAX_CHUNK;
+          if (!res.write(new Uint8Array(MAX_CHUNK))) return void res.once('drain', more);
+        }
+        res.end();
+      };
+      more();
     } else {
       let bytes = 0;
       req.on('data', (c: Buffer) => {
@@ -149,9 +163,9 @@ class RawDevice {
     });
   }
 
-  static async connect(): Promise<RawDevice> {
+  static async connect(headers: Record<string, string> = {}): Promise<RawDevice> {
     const handshake = clientHandshake(identity.publicKey);
-    const ws = new WebSocket(deviceUrl());
+    const ws = new WebSocket(deviceUrl(), { headers });
     const frames: { data: Buffer; isBinary: boolean }[] = [];
     const collect = (data: Buffer, isBinary: boolean): void => void frames.push({ data, isBinary });
     ws.on('message', collect);
@@ -346,12 +360,51 @@ describe('a device that has not signed in', () => {
     signed.close();
   });
 
+  it('may leave less waiting than it may once signed in', async () => {
+    await startHost({ deviceHeader: DEVICE, limits: { preSignInBufferedBytes: 100_000 } });
+    const device = await connect();
+    const id = await deviceId(device);
+    const send = async (): Promise<string> => {
+      const socket = device.openSocket('/ws');
+      const answer = new Promise<string>((done) => {
+        socket.onmessage = (ev) => done(String(ev.data));
+        socket.onerror = (ev) => done(ev.message);
+      });
+      await until(() => socket.readyState === 1);
+      socket.send(new Uint8Array(300_000));
+      return answer;
+    };
+    expect(await send()).toMatch(/more than 100000 bytes are waiting/);
+    host.signedIn(id);
+    expect(await send()).toBe('300000');
+    device.close();
+  });
+
   it('cannot name itself as another device', async () => {
     await startHost({ deviceHeader: DEVICE });
     const client = await connect();
     const res = await client.fetch('/headers', { headers: [[DEVICE, 'someone-else']] });
     expect(JSON.parse(new TextDecoder().decode(res.body))[DEVICE]).not.toBe('someone-else');
     client.close();
+  });
+
+  it('has a new id each time it connects, beside the same stand-in for its address', async () => {
+    await relay.close();
+    relay = await startRelay({ trustedProxy: 'x-forwarded-for' });
+    await startHost({ deviceHeader: DEVICE });
+    const seen: string[][] = [];
+    for (let i = 0; i < 2; i++) {
+      const device = await RawDevice.connect({ 'x-forwarded-for': '203.0.113.5' });
+      device.request(1, 'GET', '/headers');
+      device.send(Msg.ReqEnd, 1);
+      const headers = JSON.parse((await device.answer(1)).text) as Record<string, string>;
+      seen.push((headers[DEVICE] as string).split('.'));
+      device.close();
+    }
+    const [[id, from], [nextId, nextFrom]] = seen as [string[], string[]];
+    expect(nextId).not.toBe(id);
+    expect(from).toMatch(/^[\w-]{22}$/);
+    expect(nextFrom).toBe(from);
   });
 });
 
@@ -443,6 +496,50 @@ describe('what a device can make the tunnel hold', () => {
     expect(new TextDecoder().decode(res.body)).toBe('1000');
     other.close();
     device.close();
+  });
+
+  it('reads an answer no faster than the relay takes it, and opens no more streams meanwhile', async () => {
+    // A relay with one device, whose requests it passes on before it stops reading the answers.
+    const stalled = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    const handshake = clientHandshake(identity.publicKey);
+    let request = (_stream: number, _path: string): void => undefined;
+    stalled.on('connection', (ws) => {
+      const pass = (bytes: Uint8Array): void =>
+        ws.send(Buffer.concat([Buffer.of(0, 0, 0, 1), bytes]));
+      ws.send(JSON.stringify({ type: 'challenge', nonce: 'n' }));
+      ws.once('message', () => {
+        ws.send(JSON.stringify({ type: 'ready' }));
+        ws.send(JSON.stringify({ type: 'open', cid: 1 }));
+        pass(handshake.hello);
+        ws.once('message', (reply: Buffer) => {
+          const session = handshake.finish(new Uint8Array(reply.subarray(4)));
+          request = (stream, path) => {
+            const head = json({ method: 'GET', path, headers: {} });
+            pass(session.seal(encodeMessage(Msg.ReqHead, stream, head)));
+            pass(session.seal(encodeMessage(Msg.ReqEnd, stream)));
+          };
+          ws.pause();
+          request(1, '/large');
+        });
+      });
+    });
+    await new Promise<void>((r) => stalled.once('listening', r));
+    const relayUrl = `ws://127.0.0.1:${(stalled.address() as AddressInfo).port}`;
+    try {
+      await startHost({ relayUrl, limits: { deviceBufferedBytes: 16 * 1024 } });
+      await until(() => handedOut > 0);
+      for (let before = -1; before !== handedOut; ) {
+        before = handedOut;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      expect(handedOut).toBeLessThan(LARGE / 2);
+      request(3, '/unread');
+      await new Promise((r) => setTimeout(r, 300));
+      expect(unread).toBe(0);
+    } finally {
+      for (const ws of stalled.clients) ws.terminate();
+      stalled.close();
+    }
   });
 
   it('passes a body to the target as it arrives, and brings back an answer that comes before its end', async () => {

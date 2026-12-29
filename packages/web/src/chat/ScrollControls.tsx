@@ -2,11 +2,17 @@ import type { JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { useTranscriptScroll } from './useTranscriptScroll.js';
 
-/** The scroll rail (dated stops, shown after a long upward burst) and the arrow back to the newest message. */
+/**
+ * The scroll rail (dated stops, shown after a long upward burst) and the arrow back to the newest message, or to the
+ * oldest card waiting while that is out of view.
+ */
 export function ScrollControls({
   scroll,
+  request,
 }: {
   scroll: ReturnType<typeof useTranscriptScroll>;
+  /** What the chat is parked on, named on the button while it is out of view (`needsYouWords`). */
+  request: string | null;
 }): JSX.Element {
   const {
     showScrollUp,
@@ -17,7 +23,14 @@ export function ScrollControls({
     armRailHide,
     railJump,
     followBottom,
+    waitingAt,
+    goToWaiting,
   } = scroll;
+  const toWaiting = waitingAt === 'above' || waitingAt === 'below';
+  const words = waitingAt === 'inView' ? null : request;
+  const goes = toWaiting ? 'Go to what is waiting' : 'Scroll to latest message';
+  const label = words ? `${words}. ${goes}` : goes;
+  const Chevron = waitingAt === 'above' ? ChevronUp : ChevronDown;
   return (
     <>
       {showScrollUp && railPoints.length > 0 ? (
@@ -60,18 +73,24 @@ export function ScrollControls({
           </nav>
         </div>
       ) : null}
-      {showScrollDown ? (
+      {showScrollDown || toWaiting ? (
         <div className="scroll-down-anchor">
           <button
             type="button"
             className="scroll-down-btn"
             data-testid="scroll-to-bottom"
-            aria-label="Scroll to latest message"
-            title="Scroll to latest message"
-            onClick={followBottom}
+            aria-label={label}
+            title={label}
+            onClick={toWaiting ? goToWaiting : followBottom}
           >
-            <ChevronDown size={18} aria-hidden="true" />
-            {callOn ? <span className="scroll-down-new">new</span> : null}
+            <Chevron size={18} aria-hidden="true" />
+            {words ? (
+              <span className="scroll-down-new" data-testid="scroll-down-request">
+                {words}
+              </span>
+            ) : callOn ? (
+              <span className="scroll-down-new">new</span>
+            ) : null}
           </button>
         </div>
       ) : null}

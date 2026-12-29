@@ -8,14 +8,20 @@ vi.mock('../src/lib/bootstrap', () => ({
   bootstrap: vi.fn(async () => undefined),
   teardown: vi.fn(),
 }));
-vi.mock('../src/lib/deviceKey', () => ({ getOrCreateDeviceKeypair: () => ({ publicKey: 'pk' }) }));
+vi.mock('../src/lib/deviceKey', async (orig) => ({
+  ...(await orig<object>()),
+  getOrCreateDeviceKeypair: () => ({ publicKey: 'pk' }),
+}));
 vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 
 import { pairWithCode } from '../src/lib/pairing';
-import { buildVoicePairLink, parseVoicePairLink } from '../src/lib/voiceLink';
 import { helloFrame } from '../src/lib/hello';
+import { getRoute } from '../src/config';
 import { loadCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';
+import { credentialFor } from './helpers/accountCredential';
+
+const CREDENTIAL = credentialFor('A');
 
 const setId = (id: string): void =>
   (Application as unknown as { __setApplicationId(id: string): void }).__setApplicationId(id);
@@ -24,7 +30,7 @@ describe('pairing', () => {
   beforeEach(() => {
     pairComplete
       .mockReset()
-      .mockResolvedValue({ credential: 'jwt', accountId: 'a', surfaceId: 's' });
+      .mockResolvedValue({ credential: CREDENTIAL, accountId: 'a', surfaceId: 's' });
     setId('dev.patchhq.app');
   });
   const code = encodePairingUri({ nonce: 'n1', server: 'https://patch.example' });
@@ -38,7 +44,7 @@ describe('pairing', () => {
         deviceId: 'android-app-scoped-id',
       }),
     );
-    expect(loadCredential()).toBe('jwt');
+    expect(loadCredential()).toBe(CREDENTIAL);
   });
 
   it('Patch Voice declares surface-voice-app and a voice: device id, but says surface-mobile in its hello', async () => {
@@ -50,7 +56,7 @@ describe('pairing', () => {
         deviceId: 'voice:android-app-scoped-id',
       }),
     );
-    const hello = helloFrame('jwt') as unknown as { clientType: string; deviceId: string };
+    const hello = helloFrame(CREDENTIAL) as unknown as { clientType: string; deviceId: string };
     expect(hello.clientType).toBe('surface-mobile');
     expect(hello.deviceId).toBe('voice:android-app-scoped-id');
   });
@@ -62,17 +68,22 @@ describe('pairing', () => {
     await vi.waitFor(() => expect(useUiStore.getState().errors.length).toBeGreaterThan(0));
   });
 
+  it('stays with the server it had until the new one has answered, and when it refuses', async () => {
+    await pairWithCode(code);
+    const had = getRoute();
+    let during: unknown;
+    pairComplete.mockImplementationOnce(async () => {
+      during = getRoute();
+      throw new Error('expired');
+    });
+    const other = encodePairingUri({ nonce: 'n2', server: 'https://other.example' });
+    await expect(pairWithCode(other)).rejects.toThrow('expired');
+    expect([during, getRoute()]).toEqual([had, had]);
+    expect(loadCredential()).toBe(CREDENTIAL);
+  });
+
   it('refuses what is not a pairing code', async () => {
     await expect(pairWithCode('nope')).rejects.toThrow();
     expect(pairComplete).not.toHaveBeenCalled();
-  });
-
-  it('round-trips the patch-voice link', () => {
-    const link = buildVoicePairLink(code);
-    expect(link.startsWith('patch-voice://pair?code=')).toBe(true);
-    expect(parseVoicePairLink(link)).toBe(code);
-    expect(parseVoicePairLink('patch://pair?code=x')).toBeNull();
-    expect(parseVoicePairLink('patch-voice://pair?x=1')).toBeNull();
-    expect(() => buildVoicePairLink('junk')).toThrow();
   });
 });

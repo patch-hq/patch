@@ -44,6 +44,7 @@ Env overrides:
 
 ```sh
 # 1. On the server's own machine, make the account (only the FIRST surface ever does this).
+#    Set PATCH_SERVER_HOME too when the server's folder is not the usual one.
 PATCH_LOCAL_SECRET="$(patch-server local-secret)" patch auth bootstrap --server http://127.0.0.1:3970 --json
 
 # 2. Link the first app: it adds hosts, links devices and writes hooks, which a CLI sign-in may not.

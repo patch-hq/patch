@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { diffFromToolCall, unifiedLines } from '../src/components/UnifiedDiff';
+import { unifiedLines } from '@patch/wire';
+import { diffFromToolCall } from '../src/components/UnifiedDiff';
 
 describe('diffFromToolCall — maps Edit/Write/MultiEdit tool calls to diff pairs', () => {
   it('extracts old→new from an Edit tool call', () => {

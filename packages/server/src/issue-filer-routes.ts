@@ -6,6 +6,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { isAgents } from './caller/caller.js';
+import { called } from './http/authed.js';
 import type { IssueFiler } from './issue-filer.js';
 
 const Toggle = z.object({ enabled: z.boolean() }).strict();
@@ -37,30 +39,34 @@ export function registerIssueFilerRoutes(app: FastifyInstance, deps: { filer: Is
     return deps.filer.status();
   });
 
-  app.post('/api/issue-reports', async (req, reply) => {
-    const parsed = Manual.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid report', issues: parsed.error.issues });
-    }
-    const b = parsed.data;
-    const recent =
-      b.recentErrors.length > 0
-        ? `${b.description}\n\nRecent errors shown:\n${b.recentErrors.map((e) => `- ${e}`).join('\n')}`
-        : b.description;
-    try {
-      const url = await deps.filer.fileManual({
-        kind: 'manual',
-        message: b.title,
-        description: recent,
-        surface: b.surface,
-        route: b.route,
-        build: b.build,
-        platform: b.platform,
-        model: b.model,
-      });
-      return { ok: true, url };
-    } catch (err) {
-      return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
-    }
-  });
+  app.post(
+    '/api/issue-reports',
+    called(async (req, reply, caller) => {
+      const parsed = Manual.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid report', issues: parsed.error.issues });
+      }
+      const b = parsed.data;
+      const recent =
+        b.recentErrors.length > 0
+          ? `${b.description}\n\nRecent errors shown:\n${b.recentErrors.map((e) => `- ${e}`).join('\n')}`
+          : b.description;
+      try {
+        const url = await deps.filer.fileManual({
+          kind: 'manual',
+          message: b.title,
+          description: recent,
+          surface: b.surface,
+          route: b.route,
+          build: b.build,
+          platform: b.platform,
+          model: b.model,
+          byAgent: isAgents(caller),
+        });
+        return { ok: true, url };
+      } catch (err) {
+        return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+    }),
+  );
 }

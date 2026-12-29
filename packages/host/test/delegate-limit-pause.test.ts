@@ -77,7 +77,7 @@ describe('a subagent that hits a usage limit', () => {
       if (input.chatId === parentChatId) sent.push(String(input.message));
       return send(input);
     });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'work' }).run();
 
     const fromAgent = () => sent.filter((m) => m.includes('; agent '));
     await flushUntil(() => fromAgent().length > 0);

@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
-import { useContext, useEffect, useRef, useState } from 'react';
-import { errorCopy } from '@patch/wire';
+import { useContext, useEffect, useState } from 'react';
+import { errorCopy, requestCard } from '@patch/wire';
 import { isLogged, loggedOf } from '@patch/wire/rows';
 import {
   type ChatEventEntry,
@@ -9,29 +9,23 @@ import {
   usePreferencesStore,
   usePreference,
   changeNow,
+  askedOf,
+  CardTexts,
+  useAllShown,
 } from '@patch/client';
-import { PermissionDiff } from '../../files/PermissionDiff.js';
+import { RequestBody } from '../../components/RequestBody.js';
+import { PermissionDiff, useProposal } from '../../files/PermissionDiff.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
+import { PermissionOutcome } from './PermissionOutcome.js';
+import { ScreenControlCardBody } from './ScreenControlCard.js';
 import { rendererFor } from './tools/toolRenderers.js';
-import {
-  EMPTY_TIMELINE,
-  PendingApprovalCountContext,
-  matchesPermission,
-} from './timelineShared.js';
+import { ApprovalSweepContext, EMPTY_TIMELINE, matchesPermission } from './timelineShared.js';
 
 /** The one key each answer carries: the chip on its button and the keyboard handler both read this. */
 const PERMISSION_KEYS = { approve: '1', session: '2', deny: '3', all: '4', bypass: '5' } as const;
 
 function KeyChip({ k }: { k: string }): JSX.Element {
   return <span className="kbd-hint">{k}</span>;
-}
-
-/** The shell command a Bash-style permission request is asking to run. */
-function permissionCommand(args: unknown): string | undefined {
-  if (typeof args !== 'object' || args === null) return undefined;
-  const command = (args as { command?: unknown }).command;
-  return typeof command === 'string' && command.length > 0 ? command : undefined;
 }
 
 /** Where an approved request's tool call has got to. */
@@ -66,7 +60,7 @@ export function PermissionCard({
   ): void;
   onApproveAll(): void;
 }): JSX.Element {
-  const isScreen = entry.tool === SCREEN_CONTROL_TOOL;
+  const isScreen = requestCard(askedOf(entry)) === 'screen';
   const computerUseOn = usePreference((p) => p.experimentalComputerUse);
   const updatePreferences = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
@@ -98,7 +92,6 @@ export function PermissionCard({
     onPermission(requestId, true);
     changeNow('chat.settings', { chatId, permissionMode: 'bypassPermissions' });
   }
-  // The number keys fire only while the card is focused.
   const resolved = entry.permissionResolved;
   // After approval the card is the only thing on screen for this command until it finishes, so it follows the matching tool call.
   const runState = useChatStore((s) =>
@@ -106,30 +99,30 @@ export function PermissionCard({
       ? approvedRunState(s.timelines[chatId] ?? EMPTY_TIMELINE, entry)
       : null,
   );
-  const pendingApprovalCount = useContext(PendingApprovalCountContext);
-  const cardRef = useRef<HTMLDivElement>(null);
-  // Auto-focus the card the moment a permission is shown so the number chords fire immediately.
+  const proposal = useProposal(chatId, resolved ? undefined : entry.tool, entry.toolArgs);
+  const { count: sweepable, onRead } = useContext(ApprovalSweepContext);
+  const { allShown, onText } = useAllShown();
+  const { requestId } = entry;
   useEffect(() => {
-    if (!resolved && entry.requestId) {
-      cardRef.current?.focus();
-    }
-  }, [resolved, entry.requestId]);
+    if (allShown && requestId !== undefined) onRead(requestId);
+  }, [allShown, requestId, onRead]);
   const [denying, setDenying] = useState(false);
   const [denyReason, setDenyReason] = useState('');
-  const offerAll = pendingApprovalCount > 1;
+  const offerAll = sweepable > 1;
+  // The card never takes focus itself, so its number keys fire only once the person has selected it.
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
     if (!entry.requestId || resolved) return;
     // Typing a reason must not fire the number shortcuts.
     if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
     const id = entry.requestId;
     const action: (() => void) | undefined = {
-      [PERMISSION_KEYS.approve]: () => onPermission(id, true),
-      [PERMISSION_KEYS.session]: offerSessionAllow
-        ? () => onPermission(id, true, undefined, true)
-        : undefined,
+      [PERMISSION_KEYS.approve]: allShown ? () => onPermission(id, true) : undefined,
+      [PERMISSION_KEYS.session]:
+        allShown && offerSessionAllow ? () => onPermission(id, true, undefined, true) : undefined,
       [PERMISSION_KEYS.deny]: () => setDenying(true),
       [PERMISSION_KEYS.all]: offerAll ? onApproveAll : undefined,
-      [PERMISSION_KEYS.bypass]: showBypassEscape ? () => approveAndResumeBypass(id) : undefined,
+      [PERMISSION_KEYS.bypass]:
+        allShown && showBypassEscape ? () => approveAndResumeBypass(id) : undefined,
     }[e.key];
     if (!action) return;
     e.preventDefault();
@@ -137,33 +130,27 @@ export function PermissionCard({
   }
   return (
     <div
-      ref={cardRef}
       className={`permission${resolved ? ` resolved resolved-${resolved}` : ''}`}
       data-testid="permission"
+      data-seq={entry.seq}
       data-resolved={resolved ?? undefined}
       tabIndex={resolved ? -1 : 0}
       onKeyDown={onKeyDown}
       role="group"
       aria-label="permission request"
     >
-      {isScreen ? (
-        <ScreenControlCardBody entry={entry} chatId={chatId} hostId={hostId} hostName={hostName} />
-      ) : (
-        <>
-          <p>
-            <strong>{entry.tool}</strong>
-          </p>
-          {entry.permissionDescription ? (
-            <p className="permission-what">{entry.permissionDescription}</p>
-          ) : null}
-        </>
-      )}
-      {resolved ? null : <PermissionDiff chatId={chatId} tool={entry.tool} args={entry.toolArgs} />}
-      {permissionCommand(entry.toolArgs) !== undefined ? (
-        <pre className="permission-command" data-testid="permission-command">
-          {permissionCommand(entry.toolArgs)}
-        </pre>
-      ) : null}
+      <CardTexts value={onText}>
+        {isScreen ? (
+          <ScreenControlCardBody {...{ entry, chatId, hostId, hostName }} />
+        ) : (
+          <RequestBody
+            request={askedOf(entry)}
+            diffDrawn={typeof proposal?.proposed === 'string'}
+            answered={resolved !== undefined}
+          />
+        )}
+        {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
+      </CardTexts>
       {entry.requestId && !resolved && denying ? (
         <form
           className="permission-reason"
@@ -200,6 +187,7 @@ export function PermissionCard({
         <div className="permission-buttons">
           <button
             type="button"
+            disabled={!allShown}
             onClick={() => entry.requestId && onPermission(entry.requestId, true)}
           >
             Approve <KeyChip k={PERMISSION_KEYS.approve} />
@@ -217,6 +205,7 @@ export function PermissionCard({
             <button
               type="button"
               data-testid="permission-approve-session"
+              disabled={!allShown}
               onClick={() =>
                 entry.requestId && onPermission(entry.requestId, true, undefined, true)
               }
@@ -238,6 +227,7 @@ export function PermissionCard({
               type="button"
               className="permission-bypass-escape"
               data-testid="permission-approve-resume-bypass"
+              disabled={!allShown}
               onClick={() => entry.requestId && approveAndResumeBypass(entry.requestId)}
             >
               Approve &amp; resume bypass <KeyChip k={PERMISSION_KEYS.bypass} />
@@ -245,25 +235,7 @@ export function PermissionCard({
           ) : null}
         </div>
       ) : null}
-      {resolved && !isScreen ? (
-        <p
-          className="permission-outcome"
-          data-testid="permission-outcome"
-          data-state={resolved === 'approve' && !entry.permissionCancelled ? 'ok' : undefined}
-        >
-          {resolved === 'approve'
-            ? entry.permissionCancelled
-              ? 'Not run: the turn was stopped before your approval arrived'
-              : runState === 'running'
-                ? 'Approved · running'
-                : runState === 'done'
-                  ? 'Approved · done'
-                  : runState === 'failed'
-                    ? 'Approved · failed'
-                    : 'Approved'
-            : 'Denied'}
-        </p>
-      ) : null}
+      {resolved && !isScreen ? <PermissionOutcome entry={entry} run={runState} /> : null}
     </div>
   );
 }

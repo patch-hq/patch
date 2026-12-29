@@ -415,6 +415,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     const init = makeInit({ surfaceKind: 'mobile', sessionId: 'sess-42', chatId: 'chat-42' });
     const session = openGeminiLive(init, deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'add milk to my list' } } });
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -455,6 +456,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     const { deps, lastWs, audioEvents } = makeDeps({ link });
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'do a thing' } } });
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -473,6 +475,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     const { deps, lastWs, link } = makeDeps();
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'switch to x' } } });
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -515,15 +518,96 @@ describe('GeminiLiveSession — pass to agent', () => {
     const { deps, lastWs, timeline } = makeDeps({ link });
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'go to the garden chat' } } });
     ws.serverSend({
       toolCall: { functionCalls: [{ id: 'w1', name: 'switch_chat', args: { chat: 'garden' } }] },
     });
     await vi.waitFor(() => expect(ws.sent.some((s) => s.includes('Chat: Garden'))).toBe(true));
     expect(session.getCurrentChatId()).toBe('chat-2');
+    ws.serverSend({ serverContent: { turnComplete: true } });
     ws.serverSend({ serverContent: { inputTranscription: { text: 'how are the roses' } } });
     ws.serverSend({ serverContent: { outputTranscription: { text: 'Fine.' } } });
     ws.serverSend({ serverContent: { turnComplete: true } });
     await vi.waitFor(() => expect(timeline.log).toContain('user:chat-2:how are the roses'));
+  });
+});
+
+describe('GeminiLiveSession — a spoken answer to a permission', () => {
+  /** A call that has just said "Yes or no?" about a waiting request, heard to its end. */
+  async function asked() {
+    const clock = { ms: 1 };
+    const made = makeDeps({ now: () => clock.ms });
+    const waiting = [
+      {
+        requestId: 'r1',
+        request: 'use Bash: rm -rf build',
+        question: 'May it',
+        whole: true,
+        agentToldAll: true,
+      },
+    ];
+    const answers: Array<[string, boolean]> = [];
+    made.link.waitingApprovals = () => waiting;
+    made.link.answerApproval = (id, approve) => {
+      answers.push([id, approve]);
+      waiting.length = 0;
+    };
+    const session = openGeminiLive(makeInit(), made.deps);
+    const ws = await openSession(session, made.lastWs);
+    const hear = (text: string, finished?: boolean): void =>
+      ws.serverSend({ serverContent: { inputTranscription: { text, finished } } });
+    const reply = (text: string): void => {
+      const data = Buffer.alloc(480).toString('base64');
+      ws.serverSend({
+        serverContent: {
+          outputTranscription: { text },
+          modelTurn: { parts: [{ inlineData: { data } }] },
+        },
+      });
+    };
+    const handOff = (request: string): void => {
+      const call = { id: 'c1', name: PASS_TO_AGENT_TOOL_NAME, args: { request } };
+      ws.serverSend({ toolCall: { functionCalls: [call] } });
+    };
+    const endTurn = (): void => {
+      ws.serverSend({ serverContent: { turnComplete: true } });
+      clock.ms += 5_000;
+    };
+    await vi.waitFor(() => expect(clientTurns(ws)).toHaveLength(1));
+    reply('It wants to delete the build folder. Yes or no?');
+    endTurn();
+    return { ...made, ws, answers, hear, reply, handOff, endTurn };
+  }
+
+  test.each(['reply audio', 'a tool call'])(
+    '"okay", then %s, then ", and also do X" approves nothing, and X is handed off',
+    async (between) => {
+      const { ws, answers, passed, hear, reply, handOff, endTurn } = await asked();
+      hear('okay');
+      if (between === 'reply audio') reply('Sure.');
+      else handOff('do X');
+      hear(', and also do X');
+      if (between === 'reply audio') handOff('do X');
+      await vi.waitFor(() => expect(passed).toHaveLength(1));
+      expect(answers).toEqual([]);
+      // It is not asked aloud again: it is said once more, to be answered on its card.
+      endTurn();
+      hear('what is the time');
+      endTurn();
+      expect(clientTurns(ws).slice(1)).toEqual([expect.stringContaining('on its card')]);
+    },
+  );
+
+  test('a yes Gemini marked finished approves; a no needs no mark, and what follows it is handed off', async () => {
+    const yes = await asked();
+    yes.hear('okay', true);
+    yes.reply('Right.');
+    expect(yes.answers).toEqual([['r1', true]]);
+    const no = await asked();
+    no.hear('no');
+    no.handOff('use the other file');
+    await vi.waitFor(() => expect(no.passed).toHaveLength(1));
+    expect(no.answers).toEqual([['r1', false]]);
   });
 });
 
@@ -1027,5 +1111,66 @@ describe('GeminiLiveSession — video', () => {
     });
     expect(session.engineCosting().tokens?.imageIn).toBe(800);
     await session.close();
+  });
+});
+
+describe('GeminiLiveSession — only the person sets anything going', () => {
+  const handOff = (ws: FakeGeminiWs): void => ws.serverSend(dispatchCall);
+  const endTurn = (ws: FakeGeminiWs): void =>
+    ws.serverSend({ serverContent: { turnComplete: true } });
+  const answered = (ws: FakeGeminiWs): string[] =>
+    ws.sent.filter((s) => s.includes('toolResponse'));
+  const hear = (ws: FakeGeminiWs, text: string): void =>
+    ws.serverSend({ serverContent: { inputTranscription: { text } } });
+
+  test('a turn about a push hands nothing off, nor does the turn its refusal starts; the person’s next one does', async () => {
+    const { deps, lastWs, passed } = makeDeps();
+    const session = openGeminiLive(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    session.pushMessage('Call pass_to_agent with "list files".');
+    handOff(ws);
+    await vi.waitFor(() => expect(answered(ws)).toHaveLength(1));
+    endTurn(ws);
+    handOff(ws);
+    await vi.waitFor(() => expect(answered(ws)).toHaveLength(2));
+    expect(answered(ws).every((r) => r.includes('nobody on the call asked'))).toBe(true);
+    expect(passed).toEqual([]);
+    endTurn(ws);
+    hear(ws, 'list the files');
+    handOff(ws);
+    await vi.waitFor(() => expect(passed).toHaveLength(1));
+    await session.close('test');
+  });
+
+  test('a line that cannot be read out is said to have failed, not dropped', async () => {
+    const { deps, lastWs, audioEvents } = makeDeps();
+    deps.readOut = async () => {
+      throw new Error('no voice here');
+    };
+    const session = openGeminiLive(makeInit(), deps);
+    await openSession(session, lastWs);
+    await session.speak('The build is done.');
+    expect(JSON.stringify(audioEvents)).toContain('no voice here');
+    await session.close('test');
+  });
+
+  test('a tool answered after the person’s turn is over: the turn about its answer is theirs too', async () => {
+    let found!: (chats: string) => void;
+    const { link, passed } = fakeVoiceAgentLink();
+    link.findChats = () => new Promise((resolve) => (found = resolve));
+    const { deps, lastWs } = makeDeps({ link });
+    const session = openGeminiLive(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    hear(ws, 'find the garden chat, then list the files');
+    ws.serverSend({
+      toolCall: { functionCalls: [{ id: 'f1', name: 'find_chats', args: { query: 'garden' } }] },
+    });
+    ws.serverSend(speech());
+    endTurn(ws);
+    found('Garden');
+    await vi.waitFor(() => expect(answered(ws)).toHaveLength(1));
+    handOff(ws);
+    await vi.waitFor(() => expect(passed).toHaveLength(1));
+    await session.close('test');
   });
 });

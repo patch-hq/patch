@@ -11,7 +11,7 @@ import { PushTokenDeadError, type Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { PresenceTracker } from '../presence.js';
 import type { SurfaceConnections } from '../areas/connections.js';
-import { authed, called } from '../http/authed.js';
+import { called, surfaceAuthed } from '../http/authed.js';
 
 export interface NotificationRoutesDeps {
   logger: Logger;
@@ -75,7 +75,7 @@ export function registerNotificationRoutes(
   // ---- POST /api/auth/push/register ----
   app.post(
     '/api/auth/push/register',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const parsed = PushRegisterBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -166,7 +166,7 @@ export function registerNotificationRoutes(
   // no push is sent to it. Re-registering (POST) turns it back on.
   app.delete(
     '/api/auth/push/register',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const removed = deps.registry.removePushTokenForSurface(auth.surfaceId);
       deps.logger.info({ surfaceId: auth.surfaceId, removed }, 'push token unregistered');
       return reply.code(200).send({ ok: true, removed });

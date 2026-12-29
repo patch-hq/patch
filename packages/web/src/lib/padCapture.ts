@@ -17,7 +17,7 @@
 // none.
 
 import { requestResponse } from '@patch/client';
-import { serverOrigin, serverUrl } from './serverOrigin.js';
+import { serverUrl } from './serverOrigin.js';
 
 const DROP =
   'script,style,link[rel=stylesheet],link[rel=modulepreload],link[rel=preload],base,noscript';
@@ -29,7 +29,8 @@ export class CaptureError extends Error {
 /** A server file is asked for with the surface's credential, not the link the page drew it with. */
 async function fetchAsset(url: string): Promise<Response> {
   const at = new URL(url, window.location.origin);
-  if (at.origin !== new URL(serverOrigin()).origin || !at.pathname.startsWith('/api/')) {
+  const server = new URL(serverUrl('/'), window.location.origin).origin;
+  if (at.origin !== server || !at.pathname.startsWith('/api/')) {
     const res = await fetch(serverUrl(url));
     if (!res.ok) throw new CaptureError(`could not inline ${url}: HTTP ${res.status}`);
     return res;

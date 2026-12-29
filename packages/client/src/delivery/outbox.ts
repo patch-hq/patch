@@ -12,25 +12,25 @@ import {
   type OutboxChange,
   type OutboxEntry,
   type OutboxTurn,
+  phaseOf,
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
+import { TRY_LATER_CODES } from './tryLater.js';
 import { changeLanded } from '../changes/landed.js';
-import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
+import {
+  DECISION_ANSWERS_PROTOCOL,
+  errorCopy,
+  isTransientChatError,
+  type AttachmentRef,
+  type WireEvent,
+} from '@patch/wire';
+import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { useChatStore } from '../chat/store.js';
+import { answerWords } from '../decisions/answerWords.js';
 import { deliveryPlatform, platform } from '../platform.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
-
-/** Codes the server uses for "not now": the host or link is away or restarting, so the change is held, not refused. */
-export const TRY_LATER_CODES: readonly string[] = [
-  'daemon_unavailable',
-  'daemon_timeout',
-  'host_offline',
-  'host_timeout',
-  'host_restarting',
-  'device_offline',
-  'device_timeout',
-];
 
 /**
  * The one rule for what a failed change says. A "not now" is held (`TryLater`); a refusal is the plain
@@ -48,8 +48,12 @@ export function asOutboxFailure(e: unknown, site: 'spawn' | 'host', canHold = tr
 }
 
 /** A chat the server has never heard of or no longer holds: the change has nothing left to apply to. */
-const goneOnNotFound = (entry: { name: string }): boolean =>
+const chatGone = (entry: { name: string }): boolean =>
   entry.name.startsWith('chat.') && entry.name !== 'chat.spawn';
+
+/** Something whose removal was asked for is already not there. */
+const alreadyDeleted = (entry: { name: string }): boolean =>
+  (changeKinds[entry.name as ChangeName] as { deletes?: true } | undefined)?.deletes === true;
 
 export const outbox = new Outbox({
   storage: {
@@ -75,6 +79,14 @@ export const outbox = new Outbox({
       })
       .finally(() => uploadProgress.clear(entry.localId, file.key)),
   send: (event, entry) => {
+    // Checked as it leaves, however it was sent (a resend and a reconnect too): an older server would pass the words on
+    // as a plain message and leave the card open.
+    const server = usePresenceStore.getState().serverProtocol;
+    if (entry.answers && server !== null && server < DECISION_ANSWERS_PROTOCOL) {
+      const reason = 'Patch server needs updating';
+      outbox.refuse(entry.chatId, entry.localId, reason, 'It is too old to take this answer.');
+      throw new Error(reason);
+    }
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {
       deliveryPlatform().send({
@@ -93,10 +105,14 @@ export const outbox = new Outbox({
       const answer = await kind.send(entry.body, signal, entry.localId);
       changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404 && goneOnNotFound(entry)) {
-        useChatStore.getState().removeChat(entry.lane);
-        changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
-        return;
+      // The server's own not-found code, never a bare 404: a proxy answers those, and must not drop a chat.
+      if (e instanceof ApiError && e.isNotFound) {
+        if (chatGone(entry)) {
+          useChatStore.getState().removeChat(entry.lane);
+          changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
+          return;
+        }
+        if (alreadyDeleted(entry)) return;
       }
       throw e instanceof TryLater
         ? e
@@ -123,9 +139,13 @@ export function echo(entry: OutboxEntry): void {
       entry.text,
       localId,
       resolved ? entry.files.map((f) => f.ref!) : undefined,
-      resolved
-        ? undefined
-        : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) },
+      {
+        ...(resolved
+          ? {}
+          : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) }),
+        ...(entry.answers ? { answers: entry.answers } : {}),
+        ...(entry.restricted ? { restricted: true as const } : {}),
+      },
     );
   } else if (resolved && shown.localAttachments) {
     chats.patchLocalMessage(chatId, localId, {
@@ -192,6 +212,15 @@ export function observeDelivery(event: WireEvent): void | false {
   return refused && event.seq === undefined ? false : undefined;
 }
 
+/** Answer `localId` is stored: it takes the place of this chat's earlier answers to the card that did not go, which it would wait behind for ever. */
+function replaceNotSent(chatId: string, localId: string, decisionId: string): void {
+  for (const e of outbox.turns()) {
+    if (e.chatId !== chatId || e.localId === localId || e.answers?.decisionId !== decisionId)
+      continue;
+    if (phaseOf(e) === 'notSent') outbox.discard(chatId, e.localId);
+  }
+}
+
 /** Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id. Resolves with its localId, or null after saying why it could not be stored. */
 export async function sendTurn(
   turn: Omit<OutboxTurn, 'disabledTools'> & Partial<Pick<OutboxTurn, 'disabledTools'>>,
@@ -199,14 +228,47 @@ export async function sendTurn(
 ): Promise<string | null> {
   try {
     const edit = useToolsStore.getState().takeEdit(turn.chatId);
-    return await outbox.enqueue(
+    const id = await outbox.enqueue(
       { disabledTools: edit ?? [], ...(edit ? { toolsChanged: true as const } : {}), ...turn },
       localId,
     );
+    storageWorked();
+    if (turn.answers) replaceNotSent(turn.chatId, id, turn.answers.decisionId);
+    return id;
   } catch (err) {
-    platform().toast.error(errorCopy.failed('send'), { detail: err as Error });
+    sendRefused(err);
     return null;
   }
+}
+
+const filesOf = (refs: readonly AttachmentRef[] = []) =>
+  refs.map((ref) => ({
+    key: ref.id,
+    name: ref.name,
+    mimeType: ref.mimeType,
+    kind: ref.kind,
+    ref,
+  }));
+
+/**
+ * Send a message the chat refused after the server took it, as a new message: its id is one the host has not seen, since
+ * it would discard the refused one's as a duplicate. An answer whose card is no longer open goes as an ordinary message.
+ * The refused message leaves the transcript once the new one is stored.
+ */
+export async function sendRefusedAgain(chatId: string, localId: string): Promise<void> {
+  const { timelines, chats } = useChatStore.getState();
+  const refused = timelines[chatId]?.find((e) => e.localId === localId);
+  if (!refused?.refused) return;
+  const { answers, content = '' } = refused;
+  const open = chats[chatId]?.decisions?.some((d) => d.id === answers?.decisionId) === true;
+  const sent = await sendTurn({
+    chatId,
+    files: filesOf(refused.attachments),
+    text: answers && !open ? answerWords(answers, content) : content,
+    ...(answers && open ? { answers } : {}),
+    ...(refused.restricted ? { restricted: true as const } : {}),
+  });
+  if (sent !== null) useChatStore.getState().removeLocalMessage(chatId, localId);
 }
 
 /**
@@ -228,13 +290,7 @@ export function retryTurn(
     {
       chatId,
       text: entry.content ?? '',
-      files: (entry.attachments ?? []).map((ref) => ({
-        key: ref.id,
-        name: ref.name,
-        mimeType: ref.mimeType,
-        kind: ref.kind,
-        ref,
-      })),
+      files: filesOf(entry.attachments),
       retryOfSeq: entry.seq,
     },
     last?.pending ? last.localId : undefined,

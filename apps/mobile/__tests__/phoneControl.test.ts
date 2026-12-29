@@ -10,6 +10,9 @@ vi.mock('../src/stores/uiStore', () => ({
   useUiStore: { getState: () => ({ pushError }) },
 }));
 
+const voice = vi.hoisted(() => ({ callPaused: null as string | null }));
+vi.mock('../src/stores/voiceStore', () => ({ useVoiceStore: { getState: () => voice } }));
+
 import { handlePhoneControl, runPhoneCommand } from '../src/lib/phoneControl';
 
 beforeEach(() => {
@@ -21,6 +24,14 @@ describe('phone control', () => {
     send.mockResolvedValue(undefined);
     await runPhoneCommand({ kind: 'media', action: 'next' });
     expect(send).toHaveBeenCalledWith('next');
+  });
+
+  it('sends no key while a call is paused: Android would give it to the call', async () => {
+    voice.callPaused = 'user';
+    handlePhoneControl({ kind: 'media', action: 'play' });
+    voice.callPaused = null;
+    await vi.waitFor(() => expect(pushError).toHaveBeenCalled());
+    expect(send).not.toHaveBeenCalled();
   });
 
   it.each([

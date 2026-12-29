@@ -36,6 +36,7 @@ import {
   reportHost,
   resetHosts,
   seedSettings,
+  signedInShared,
   settingsFixture,
   setAccountKeys,
   putSettings,
@@ -788,7 +789,7 @@ describe('Manager page', () => {
 
   it('special threads’ model: no attached host, and a catalogue failure, are each said', async () => {
     resetHosts();
-    seedSettings();
+    seedSettings({ shared: signedInShared() });
     const r = renderRN(<SettingsPageView pageId="manager" />);
     await flush();
     expect(api.models).not.toHaveBeenCalled();
@@ -796,12 +797,10 @@ describe('Manager page', () => {
     r.unmount();
     reportHost('a', {});
     usePresenceStore.getState().setHostOnline('b', false);
-    vi.mocked(api.models).mockRejectedValue(new Error('host offline'));
+    vi.mocked(api.models).mockRejectedValue(new Error('host_offline'));
     const r2 = renderRN(<SettingsPageView pageId="manager" />);
     await flush();
-    expect(textOf(findHost(r2.root, byTestId('special-thread-model-error')))).toBe(
-      'Couldn’t load the model list: host offline',
-    );
+    expect(textOf(findHost(r2.root, byTestId('special-thread-model-error')))).toBe('Host offline');
   });
 
   it('a feature switch is off by default and writes only its own account setting', async () => {

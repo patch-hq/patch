@@ -11,6 +11,8 @@ import {
   allowFrames,
   CLOSE_FRAME_TOO_BIG,
   FRAME_BYTES,
+  RELAY_DEVICE_HEADER,
+  RELAY_MARKER,
   SOCKETS_PER_ADDRESS,
 } from '../src/edge/index.js';
 
@@ -107,5 +109,24 @@ describe('sockets per address', () => {
     const again = new WebSocket(url);
     await opened(again);
     for (const ws of [...held, again]) ws.terminate();
+  }, 30_000);
+
+  it('one relayed device at the cap leaves another its own', async () => {
+    const url = await listen();
+    const held: WebSocket[] = [];
+    const dial = (device: string): Promise<number> =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(url, {
+          headers: { [RELAY_MARKER.name]: RELAY_MARKER.value, [RELAY_DEVICE_HEADER]: device },
+        });
+        held.push(ws);
+        ws.on('error', () => undefined); // terminated below, or refused
+        ws.once('open', () => resolve(101));
+        ws.once('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      });
+    for (let i = 0; i < SOCKETS_PER_ADDRESS; i++) expect(await dial('a')).toBe(101);
+    expect(await dial('a')).toBe(429);
+    expect(await dial('b')).toBe(101);
+    for (const ws of held) ws.terminate();
   }, 30_000);
 });

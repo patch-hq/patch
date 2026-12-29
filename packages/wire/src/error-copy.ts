@@ -131,6 +131,7 @@ const TITLES = {
   hostOffline: 'Host offline',
   hostNotAnswering: 'Host not answering',
   hostRefused: 'Host refused',
+  recordingNotRead: 'Recording not read',
   badRequest: 'Request not valid',
   hostNotFound: 'Host not found',
   hostUnnamed: 'Host has no name',
@@ -138,10 +139,7 @@ const TITLES = {
   serverTooOld: 'Server out of date',
   notSignedIn: 'Not signed in',
   signedOut: 'Signed out',
-  pairingLinkUsed: 'Pairing link already used',
-  pairingLinkRefused: 'Pairing link refused',
-  pairingLinkExpired: 'Pairing link expired',
-  pairingLinkUnchecked: 'Couldn’t check link',
+  pairingFailed: 'Pairing failed',
   notAllowed: 'Not allowed',
   accountDisconnected: 'Account disconnected',
   noAccountKey: 'No account key',
@@ -172,6 +170,7 @@ const TITLES = {
   settingsNotSaved: 'Couldn’t save settings',
   draftNotSaved: 'Draft not saved',
   draftNotSavedToServer: 'Draft not synced',
+  draftReplaced: 'Draft replaced by a newer edit',
   // Starting and opening.
   chatNotStarted: 'Couldn’t start chat',
   chatNotCreated: 'Couldn’t create chat',
@@ -310,7 +309,7 @@ export const STEP_LABEL: Record<ErrorStep, string> = {
 };
 
 /** Where a coded failure happened: the same code can want a different title. */
-export type ErrorSite = 'models' | 'spawn' | 'browse' | 'host';
+export type ErrorSite = 'models' | 'spawn' | 'browse' | 'host' | 'read';
 
 export interface HumanError {
   title: ErrorTitle;
@@ -337,6 +336,7 @@ const CODES: ReadonlyArray<readonly [string, Copy]> = [
   ['no_model_catalogue', { title: 'noModelList', onSpawn: 'chooseModel' }],
   ['no_machine_chosen', { title: 'chooseHost' }],
   ['daemon_timeout', { title: 'hostNotAnswering' }],
+  ['host_offline', { title: 'hostOffline' }],
   ['unknown_host', { title: 'hostNotFound' }],
   ['folder_not_found', { title: 'folderNotFound' }],
   ['chat_not_found', { title: 'chatNotFound' }],
@@ -349,6 +349,7 @@ const GENERIC: Record<ErrorSite, TitleKey> = {
   spawn: 'chatNotStarted',
   browse: 'folderNotOpened',
   host: 'hostRefused',
+  read: 'recordingNotRead',
 };
 
 export const errorCopy = {
@@ -395,3 +396,6 @@ export function errorDetailLine(raw: string | undefined | null): string | null {
   const line = raw.replace(/\s+/g, ' ').trim();
   return line === '' ? null : line;
 }
+
+/** The `code` a server answer carries when the thing asked about does not exist (with status 404). A bare 404 may be a proxy's, so it is never read as this. */
+export const NOT_FOUND_CODE = 'not_found';

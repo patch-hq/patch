@@ -10,12 +10,15 @@
 // A request lives five minutes and is kept in a 0600 file in the data folder, so
 // a restart (every release) does not lose one a person is part-way through
 // approving. The file is derived state: unreadable, it is logged and ignored.
+// It holds neither the secret nor the code, only what checks them, so reading
+// it signs nobody in.
 
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scryptSync } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import type { Logger } from 'pino';
+import { SURFACE_KINDS, type SurfaceKind } from '@patch/auth';
 import { SignInContext } from '@patch/wire';
+import { sameSecret } from './same-secret.js';
 import { writeAtomic } from './shared-settings/index.js';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
@@ -32,13 +35,16 @@ export type SignInState = 'pending' | 'approved' | 'denied' | 'expired';
 
 export interface SignInRequest {
   id: string;
-  /** Held only by the asking device. */
-  secret: string;
-  code: string;
+  /** Checks the secret, which only the asking device holds. */
+  secretHash: string;
+  /** Checks the code, once an approval has made one. */
+  codeHash?: string;
   label: string;
   /** The asking device's fixed identity, so signing in again on it lands on its own row. */
   deviceId: string;
-  /** Who asked, as limits count them (`signInCaller`). */
+  /** What the asking device is, and so what its credential lets it do. */
+  surfaceKind: SurfaceKind;
+  /** Who asked, as limits count them (`callerKey`). */
   caller: string;
   createdAt: number;
   expiresAt: number;
@@ -49,34 +55,31 @@ export interface SignInRequest {
 }
 
 export type RedeemResult =
-  | { ok: true }
+  | { ok: true; request: SignInRequest }
   | {
       ok: false;
       reason: 'unknown' | 'expired' | 'not_approved' | 'denied' | 'wrong_code' | 'locked';
     };
 
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+const KIND_NAMES: Record<SurfaceKind, string> = {
+  terminal: 'Terminal',
+  web: 'Web app',
+  desktop: 'Desktop app',
+  mobile: 'Phone app',
+  'voice-app': 'Voice app',
+  'voice-device': 'Voice device',
+  screen: 'Screen',
+  tv: 'TV',
+};
 
-/** Every device the relay carries looks like this one caller: the tunnel hides their addresses. */
-const RELAY_CALLER = 'relay|relay';
+/** What a person is asked to let in: the kind its credential will be, then the name it gives itself. */
+export const askerName = (r: Pick<SignInRequest, 'surfaceKind' | 'label'>): string =>
+  `${KIND_NAMES[r.surfaceKind]}: ${r.label}`;
 
-/**
- * Who a sign-in request counts against: the peer's limit key, with an IPv6
- * address cut to its /64, which one machine has the whole of.
- */
-export function signInCaller(peerKey: string): string {
-  const [kind, address = ''] = peerKey.split('|');
-  if (isIP(address) !== 6 || address.includes('.')) return peerKey;
-  const [head = '', tail] = address.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const zeros = tail === undefined ? [] : Array<string>(8 - left.length - right.length).fill('0');
-  return `${kind}|${[...left, ...zeros, ...right].slice(0, 4).join(':')}::/64`;
-}
+const hashOf = (secret: string): string => createHash('sha256').update(secret).digest('base64url');
+/** Slow, so that trying every code outlasts the request; salted with the request's id. */
+const hashOfCode = (id: string, code: string): string =>
+  scryptSync(code, id, 32).toString('base64url');
 
 export class SignInRequestStore {
   private readonly entries = new Map<string, SignInRequest>();
@@ -92,7 +95,8 @@ export class SignInRequestStore {
       const now = (opts.nowMs ?? Date.now)();
       for (const r of rows) {
         if (r.expiresAt + KEEP_AFTER_EXPIRY_MS <= now) continue;
-        // A request saved by a release with a different context shape cannot be shown.
+        // One saved by a release with another shape cannot be shown or checked, or does not say what is asking.
+        if (!r.secretHash || !SURFACE_KINDS.includes(r.surfaceKind)) continue;
         if (SignInContext.safeParse(r.context).success) this.entries.set(r.id, r);
       }
     } catch (err) {
@@ -105,47 +109,44 @@ export class SignInRequestStore {
   }
 
   /**
-   * Open a request. A device has one request at a time: asking again cancels
-   * the device's earlier pending ones. A caller with too many waiting is
-   * refused, except the relay's, many devices in one, whose oldest goes
-   * instead. `superseded` is every request that ended, for screens to drop.
+   * Open a request. A device has one request at a time: asking again from the
+   * same place cancels its earlier pending ones (a `deviceId` alone is only the
+   * caller's word). A caller with too many waiting is refused. `secret` is for
+   * the asking device; `superseded` is every request that ended, for screens to drop.
    */
   create(
     label: string,
     deviceId: string,
+    surfaceKind: SurfaceKind,
     context: SignInContext,
     caller: string,
     nowMs: number,
-  ): { request: SignInRequest; superseded: string[] } {
+  ): { request: SignInRequest; secret: string; superseded: string[] } {
     this.sweep(nowMs);
     const superseded: string[] = [];
     for (const r of this.pending(nowMs)) {
-      if (r.deviceId === deviceId) {
+      if (r.deviceId === deviceId && r.caller === caller) {
         r.state = 'denied';
         superseded.push(r.id);
       }
     }
     const theirs = this.pending(nowMs).filter((r) => r.caller === caller);
     if (theirs.length >= SIGNIN_MAX_PENDING_PER_CALLER) {
-      if (caller !== RELAY_CALLER) {
-        this.persist();
-        throw new TooManySignInRequestsError();
-      }
-      const oldest = theirs[0]!;
-      this.entries.delete(oldest.id);
-      superseded.push(oldest.id);
+      this.persist();
+      throw new TooManySignInRequestsError();
     }
     while (this.entries.size >= SIGNIN_MAX_STORED) {
       const id = this.evictable(nowMs);
       this.entries.delete(id);
       superseded.push(id);
     }
+    const secret = randomBytes(24).toString('base64url');
     const req: SignInRequest = {
       id: randomBytes(12).toString('base64url'),
-      secret: randomBytes(24).toString('base64url'),
-      code: String(randomInt(0, 1_000_000)).padStart(6, '0'),
+      secretHash: hashOf(secret),
       label,
       deviceId,
+      surfaceKind,
       caller,
       createdAt: nowMs,
       expiresAt: nowMs + SIGNIN_REQUEST_TTL_MS,
@@ -155,7 +156,7 @@ export class SignInRequestStore {
     };
     this.entries.set(req.id, req);
     this.persist();
-    return { request: req, superseded };
+    return { request: req, secret, superseded };
   }
 
   /**
@@ -190,17 +191,20 @@ export class SignInRequestStore {
   /** The asking device's view: needs the secret, reveals only the state. */
   stateFor(id: string, secret: string, nowMs: number): SignInState | undefined {
     const r = this.get(id, nowMs);
-    if (!r || !safeEqual(r.secret, secret)) return undefined;
+    if (!r || !sameSecret(r.secretHash, hashOf(secret))) return undefined;
     if (r.expiresAt <= nowMs) return 'expired';
     return r.state;
   }
 
-  approve(id: string, nowMs: number): SignInRequest | undefined {
+  /** Allow a request. The code is made here and told once, to whoever approved. */
+  approve(id: string, nowMs: number): { code: string; label: string } | undefined {
     const r = this.get(id, nowMs);
     if (!r || r.expiresAt <= nowMs || r.state !== 'pending') return undefined;
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    r.codeHash = hashOfCode(id, code);
     r.state = 'approved';
     this.persist();
-    return r;
+    return { code, label: r.label };
   }
 
   /** Turn a request away; one already approved is withdrawn, so its code stops working. */
@@ -215,7 +219,7 @@ export class SignInRequestStore {
   /** The asking device gives up (needs its secret): the request goes, whatever its state. */
   withdraw(id: string, secret: string, nowMs: number): boolean {
     const r = this.get(id, nowMs);
-    if (!r || !safeEqual(r.secret, secret)) return false;
+    if (!r || !sameSecret(r.secretHash, hashOf(secret))) return false;
     this.entries.delete(id);
     this.persist();
     return true;
@@ -227,12 +231,12 @@ export class SignInRequestStore {
    */
   redeem(id: string, secret: string, code: string, nowMs: number): RedeemResult {
     const r = this.get(id, nowMs);
-    if (!r || !safeEqual(r.secret, secret)) return { ok: false, reason: 'unknown' };
+    if (!r || !sameSecret(r.secretHash, hashOf(secret))) return { ok: false, reason: 'unknown' };
     if (r.expiresAt <= nowMs) return { ok: false, reason: 'expired' };
     if (r.state === 'denied') return { ok: false, reason: 'denied' };
     if (r.state !== 'approved') return { ok: false, reason: 'not_approved' };
     if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) return { ok: false, reason: 'locked' };
-    if (!safeEqual(r.code, code.trim())) {
+    if (!r.codeHash || !sameSecret(r.codeHash, hashOfCode(id, code.trim()))) {
       r.attempts += 1;
       if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) r.state = 'denied';
       this.persist();
@@ -243,7 +247,13 @@ export class SignInRequestStore {
     }
     this.entries.delete(id);
     this.persist();
-    return { ok: true };
+    return { ok: true, request: r };
+  }
+
+  /** Forget every request, an approved one included: its code then signs nobody in. */
+  clear(): void {
+    this.entries.clear();
+    this.persist();
   }
 
   private sweep(nowMs: number): void {

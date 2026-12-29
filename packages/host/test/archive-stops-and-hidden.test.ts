@@ -121,11 +121,13 @@ describe('archiving stops everything the chat has in motion', () => {
   it('stops every running watch without delivering a completion into the chat', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    daemon.watches.start(chatId, {
-      command: 'sleep 30',
-      description: 'slow thing',
-      timeoutSec: 600,
-    });
+    await daemon.watches
+      .prepare(chatId, {
+        command: 'sleep 30',
+        description: 'slow thing',
+        timeoutSec: 600,
+      })
+      .run();
     expect(daemon.watches.list(chatId).filter((w) => w.status === 'running')).toHaveLength(1);
 
     await daemon.lifecycle.setArchived(chatId, true);
@@ -258,10 +260,12 @@ describe('a hidden chat never archives itself, including with a subagent running
   it('stays active (and keeps the subagent running) when its own turn settles first', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const { id: delegateId } = await daemon.delegates.create({
-      parentChatId: chatId,
-      prompt: 'hang',
-    });
+    const { id: delegateId } = await daemon.delegates
+      .prepare({
+        parentChatId: chatId,
+        prompt: 'hang',
+      })
+      .run();
     await tick();
 
     await daemon.intake.sendInput({
@@ -311,11 +315,13 @@ describe('Hidden', () => {
   it('stays hidden while it owns a running watch, and stays hidden once nothing is left', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const w = daemon.watches.start(chatId, {
-      command: 'sleep 30',
-      description: 'slow',
-      timeoutSec: 600,
-    });
+    const w = await daemon.watches
+      .prepare(chatId, {
+        command: 'sleep 30',
+        description: 'slow',
+        timeoutSec: 600,
+      })
+      .run();
 
     await daemon.intake.sendInput({
       chatId,

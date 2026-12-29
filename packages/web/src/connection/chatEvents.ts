@@ -1,11 +1,12 @@
 // What this browser adds to the shared chat stream: the arrivals it follows, the speech-setup offer,
-// the voice banner for a question, and the answer to one given elsewhere.
+// and the answer to one given elsewhere.
 
 import {
   type Connection,
   followChats,
   observeDelivery,
   answerEchoed,
+  composerHasWords,
   registerChatStream,
   rowsMoved,
   useChatStore,
@@ -15,8 +16,6 @@ import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { lateAnswerMessage } from '../lib/lateAnswer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSpeechSetupStore } from '../stores/speechSetupStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
-import { observeChatState, observePermissionRequest } from './permissionEvents.js';
 
 /** How many chats that came into the list live a surface follows besides those it holds. */
 export const FEED_RECENT_CHATS = 30;
@@ -38,6 +37,7 @@ export function registerChatEvents(conn: Connection): void {
   };
 
   registerChatStream(conn, {
+    composerHasWords,
     observe(event) {
       switch (event.type) {
         case 'chat.error':
@@ -50,11 +50,7 @@ export function registerChatEvents(conn: Connection): void {
             return false;
           }
           break;
-        case 'chat.permission_request':
-          observePermissionRequest(event);
-          break;
         case 'chat.state':
-          observeChatState(event);
           noteArrival(event.chatId, event.status);
           break;
         case 'chat.spawned':
@@ -73,8 +69,6 @@ export function registerChatEvents(conn: Connection): void {
         const late = card ? lateAnswerMessage(card) : null;
         if (late !== null) void sendMessage(event.chatId!, late, []);
       }
-      if (useVoiceStore.getState().permission?.requestId === event.requestId)
-        useVoiceStore.getState().setPermission(null);
     },
   });
 

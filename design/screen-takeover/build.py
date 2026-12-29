@@ -7,7 +7,10 @@ ICON = lambda d, s=14: (f'<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill
 PLAY = ICON('<polygon points="6 3 20 12 6 21 6 3"/>', 13)
 STOP = ICON('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 16)
 MON = ICON('<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>')
+HAND = ICON('<path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.500V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.800 0-4.500-.860-5.990-2.340l-3.600-3.600a2 2 0 0 1 2.830-2.820L7 15"/>')
 BACK = f'<button type="button" class="chip selected">{PLAY} Hand back</button>'
+
+TAKE = f'<button type="button" class="chip">{HAND} Take over</button>'
 
 
 def page(title, body, extra=''):
@@ -30,7 +33,7 @@ def mac(state, text, action):
 
 
 W = lambda n, s: open(n, 'w').write(s)
-W('index.html', mac('agent', '<b>Patch is using this Mac</b><span>Install the extension</span><span>Move the mouse to take over</span>', ''))
+W('index.html', mac('agent', '<b>Patch is using this Mac</b><span>Install the extension</span>', TAKE))
 W('mac-you.html', mac('you', '<b>You have control</b><span>Agent paused</span>', BACK))
 W('pad.json', '''{ "screens": [
   { "id": "mac", "name": "Mac: agent driving", "path": "index.html" },

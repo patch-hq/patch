@@ -138,14 +138,13 @@ describe('Registry', () => {
   it('revoking an id nobody holds changes nothing and says so', () => {
     const r = Registry.load(dir);
     expect(r.revokeSurface('does-not-exist')).toBe(false);
-    expect(r.revokeHost('does-not-exist')).toBe(false);
   });
 
   it('a host and a surface of the same id are revoked separately', () => {
     const r = Registry.load(dir);
     r.upsertSurface({ surfaceId: 'same-id', surfaceKind: 'web', label: 'w', issuedAt: 1 });
     r.setDaemonKey({ hostId: 'same-id', publicKey: 'k', issuedAt: 1 });
-    expect(r.revokeHost('same-id')).toBe(true);
+    r.removeHost('same-id');
     expect(r.isHostRevoked('same-id')).toBe(true);
     expect(r.isSurfaceRevoked('same-id')).toBe(false);
   });
@@ -240,7 +239,7 @@ describe('Registry', () => {
     r.bootstrapAccount({ keypair: KP_A });
     r.setDaemonKey({ hostId: 'daemon-1', publicKey: KP_A.publicKey, issuedAt: 1 });
     expect(r.isHostRevoked('daemon-1')).toBe(false);
-    r.revokeHost('daemon-1');
+    r.removeHost('daemon-1');
     expect(r.isHostRevoked('daemon-1')).toBe(true);
     // The registry holds a key PER HOST, so the record is read by id.
     expect(r.getDaemonKey('daemon-1')?.revoked).toBe(true);

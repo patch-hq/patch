@@ -1,7 +1,7 @@
 // A credential stands only against the current record of its surface or host
 // (spec/10 § The record behind a credential).
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
 import { makeRefuseAway } from '../src/host-away-refusal.js';
-import { registerEdge } from '../src/edge/index.js';
+import { callerKey, registerEdge } from '../src/edge/index.js';
 import {
   KEY_BINDING_GRACE_FILE,
   KEY_BINDING_WINDOW_SECONDS,
@@ -28,7 +28,6 @@ import {
   SIGNIN_MAX_PENDING_PER_CALLER,
   SIGNIN_MAX_STORED,
   SignInRequestStore,
-  signInCaller,
   TooManySignInRequestsError,
 } from '../src/signin-requests.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -124,12 +123,18 @@ describe('the record behind a credential', () => {
     const state = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     rmSync(join(dir, KEY_BINDING_GRACE_FILE), { force: true });
     rmSync(join(dir, SURFACE_CREDENTIALS_FILE), { force: true });
-    state['surfaces'] = [{ surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 }];
+    state['surfaces'] = [
+      { surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 },
+      { surfaceId: 'tv-0', surfaceKind: 'tv', label: 't', issuedAt: 1 },
+    ];
     writeFileSync(file, JSON.stringify(state));
     const upgraded = Registry.load(dir);
-    expect(upgraded.surfaceBindAllows({ surfaceId: 'web-0', issuedAt: 1 }, 'k', nowSec())).toBe(
-      true,
-    );
+    const binds = (surfaceId: string, at: number) =>
+      upgraded.surfaceBindAllows({ surfaceId, issuedAt: 1 }, 'k', at);
+    expect(binds('web-0', nowSec())).toBe(true);
+    // A TV set up before may have been off for all of it.
+    const later = nowSec() + 365 * 86_400;
+    expect([binds('web-0', later), binds('tv-0', later)]).toEqual([false, true]);
   });
 
   it('2.7: an old credential cannot bind a key of its holder’s choosing', async () => {
@@ -164,7 +169,7 @@ describe('the record behind a credential', () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it('2.8: signing in again ends the credential from before, and not the new one', async () => {
+  it('2.8: pairing again ends the credential from before, and not the new one', async () => {
     const old = await surface('phone-1', nowSec() - 100);
     registry.upsertSurface({
       surfaceId: 'phone-1',
@@ -173,6 +178,8 @@ describe('the record behind a credential', () => {
       issuedAt: nowSec() - 100,
       deviceId: 'android-1',
     });
+    const { publicKey } = generateUserKeypair();
+    registry.recordSurfaceKey('phone-1', publicKey);
     const owner = await surface('owner');
     const { nonce } = (await call('POST', '/api/auth/pair/start', owner, {})).json() as {
       nonce: string;
@@ -180,7 +187,7 @@ describe('the record behind a credential', () => {
     const paired = (
       await call('POST', '/api/auth/pair/complete', undefined, {
         nonce,
-        devicePublicKey: generateUserKeypair().publicKey,
+        devicePublicKey: publicKey,
         clientType: 'surface-mobile',
         deviceId: 'android-1',
       })
@@ -229,13 +236,14 @@ describe('removing a device ends its calls', () => {
     await app.register(websocket);
     await registerEdge(app);
     const router = new AudioSessionRouter();
-    router.record('s1', 'host-1', 'speaker');
+    router.record('s1', { hostId: 'host-1', surfaceId: 'speaker' });
     const hostLink = new InProcessHostLink();
     hostLink.setHostId('host-1');
     const calls = registerAudioRelayRoute(app, {
       logger: pino({ level: 'silent' }),
       router,
       hostLink,
+      verifyToken: async () => ({ sessionId: 's1', chatId: 'c1' }),
       refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
@@ -246,10 +254,11 @@ describe('removing a device ends its calls', () => {
       ws.on('error', reject);
       ws.on('open', resolve);
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    ws.send(JSON.stringify({ type: 'audio.session_start', role: 'voice-device-conv', token: 't' }));
+    await vi.waitFor(() => expect(calls.active()).toBe(1));
     calls.end('speaker');
     expect(await closed).toBe(1008);
-    expect(router.hostFor('s1')).toBeUndefined();
+    expect(router.routeFor('s1')).toBeUndefined();
     await app.close();
   });
 });
@@ -259,41 +268,44 @@ describe('2.10: pending sign-in requests are limited per caller', () => {
   const fill = (store: SignInRequestStore, caller: string): string[] =>
     Array.from(
       { length: SIGNIN_MAX_PENDING_PER_CALLER },
-      (_, i) => store.create('x', `${caller}-${i}`, CTX, caller, 1000 + i).request.id,
+      (_, i) => store.create('x', `${caller}-${i}`, 'web', CTX, caller, 1000 + i).request.id,
     );
 
   it('one caller at its limit does not stand in another’s way', () => {
     const store = new SignInRequestStore();
     fill(store, 'direct|203.0.113.9');
-    expect(() => store.create('x', 'more', CTX, 'direct|203.0.113.9', 2000)).toThrow(
+    expect(() => store.create('x', 'more', 'web', CTX, 'direct|203.0.113.9', 2000)).toThrow(
       TooManySignInRequestsError,
     );
-    expect(store.create('mine', 'me', CTX, 'direct|198.51.100.1', 2000).request.id).toBeTruthy();
+    expect(
+      store.create('mine', 'me', 'web', CTX, 'direct|198.51.100.1', 2000).request.id,
+    ).toBeTruthy();
   });
 
-  it('through the relay, where every device is one caller, the oldest gives way', () => {
+  it('one relayed device at its limit does not end another’s request', () => {
     const store = new SignInRequestStore();
-    const [oldest] = fill(store, 'relay|relay');
-    const { superseded } = store.create('mine', 'me', CTX, 'relay|relay', 2000);
-    expect(superseded).toEqual([oldest]);
-    expect(store.pending(2000)).toHaveLength(SIGNIN_MAX_PENDING_PER_CALLER);
+    const mine = store.create('mine', 'me', 'web', CTX, 'relay|relay|a', 900).request;
+    fill(store, 'relay|relay|b');
+    expect(() => store.create('x', 'more', 'web', CTX, 'relay|relay|b', 2000)).toThrow(
+      TooManySignInRequestsError,
+    );
+    expect(store.pending(2000).map((r) => r.id)).toContain(mine.id);
   });
 
   it('a full store refuses nobody: the heaviest caller loses its oldest', () => {
     const store = new SignInRequestStore();
     const [oldest] = fill(store, 'direct|203.0.113.9');
     for (let i = SIGNIN_MAX_PENDING_PER_CALLER; i < SIGNIN_MAX_STORED; i++) {
-      store.create('x', `d${i}`, CTX, `direct|ip-${i}`, 1500);
+      store.create('x', `d${i}`, 'web', CTX, `direct|ip-${i}`, 1500);
     }
-    const { superseded } = store.create('mine', 'me', CTX, 'direct|198.51.100.1', 2000);
+    const { superseded } = store.create('mine', 'me', 'web', CTX, 'direct|198.51.100.1', 2000);
     expect(superseded).toEqual([oldest]);
   });
 
   it('counts an IPv6 /64 as one caller', () => {
-    expect(signInCaller('direct|2001:db8:1:2::1')).toBe(
-      signInCaller('direct|2001:db8:1:2:9:8:7:6'),
-    );
-    expect(signInCaller('direct|2001:db8:1:3::1')).not.toBe(signInCaller('direct|2001:db8:1:2::1'));
-    expect(signInCaller('direct|::ffff:203.0.113.9')).toBe('direct|::ffff:203.0.113.9');
+    const key = (address: string) => callerKey({ kind: 'direct', address });
+    expect(key('2001:db8:1:2::1')).toBe(key('2001:db8:1:2:9:8:7:6'));
+    expect(key('2001:db8:1:3::1')).not.toBe(key('2001:db8:1:2::1'));
+    expect(key('::ffff:203.0.113.9')).toBe(key('203.0.113.9'));
   });
 });

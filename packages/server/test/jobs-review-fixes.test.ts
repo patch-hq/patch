@@ -131,7 +131,7 @@ describe('dispatcher review fixes', () => {
     ]);
   });
 
-  describe('a slot that timed out across a restart', () => {
+  describe('a slot held across a restart', () => {
     const running = (id: string, delivery: Record<string, unknown>): void => {
       mkdirSync(join(dir, 'fires'), { recursive: true });
       writeFileSync(
@@ -146,6 +146,8 @@ describe('dispatcher review fixes', () => {
           slot: true,
           limit: 1,
           sentAt: 5,
+          // A fire written by a build that had a time limit still carries one.
+          timeoutMs: 1,
           delivery,
         }),
       );
@@ -164,31 +166,19 @@ describe('dispatcher review fixes', () => {
         .filter((s) => s.event.type === 'chat.stop_request')
         .map((s) => (s.event as { chatId: string }).chatId);
 
-    it('sends its stop once the host is back, and a refusal of the server’s own is not a chat failure', async () => {
+    it('is kept, and nothing is stopped, however long the host is away or whatever bound the fire was saved with', async () => {
+      vi.useFakeTimers();
       running('f1', chat);
       link.setStatus('offline');
       const feed = new StatusFeed();
       feed.expectSpawn('c1', { jobId: JOB, owesFirstTurn: false });
-      make({ slotTimeoutMs: 1, chatStatus: feed });
-      await vi.waitFor(() => expect(runs(dir)).toMatchObject([{ status: 'slot-timeout' }]));
-      expect(stops()).toEqual([]);
-      // What the server says if a stop is sent while it cannot name the chat's host.
-      await link.emit({
-        type: 'chat.error',
-        chatId: 'c1',
-        error: { code: 'daemon_unavailable', message: 'not known' },
-        forSurfaceId: 'jobs-dispatcher',
-      } as never);
-      expect(runs(dir).map((r) => r.status)).toEqual(['slot-timeout']);
+      const d = make({ chatStatus: feed });
+      vi.advanceTimersByTime(24 * 60 * 60_000);
       link.setStatus('online');
-      await vi.waitFor(() => expect(stops()).toEqual(['c1']));
-    });
-
-    it('sends no stop for a script, which has no chat', async () => {
-      running('f2', { kind: 'exec', hostId: 'd1', timeoutMs: 1, command: 'true' });
-      make({ slotTimeoutMs: 1 });
-      await vi.waitFor(() => expect(runs(dir)).toMatchObject([{ status: 'slot-timeout' }]));
+      await d.settled();
+      expect(runs(dir)).toEqual([]);
       expect(stops()).toEqual([]);
+      expect(d.counts(JOB)).toEqual({ inFlight: 1, queued: 0 });
     });
   });
 });

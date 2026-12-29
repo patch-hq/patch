@@ -16,6 +16,7 @@ import {
   type VideoSharpness,
 } from '@patch/wire/audio';
 import { requireKnown, requireKnownTtsBackend } from '@patch/wire';
+import { synthesizeWhole } from '../ttsClip.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
@@ -52,8 +53,6 @@ export type FactoryDeps = Pick<
   | 'tts'
   | 'makeVad'
   | 'submitUserTurn'
-  | 'waitingApprovals'
-  | 'answerApproval'
   | 'getTtsVoice'
   | 'getVoiceCatalog'
   | 'resolveSpeechToText'
@@ -231,8 +230,7 @@ function buildOwn(
       sendBinary: io.sendNative,
       gate,
       submitUserTurn: deps.submitUserTurn,
-      ...(deps.waitingApprovals ? { waitingApprovals: deps.waitingApprovals } : {}),
-      ...(deps.answerApproval ? { answerApproval: deps.answerApproval } : {}),
+      ...(deps.voiceAgentLink ? { approvals: deps.voiceAgentLink } : {}),
       ...(deps.getTtsVoice ? { getTtsVoice: deps.getTtsVoice } : {}),
     }),
   };
@@ -344,6 +342,7 @@ function buildHosted(
       logger: log,
       sendAudio: io.sendAudio,
       sendBinary: io.sendHosted,
+      readOut: async (text: string) => io.clips.play(await synthesizeWhole(deps.tts, text)),
       ...agentDeps(),
       onFatal: hooks.onFatal,
       onSessionEnded: hooks.onSessionEnded,
@@ -421,7 +420,6 @@ function buildHosted(
             table,
             log,
             hooks.onFatal,
-            gate,
           ),
         }
       : {}),

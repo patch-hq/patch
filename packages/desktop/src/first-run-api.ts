@@ -4,6 +4,8 @@
 // cannot resolve; `src/first-run/tsconfig.json` type-checks the other side.
 
 import type { Session } from 'electron';
+import type { KeyStore } from './key-store';
+
 export type SetupChoice =
   | { kind: 'local'; name: string }
   | { kind: 'code'; code: string; host: { name: string } }
@@ -19,7 +21,7 @@ export interface ReleaseManifest {
 export interface ReleaseVerifier {
   verifyRelease(manifest: Uint8Array, signature: string): ReleaseManifest;
   checkReleaseFile(manifest: ReleaseManifest, name: string, sha256Hex: string): void;
-  checkReleaseIsNewer(manifest: ReleaseManifest, running: string): void;
+  checkReleaseIsNewer(manifest: Pick<ReleaseManifest, 'version'>, running: string): void;
   compareVersions(a: string, b: string): number | null;
 }
 
@@ -38,6 +40,7 @@ export type SherpaPin = 'parakeetLive' | 'parakeetAccurate' | 'kokoro';
 export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   launch(env: {
     userData: string;
+    keyStore: KeyStore;
     home: string;
     resources: string;
     relayUrl: string;
@@ -55,7 +58,9 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
     ): Promise<{ ok: boolean; exitCode: number | null; output: string }>;
     hostInstalled(origin: string, credential: string): Promise<boolean>;
   }): Promise<{
-    appUrl: string;
+    origin: string;
+    address: string;
+    credential: string | null;
     mode: 'local' | 'remote' | 'relay';
     firstRun: boolean;
     installedHost?: true;
@@ -67,13 +72,17 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   machineName(): string;
   /** Adds those headers to every request the session makes. */
   keyBridgeRequests(session: Session, patchHome: string): void;
-  welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;
-  forgetConnection(userData: string): void;
-  /** Remember the credential the page now holds, so a relaunch hands over that one. */
-  updateCredential(userData: string, credential: string): void;
+  forgetConnection(userData: string, keyStore: KeyStore): void;
+  /** Remember the credential the page now holds, null once signed out, so a relaunch hands over that. */
+  updateCredential(userData: string, keyStore: KeyStore, credential: string | null): void;
+  /** Whether `message` is one of the proofs an app signs with its device key, made for now. */
+  isProofForNow(message: string): boolean;
   /** Calls `handler` once when this Mac's server hands over to another machine; returns a stop function. */
   onHandover(userData: string, handler: () => void): () => void;
-  remembered(userData: string): { connection: { mode: 'local' | 'remote' | 'relay' } } | null;
+  remembered(
+    userData: string,
+    keyStore: KeyStore,
+  ): { connection: { mode: 'local' | 'remote' | 'relay' } } | null;
 }
 
 /** Load the bundle. A missing one is a build that was not finished: an error, not a shell without first run. */

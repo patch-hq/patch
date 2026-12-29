@@ -17,6 +17,12 @@ const rosterReads = [
   },
 ];
 
+// Every dropdown looks the same because one component draws it; a list box (`multiple`) is not a dropdown.
+const webSelect = {
+  selector: "JSXOpeningElement[name.name='select']:not(:has(> JSXAttribute[name.name='multiple']))",
+  message: 'Use <Select> from components/Select.tsx.',
+};
+
 // Content an agent or a host wrote never runs in the app's origin, where the credential and the device key are stored.
 const rawFrames = [
   'JSXOpeningElement[name.name=/^(iframe|webview)$/]',
@@ -118,6 +124,7 @@ const mobileExempt = {
     'src/components/MessageTextViews.tsx',
     'src/components/browser/BrowserOpenView.tsx',
     'src/components/chat/timeline/ZoomableImageViewer.tsx',
+    'src/components/jobEditor/ExpandedEditor.tsx',
     'src/components/settings/ReportProblemSection.tsx',
     'src/components/ui/Overlay.tsx',
   ],
@@ -126,6 +133,7 @@ const mobileExempt = {
     'src/lib/theme.ts',
     'src/components/ChatMarkdown.tsx',
     'src/components/UnifiedDiff.tsx',
+    'src/components/chat/CardDetails.tsx',
     'src/components/chat/timeline/toolParts.tsx',
     'src/components/chat/timeline/ToolResultBody.tsx',
     'src/components/chat/timeline/LineRow.tsx',
@@ -136,7 +144,8 @@ const mobileExempt = {
     'app/hosts/\\[hostId\\]/terminal.tsx',
     'src/components/files/FileSearchResults.tsx',
     'src/lib/terminalPage.ts',
-    'src/components/jobEditor/fields.tsx',
+    'src/components/jobEditor/CodeBox.tsx',
+    'src/components/jobEditor/ExpandedEditor.tsx',
     'src/components/settings/ui.tsx',
     'src/components/settings/AddHost.tsx',
     'src/components/ToolsList.tsx',
@@ -228,7 +237,7 @@ export default [
   {
     files: ['packages/web/src/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
-    rules: { 'no-restricted-syntax': ['error', ...rosterReads] },
+    rules: { 'no-restricted-syntax': ['error', ...rosterReads, webSelect] },
   },
   {
     files: ['apps/mobile/app/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
@@ -286,7 +295,7 @@ export default [
       // Electron's <webview> for web pages, never agent files: a separate session the desktop hardens before it attaches (will-attach-webview).
       'packages/web/src/components/WebPane.tsx',
     ],
-    rules: { 'no-restricted-syntax': ['error', ...rosterReads, ...rawFrames] },
+    rules: { 'no-restricted-syntax': ['error', ...rosterReads, ...rawFrames, webSelect] },
   },
   {
     // Surfaces display the server's chat status and never derive it.

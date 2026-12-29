@@ -33,6 +33,7 @@ import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_GATE_PATHS } from './deploy-scope.mjs';
+import { browserShare, browserSpecs } from './lib/browser-share.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -69,6 +70,36 @@ if (BROWSER_SHARD !== undefined && !/^[1-9]\d*\/[1-9]\d*$/.test(BROWSER_SHARD)) 
   console.error(`verify: PATCH_BROWSER_SHARD must look like 2/4, got "${BROWSER_SHARD}"`);
   process.exit(1);
 }
+// PATCH_BROWSER_SPECS=a.spec.ts,b.spec.ts runs those alone: the ones a PR changes. A few are
+// run three times over, as a test that passes only sometimes would stop the releases after it.
+const ALL_SPECS = browserSpecs(resolve(REPO_ROOT, 'packages/web/e2e'));
+const CHANGED_SPECS = process.env['PATCH_BROWSER_SPECS']?.split(',');
+for (const spec of CHANGED_SPECS ?? []) {
+  if (!ALL_SPECS.includes(spec)) {
+    console.error(`verify: PATCH_BROWSER_SPECS names "${spec}", which is not a browser spec`);
+    process.exit(1);
+  }
+}
+const BROWSER_SHARE =
+  BROWSER_SHARD === undefined
+    ? (CHANGED_SPECS ?? [])
+    : browserShare(ALL_SPECS, ...BROWSER_SHARD.split('/').map(Number));
+// --browser-files=a.spec.ts runs only those of the shard, and the load targets if they are its
+// own: a slice's second attempt, as --unit-files below.
+const RERUN_SPECS = listArg('browser-files');
+if (
+  RERUN_SPECS !== null &&
+  (BROWSER_SHARD === undefined ||
+    RERUN_SPECS.length === 0 ||
+    !RERUN_SPECS.every((spec) => BROWSER_SHARE.includes(spec)))
+) {
+  console.error('verify: --browser-files needs PATCH_BROWSER_SHARD and specs of that shard');
+  process.exit(1);
+}
+const BROWSER_FILES = [
+  ...(RERUN_SPECS ?? BROWSER_SHARE).map((spec) => `/e2e/${spec}$`),
+  ...(CHANGED_SPECS && CHANGED_SPECS.length <= 10 ? ['--repeat-each=3'] : []),
+];
 
 // CI splits the gate across runners (.github/workflows/test.yml): each runner
 // runs a slice with --layers, and the slices together are the whole gate.
@@ -127,6 +158,15 @@ if (UNIT_FILES !== null && (UNIT_FILES.length === 0 || UNIT_SHARD === undefined)
   console.error('verify: --unit-files needs --unit-shard and at least one file');
   process.exit(1);
 }
+// PATCH_UNIT_TESTS={"@patch/web":["src/a.test.ts"]} runs those files of each package named, after
+// any in --packages: a PR's slice, over the tests its diff can affect (scripts/ci-plan.mjs).
+const UNIT_TESTS = Object.entries(JSON.parse(process.env['PATCH_UNIT_TESTS'] || '{}'));
+for (const [name, files] of UNIT_TESTS) {
+  if (!/^@patch\/[a-z0-9-]+$/.test(name) || files.length === 0 || files.some((f) => f[0] === '-')) {
+    console.error(`verify: PATCH_UNIT_TESTS must list test files by package, got "${name}"`);
+    process.exit(1);
+  }
+}
 // With PATCH_UNIT_REPORT the slice also writes vitest's own report there, which names them.
 const UNIT_REPORT = process.env['PATCH_UNIT_REPORT'];
 const UNIT_ARGS = [
@@ -136,23 +176,34 @@ const UNIT_ARGS = [
     : []),
 ];
 
+/** `pnpm run test` for some packages. A CI runner has nothing else to do and takes four at once. */
+function turboTest(packages, args) {
+  return [
+    ...['pnpm', 'exec', 'turbo', 'run', 'test'],
+    `--concurrency=${process.env['CI'] ? 4 : 1}`,
+    '--env-mode=loose',
+    ...packages.map((p) => `--filter=${p}`),
+    ...(args.length === 0 ? [] : ['--', ...args]),
+  ];
+}
+
 const ALL_STEPS = [
   { id: 'lint', label: 'lint', argv: ['pnpm', 'run', 'lint'] },
   { id: 'types', label: 'types', argv: ['pnpm', 'run', 'typecheck'] },
-  {
+  ...(PACKAGES === null && UNIT_TESTS.length > 0
+    ? []
+    : [
+        {
+          id: 'unit',
+          label: 'unit + contract + integration',
+          argv: PACKAGES === null ? ['pnpm', 'run', 'test'] : turboTest(PACKAGES, UNIT_ARGS),
+        },
+      ]),
+  ...UNIT_TESTS.map(([name, files]) => ({
     id: 'unit',
-    label: 'unit + contract + integration',
-    argv:
-      PACKAGES === null
-        ? ['pnpm', 'run', 'test']
-        : [
-            'pnpm',
-            'run',
-            'test',
-            ...PACKAGES.map((p) => `--filter=${p}`),
-            ...(UNIT_ARGS.length === 0 ? [] : ['--', ...UNIT_ARGS]),
-          ],
-  },
+    label: `${files.length} test files of ${name}`,
+    argv: turboTest([name], files),
+  })),
   {
     id: 'browser',
     label: 'browser',
@@ -164,7 +215,7 @@ const ALL_STEPS = [
       'playwright',
       'test',
       '--project=chromium',
-      ...(BROWSER_SHARD === undefined ? [] : [`--shard=${BROWSER_SHARD}`]),
+      ...BROWSER_FILES,
     ],
     env: BROWSER_ENV,
     // The one step that is skippable, and only on the narrowest of grounds: it
@@ -178,7 +229,7 @@ const ALL_STEPS = [
   // server, so they run alone, after the rest of the browser layer: a
   // one-second target measured while other workers hold the CPU measures the
   // CPU. Once per gate — on the first shard — not split across shards.
-  ...(BROWSER_SHARD === undefined || BROWSER_SHARD.startsWith('1/')
+  ...(!CHANGED_SPECS && (BROWSER_SHARD === undefined || BROWSER_SHARD.startsWith('1/'))
     ? [
         {
           id: 'browser',
@@ -200,6 +251,8 @@ const ALL_STEPS = [
   { id: 'mock', label: 'mock leakage', argv: ['node', 'scripts/mock-check.mjs', '--quiet'] },
   // Patch is a public product: no one person's hosts or ids in what a stranger runs.
   { id: 'personal', label: 'personal strings', argv: ['node', 'scripts/personal-check.mjs'] },
+  // One owner of "the server asks a host and waits": no new hand-written pending map.
+  { id: 'host-asks', label: 'host asks', argv: ['node', 'scripts/host-asks-check.mjs'] },
   // Guards what this very gate — and the deploy around it — decides to run and
   // ship. 5ms, and a wrong answer here is a deploy that reports success without
   // shipping the change. Deliberately NOT skippable.

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
 import { createMediaLinks } from '../media-links.js';
-import type { ReachGate } from '../reach-gate.js';
+import { HeldSpawnStore } from '../held-spawns.js';
 import { loadLinkSecret } from '../artifact-links.js';
 import { registerContextRoutes } from '../context-routes.js';
 import type { ChatMove } from '../chat-rehome.js';
@@ -20,6 +20,7 @@ import type { WsHub } from '../ws-hub.js';
 import type { ArtifactsArea } from './artifacts.js';
 import type { CoreArea } from './core.js';
 import type { DraftsArea } from './drafts.js';
+import type { PermissionsArea } from './permissions.js';
 
 /** What a surface does with chats over REST: spawn and manage them, search, read a blob, continue, and open the links in them. */
 export function buildChatsArea(
@@ -30,23 +31,31 @@ export function buildChatsArea(
     hub: WsHub;
     serverQueue: ServerQueue;
     settings: SharedSettingsService;
-    gate: ReachGate;
     drafts: DraftsArea;
     artifacts: ArtifactsArea;
     rehome: (move: ChatMove) => Promise<void>;
+    permissions: PermissionsArea;
   },
 ): void {
   const { log, registry, idGenerator, chatState, hostLink } = core;
-  const { hub, serverQueue, settings, drafts, artifacts, gate } = deps;
-  const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
+  const { hub, serverQueue, settings, drafts, artifacts } = deps;
+  const heldSpawns = new HeldSpawnStore({
+    dataDir: core.accountDir,
+    logger: log.child({ component: 'held-spawns' }),
+  });
+  const dropHeld = (chatId: string): void => {
+    serverQueue.clear(chatId);
+    heldSpawns.forget(chatId);
+  };
   registerChatRoutes(app, {
-    gate,
     artifactsDir: artifacts.artifactsDir,
     live: artifacts.live,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
     logger: log.child({ component: 'chat-routes' }),
     registry,
     hostLink,
+    hostAsks: core.hostAsks,
+    modelCatalogues: core.modelCatalogues,
     roster: core.store.roster,
     chatState: core.chatState,
     records: core.store.records,
@@ -54,6 +63,14 @@ export function buildChatsArea(
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
+    heldMessages: (chatId) => serverQueue.held(chatId),
+    heldRefusal: {
+      spawns: heldSpawns,
+      newChatDrafts: drafts.newChatDrafts,
+      newChatAttachments: drafts.newChatAttachments,
+      attachmentsDir: drafts.attachmentsDir,
+      newChatDraftAttachmentsDir: drafts.newChatDraftAttachmentsDir,
+    },
     rehome: deps.rehome,
     refuseAway: core.refuseAway,
     idGenerator,
@@ -65,7 +82,6 @@ export function buildChatsArea(
     ...(opts.hostAnswerWaitMs !== undefined ? { hostAnswerWaitMs: opts.hostAnswerWaitMs } : {}),
   });
   registerChatQueryRoutes(app, {
-    gate,
     registry,
     hostLink,
     chatState,
@@ -75,6 +91,7 @@ export function buildChatsArea(
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
+    permissions: deps.permissions.permissions,
   });
   chatState.onSectionsMoved(
     (moved) => void hub.sendToAll({ type: 'chats.moved', count: moved.length }),
@@ -124,7 +141,6 @@ export function buildChatsArea(
     registry,
     hostLink,
     roster: core.store.roster,
-    gate,
     records: core.store.records,
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,

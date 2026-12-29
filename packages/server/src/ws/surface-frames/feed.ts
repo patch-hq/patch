@@ -43,12 +43,13 @@ function followable(
 
 /**
  * A voice-app surface's calls changed: follow the chats it had asked for that it now
- * holds a call on, from where it said it held them.
+ * holds a call on, from where it said it held them, and no longer one it has left.
  */
 export function refollowVoiceApp(deps: FeedFrameDeps, conn: ConnectedSurface): void {
   if (conn.wantedFollow === undefined || conn.followedChats === undefined) return;
   const held = deps.surfaceCalls.chatsHeldBy(conn.surfaceId);
   const followed = conn.followedChats;
+  for (const chatId of followed) if (!held.has(chatId)) followed.delete(chatId);
   const added = conn.wantedFollow.filter((f) => held.has(f.chatId) && !followed.has(f.chatId));
   if (added.length === 0) return;
   for (const f of added) followed.add(f.chatId);

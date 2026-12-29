@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   X509Certificate,
   createHash,
@@ -17,10 +17,14 @@ import {
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkReleaseFile, verifyRelease } from '../packages/auth/dist/release.js';
+import { fileURLToPath } from 'node:url';
+import { checkReleaseFile, isStableRelease, verifyRelease } from '../packages/auth/dist/release.js';
+import { promote, throwawaySigner } from './lib/release-fixture.mjs';
+import { stableManifest } from './promote.mjs';
 import { replaceMacApp, signRelease } from './sign-release.mjs';
 
 const VERSION = '1.1.42';
+const CHECK = fileURLToPath(new URL('check-release.sh', import.meta.url));
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const rawPublic = (publicKey) => publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
 const sshString = (b) => {
@@ -129,20 +133,6 @@ test('the signed manifest names every file and verifies as an updater verifies i
     checkReleaseFile(manifest, name, sha256(read(r, name)));
     assert.equal(manifest.files[name].bytes, read(r, name).length);
   }
-});
-
-test('a rehearsal is really signed, and no updater accepts it', async () => {
-  const r = built();
-  await signRelease({ ...r.args, rehearsal: true });
-  assert.throws(
-    () =>
-      verifyRelease(
-        read(r, 'release.json'),
-        read(r, 'release.json.sig').toString(),
-        r.keys.releasePublic,
-      ),
-    /not signed by the Patch release key/,
-  );
 });
 
 test('one file to a line, so a shell reads a digest without a JSON parser', async () => {
@@ -338,6 +328,58 @@ test('a version that is not a release version is refused', async () => {
   await refuses(r, { ...r.args, gitSha: '' }, /no commit given/);
 });
 
+test('a promoted release is called stable, and nothing else said of it changes', async () => {
+  const r = built();
+  await signRelease(r.args);
+  const dev = read(r, 'release.json').toString();
+  const stable = stableManifest(dev);
+  assert.deepEqual(JSON.parse(stable), { ...JSON.parse(dev), channel: 'stable' });
+  // The whole line, as check-release.sh and the server's install script look for it.
+  assert.ok(stable.split('\n').includes('  "channel": "stable",'));
+  assert.throws(() => stableManifest(stable), /not a development build/);
+  assert.throws(() => stableManifest('{}'), /not a development build/);
+});
+
+test('only a release the stable key signed is stable', async () => {
+  const r = built();
+  await signRelease(r.args);
+  const { root } = r;
+  const signer = throwawaySigner(root);
+  const repoRoot = join(root, 'repo');
+  const files = () => [read(r, 'release.json'), read(r, 'release.json.sig').toString()];
+  const isStable = () => {
+    const [manifest, signature] = files();
+    const release = verifyRelease(manifest, signature, signer.publicKey);
+    assert.equal(release.channel, 'stable');
+    return isStableRelease(release, manifest, signature, signer.stablePublicKey);
+  };
+  /** What check-release.sh says of the signatures; it stops later, at files this release lacks. */
+  const checked = () => {
+    const { stderr } = spawnSync('bash', [CHECK, r.dir, 'no-version'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    return /not signed as version no-version/.test(stderr);
+  };
+
+  // What anyone with the release key alone can make: the line, without the stable signature.
+  const dev = read(r, 'release.json');
+  const releaseKeyPath = join(root, 'release.key');
+  for (const keys of [[releaseKeyPath], [releaseKeyPath, releaseKeyPath]]) {
+    promote(r.dir, ...keys);
+    assert.equal(isStable(), false);
+    assert.equal(checked(), false);
+    writeFileSync(join(r.dir, 'release.json'), dev);
+  }
+
+  signer.promote(r.dir);
+  assert.equal(isStable(), true);
+  assert.equal(checked(), true);
+  // An installed copy from before the stable key reads the first signature: the release key's.
+  const [, first] = /^(-----BEGIN[\s\S]*?END SSH SIGNATURE-----\n)/.exec(files()[1]);
+  assert.ok(verifyRelease(files()[0], first, signer.publicKey));
+});
+
 /** A Mac app of `version` in `dir`, complete for `release`. */
 function macApp(dir, version, release) {
   mkdirSync(dir, { recursive: true });
@@ -378,6 +420,23 @@ test('a Mac app that lands later replaces the carried one, and nothing else said
   const others = (m) => Object.entries(m.files).filter(([n]) => !isApp(n));
   assert.deepEqual(others(after), others(before));
   assert.deepEqual({ ...after, files: 0 }, { ...before, files: 0 });
+});
+
+test('an older Mac app never replaces a newer one', async () => {
+  const r = built();
+  macApp(r.dir, '1.1.41', '1.1.41');
+  await signRelease(r.args);
+  const args = { dir: r.dir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
+  const app = (version) => {
+    const appDir = join(r.root, `app-${version}`);
+    macApp(appDir, version, version);
+    return replaceMacApp({ ...args, appDir });
+  };
+  const signed = read(r, 'release.json').toString();
+  await assert.rejects(app('1.1.9'), /already has a newer Mac app: 1\.1\.41, not 1\.1\.9/);
+  assert.equal(read(r, 'release.json').toString(), signed);
+  assert.equal((await app('1.1.41')).app, 'Patch-1.1.41-arm64-mac.zip');
+  assert.equal((await app(VERSION)).app, `Patch-${VERSION}-arm64-mac.zip`);
 });
 
 test('a Mac app is refused when it is not whole, or brings anything else', async () => {

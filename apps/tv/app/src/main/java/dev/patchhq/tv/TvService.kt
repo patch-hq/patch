@@ -12,6 +12,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import kotlin.concurrent.thread
@@ -25,6 +27,7 @@ import kotlin.concurrent.thread
 class TvService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
+    private lateinit var credential: Credential
     private lateinit var controller: Controller
     private lateinit var power: PowerManager
     private lateinit var overlay: LockOverlay
@@ -40,9 +43,10 @@ class TvService : Service() {
         super.onCreate()
         instance = this
         prefs = Prefs(this)
+        credential = Credential(prefs)
         controller = Controller(this)
         power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        overlay = LockOverlay(this, ::pinMatches, ::unlocked)
+        overlay = LockOverlay(this, ::tryPin, ::unlocked) { prefs.pinTries.waitWords(SystemClock.elapsedRealtime(), bootCount()) }
         val channel = NotificationChannel("patch_tv", "Patch TV", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         startForeground(
@@ -76,18 +80,18 @@ class TvService : Service() {
         super.onDestroy()
     }
 
-    /** Connect with what is set up; an existing connection to the same server and token is left alone. */
+    /** Connect with what is set up; an existing connection to the same server as the same TV is left alone. */
     private fun connect() {
         val server = prefs.server
-        val token = prefs.token
-        if (server == null || token == null) {
+        val deviceId = prefs.deviceId()
+        if (server == null || deviceId == null) {
             say("Not set up: run the Patch TV setup steps.")
             return
         }
-        if (connectedWith == server to token && connection != null) return
+        if (connectedWith == server to deviceId && connection != null) return
         connection?.stop()
-        connectedWith = server to token
-        connection = Connection(server, token, Prefs.deviceIdOf(token), ::onFrame, ::onState).also { it.start() }
+        connectedWith = server to deviceId
+        connection = Connection(server, credential, deviceId, ::onFrame, ::onState).also { it.start() }
     }
 
     private fun onState(isOnline: Boolean, text: String) {
@@ -106,6 +110,10 @@ class TvService : Service() {
         when (frame.getString("type")) {
             "tv_config" -> {
                 prefs.config = TvConfig.parse(frame)
+                // A server older than this field sends none.
+                if (frame.has("now")) {
+                    prefs.serverTime = ServerTime(bootCount(), frame.getLong("now") - SystemClock.elapsedRealtime())
+                }
                 enforce()
             }
             "tv_command" -> runCommand(frame)
@@ -171,16 +179,23 @@ class TvService : Service() {
         }
     }
 
-    private fun pinMatches(pin: String): Boolean {
+    private fun bootCount() = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)
+
+    private fun now(): Long =
+        ServerTime.now(prefs.serverTime, bootCount(), SystemClock.elapsedRealtime(), System.currentTimeMillis())
+
+    private fun tryPin(pin: String): Boolean {
         val c = prefs.config
         val salt = c?.pinSalt
         val hash = c?.pinHash
-        return salt != null && hash != null && Pin.matches(pin, salt, hash)
+        val right = salt != null && hash != null && Pin.matches(pin, salt, hash)
+        prefs.pinTries = if (right) PinTries() else prefs.pinTries.wrongAt(SystemClock.elapsedRealtime(), bootCount())
+        return right
     }
 
     private fun unlocked() {
         val c = prefs.config ?: return
-        val night = Bedtime.state(System.currentTimeMillis(), c.zone, c.start, c.end).night
+        val night = Bedtime.state(now(),c.zone, c.start, c.end).night
         prefs.unlockedNight = night
         prefs.unlockPending = true
         lockShown = false
@@ -198,7 +213,7 @@ class TvService : Service() {
     private fun enforce() {
         val c = prefs.config ?: return
         val s = try {
-            Bedtime.state(System.currentTimeMillis(), c.zone, c.start, c.end)
+            Bedtime.state(now(),c.zone, c.start, c.end)
         } catch (e: Exception) {
             say("The bedtime is not usable: ${e.message}")
             return
@@ -238,11 +253,14 @@ class TvService : Service() {
         if (overlay.isShown) overlay.bringBack()
     }
 
-    // --- updates -------------------------------------------------------------
+    // --- updates, and the token's upkeep ---------------------------------------
 
     private val updateCheck = object : Runnable {
         override fun run() {
-            thread { SelfUpdater.check(this@TvService, prefs) }
+            thread {
+                prefs.server?.let(credential::keep)
+                SelfUpdater.check(this@TvService, prefs)
+            }
             main.postDelayed(this, 6 * 3600_000L)
         }
     }

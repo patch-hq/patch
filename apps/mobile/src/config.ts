@@ -8,7 +8,7 @@
 // placeholder origin that `lib/relayTransport.ts` recognises and carries through
 // the encrypted session instead of the network; nothing else in the app knows.
 
-import type { PairingRelay } from '@patch/wire';
+import type { PairingPayload, PairingRelay } from '@patch/wire';
 import { store } from './lib/credential';
 
 const ROUTE_KEY = 'patch.route.v1';
@@ -18,26 +18,33 @@ export const RELAY_ORIGIN = 'https://relay.patch.invalid';
 
 export type ServerRoute = { kind: 'direct'; url: string } | { kind: 'relay'; relay: PairingRelay };
 
+/**
+ * The route to the server at `address`. NO FALLBACK on the address: anything
+ * that is not an http(s) origin throws instead of producing dead URLs.
+ */
+export function directRoute(address: string): Extract<ServerRoute, { kind: 'direct' }> {
+  const url = address.trim().replace(/\/$/, '');
+  if (!url.startsWith('https://') && !url.startsWith('http://')) {
+    throw new Error(`Server address must start with http:// or https://, got: ${url}`);
+  }
+  return { kind: 'direct', url };
+}
+
+/** The route to the server a pairing code names. */
+export function routeOf({ server, relay }: PairingPayload): ServerRoute {
+  return relay ? { kind: 'relay', relay } : directRoute(server as string);
+}
+
 export function getRoute(): ServerRoute | null {
   const raw = store().getString(ROUTE_KEY);
   if (!raw) return null;
   return JSON.parse(raw) as ServerRoute;
 }
 
-/**
- * Where this device talks to from now on. NO FALLBACK on the address: anything
- * that is not an http(s) origin throws instead of producing dead URLs.
- */
+/** Where this device talks to from now on. */
 export function setRoute(route: ServerRoute): void {
-  if (route.kind === 'direct') {
-    const trimmed = route.url.trim().replace(/\/$/, '');
-    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {
-      throw new Error(`Server address must start with http:// or https://, got: ${trimmed}`);
-    }
-    store().set(ROUTE_KEY, JSON.stringify({ kind: 'direct', url: trimmed }));
-    return;
-  }
-  store().set(ROUTE_KEY, JSON.stringify(route));
+  const kept = route.kind === 'direct' ? directRoute(route.url) : route;
+  store().set(ROUTE_KEY, JSON.stringify(kept));
 }
 
 export function clearRoute(): void {

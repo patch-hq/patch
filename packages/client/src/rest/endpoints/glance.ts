@@ -29,6 +29,8 @@ export interface NotificationEntry {
   runTs?: number;
   /** A host-update entry: the host it is about. */
   hostId?: string;
+  /** An ask's entry: the decision card Open chat opens. */
+  cardId?: string;
   message: string;
   importance: 'silent' | 'normal' | 'urgent';
   deepLink?: string;

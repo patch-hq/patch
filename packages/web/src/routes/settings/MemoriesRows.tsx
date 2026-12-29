@@ -18,8 +18,10 @@ import { MEMORIES_CHANGED_EVENT } from '../../connection/accountEvents.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
-import { Group, Note } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Group, LoadNote, Note } from './ui.js';
 import { Tag } from '../../components/Tag.js';
+import { Select } from '../../components/Select.js';
 
 const TYPES = ['user', 'feedback', 'project', 'reference'] as const;
 type Filter = 'All' | (typeof TYPES)[number];
@@ -60,6 +62,7 @@ export function MemoryBrowser(): JSX.Element {
     },
   });
 
+  const load = useQueryView(list, ['memories', 'list', q, filter, scope]);
   const pages = list.data?.pages ?? [];
   const entries = pages.flatMap((p) => p.entries);
   const total = pages[0]?.total ?? 0;
@@ -68,10 +71,15 @@ export function MemoryBrowser(): JSX.Element {
   const groups = new Map<string, MemorySummary[]>();
   for (const m of entries) groups.set(m.scope, [...(groups.get(m.scope) ?? []), m]);
 
-  if (list.error) {
+  if (list.data === undefined && load.view !== 'loading') {
     return (
       <Group>
-        <Note testid="memory-error">Could not read the memories: {problemText(list.error)}</Note>
+        <LoadNote
+          view={load.view}
+          failed={`Could not read the memories: ${problemText(list.error)}`}
+          onRetry={load.retry}
+          testid="memory-error"
+        />
       </Group>
     );
   }
@@ -86,7 +94,7 @@ export function MemoryBrowser(): JSX.Element {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <select
+        <Select
           aria-label="Project"
           data-testid="memory-project"
           value={scope}
@@ -98,7 +106,7 @@ export function MemoryBrowser(): JSX.Element {
               {scopeLabel(s.scope)} ({s.count})
             </option>
           ))}
-        </select>
+        </Select>
         <div className="set-pills" role="group" aria-label="Memory type">
           {(['All', ...TYPES] as Filter[]).map((t) => (
             <button
@@ -114,7 +122,9 @@ export function MemoryBrowser(): JSX.Element {
           ))}
         </div>
       </div>
-      {list.isPending ? null : total === 0 ? (
+      {list.isPending ? (
+        <LoadNote view={load.view} failed="" onRetry={load.retry} />
+      ) : total === 0 ? (
         <Group>
           <Note testid="memory-empty">
             {q === '' && filter === 'All' && scope === ALL_PROJECTS
@@ -172,6 +182,7 @@ function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
     queryKey: ['memories', 'one', memory.id, memory.updatedAt],
     queryFn: () => api.memory(memory.id),
   });
+  const load = useQueryView(detail, ['memories', 'one', memory.id, memory.updatedAt]);
   const [draft, setDraft] = useState<string | null>(null);
   const body = detail.data?.body;
   const meta = [
@@ -215,7 +226,11 @@ function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
         {meta.join(' · ')}
       </div>
       {body === undefined ? (
-        <p className="set-sub">{detail.error ? problemText(detail.error) : 'Reading…'}</p>
+        <LoadNote
+          view={load.view}
+          failed={detail.error ? problemText(detail.error) : ''}
+          onRetry={load.retry}
+        />
       ) : draft !== null ? (
         <textarea
           className="set-mem-body"

@@ -1,11 +1,18 @@
 import { useState } from 'react';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, type DecisionAnswer } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
-import { markDictatedSend, outbox, useComposerDraftStore } from '@patch/client';
+import {
+  markDictatedSend,
+  outbox,
+  shownCards,
+  useComposerDraftStore,
+  useDeckStore,
+} from '@patch/client';
 import { noteAdvice, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { SendOptions } from '../components/composer/useSendPipeline.js';
+import { answerFor } from '../components/decisions/deckView.js';
 import { runSlashCommands } from '../lib/slashCommands.js';
 import { type ChatRow, type Connection } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -16,6 +23,7 @@ interface HookBlock {
   results: HookRunResult[];
   afterTurn: boolean;
   interrupt: boolean;
+  answers?: DecisionAnswer;
 }
 
 /**
@@ -45,11 +53,17 @@ export function useSend(opts: {
     afterTurn: boolean,
     interrupt: boolean,
     held: boolean,
+    answers?: DecisionAnswer,
   ): Promise<string | null> {
     return sendMessage(chatId, message, files, {
       ...(afterTurn ? { afterTurn: true } : {}),
       ...(interrupt ? { interrupt: true } : {}),
       ...(held ? { held: true } : {}),
+      ...(answers ? { answers } : {}),
+    }).then((localId) => {
+      // The answered card leaves the dock at once; the deck moves on to the next one.
+      if (localId !== null && answers) useDeckStore.getState().answered(chatId, shownCards(chatId));
+      return localId;
     });
   }
 
@@ -58,7 +72,7 @@ export function useSend(opts: {
   // slash command was handled here, or there was no connection (said in a toast).
   async function handleSend(
     message: string,
-    { files, afterTurn = false, interrupt = false, dictated = false }: SendOptions = {},
+    { files, afterTurn = false, interrupt = false, dictated = false, answer }: SendOptions = {},
   ): Promise<boolean | void> {
     if (turnEdit) {
       const ok = await handleFork(turnEdit.seq, message.trim(), files ?? []);
@@ -80,13 +94,30 @@ export function useSend(opts: {
     }
     // Echoed now and held back until the hook check lands, so Send never waits
     // on a server round trip; a block withdraws the echo again.
-    const localId = await echoTurn(message, files ?? [], afterTurn, interrupt, true);
+    let answers: DecisionAnswer | undefined;
+    if (answer) {
+      const result = answerFor(answer, message, (files ?? []).length > 0);
+      if (!result.ok) {
+        pushError(errorCopy.failed('send'), { detail: result.problem });
+        return false;
+      }
+      message = result.message;
+      answers = result.answers;
+    }
+    const localId = await echoTurn(message, files ?? [], afterTurn, interrupt, true, answers);
     if (localId === null) return false;
     if (dictated) markDictatedSend(localId);
     const check = await api.checkHooks(chatId, message, files ?? []);
     if (check.decision === 'block') {
       outbox.discard(chatId, localId);
-      setHookBlock({ message, files: files ?? [], results: check.results, afterTurn, interrupt });
+      setHookBlock({
+        message,
+        files: files ?? [],
+        results: check.results,
+        afterTurn,
+        interrupt,
+        ...(answers ? { answers } : {}),
+      });
       return false;
     }
     noteAdvice(chatId, localId, check.results);
@@ -98,13 +129,13 @@ export function useSend(opts: {
   /** True when the blocked message went out. */
   function handleHookSendAnyway(): boolean {
     if (!hookBlock) return false;
-    const { message, files, results, afterTurn, interrupt } = hookBlock;
+    const { message, files, results, afterTurn, interrupt, answers } = hookBlock;
     setHookBlock(null);
     if (!ws) {
       pushError(errorCopy.title('notConnected'));
       return false;
     }
-    void echoTurn(message, files, afterTurn, interrupt, false).then((localId) => {
+    void echoTurn(message, files, afterTurn, interrupt, false, answers).then((localId) => {
       if (localId !== null) noteAdvice(chatId, localId, results);
     });
     return true;

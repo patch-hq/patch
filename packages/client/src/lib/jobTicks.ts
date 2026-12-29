@@ -21,6 +21,8 @@ const EMPTY: JobTickState = { jobs: [], error: null, loaded: false };
 
 interface Entry {
   state: JobTickState;
+  /** The server has answered at least once: what is held is its word, even when that word is "no jobs". */
+  answered: boolean;
   listeners: Set<() => void>;
   timer: ReturnType<typeof setInterval> | null;
 }
@@ -40,15 +42,21 @@ export function refreshJobTicks(chatId: string): void {
     .then(() => api.chatJobTicks(chatId))
     .then((r) => {
       if (!Array.isArray(r?.jobs)) throw new Error('scheduled jobs response has no jobs list');
+      e.answered = true;
       publish(e, { jobs: r.jobs, error: null, loaded: true });
     })
-    .catch((err: Error) => publish(e, { jobs: [], error: err.message, loaded: true }));
+    .catch((err: Error) => {
+      // A refresh that fails changes nothing held: what the server last said stays (a chat it said has no
+      // job stays without one), and the next poll asks again. Only a chat never answered says why.
+      console.warn('[patch] scheduled jobs refresh failed:', err.message);
+      if (!e.answered) publish(e, { jobs: [], error: err.message, loaded: true });
+    });
 }
 
 function subscribe(chatId: string, listener: () => void): () => void {
   let e = entries.get(chatId);
   if (!e) {
-    e = { state: EMPTY, listeners: new Set(), timer: null };
+    e = { state: EMPTY, answered: false, listeners: new Set(), timer: null };
     entries.set(chatId, e);
   }
   e.listeners.add(listener);

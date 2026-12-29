@@ -8,7 +8,7 @@ import {
   parentOf,
   useFilesStore,
   useHostAway,
-  useLoadView,
+  useRetryView,
   useNavStore,
   usePlacesStore,
   useTabsStore,
@@ -62,11 +62,14 @@ function FilePaneView({
   const image = isImagePath(path);
   const file = useFilesStore((s) => s.files[fileKey(hostId, path)]);
   const agent = useEditingChat(hostId, path);
-  const view = useLoadView({
-    hasValue: file?.content != null || file?.draft != null,
-    pending: !file || file.loading,
-    error: file?.error ?? null,
-  });
+  const { view, retry } = useRetryView(
+    {
+      hasValue: file?.content != null || file?.draft != null,
+      pending: !file || file.loading,
+      error: file?.error ?? null,
+    },
+    () => useFilesStore.getState().open(hostId, path),
+  );
   const away = useHostAway(hostId);
   // Where this file was left when its page was last torn down; the page opens there.
   const [opened] = React.useState(
@@ -211,7 +214,7 @@ function FilePaneView({
                     view={view}
                     error={view === 'failed' ? (file?.error ?? null) : null}
                     away={away}
-                    onRetry={() => void useFilesStore.getState().open(hostId, path)}
+                    onRetry={retry}
                   />
                 </View>
               )}

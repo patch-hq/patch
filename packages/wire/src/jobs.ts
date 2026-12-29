@@ -11,7 +11,9 @@ import { isValidTimeZone } from './cron-tz.js';
 import { PermissionMode } from './events.js';
 import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
-import { WebhookCheck, WebhookHandshake } from './webhook.js';
+import type { SensitiveUse } from './sensitive/use.js';
+import { armsHandshake, WebhookCheck, WebhookHandshake } from './webhook.js';
+import { zoneFormatter } from './zoneFormatter.js';
 
 export * from './webhook.js';
 
@@ -128,6 +130,43 @@ export const WebhookTriggerInput = z.union([
 export type WebhookTriggerInput = z.infer<typeof WebhookTriggerInput>;
 
 /**
+ * What a person is asked about for the webhook trigger of a job an agent writes, as it was sent: listening on a
+ * webhook or group that is already there reads what it receives, as a subscription does, and one made for the
+ * job may open to whoever posts first.
+ */
+export function webhookTriggerUses(
+  job: { trigger?: unknown; name?: unknown; filter?: unknown },
+  nameOf: (id: string) => string = (id) => id,
+): SensitiveUse[] {
+  const { name, filter } = job;
+  const { address, group, addressName, handshake, secret } = (job.trigger ?? {}) as {
+    address?: string;
+    group?: string;
+    addressName?: string;
+    handshake?: WebhookHandshake;
+    secret?: string;
+  };
+  const target = address ?? group;
+  return [
+    ...(target === undefined
+      ? []
+      : [
+          {
+            action: 'webhook.subscribe' as const,
+            subject: {
+              target: nameOf(target),
+              filter: typeof filter === 'string' ? filter : undefined,
+              description: name,
+            },
+          },
+        ]),
+    ...(armsHandshake({ handshake, secret })
+      ? [{ action: 'webhook.handshake' as const, subject: { webhook: addressName ?? name } }]
+      : []),
+  ];
+}
+
+/**
  * A general recurring schedule expressed as an RFC 5545 RRULE (spec/08 §
  * Recurrence) — cron can only say "these exact clock fields, every day",
  * which has no way to express "every 3rd Sunday, May through August" or any
@@ -238,7 +277,7 @@ const jobActionAccountField = { preferredAccountId: z.string().min(1).optional()
  * per subject. `message` has no `startHidden`, having no chat of its own to
  * place.
  *
- * Lives on the ACTION, not the job: `patch_job_create`/`patch_job_update`
+ * Lives on the ACTION, not the job: `patch jobs create`/`patch jobs update`
  * forward `action` as an opaque blob (host `mcp.ts`), so an agent on a
  * not-yet-OTA'd host can still set it. A new top-level `Job` field could
  * not reach the server from those tools until the host shipped.
@@ -297,7 +336,7 @@ const jobActionLoopField = {
  * than writing `false`; the editor writes the key only when the user turns the
  * option OFF.
  *
- * `true` is nonetheless ACCEPTED on read — an agent calling `patch_job_create`
+ * `true` is nonetheless ACCEPTED on read — an agent calling `patch jobs create`
  * will reasonably spell the default out, and refusing the whole job over a
  * redundant key that says what the default already says would be hostile. It
  * means the same as absent. Only `false` changes anything.
@@ -307,7 +346,7 @@ const jobActionLoopField = {
  * Nothing about this field reaches the host, so no host needs to OTA for it.
  *
  * On the ACTION, not the job, for the same reason as `startHidden`:
- * `patch_job_create`/`patch_job_update` forward `action` as an opaque blob
+ * `patch jobs create`/`patch jobs update` forward `action` as an opaque blob
  * (host `mcp.ts`), so an agent on a not-yet-OTA'd host can still set it.
  * Carried by the two actions that CREATE a chat; `message` delivers into a chat
  * the user already owns and already hears from, and has no such flag.
@@ -432,8 +471,8 @@ export const ContinueAction = z
      * opens its own. Unkeyed, every task would pile into one chat; as a
      * `spawn`, an edit would start a second build of the same task.
      *
-     * Lives on the ACTION for the same reason as `startHidden`: `patch_job_create` /
-     * `patch_job_update` forward `action` as an opaque blob, so an agent on a
+     * Lives on the ACTION for the same reason as `startHidden`: `patch jobs create` /
+     * `patch jobs update` forward `action` as an opaque blob, so an agent on a
      * not-yet-OTA'd host can still set it.
      *
      * NO FALLBACK: a key that renders empty — a payload without that field, as
@@ -474,22 +513,24 @@ export type ContinueAction = z.infer<typeof ContinueAction>;
  * as failed — a hung command must not wedge the job's concurrency slot.
  *
  * `command` IS THE SCRIPT, not a path to one. A multi-line body is handed to
- * `bash -lc` verbatim, so a whole gate lives here rather than in a file on the
- * host — which is the point: a gate kept in a file outside Patch is a decision
+ * `bash -lc` verbatim, so a whole script lives here rather than in a file on the
+ * host — which is the point: a script kept in a file outside Patch is a command
  * nobody can read or change from the app that runs it. Every surface renders
  * this field as a code editor for that reason.
  *
- * ITS STDOUT IS ITS DECISION LOG. A gate that spends nothing most fires looks
- * identical on every one of them — `ok`, exit 0, over and over — so a gate that
- * has silently stopped working is indistinguishable from one correctly holding.
- * The contract that fixes that, and which every gate must keep:
+ * ITS STDOUT IS ITS DECISION LOG. A script that does nothing most fires looks
+ * identical on every one of them — `ok`, exit 0, over and over — so a script that
+ * has silently stopped working is indistinguishable from one correctly doing
+ * nothing. The contract that fixes that, and which every such script must keep:
  *
  *   - print a verdict on EVERY fire, including the ones that do nothing, and
  *     print it LAST (`scriptVerdictLine` shows it in the run row);
  *   - announce any chat you start with `patch:chat <chatId>`
  *     (`SCRIPT_CHAT_MARKER`), so the fire that spent money links to what it
  *     bought;
- *   - exit non-zero only for a FAULT — a gate that held on purpose succeeded.
+ *   - exit non-zero only for a FAULT — a script that did nothing on purpose succeeded.
+ *
+ * A script that DECIDES whether work is due belongs in a job's `gate`, not here (`JobGate`).
  */
 export const ScriptAction = z
   .object({
@@ -505,12 +546,15 @@ export type ScriptAction = z.infer<typeof ScriptAction>;
 /** What a `script` fire is given when the job names no timeout. */
 export const SCRIPT_ACTION_DEFAULT_TIMEOUT_MS = 60_000;
 
-/** Output kept from a script fire, per stream. Enough to diagnose, not a log sink. */
+/**
+ * Characters kept of each stream (the tail) of a command a job runs on a host: a `script` action's, and
+ * a gate's too, so `{{gate.stdout}}` is at most this long. Enough to diagnose, not a log sink.
+ */
 export const SCRIPT_ACTION_OUTPUT_LIMIT = 4000;
 
 /**
- * A gate's chat announcement. A `script` job that decides there IS work starts
- * the chat itself (`patch chats spawn`), so the server never sees a
+ * A `script` action's chat announcement. A script that starts a chat itself
+ * (`patch chats spawn`) means the server never sees a
  * `chat.spawned` for it and the run log has no `chatId` to link — the expensive
  * half of the job is invisible from the job's own history. Printing
  *
@@ -521,7 +565,7 @@ export const SCRIPT_ACTION_OUTPUT_LIMIT = 4000;
  *
  * ONE LINE, anywhere in stdout, and the LAST one wins — a command that spawns
  * twice in a fire reports the chat a reader most likely wants. Unannounced is
- * the normal case for a gate that held, and carries no chat link.
+ * the normal case for a script that found nothing to do, and carries no chat link.
  */
 export const SCRIPT_CHAT_MARKER = 'patch:chat';
 
@@ -546,9 +590,9 @@ export function parseScriptChatId(output: string): string | null {
  * The one line of a `script` fire's output worth putting in a run row: its
  * verdict.
  *
- * A gate's whole job is to decide — spawn, or hold, and why — and that decision
- * is the thing a reader is looking for when they ask "why has nothing
- * happened?". By convention a gate prints its verdict LAST, so the last
+ * A script's output is its record, and its decision is the thing a reader is
+ * looking for when they ask "why has nothing happened?". By convention a
+ * script prints its verdict LAST, so the last
  * non-empty line is the headline and the rest stays behind the expander.
  * `patch:chat` lines are machinery, not prose, and are skipped.
  *
@@ -639,6 +683,45 @@ export function gateVerdict(exitCode: number | null, stdout: string): GateVerdic
   if (exitCode === 1 && stdout.trim().length > 0) return 'hold';
   return 'fault';
 }
+
+/**
+ * The chat that wrote a job's script or gate, set by its host (spec/08 § Whose command it is): the
+ * command calls Patch as that chat. Absent: a person wrote it.
+ */
+const CommandChatId = z.string().min(1).optional();
+
+/**
+ * `POST /api/jobs/gate-test`: ask a host to run a check once, for a job that may
+ * not be saved yet. Nothing is recorded and nothing is started.
+ */
+export const JobGateTestBody = z
+  .object({
+    gate: JobGate,
+    commandChatId: CommandChatId,
+    restricted: z.literal(true).optional(),
+  })
+  .strict();
+export type JobGateTestBody = z.infer<typeof JobGateTestBody>;
+
+/**
+ * What a test of a check found. `run` = exit 0; `skip` = exit 1 with a printed
+ * reason; `broken` = anything else, with `reason` saying why (host offline,
+ * timeout, bare exit 1, other exit code). `exitCode` is null when the command
+ * never answered; `stdout` is what it printed.
+ */
+export const JobGateTestResult = z
+  .object({
+    result: z.enum(['run', 'skip', 'broken']),
+    reason: z.string().optional(),
+    exitCode: z.number().int().nullable(),
+    stdout: z.string(),
+  })
+  .strict();
+export type JobGateTestResult = z.infer<typeof JobGateTestResult>;
+
+/** What `Run now` answers: how the fire was taken, and its id in the run history. */
+export const JobManualRun = z.object({ status: z.string(), fireId: z.string() }).strict();
+export type JobManualRun = z.infer<typeof JobManualRun>;
 
 /** What a gate is given when the job names no timeout. Gates are meant to be quick. */
 export const GATE_DEFAULT_TIMEOUT_MS = 60_000;
@@ -736,19 +819,21 @@ function minutesOf(hhmm: string): number {
   return Number(h) * 60 + Number(m);
 }
 
+const windowClock = zoneFormatter('en-GB', {
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
 /** Is `nowMs` inside the window, by the wall clock in the window's zone? */
 export function inRunWindow(window: RunWindow, nowMs: number): boolean {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: window.timezone,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(nowMs));
+  const parts = windowClock(window.timezone).formatToParts(new Date(nowMs));
   const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value);
   const now = get('hour') * 60 + get('minute');
   const start = minutesOf(window.start);
-  const end = minutesOf(window.end);
+  // 23:59 is as late as a time can be written, so it means to the end of the day.
+  const end = window.end === '23:59' ? 24 * 60 : minutesOf(window.end);
   const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(
     parts.find((p) => p.type === 'weekday')?.value ?? '',
   );
@@ -765,7 +850,7 @@ export function inRunWindow(window: RunWindow, nowMs: number): boolean {
 /** A concurrency limit is a count of simultaneous fires — at least one. */
 export const Concurrency = z.number().int().min(1);
 
-/** How long a fire's chat may hold its concurrency slot — whole minutes, at least one. */
+/** Retired: how long a fire's chat could hold its slot. Older apps still send it; it is accepted and ignored. */
 export const TimeoutMinutes = z.number().int().min(1);
 
 /** Fires every job may start in a rolling hour unless it sets its own `fireBudget` (spec/08 § Fire budget). */
@@ -826,6 +911,8 @@ export const Job = z
     outsideAccess: OutsideAccess.optional(),
     /** A restricted turn created or edited it: every run is restricted. Set, never cleared. */
     restricted: z.literal(true).optional(),
+    /** The last chat to write its script or gate. Set, never cleared. */
+    commandChatId: CommandChatId,
     /**
      * The switched-off tools of every chat that wrote it: each chat it starts has them off
      * (spec/02 § Tools switched off). Added to, never taken from.
@@ -844,8 +931,8 @@ export const Job = z
      * Beside `filter` rather than inside `action` because it is the same KIND of
      * thing — a precondition on the fire — and because it must compose with all
      * four action types. Being top-level does make it version-sensitive on the
-     * write path, exactly as `CronTrigger.timezone` is: `patch_job_create` and
-     * `patch_job_update` name their fields explicitly (only `action` is an
+     * write path, exactly as `CronTrigger.timezone` is: `patch jobs create` and
+     * `patch jobs update` name their fields explicitly (only `action` is an
      * opaque blob), so an agent on a host older than this field cannot SET a
      * gate. Reading one is safe everywhere — `patch.jobs.response.result` is
      * `z.unknown()` — and the web and phone write to the server's REST directly,
@@ -863,7 +950,7 @@ export const Job = z
     concurrency: Concurrency.optional(),
     /** Hours fires may start in; outside them a fire is held (`RunWindow`). */
     window: RunWindow.optional(),
-    /** Minutes a fire's chat may hold its slot before it is stopped (default 240). */
+    /** Retired: accepted from older builds, never acted on, and dropped when the job is saved. */
     timeoutMinutes: TimeoutMinutes.optional(),
     /** Parallel / queue / append (`Queueing`). Not combinable with `concurrency`. */
     queueing: Queueing.optional(),
@@ -880,11 +967,7 @@ export const Job = z
      * ordinary recurring automation that fires for as long as it is enabled.
      */
     oneOff: z.boolean().optional(),
-    /**
-     * Wake the job's host from sleep a minute before each cron fire (spec/08
-     * § Wake host). macOS hosts on AC power only; a host that cannot schedule
-     * the wake reports why and the server raises a notification.
-     */
+    /** Retired: accepted from older builds and ignored. */
     wakeHost: z.boolean().optional(),
     /**
      * When the server retired this one-off job (epoch ms). PRESENCE is what
@@ -1072,6 +1155,7 @@ export const JobCreateBody = z
     gate: JobGate.nullable().optional(),
     action: JobAction,
     concurrency: Concurrency.optional(),
+    /** Retired: accepted from older builds and ignored. */
     timeoutMinutes: TimeoutMinutes.optional(),
     /** `null` is accepted so the editor's one body shape serves create and patch. */
     window: RunWindow.nullable().optional(),
@@ -1080,7 +1164,7 @@ export const JobCreateBody = z
     fireBudget: FireBudget.optional(),
     /** Retire this job after its first successful fire (spec/08 § One-off jobs). */
     oneOff: z.boolean().optional(),
-    /** Wake the host before each fire (spec/08 § Wake host). */
+    /** Retired: accepted from older builds and ignored. */
     wakeHost: z.boolean().optional(),
     /** Free-text organisational label (spec/08 § Groups). Settable at birth. */
     group: z.string().optional(),
@@ -1100,6 +1184,7 @@ export const JobCreateBody = z
     subscription: z.boolean().optional(),
     /** Set by the host for a restricted turn (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
+    commandChatId: CommandChatId,
     /** Set by the host for a chat with tools switched off (spec/02 § Tools switched off). */
     disabledTools: z.array(z.string().min(1)).optional(),
   })
@@ -1117,7 +1202,7 @@ export const JobPatchBody = z
     action: JobAction.optional(),
     /** `null` removes the limit; omitted leaves it as it is. */
     concurrency: Concurrency.nullable().optional(),
-    /** `null` goes back to the default; omitted leaves it. */
+    /** Retired: accepted from older builds, `null` included, and ignored. */
     timeoutMinutes: TimeoutMinutes.nullable().optional(),
     /** `null` removes the run window; omitted leaves it as it is. */
     window: RunWindow.nullable().optional(),
@@ -1131,6 +1216,7 @@ export const JobPatchBody = z
      * enabling is what re-arms one.
      */
     oneOff: z.boolean().optional(),
+    /** Retired: accepted from older builds and ignored. */
     wakeHost: z.boolean().optional(),
     /**
      * Put the job away, or bring it back (spec/08 § Archived jobs). Absent
@@ -1158,6 +1244,7 @@ export const JobPatchBody = z
     expiresAt: z.number().int().nullable().optional(),
     /** Set by the host for a restricted turn; nothing takes it away. */
     restricted: z.literal(true).optional(),
+    commandChatId: CommandChatId,
     /** Set by the host for a chat with tools switched off; added to the job's own, never replacing them. */
     disabledTools: z.array(z.string().min(1)).optional(),
   })
@@ -1169,12 +1256,19 @@ export type JobPatchBody = z.infer<typeof JobPatchBody>;
  *   - REST routes (`/api/jobs*`)
  *   - Cron scheduler — re-registers on changes
  *   - Webhook ingress (webhook/todoist)
- *   - Cross-chat MCP tools on the host — host's `patch_job_*` MCP tools
+ *   - Cross-chat commands on the host — host's `patch jobs …` commands
  *     forward to the server over the host-link via `patch.jobs.request`.
  *
  * Jobs DATA lives on the SERVER (persisted at `/data/jobs/*.json`); the
  * host is a thin RPC client.
  */
+/** Who is changing what reaches a job: anyone but a person drops its full access (spec/08 § Outside content). */
+export interface ChangedBy {
+  person: boolean;
+  /** An agent's call that was judged, and asked about where it had to be. A sign-in kept in a file is not one. */
+  asked?: boolean;
+}
+
 /**
  * Server-side (synchronous) jobs interface. Implemented by JobStore which
  * has an in-memory cache backed by `/data/jobs/*.json`.
@@ -1182,9 +1276,8 @@ export type JobPatchBody = z.infer<typeof JobPatchBody>;
 export interface JobsInterface {
   list(): Job[];
   get(id: string): Job | null;
-  create(body: JobCreateBody): Job;
-  /** `person`: a person on a surface made the change. Anyone else's edit of what runs drops the grant. */
-  patch(id: string, body: JobPatchBody, by?: { person: boolean }): Job;
+  create(body: JobCreateBody, by?: ChangedBy): Job;
+  patch(id: string, body: JobPatchBody, by?: ChangedBy): Job;
   delete(id: string): boolean;
   enable(id: string): Job;
   disable(id: string): Job;

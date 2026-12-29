@@ -35,8 +35,9 @@
 // elsewhere does not stay on the phone until the bound pushes it out.
 
 import { isDurable, type Span } from '@patch/wire';
+import type { PermissionEnd } from '@patch/wire/rows';
 import { store } from './credential';
-import { CHAT_WINDOW } from '@patch/client';
+import { addStep, CHAT_WINDOW, type PermissionStep } from '@patch/client';
 
 const KEY_PREFIX = 'patch.transcript.v1.';
 const INDEX_KEY = 'patch.transcript.index.v1';
@@ -72,17 +73,11 @@ export const MAX_CACHED_CHATS = 500;
 /** Live events trickle in; coalesce before rewriting a chat's blob. */
 const FLUSH_MS = 750;
 
-/** One decision taken on a question, in the order it was taken. */
-interface CachedResolutionStep {
-  decision: 'approve' | 'deny';
-  answers?: Record<string, string>;
-}
-
 interface CachedChat {
   branchId: string | null;
   events: unknown[];
   /** requestId -> the decisions taken on it. */
-  resolutions: Record<string, CachedResolutionStep[]>;
+  resolutions: Record<string, PermissionStep[]>;
 }
 
 /** A held transcript: the blob with its tail folded in, and the span the events cover. */
@@ -337,25 +332,16 @@ export function saveResolution(
   requestId: string,
   decision: 'approve' | 'deny',
   answers?: Record<string, string>,
+  ended?: PermissionEnd,
 ): void {
   try {
     // The request may still be waiting in the coalescing buffer.
     if (pending.has(chatId)) flush();
     const held = readChat(chatId);
     if (held === null) return;
-    const steps = held.resolutions[requestId] ?? [];
-    const last = steps[steps.length - 1];
-    if (
-      last &&
-      last.decision === decision &&
-      JSON.stringify(last.answers) === JSON.stringify(answers)
-    ) {
-      return;
-    }
-    held.resolutions[requestId] = [
-      ...steps,
-      { decision, ...(answers !== undefined ? { answers } : {}) },
-    ];
+    const steps = addStep(held.resolutions[requestId] ?? [], { decision, answers, ended });
+    if (!steps) return;
+    held.resolutions[requestId] = steps;
     writeBlob(chatId, held);
   } catch (e) {
     console.error('transcript cache:', (e as Error).message);

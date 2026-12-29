@@ -1,7 +1,7 @@
 // The one record a fire is, from the moment it is taken until it settles. A
 // finished fire is deleted: the run log is the history.
 
-import type { ChatSpawnRequestEvent, JobSource } from '@patch/wire';
+import type { ChatSpawnRequestEvent, JobExecRequestEvent, JobSource } from '@patch/wire';
 import { execFireKey } from './build.js';
 import type { RunTrigger } from './outcomes.js';
 import type { JobAction } from './types.js';
@@ -70,6 +70,7 @@ export type Delivery =
       timeoutMs: number;
       command: string;
       view?: unknown;
+      runAs?: JobExecRequestEvent['runAs'];
     };
 
 interface Common {
@@ -94,8 +95,6 @@ export interface LiveFire extends Common {
   delivery: Delivery;
   /** The job's limit when the fire was made. */
   limit?: number;
-  /** The job's own slot bound, ms. */
-  timeoutMs?: number;
   /** Holds one of its scope's concurrency slots. */
   slot: boolean;
   sentAt?: number;

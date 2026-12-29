@@ -6,17 +6,22 @@
 // a one-word file in the data directory, set with `patch-server channel`. It is
 // read on every check, so changing it needs no restart.
 //
-//   stable   the newest ordinary release (the default)
-//   dev      the newest build of anything, prereleases included
+//   stable   the newest build signed as stable (the default)
+//   dev      the newest build of main
 //   off      follow nothing; the server is updated some other way
 //
 // NO FALLBACK: a file that says something else is an error, not "stable".
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ReleaseManifest } from '@patch/auth';
 import { RELEASE_REPO } from '@patch/wire';
 
 export { RELEASE_REPO };
+
+/** The tag a signed release is published under (deploy.md § Channels). */
+export const signedTag = ({ channel, version }: ReleaseManifest): string =>
+  `${channel === 'stable' ? 'v' : 'dev-'}${version}`;
 
 export const CHANNELS = ['stable', 'dev', 'off'] as const;
 export type FollowedChannel = (typeof CHANNELS)[number];

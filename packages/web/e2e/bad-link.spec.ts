@@ -89,6 +89,68 @@ test('a message sent into a dead link is found out, and delivered once, within a
   }
 });
 
+test('messages to a side thread wait out a lost link, and each reaches the host once, in order', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const chatId = 'chat-side-link';
+  const branchId = `${chatId}-b1`;
+  await stack.seedChat(chatId, 5, 'side link');
+  const branch = (id: string, over: object = {}): object => ({
+    branchId: id,
+    parentBranchId: null,
+    forkFromSeq: null,
+    label: 'main',
+    createdAt: 0,
+    ...over,
+  });
+  stack.harness.link.send({
+    type: 'chat.branches',
+    chatId,
+    activeBranchId: `${chatId}-b0`,
+    branches: [
+      branch(`${chatId}-b0`),
+      branch(branchId, {
+        parentBranchId: `${chatId}-b0`,
+        forkFromSeq: 2,
+        label: 'side 1',
+        createdAt: 1,
+        sideThread: true,
+      }),
+    ],
+  } as never);
+  const { ctx, page, link } = await newDevice(browser);
+  try {
+    await openChat(page, chatId, 4);
+    await page.getByTestId(`side-thread-marker-${branchId}`).click();
+    const composer = page.getByTestId(`stp-composer-${branchId}`);
+    await expect(composer).toBeVisible();
+
+    link.down();
+    for (const text of ['side one', 'side two']) {
+      await composer.fill(text);
+      await page.getByTestId(`stp-send-${branchId}`).click();
+    }
+    const unsent = page.getByTestId('stp-unsent');
+    await expect(unsent).toHaveCount(2);
+    await expect(unsent.first()).toContainText('Sends when you’re back online', {
+      timeout: 30_000,
+    });
+    await page.screenshot({ path: 'test-results/side-thread-link-down.png' });
+    expect(reachedHost('side one')).toHaveLength(0);
+
+    link.heal();
+    await expect.poll(() => reachedHost('side two').length, { timeout: 60_000 }).toBe(1);
+    expect(reachedHost('side one')).toHaveLength(1);
+    const sides = stack.harness.inputsReceived.filter((i) => i.message.startsWith('side '));
+    expect(new Set(sides.map((i) => i.branchId))).toEqual(new Set([branchId]));
+    expect(sides[0]!.message).toBe('side one');
+    await expect(page.getByTestId('delivery-pending')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('a file whose upload answer is lost arrives once, and never comes back to the message box', async ({
   browser,
 }) => {

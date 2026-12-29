@@ -6,6 +6,7 @@ import {
   followChats,
   observeDelivery,
   answerEchoed,
+  composerHasWords,
   registerChatStream,
   useChatStore,
 } from '@patch/client';
@@ -20,6 +21,7 @@ const SLOW_COMMIT_MS = 100;
 
 export function registerChatEvents(conn: Connection): void {
   registerChatStream(conn, {
+    composerHasWords,
     observe: observeDelivery,
     answered: (event) => answerEchoed(event.chatId, event.requestId),
     committed(batch, ms) {

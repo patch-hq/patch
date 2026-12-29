@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { authed, called } from '../http/authed.js';
-import { replyAgentRefused } from '../caller/authority.js';
 import { senderOf } from '../caller/caller.js';
+import { hostRowSentTo } from '../caller/sent.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
@@ -13,8 +13,8 @@ import { removalRefusal } from '../host-addressing.js';
 import { attachHostLogRelay } from '../host-log.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { configuredPublicUrl } from '../public-url.js';
-import type { ReachGate } from '../reach-gate.js';
 import { UNREPORTED_HOST_TTL_MS } from '../registry.js';
+import type { Permissions } from '../permissions/permit.js';
 import type { ServerQueue } from '../server-queue.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
@@ -25,6 +25,8 @@ export interface HostsArea {
   folderRegistry: FolderRegistry;
   /** Reads files on a host, for checks the server makes on a host's behalf. */
   hostFiles: ReturnType<typeof registerHostFilesRoutes>;
+  /** Revoke a host and forget it everywhere. Says whether its link was open. */
+  removeHost: (hostId: string, by: string) => boolean;
 }
 
 /**
@@ -36,10 +38,10 @@ export function buildHostsArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { hub: WsHub; serverQueue: ServerQueue; gate: ReachGate; downloadsDir: string },
+  deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string; permissions: Permissions },
 ): HostsArea {
   const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
-  const { hub, serverQueue, gate, downloadsDir } = deps;
+  const { hub, serverQueue, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
   const expireUnreported = (): void => {
@@ -136,33 +138,37 @@ export function buildHostsArea(
   // `patch_list_hosts` for its own chats.
   app.get(
     '/api/hosts',
-    called(async () => ({
-      hosts: hub.hosts().map((h) => ({
-        hostId: h.hostId,
-        // A host that has never spoken has no self-description; its name is not invented.
-        hostName: h.host?.hostName ?? null,
-        online: h.online,
-        ...(h.host?.defaultModel !== undefined ? { defaultModel: h.host.defaultModel } : {}),
-        // Additive: what the host runs and whether the server accepts it, for the Manager's `patch_hosts`.
-        ...(h.host
-          ? { hostVersion: h.host.hostVersion, updateAvailable: h.host.updateAvailable }
-          : {}),
-        ...(h.host?.compat ? { compat: h.host.compat.state } : {}),
-      })),
+    called(async (_req, _reply, caller) => ({
+      hosts: hub
+        .hosts()
+        .map(hostRowSentTo(caller))
+        .map((h) => ({
+          hostId: h.hostId,
+          // A host that has never spoken has no self-description; its name is not invented.
+          hostName: h.host?.hostName ?? null,
+          online: h.online,
+          ...(h.host?.defaultModel !== undefined ? { defaultModel: h.host.defaultModel } : {}),
+          // Additive: what the host runs and whether the server accepts it, for the Manager's `patch_hosts`.
+          ...(h.host
+            ? { hostVersion: h.host.hostVersion, updateAvailable: h.host.updateAvailable }
+            : {}),
+          ...(h.host?.compat ? { compat: h.host.compat.state } : {}),
+        })),
     })),
   );
 
-  /** Revoke a host and forget it everywhere (removing it, or replacing it). */
-  const removeHostFromAccount = (hostId: string, by: string): void => {
+  const removeHost: HostsArea['removeHost'] = (hostId, by) => {
     registry.removeHost(hostId);
     const linkClosed = hub.disconnectHostNow(hostId, () => hostLink.forget(hostId));
     // What the server held for it will never be delivered.
     serverQueue.dropHost(hostId);
+    core.modelCatalogues.forget(hostId);
     const told = hub.removeHost(hostId);
     log.info(
       { hostId, removedBy: by, linkClosed, surfacesTold: told },
       'host removed from the account',
     );
+    return linkClosed;
   };
 
   // The host's credential is revoked (its next hello is answered `auth.revoked`
@@ -175,7 +181,7 @@ export function buildHostsArea(
       if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
       const refusal = await removalRefusal(core, hostId);
       if (refusal) return reply.code(409).send({ error: 'manager_home', message: refusal, hostId });
-      removeHostFromAccount(hostId, auth.surfaceId);
+      removeHost(hostId, senderOf(auth));
       return { ok: true, hosts: hub.hosts() };
     }),
   );
@@ -192,8 +198,6 @@ export function buildHostsArea(
     '/api/hosts/update',
     called<{ Body: { hostId?: string; force?: boolean } | undefined }>(
       async (req, reply, caller) => {
-        // A person, on a surface or at any host's command line; an agent is refused as its own host refuses it.
-        if (caller.kind === 'agent') return replyAgentRefused(req, reply);
         const hostId = req.body?.hostId;
         if (typeof hostId !== 'string' || hostId.length === 0) return hostIdRequired(reply);
         if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
@@ -241,20 +245,19 @@ export function buildHostsArea(
   // The host-owned folder list, so `GET /api/folders` can serve a cold-start surface; live updates fan out over the WS.
   const folderRegistry = new FolderRegistry();
   hostLink.onEvent((event) => folderRegistry.observe(event));
+  const hostFiles = registerHostFilesRoutes(app, {
+    refuseAway,
+    logger: log.child({ component: 'host-files-routes' }),
+    registry,
+    hostLink,
+    idGenerator,
+  });
   registerFolderRoutes(app, {
     logger: log.child({ component: 'folder-routes' }),
     registry,
     folderRegistry,
     hostLink,
-    idGenerator,
-    gate,
-  });
-  const hostFiles = registerHostFilesRoutes(app, {
-    gate,
-    refuseAway,
-    logger: log.child({ component: 'host-files-routes' }),
-    registry,
-    hostLink,
+    hostFiles,
     idGenerator,
   });
   // An agent reads a host's log, or the log of the host a chat is on, through the same reader as the CLI.
@@ -265,6 +268,7 @@ export function buildHostsArea(
     hostLink,
     hostFiles,
     roster: core.store.roster,
+    permissions: deps.permissions,
   });
   app.addHook('onClose', async () => detachHostLog());
   registerMcpAppRoutes(app, {
@@ -275,5 +279,5 @@ export function buildHostsArea(
     idGenerator,
   });
 
-  return { folderRegistry, hostFiles };
+  return { folderRegistry, hostFiles, removeHost };
 }

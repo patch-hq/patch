@@ -1,6 +1,6 @@
 // Auth + presence REST endpoints.
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { ulid } from 'ulid';
@@ -26,7 +26,7 @@ import {
   type SurfaceKind,
 } from '@patch/auth';
 import { AccountConflictError, type Registry } from './registry.js';
-import { RELEASE_REPO } from './release-channel.js';
+import { publicJoinCommand, relayJoinCommand, type ReleaseInstaller } from './host-join-command.js';
 import { presenceForReaders, type PresenceTracker } from './presence.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import {
@@ -40,19 +40,23 @@ import {
 import { openTypedCode, sealTypedCode } from '@patch/auth/typed-code';
 import { PAIR_SLOT_RE } from '@patch/relay';
 import { join } from 'node:path';
-import { SignInRequestStore, signInCaller, TooManySignInRequestsError } from './signin-requests.js';
+import { askerName, SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import type { DeviceNetworks } from './device-networks.js';
-import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
+import { signInPrompt, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
 import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
-import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
+import { administratorVouches, type AdministratorsFolder } from './administrator.js';
+import type { LeftByRecovery } from './left-by-recovery.js';
+import { localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
+import { MoveRefused } from './server-move/service.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
-import { limitKey } from './edge/index.js';
 import { replyForbidden } from './caller/authority.js';
-import { isHostSide, isVoiceOnly } from './caller/caller.js';
-import { authed, called } from './http/authed.js';
+import { isAgents, isPerson, isPersonsApp, senderOf, type AuthedCaller } from './caller/caller.js';
+import { proofOf, requestUnproved } from './caller/device-proof.js';
+import { keysHeld, settingsReadBy, settingsSentTo } from './caller/sent.js';
+import { authed, called, surfaceAuthed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
 function isValidEd25519PublicKey(s: string): boolean {
@@ -105,6 +109,9 @@ const CLIENT_TYPE_TO_SURFACE_KIND: Record<string, SurfaceKind> = {
   'surface-voice-device': 'voice-device',
 };
 
+/** The apps a person drives. */
+const PERSONS_APPS: readonly SurfaceKind[] = ['web', 'desktop', 'mobile'];
+
 const ClientTypeSchema = z.enum([
   'surface-mobile',
   'surface-web',
@@ -120,13 +127,15 @@ const ClientTypeSchema = z.enum([
  * Android id, the desktop app's OS machine id, a browser's stored id.
  */
 const DeviceIdSchema = z.string().min(1).max(128);
+/** What a device calls itself, in the list and in the prompt that lets it in. */
+const LabelSchema = z.string().min(1).max(80);
 
 const AccountBootstrapBody = z
   .object({
     clientType: ClientTypeSchema,
     devicePublicKey: z.string().min(1),
     deviceId: DeviceIdSchema,
-    label: z.string().min(1).optional(),
+    label: LabelSchema.optional(),
   })
   .strict();
 
@@ -151,7 +160,7 @@ function serverPublicUrl(): string {
 const PairStartBody = z
   .object({
     short: z.boolean().optional(),
-    /** The only client type the code may pair. Absent (any opener that does not know, and older apps): any. */
+    /** The only client type the code may pair. Absent (an opener that does not know, and older apps): an app a person drives, or Patch Voice. */
     clientType: ClientTypeSchema.optional(),
   })
   .strict();
@@ -162,7 +171,7 @@ const PairCompleteBody = z
     devicePublicKey: z.string().min(1),
     clientType: ClientTypeSchema,
     deviceId: DeviceIdSchema,
-    label: z.string().min(1).optional(),
+    label: LabelSchema.optional(),
   })
   .strict();
 
@@ -173,7 +182,7 @@ const SignInRequestBody = z
   .object({
     clientType: ClientTypeSchema,
     deviceId: DeviceIdSchema,
-    label: z.string().min(1).max(80).optional(),
+    label: LabelSchema.optional(),
   })
   .strict();
 
@@ -183,6 +192,9 @@ const SignInRedeemBody = z
     code: z.string().min(1).max(12),
   })
   .strict();
+
+/** The code whose file the machine's administrator made (`administrator.ts`). */
+const RecoverBody = z.object({ code: z.string().min(32).max(128) }).strict();
 
 const SignInCancelBody = z.object({ secret: z.string().min(1) }).strict();
 
@@ -262,6 +274,11 @@ class HostRegisterStore {
   get(nonce: string, nowMs: number): HostRegisterEntry | undefined {
     this.sweep(nowMs);
     return this.entries.get(nonce);
+  }
+
+  /** Forget every slot, so no code issued before now registers a host. */
+  clear(): void {
+    this.entries.clear();
   }
 
   /** Forget slots that expired over an hour ago. */
@@ -352,11 +369,14 @@ export interface AuthRoutesDeps {
   endDeviceSessions?: (surfaceId: string) => void;
   /** Close a surface's open sockets without signing it out: it dials again with the credential it holds now. */
   disconnectSurface?: (surfaceId: string) => void;
-  /**
-   * spec/10 ## Revocation — sever the live host WS when the host is
-   * revoked. Production wires `InboundHostLink.terminateHostSocket`.
-   */
-  terminateHost?: (hostId: string) => boolean;
+  /** Revoke a host and forget it everywhere (`areas/hosts.ts`). Says whether its link was open. */
+  removeHost: (hostId: string, by: string) => boolean;
+  /** Where the machine's administrator vouches for a recovery (tests, which are not run by root). */
+  administrator?: AdministratorsFolder;
+  /** Ends a move that has not handed this server over; `MoveRefused` when it is too far on to end. */
+  endMove?: () => void;
+  /** What a recovery leaves that the next computer added would run (`left-by-recovery.ts`). */
+  leftByRecovery: () => LeftByRecovery;
   /**
    * This server's reachability through a relay (`relay-service.ts`), when it has
    * one. With no public URL, a pairing code names the relay instead.
@@ -380,8 +400,8 @@ export interface AuthRoutesDeps {
   joinHost?: {
     publicUrl(): string;
     hostVersion(): string | null;
-    /** The release tag the served host build was mirrored from (where its installer is published). */
-    releaseTag(): string | null;
+    /** Where the served host build's release publishes its installer; null when no signed release names one. */
+    installer(): Promise<ReleaseInstaller | null>;
     /** Why the server could not check for releases, when its last check failed. */
     releaseProblem(): string | null;
   };
@@ -400,11 +420,6 @@ export interface AuthRoutesDeps {
   networks: DeviceNetworks;
   /** Override clock — tests inject deterministic time. */
   nowMs?: () => number;
-  /**
-   * The data folder's local-admin secret (`local-admin.ts`). Absent: the
-   * local credential route answers 404 and no account can be made.
-   */
-  localAdminToken?: string;
   /** Optional pre-existing nonce store (tests). */
   nonceStore?: PairingNonceStore;
   /**
@@ -424,6 +439,8 @@ export interface AuthRoutesDeps {
 
 export interface AuthRoutesHandle {
   nonceStore: PairingNonceStore;
+  /** What the device asking to sign in calls itself. */
+  signInLabel(id: string): string | undefined;
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): AuthRoutesHandle {
@@ -435,29 +452,30 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   const joinProgress = new JoinProgressStore();
   const now = (): number => (deps.nowMs ? deps.nowMs() : Date.now());
 
+  /** Mints a new surface's credential and adds it to the account. */
+  const signIn = (
+    surface: Omit<Parameters<Registry['pairSurface']>[0], 'issuedAt'>,
+  ): Promise<string> => {
+    const issuedAt = Math.floor(now() / 1000);
+    const { surfaceId, surfaceKind, label } = surface;
+    return deps.registry.signFor(
+      (userPrivateKey) =>
+        mintSurfaceCredential({ userPrivateKey, surfaceId, surfaceKind, label, now: issuedAt }),
+      () => void deps.registry.pairSurface({ ...surface, issuedAt }),
+    );
+  };
+
   // ---- POST /api/auth/account ----
   // First-surface enrolment (spec/10 § User identity). The SERVER is the
   // credential authority: it generates the account Ed25519 keypair itself
   // (never taking a public key from the client) and MINTS the caller its first
   // surface credential with the account private key. The private key is
   // persisted server-side and NEVER returned. Reaching a fresh server is not
-  // enough to own it: the caller proves it is on the server's machine with the
-  // local-admin secret.
+  // enough to own it: the route is the local administrator's.
   app.post(
     '/api/auth/account',
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      if (
-        !deps.localAdminToken ||
-        !localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])
-      ) {
-        deps.logger.warn('account creation refused: local secret missing or wrong');
-        return reply.code(401).send({
-          error: 'local_secret_required',
-          message:
-            "A server's account is made from the machine it runs on, by someone who can read its local-admin secret in the data folder. Run `patch-server pair` there (in a container: `node dist/scripts/pair.js`).",
-        });
-      }
       const parsed = AccountBootstrapBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -485,30 +503,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         }
         throw e;
       }
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!accountPrivateKey) {
-        // Just bootstrapped — the private key must be present. Absence is an
-        // internal bug, not a client error (NO FALLBACK).
-        throw new Error('bootstrapAccount succeeded but no account private key is available');
-      }
-      const label = parsed.data.label ?? surfaceKind;
-      const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
-      const issuedAt = Math.floor(now() / 1000);
-      const credential = await mintSurfaceCredential({
-        userPrivateKey: accountPrivateKey,
+      const surfaceId = ulid();
+      const credential = await signIn({
         surfaceId,
         surfaceKind,
-        label,
-        now: issuedAt,
-      });
-      deps.registry.pairSurface({
-        surfaceId,
-        surfaceKind,
-        label,
-        issuedAt,
+        label: parsed.data.label ?? surfaceKind,
         deviceId: parsed.data.deviceId,
       });
-      deps.disconnectSurface?.(surfaceId);
       deps.logger.info(
         { accountId: account.accountId, surfaceId, surfaceKind },
         'account bootstrapped + first surface enrolled',
@@ -517,9 +518,39 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
+  const NO_ACCOUNT = { error: 'this server has no account yet' };
+
+  /** Opens a pairing window for these kinds of surface, and says what the new device is shown. */
+  const openPairing = (
+    { nonce, expiresAt }: ReturnType<typeof createPairingNonce>,
+    surfaceKinds: readonly SurfaceKind[],
+  ) => {
+    nonceStore.put({ nonce, expiresAt, surfaceKinds });
+    deps.logger.info({ nonce: nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
+    // The whole `patch-pair://` code, when the server knows how a new device
+    // should reach it: its public address, else its relay. A surface that
+    // draws the QR uses this instead of working an address out for itself.
+    const publicUrl = serverPublicUrl();
+    const uri = publicUrl
+      ? encodePairingUri({ nonce, server: publicUrl })
+      : deps.relay
+        ? encodePairingUri({ nonce, relay: deps.relay.info() })
+        : undefined;
+    return { nonce, expiresAt, ...(uri ? { uri } : {}) };
+  };
+
+  /** Ends a surface's credential and its live connections. Undefined: there is no such surface. */
+  const signOut = (surfaceId: string): { terminated: boolean } | undefined => {
+    if (!deps.registry.revokeSurface(surfaceId)) return undefined;
+    // The credential is dead above; its live socket goes too, so it stops now
+    // and not at its next reconnect.
+    deps.endDeviceSessions?.(surfaceId);
+    return { terminated: deps.terminateSurface?.(surfaceId) ?? false };
+  };
+
   // ---- POST /api/auth/pair/start ----
   // Open a pairing window (spec/10 § Surface linking). Authenticated with the
-  // opener's own surface credential — ANY linked surface may link another. The
+  // opener's own surface credential: any app may link another. The
   // opener does NOT know the new surface's public key, so the nonce binds only
   // to itself + a 5-min expiry; the device key is bound at /pair/complete.
   app.post(
@@ -530,7 +561,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!asked.success) {
         return reply.code(400).send({ error: 'invalid body', issues: asked.error.issues });
       }
+      const { clientType } = asked.data;
       const created = createPairingNonce({ nowMs: now() });
+      // Before anything is waited for: a recovery meanwhile ends every way in that is recorded.
+      const opened = openPairing(
+        created,
+        clientType ? [CLIENT_TYPE_TO_SURFACE_KIND[clientType]!] : [...PERSONS_APPS, 'voice-app'],
+      );
       // A short code (spec/10 § Surface linking) is for a device that types it, and
       // reaches this server through the relay: with no relay there is nothing for it to resolve through.
       let shortCode: string | undefined;
@@ -568,30 +605,73 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           }
         }
       }
-      const { clientType } = asked.data;
-      const surfaceKind = clientType && CLIENT_TYPE_TO_SURFACE_KIND[clientType];
-      nonceStore.put({
-        nonce: created.nonce,
-        expiresAt: created.expiresAt,
-        ...(surfaceKind ? { surfaceKind } : {}),
-      });
-      deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
-      // The whole `patch-pair://` code, when the server knows how a new device
-      // should reach it: its public address, else its relay. A surface that
-      // draws the QR uses this instead of working an address out for itself.
-      const publicUrl = serverPublicUrl();
-      const uri = publicUrl
-        ? encodePairingUri({ nonce: created.nonce, server: publicUrl })
-        : deps.relay
-          ? encodePairingUri({ nonce: created.nonce, relay: deps.relay.info() })
-          : undefined;
-      return reply.code(200).send({
-        nonce: created.nonce,
-        expiresAt: created.expiresAt,
-        ...(uri ? { uri } : {}),
-        ...(shortCode ? { code: shortCode } : {}),
-      });
+      return reply.code(200).send({ ...opened, ...(shortCode ? { code: shortCode } : {}) });
     }),
+  );
+
+  // ---- POST /api/auth/local/pair ----
+  // Pairs the account's first app from the server's own machine. An agent running as the server's user can read
+  // the secret, so once there has been an app, signed out since or not, only an app lets in another.
+  app.post(
+    '/api/auth/local/pair',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (_req, reply) => {
+      if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
+      if (deps.registry.listSurfaces().some(isPersonsApp)) {
+        return reply.code(403).send({
+          error: 'needs_app',
+          message:
+            'Sign in on the new device, and approve it from an app that is already signed in.',
+        });
+      }
+      return reply.code(200).send(openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS));
+    },
+  );
+
+  // ---- POST /api/auth/local/recover ----
+  // For a person who can use none of their apps, from the server's own machine
+  // (spec/10 § Local credentials), where its administrator has vouched for them.
+  // Whoever holds the account is put off it, with every way in that was opened
+  // and not yet used and the keys that could make another, and one app is paired.
+  app.post(
+    '/api/auth/local/recover',
+    { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
+      const body = RecoverBody.safeParse(req.body);
+      const vouched =
+        body.success &&
+        administratorVouches(body.data.code, deps.registry.keysReplacedAt(), deps.administrator);
+      if (!vouched) {
+        return reply.code(403).send({
+          error: 'needs_administrator',
+          message:
+            "Recovery needs this machine's administrator. Run `patch-server pair --recover` here.",
+        });
+      }
+      // Whoever held the account may have asked for it, to a computer of theirs.
+      try {
+        deps.endMove?.();
+      } catch (err) {
+        if (!(err instanceof MoveRefused)) throw err;
+        return reply.code(err.status).send({ error: err.code, message: err.message });
+      }
+      const surfaces = deps.registry.listSurfaces().filter((s) => s.revoked !== true);
+      const hostIds = deps.registry.registeredHostIds();
+      nonceStore.clear();
+      hostRegisterStore.clear();
+      signInStore.clear();
+      deps.registry.replaceKeys();
+      for (const { surfaceId } of surfaces) signOut(surfaceId);
+      for (const hostId of hostIds) deps.removeHost(hostId, 'recovery');
+      const ended = { signedOut: surfaces.length, hostsRemoved: hostIds.length };
+      deps.logger.warn(ended, 'every device and host put off the account from the server itself');
+      return reply.code(200).send({
+        ...openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS),
+        ...ended,
+        left: deps.leftByRecovery(),
+      });
+    },
   );
 
   // The pairing both routes below end in: the nonce (typed as a short code or
@@ -622,12 +702,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         body: { error: `unsupported clientType: ${parsed.data.clientType}` },
       };
     }
-    const accountPrivateKey = deps.registry.getAccountPrivateKey();
-    if (!accountPrivateKey) {
-      throw new Error('account exists but no account private key is available');
-    }
     const label = parsed.data.label ?? surfaceKind;
-    const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
+    const surfaceId =
+      deps.registry.surfaceIdForDevice(parsed.data.deviceId, parsed.data.devicePublicKey) ?? ulid();
     // Bad client input (expired/unknown nonce, malformed device key) → 400.
     // Anything else (I/O failure, internal bug) is NOT a bad request: rethrow
     // so it surfaces as a real 500 via the app error handler rather than being
@@ -635,14 +712,29 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     let result: { credential: string; surfaceId: string };
     const pairedAt = now();
     try {
-      result = await completePairing({
-        nonce: parsed.data.nonce,
-        devicePublicKey: parsed.data.devicePublicKey,
-        surface: { kind: surfaceKind, label, surfaceId },
-        accountPrivateKey,
-        nonceStore,
-        nowMs: pairedAt,
-      });
+      result = await deps.registry.signFor(
+        (accountPrivateKey) =>
+          completePairing({
+            nonce: parsed.data.nonce,
+            devicePublicKey: parsed.data.devicePublicKey,
+            surface: { kind: surfaceKind, label, surfaceId },
+            accountPrivateKey,
+            nonceStore,
+            nowMs: pairedAt,
+          }),
+        () =>
+          void deps.registry.pairSurface({
+            surfaceId,
+            surfaceKind,
+            label,
+            issuedAt: Math.floor(pairedAt / 1000),
+            deviceId: parsed.data.deviceId,
+            // The phone apps keep the key they pair with. The desktop app's join does not.
+            ...(surfaceKind === 'mobile' || surfaceKind === 'voice-app'
+              ? { devicePublicKey: parsed.data.devicePublicKey }
+              : {}),
+          }),
+      );
     } catch (e) {
       if (isClientPairingError(e)) {
         return { status: 400, body: { error: (e as Error).message } };
@@ -650,17 +742,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       throw e;
     }
     onPaired?.();
-    deps.registry.pairSurface({
-      surfaceId: result.surfaceId,
-      surfaceKind,
-      label,
-      issuedAt: Math.floor(pairedAt / 1000),
-      deviceId: parsed.data.deviceId,
-      // The phone apps keep the key they pair with. The desktop app's join does not.
-      ...(surfaceKind === 'mobile' || surfaceKind === 'voice-app'
-        ? { devicePublicKey: parsed.data.devicePublicKey }
-        : {}),
-    });
     deps.disconnectSurface?.(result.surfaceId);
     deps.logger.info({ surfaceId: result.surfaceId, surfaceKind }, 'surface paired');
     return {
@@ -734,7 +815,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // Bind the caller's live credential to its device key, so it can be renewed
   // when it runs out (spec/10 § Renewal). Every surface whose credential is not
   // bound to a key it holds calls this once it is connected: an account's first
-  // device, a credential link, sign-in by approval, a desktop join. Authenticated
+  // device, sign-in by approval, a desktop join. Authenticated
   // with the credential itself; the body proves the caller holds the key.
   const DeviceKeyBody = z.object({
     publicKey: z.string().refine(isValidEd25519PublicKey, 'not an Ed25519 public key'),
@@ -744,7 +825,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/device-key',
     { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const parsed = DeviceKeyBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -752,16 +833,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const accountPrivateKey = deps.registry.getAccountPrivateKey();
       const account = deps.registry.getAccount();
       if (!account || !accountPrivateKey) return reply.code(403).send({ error: 'no account' });
-      if (!deps.registry.surfaceBindAllows(auth, parsed.data.publicKey, Math.floor(now() / 1000))) {
+      const credential = (req.headers.authorization ?? '').slice('Bearer '.length).trim();
+      const nowSec = Math.floor(now() / 1000);
+      if (!deps.registry.surfaceBindAllows(auth, parsed.data.publicKey, nowSec)) {
         deps.logger.warn({ surfaceId: auth.surfaceId }, 'device key refused: binding is closed');
         return reply.code(403).send({ error: 'this credential cannot bind a new device key' });
       }
       const result = await bindDeviceKey({
         ...parsed.data,
-        credential: (req.headers.authorization ?? '').slice('Bearer '.length).trim(),
+        credential,
         userPublicKey: account.userPublicKey,
         userPrivateKey: accountPrivateKey,
-        now: Math.floor(now() / 1000),
+        now: nowSec,
       });
       if (!result.ok) {
         deps.logger.warn(
@@ -771,6 +854,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(403).send({ error: result.reason });
       }
       deps.registry.recordSurfaceKey(result.surfaceId, parsed.data.publicKey);
+      // A screen or TV that signs its calls is held to the key from this one on.
+      const bound = { surface_id: auth.surfaceId, surface_kind: auth.surfaceKind };
+      requestUnproved(deps.registry, bound, credential, proofOf(req), nowSec);
       deps.logger.info({ surfaceId: result.surfaceId }, 'device key bound');
       return reply.code(200).send({ credential: result.credential });
     }),
@@ -783,78 +869,68 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // sealed with the exchange's session key. NO bearer: the code is the
   // capability. Every start is a guess, and `ShortCodeStore` counts them.
   const CODE_GONE = 'That code has expired or been used. Make a new one on your other device.';
-  // Per caller, so that one caller's requests cannot use up another's minute.
-  const perCaller = {
-    max: PAIR_CODE_REQUESTS_PER_MINUTE,
-    timeWindow: '1 minute',
-    keyGenerator: (req: FastifyRequest) => callerKey(req.peer),
-  };
-  app.post(
-    '/api/auth/pair/code/start',
-    { config: { rateLimit: perCaller } },
-    async (req, reply) => {
-      const parsed = PairCodeStartBody.safeParse(req.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-      }
-      let begun;
-      try {
-        begun = await shortCodes.start(
-          parsed.data.slot,
-          parsed.data.request,
-          callerKey(req.peer),
-          now(),
-        );
-      } catch (e) {
-        deps.logger.warn(
-          { slot: parsed.data.slot, err: (e as Error).message },
-          'pairing code: bad message',
-        );
-        return reply.code(400).send({ error: 'not a pairing-code message' });
-      }
-      if (!begun) return reply.code(410).send({ error: CODE_GONE });
-      return reply.code(200).send(begun);
-    },
-  );
-
-  app.post(
-    '/api/auth/pair/code/finish',
-    { config: { rateLimit: perCaller } },
-    async (req, reply) => {
-      const parsed = PairCodeFinishBody.safeParse(req.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-      }
-      const proved = await shortCodes.finish(parsed.data.attempt, parsed.data.proof, now());
-      if (!proved.ok) {
-        deps.logger.warn({ reason: proved.reason }, 'pairing code refused');
-        return proved.reason === 'wrong'
-          ? reply.code(400).send({ error: 'That code is not right. Check it and try again.' })
-          : reply.code(410).send({ error: CODE_GONE });
-      }
-      let opened: unknown;
-      try {
-        opened = openTypedCode(proved.sessionKey, 'device', parsed.data.sealed);
-      } catch (e) {
-        deps.logger.warn({ err: (e as Error).message }, 'pairing code: the device key was altered');
-        return reply.code(400).send({ error: 'the message was altered on the way' });
-      }
-      const device = PairCodeDeviceBody.safeParse(opened);
-      if (!device.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: device.error.issues });
-      }
-      const out = await finishPairing({ ...device.data, nonce: proved.nonce }, () =>
-        shortCodes.drop(proved.slot),
+  const limits = {
+    rateLimit: { max: PAIR_CODE_REQUESTS_PER_MINUTE, timeWindow: '1 minute' },
+    boundsOwnTotal: true,
+  } as const;
+  app.post('/api/auth/pair/code/start', { config: limits }, async (req, reply) => {
+    const parsed = PairCodeStartBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+    let begun;
+    try {
+      begun = await shortCodes.start(
+        parsed.data.slot,
+        parsed.data.request,
+        callerKey(req.peer),
+        now(),
       );
-      return reply
-        .code(out.status)
-        .send(
-          out.status === 200
-            ? { sealed: sealTypedCode(proved.sessionKey, 'server', out.body) }
-            : out.body,
-        );
-    },
-  );
+    } catch (e) {
+      deps.logger.warn(
+        { slot: parsed.data.slot, err: (e as Error).message },
+        'pairing code: bad message',
+      );
+      return reply.code(400).send({ error: 'not a pairing-code message' });
+    }
+    if (!begun) return reply.code(410).send({ error: CODE_GONE });
+    return reply.code(200).send(begun);
+  });
+
+  app.post('/api/auth/pair/code/finish', { config: limits }, async (req, reply) => {
+    const parsed = PairCodeFinishBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+    const proved = await shortCodes.finish(parsed.data.attempt, parsed.data.proof, now());
+    if (!proved.ok) {
+      deps.logger.warn({ reason: proved.reason }, 'pairing code refused');
+      return proved.reason === 'wrong'
+        ? reply.code(400).send({ error: 'That code is not right. Check it and try again.' })
+        : reply.code(410).send({ error: CODE_GONE });
+    }
+    let opened: unknown;
+    try {
+      opened = openTypedCode(proved.sessionKey, 'device', parsed.data.sealed);
+    } catch (e) {
+      deps.logger.warn({ err: (e as Error).message }, 'pairing code: the device key was altered');
+      return reply.code(400).send({ error: 'the message was altered on the way' });
+    }
+    const device = PairCodeDeviceBody.safeParse(opened);
+    if (!device.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: device.error.issues });
+    }
+    const out = await finishPairing({ ...device.data, nonce: proved.nonce }, () =>
+      shortCodes.drop(proved.slot),
+    );
+    return reply
+      .code(out.status)
+      .send(
+        out.status === 200
+          ? { sealed: sealTypedCode(proved.sessionKey, 'server', out.body) }
+          : out.body,
+      );
+  });
 
   // ---- Sign-in by approval from another device (spec/10 § Surface linking) ----
   // The new device asks, a signed-in one allows and shows a six-digit code, the
@@ -891,13 +967,19 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         ...(await deps.networks.judge(req.peer)),
       };
       let created;
+      let secret: string;
       let superseded: string[];
       try {
-        ({ request: created, superseded } = signInStore.create(
+        ({
+          request: created,
+          secret,
+          superseded,
+        } = signInStore.create(
           label,
           parsed.data.deviceId,
+          CLIENT_TYPE_TO_SURFACE_KIND[parsed.data.clientType]!,
           context,
-          signInCaller(limitKey(req.peer)),
+          callerKey(req.peer),
           now(),
         ));
       } catch (e) {
@@ -919,14 +1001,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       deps.broadcast?.({
         type: 'signin.requested',
         id: created.id,
-        label: created.label,
+        label: askerName(created),
         expiresAt: created.expiresAt,
       });
       if (deps.pushSignInRequest) {
         deps
           .pushSignInRequest({
             id: created.id,
-            title: signInPrompt(created.label, context).title,
+            title: signInPrompt(askerName(created), context).title,
           })
           .catch((err: unknown) => {
             deps.logger.warn({ err: (err as Error).message }, 'sign-in request: push failed');
@@ -934,7 +1016,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       return reply.code(200).send({
         id: created.id,
-        secret: created.secret,
+        secret,
         expiresAt: created.expiresAt,
       });
     },
@@ -989,9 +1071,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const request = signInStore.get(id, now());
-      const label = request?.label;
-      const deviceId = request?.deviceId;
       const result = signInStore.redeem(id, parsed.data.secret, parsed.data.code, now());
       if (!result.ok) {
         if (result.reason === 'locked') {
@@ -1002,29 +1081,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(status).send({ error: result.reason });
       }
       const account = deps.registry.getAccount();
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!account || !accountPrivateKey) {
-        throw new Error('sign-in redeemed but the account has no private key');
-      }
-      const surfaceLabel = label ?? 'web';
-      if (deviceId === undefined) throw new Error('sign-in redeemed but its request is gone');
-      const surfaceId = deps.registry.surfaceIdForDevice(deviceId) ?? ulid();
-      const issuedAt = Math.floor(now() / 1000);
-      const credential = await mintSurfaceCredential({
-        userPrivateKey: accountPrivateKey,
-        surfaceId,
-        surfaceKind: 'web',
-        label: surfaceLabel,
-        now: issuedAt,
-      });
-      deps.registry.pairSurface({
-        surfaceId,
-        surfaceKind: 'web',
-        label: surfaceLabel,
-        issuedAt,
-        deviceId,
-      });
-      deps.disconnectSurface?.(surfaceId);
+      if (!account) throw new Error('sign-in redeemed but there is no account');
+      const { label, deviceId, surfaceKind } = result.request;
+      const surfaceId = ulid();
+      const credential = await signIn({ surfaceId, surfaceKind, label, deviceId });
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'signed-in' });
       deps.logger.info({ surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'surface signed in by approval');
       return reply.code(200).send({ credential, accountId: account.accountId, surfaceId });
@@ -1033,18 +1093,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // POST /api/auth/local/credential — a credential for something running on
   // the server's own machine, issued without another device's approval
-  // (spec/10 § Local credentials). The caller proves it can read the data
-  // folder by presenting `local-admin.token`. One surface per label: issuing
-  // again renews it, and a label whose device was removed stays removed.
+  // (spec/10 § Local credentials). One surface per label: issuing again renews
+  // it, and a label whose device was removed stays removed.
   const LocalCredentialBody = z.object({ label: z.string().trim().min(1).max(64) });
   app.post(
     '/api/auth/local/credential',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      if (!deps.localAdminToken) return reply.code(404).send({ error: 'not available' });
-      if (!localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
-        return reply.code(401).send({ error: 'local-admin secret missing or wrong' });
-      }
       const parsed = LocalCredentialBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -1061,24 +1116,20 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         });
       }
       const account = deps.registry.getAccount();
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!account || !accountPrivateKey) {
-        return reply.code(409).send({ error: 'this server has no account yet' });
-      }
+      if (!account) return reply.code(409).send(NO_ACCOUNT);
+      const { label } = parsed.data;
       const issuedAt = Math.floor(now() / 1000);
-      const credential = await mintSurfaceCredential({
-        userPrivateKey: accountPrivateKey,
-        surfaceId,
-        surfaceKind: 'web',
-        label: parsed.data.label,
-        now: issuedAt,
-      });
-      deps.registry.upsertSurface({
-        surfaceId,
-        surfaceKind: 'web',
-        label: parsed.data.label,
-        issuedAt,
-      });
+      const credential = await deps.registry.signFor(
+        (userPrivateKey) =>
+          mintSurfaceCredential({
+            userPrivateKey,
+            surfaceId,
+            surfaceKind: 'web',
+            label,
+            now: issuedAt,
+          }),
+        () => deps.registry.upsertSurface({ surfaceId, surfaceKind: 'web', label, issuedAt }),
+      );
       deps.logger.info({ surfaceId }, 'local credential issued');
       return reply.code(200).send({ credential, accountId: account.accountId, surfaceId });
     },
@@ -1090,9 +1141,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/signin/pending',
     authed(deps.registry, async (req, reply) => {
       return reply.code(200).send({
-        requests: signInStore
-          .pending(now())
-          .map((r) => ({ id: r.id, label: r.label, expiresAt: r.expiresAt, context: r.context })),
+        requests: signInStore.pending(now()).map((r) => ({
+          id: r.id,
+          label: askerName(r),
+          expiresAt: r.expiresAt,
+          context: r.context,
+        })),
       });
     }),
   );
@@ -1106,7 +1160,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const approved = signInStore.approve(id, now());
       if (!approved) return reply.code(404).send({ error: 'no such pending sign-in request' });
       deps.logger.info(
-        { approvedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) },
+        { approvedBy: senderOf(auth), ...SIGNIN_LOG_FIELDS(id) },
         'sign-in approved',
       );
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'approved' });
@@ -1122,7 +1176,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!signInStore.deny(id, now())) {
         return reply.code(404).send({ error: 'no such pending sign-in request' });
       }
-      deps.logger.info({ deniedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
+      deps.logger.info({ deniedBy: senderOf(auth), ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'denied' });
       return reply.code(200).send({ ok: true });
     }),
@@ -1137,7 +1191,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       // Ending someone else's credential takes its own scope; without it a caller signs itself out and nothing else.
-      const self = parsed.data.id === auth.surfaceId && parsed.data.kind !== 'host';
+      const self =
+        !isAgents(auth) && parsed.data.id === senderOf(auth) && parsed.data.kind !== 'host';
       if (!self && !auth.scopes.includes('revoke')) {
         return replyForbidden(req, reply);
       }
@@ -1155,21 +1210,19 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           .code(409)
           .send({ error: 'manager_home', message: refusal, hostId: parsed.data.id });
       }
-      const revoked = isSurface
-        ? deps.registry.revokeSurface(parsed.data.id)
-        : deps.registry.revokeHost(parsed.data.id);
-      if (!revoked) {
-        return reply.code(404).send({ error: `no surface or host with id=${parsed.data.id}` });
+      const { id } = parsed.data;
+      const revokeHost = () =>
+        deps.registry.getDaemonKey(id)
+          ? {
+              terminated: deps.registry.isRegisteredHost(id) && deps.removeHost(id, senderOf(auth)),
+            }
+          : undefined;
+      const ended = isSurface ? signOut(id) : revokeHost();
+      if (!ended) {
+        return reply.code(404).send({ error: `no surface or host with id=${id}` });
       }
-      // The credential is dead above; its live socket goes too, so it stops now
-      // and not at its next reconnect.
-      if (isSurface) deps.endDeviceSessions?.(parsed.data.id);
-      const terminated =
-        (isSurface
-          ? deps.terminateSurface?.(parsed.data.id)
-          : deps.terminateHost?.(parsed.data.id)) ?? false;
       deps.logger.info(
-        { revokedBy: auth.surfaceId, target: parsed.data.id, terminated },
+        { revokedBy: senderOf(auth), target: id, ...ended },
         'surface/daemon revoked',
       );
       return reply.code(200).send({ ok: true });
@@ -1181,14 +1234,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/me',
     called(async (req, reply, auth) => {
       const account = deps.registry.getAccount();
-      // A host is told the account and which host it is; it is not a surface.
-      if (isHostSide(auth)) return reply.code(200).send({ account, host: { hostId: auth.hostId } });
+      // A host or an agent is told the account and which host it is; it is not a surface.
+      if ('hostId' in auth) return reply.code(200).send({ account, host: { hostId: auth.hostId } });
       // The caller authenticated, so its record exists.
       const surface = deps.registry.getSurface(auth.surfaceId);
       if (!surface) throw new Error(`authenticated surface ${auth.surfaceId} has no record`);
       return reply.code(200).send({ account, surface });
     }),
   );
+
+  const settingsFor = (caller: AuthedCaller) =>
+    deps.accountSettings && settingsReadBy(caller, deps.accountSettings);
 
   // ---- GET /api/settings ----
   // Aggregates the read-only state the Settings page renders (spec/14 ##
@@ -1199,26 +1255,20 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.get(
     '/api/settings',
     authed(deps.registry, async (req, reply, auth) => {
-      // A voice-only app is shown the preferences a call reads and nothing else of the account (spec/07 § What its credential can do).
-      if (isVoiceOnly(auth)) {
+      // A voice-only app and a screen are shown the preferences they read and nothing else of the account.
+      const cut = settingsSentTo(auth);
+      if (cut) {
+        const all = deps.accountSettings?.changedEvent();
         return reply.code(200).send({
           devices: [],
           push: { tokenCount: 0 },
-          preferences: voiceAppSettings(deps.accountSettings?.current() ?? DEFAULT_SETTINGS),
-          // Which provider keys the account holds, and nothing else of them: a direct call
-          // picks its cloud speech engines by the keys that are set (spec/07 § Direct calls).
-          ...(deps.accountSettings
-            ? (({ version, secrets }) => ({
-                shared: {
-                  version,
-                  secrets: {
-                    providerKeys: secrets.providerKeys.map((k) => ({ id: k.id, set: k.set })),
-                  },
-                },
-              }))(deps.accountSettings.changedEvent())
-            : {}),
+          preferences: cut(all?.settings ?? DEFAULT_SETTINGS),
+          ...(all && {
+            shared: { version: all.version, secrets: { providerKeys: keysHeld(all) } },
+          }),
         });
       }
+      const seen = settingsFor(auth);
       const account = deps.registry.getAccount();
       // Linked devices: non-revoked surfaces joined with their live presence.
       const presenceById = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p] as const));
@@ -1246,7 +1296,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
             ...(isDeviceSurfaceKind(s.surfaceKind) && deps.deviceFirmware?.(s.surfaceId)
               ? { fwVersion: deps.deviceFirmware(s.surfaceId) }
               : {}),
-            isCurrent: s.surfaceId === auth.surfaceId,
+            isCurrent: s.surfaceId === senderOf(auth),
             // Absent: the device has never reported (spec/05 § Speech engines).
             ...(() => {
               const r = deps.speechEngines?.get(s.surfaceId);
@@ -1283,14 +1333,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         /* v8 ignore next */
         projectFolders: account ? deps.registry.getProjectFolders(account.accountId) : [],
         // Account-wide preferences (spec/14 § `/settings` details — Manager).
-        preferences: deps.accountSettings?.current() ?? DEFAULT_SETTINGS,
+        preferences: seen?.settings ?? DEFAULT_SETTINGS,
         // The rest of the shared settings a surface may see (spec/01 § Settings):
         // secrets as source and last four only, and each host's applied version.
-        ...(deps.accountSettings
-          ? (({ type: _type, settings: _settings, ...shared }) => ({ shared }))(
-              deps.accountSettings.changedEvent(),
-            )
-          : {}),
+        ...(seen ? (({ type: _type, settings: _settings, ...shared }) => ({ shared }))(seen) : {}),
       });
     }),
   );
@@ -1301,7 +1347,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // not parse is a 400 naming the problem, never a silently-ignored write.
   app.patch(
     '/api/settings',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, auth) => {
       if (!deps.accountSettings) {
         return reply.code(503).send({ error: 'account settings are not configured' });
       }
@@ -1311,8 +1357,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        const preferences = await deps.accountSettings.update(parsed.data);
-        return reply.code(200).send({ preferences });
+        await deps.accountSettings.update(parsed.data, { person: isPerson(auth) });
+        return reply.code(200).send({ preferences: settingsFor(auth)?.settings });
       } catch (e) {
         if (e instanceof SettingsError) {
           return reply.code(e.status).send({ error: e.code, message: e.message });
@@ -1428,34 +1474,32 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           message: 'no host build has been published yet, so there is no install command to give',
         });
       }
+      const created = createPairingNonce({ nowMs: now() });
+      const expiresAt = now() + HOST_JOIN_CODE_TTL_MS;
+      // Before anything is waited for, as in `pair/start`.
+      hostRegisterStore.putPending(created.nonce, expiresAt, now());
+      joinProgress.open(created.nonce, expiresAt);
       // The relay-only command names the release the server itself serves host
       // builds from, whatever its channel: dev and stable are treated alike.
-      const tag = publicUrl ? null : (deps.joinHost?.releaseTag() ?? null);
-      if (!publicUrl && tag === null) {
+      const installer = publicUrl ? null : ((await deps.joinHost?.installer()) ?? null);
+      if (!publicUrl && installer === null) {
         return reply.code(409).send({
           error: 'release_unknown',
           message: 'this server does not know which release it serves host builds from',
         });
       }
-      const created = createPairingNonce({ nowMs: now() });
-      const expiresAt = now() + HOST_JOIN_CODE_TTL_MS;
-      hostRegisterStore.putPending(created.nonce, expiresAt, now());
-      joinProgress.open(created.nonce, expiresAt);
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'host join code issued');
-      const command = publicUrl
-        ? `curl -fsSL ${publicUrl}/api/daemon/install.sh | PATCH_JOIN_CODE='${created.nonce}' sh`
-        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/${tag}/install-host.sh | PATCH_JOIN_CODE='${encodePairingUri(
-            {
-              nonce: created.nonce,
-              relay: (deps.relay as { info(): PairingRelay }).info(),
-              release: tag as string,
-            },
-          )}' sh`;
       return reply.code(200).send({
         code: created.nonce,
         expiresAt,
-        via: publicUrl ? 'public' : 'relay',
-        command,
+        via: installer ? 'relay' : 'public',
+        command: installer
+          ? relayJoinCommand(
+              installer,
+              created.nonce,
+              (deps.relay as { info(): PairingRelay }).info(),
+            )
+          : publicJoinCommand(publicUrl, created.nonce),
       });
     }),
   );
@@ -1594,33 +1638,32 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       // before the async mint. Concurrent completes race here; one wins.
       peek.used = true;
 
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!accountPrivateKey) {
-        throw new Error('account exists but no account private key is available');
-      }
       const iat = Math.floor(now() / 1000);
       let daemonKey: string;
       try {
-        daemonKey = await mintDaemonKey({
-          userPrivateKey: accountPrivateKey,
-          hostId: parsed.data.hostId,
-          label: parsed.data.label,
-          now: iat,
-        });
+        daemonKey = await deps.registry.signFor(
+          (userPrivateKey) =>
+            mintDaemonKey({
+              userPrivateKey,
+              hostId: parsed.data.hostId,
+              label: parsed.data.label,
+              now: iat,
+            }),
+          () =>
+            deps.registry.setDaemonKey({
+              hostId: parsed.data.hostId,
+              // The HOST's key, submitted with the code. (The daemonKey JWT itself
+              // is signed by, and verified against, the ACCOUNT key — spec/10.)
+              publicKey: parsed.data.publicKey,
+              issuedAt: iat,
+              reported: false,
+            }),
+        );
       } catch (e) {
         // A failed mint must not burn the legitimate registration window.
         peek.used = false;
         throw e;
       }
-
-      deps.registry.setDaemonKey({
-        hostId: parsed.data.hostId,
-        // The HOST's key, submitted with the code. (The daemonKey JWT itself
-        // is signed by, and verified against, the ACCOUNT key — spec/10.)
-        publicKey: parsed.data.publicKey,
-        issuedAt: iat,
-        reported: false,
-      });
       await deps.hostRegistered?.(parsed.data.hostId);
       joinProgress.report(parsed.data.nonce, {
         stage: 'connected',
@@ -1632,5 +1675,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
-  return { nonceStore };
+  const signInLabel = (id: string): string | undefined => {
+    const request = signInStore.get(id, now());
+    return request && askerName(request);
+  };
+  return { nonceStore, signInLabel };
 }

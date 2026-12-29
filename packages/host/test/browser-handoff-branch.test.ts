@@ -13,6 +13,7 @@ function setup() {
     endHandoff: () => undefined,
     redactedUrl: () => 'https://example.com/',
     ownerOf: () => 'c1',
+    isOpen: () => true,
     isHandedOff: () => true,
     driverOf: () => 'user',
     viewerOf: () => undefined,

@@ -1,8 +1,8 @@
 // An ACP agent's session end to end (spec/02 § Provider adapters): the real adapter and runner driving a
 // fake ACP agent built on the official ACP library, and a chat on an ACP model run through the host's chat core.
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -12,6 +12,7 @@ import type { WireEvent } from '@patch/wire';
 import { AcpBackend, AcpLimitError, AcpSignedOutError } from '../src/acpBackend.js';
 import { AcpRegistry } from '../src/acpRegistry.js';
 import {
+  detachDurableTurns,
   resetDurableTurnsForTest,
   retireTurn,
   type DurableTurnConfig,
@@ -54,6 +55,7 @@ function setup(env: Record<string, string> = {}) {
   const backend = new AcpBackend(registry, '1.0.0');
   const config: DurableTurnConfig = {
     turnsDir: join(root, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -110,6 +112,14 @@ async function say(
   throw new Error(`no end to "${text}"`);
 }
 
+async function ended(events: SessionEvent[]) {
+  for (let i = 0; i < 200 && !events.some((e) => e.type === 'exited'); i++) await sleep(25);
+}
+
+/** An agent that did not open is still on its way out: its folder cannot be removed until it has gone. */
+const cleared = (t: ReturnType<typeof setup>) =>
+  vi.waitUntil(() => !existsSync(join(t.config.turnsDir, 'c1')), 5000);
+
 const said = (envs: SdkEnvelope[]) =>
   envs.filter((e) => e.type === 'assistant').map((e) => e.content);
 
@@ -130,7 +140,12 @@ describe('an ACP session', () => {
     expect(envs[0]).toEqual({ type: 'system', sessionId: expect.stringMatching(/^acp-fake-r-/) });
     expect(session.sessionId).toMatch(/^acp-fake-r-/);
     expect(asked).toEqual([
-      { tool: 'List files', args: { command: 'ls' }, description: 'List files' },
+      {
+        tool: 'Fake ACP: List files',
+        args: { command: 'ls' },
+        description: 'List files',
+        agentWords: true,
+      },
     ]);
     expect(said(envs)).toEqual(['Hello there', 'done:yes:fake-flash:default']);
     expect(envs.find((e) => e.thinking)?.thinking).toBe('pondering');
@@ -194,9 +209,30 @@ describe('an ACP session', () => {
       onPermissionRequest: async () => ({ approve: true }),
     });
     await session.settings({ model: 'acp/fake/fake-flash', permissionMode: 'acceptEdits' });
-    expect(said(await say(session, events, 'hello')).at(-1)).toBe('done:yes:fake-flash:autoEdit');
+    // Its own auto-edit mode would ask Patch nothing, so it stays in the one that asks.
+    expect(said(await say(session, events, 'hello')).at(-1)).toBe('done:yes:fake-flash:default');
     await expect(session.settings({ model: 'acp/other/x' })).rejects.toThrow(/cannot change to/);
     await expect(session.settings({ permissionMode: 'plan' })).rejects.toThrow(/no plan mode/);
+  }, 30_000);
+
+  it('keeps what the person allowed for the session itself, also across a host restart', async () => {
+    const t = setup();
+    let asked = 0;
+    const onPermissionRequest = async () => {
+      asked += 1;
+      return { approve: true, sessionAllow: true };
+    };
+    const first = await open(t, { onPermissionRequest });
+    // `yes` is the agent's allow-once option; `always` is its other one.
+    expect(said(await say(first.session, first.events, 'hello')).at(-1)).toMatch(/^done:yes:/);
+    first.session.markSettled();
+    resetDurableTurnsForTest();
+    const attach = { consumed: null };
+    const durableTurn = { config: t.config, chatId: 'c1', localId: 'L1', log, attach };
+    const second = await open(t, { onPermissionRequest, durableTurn });
+    const again = await say(second.session, second.events, 'hello', 'again');
+    expect(said(again).at(-1)).toMatch(/^done:yes:/);
+    expect(asked).toBe(1);
   }, 30_000);
 
   it('continues its session in a new process with the agent’s own load, recording nothing twice', async () => {
@@ -205,12 +241,30 @@ describe('an ACP session', () => {
     await say(first.session, first.events, 'hello');
     const sessionId = first.session.sessionId!;
     first.session.close();
-    for (let i = 0; i < 200 && !first.events.some((e) => e.type === 'exited'); i++) await sleep(25);
+    await ended(first.events);
     const second = await open(t, { resumeSessionId: sessionId });
     expect(second.session.sessionId).toBe(sessionId);
     // The agent remembers; its replay of the conversation is not recorded again.
     expect(said(await say(second.session, second.events, 'echo'))).toEqual(['heard:hello']);
     expect(t.requests().filter((r) => r.method === 'session/load')).toHaveLength(1);
+  }, 30_000);
+
+  it('never runs in the mode that asks nothing when its chat asks', async () => {
+    const t = setup({ FAKE_ACP_LOAD_SAYS_NO_MODES: '1' });
+    const first = await open(t, { permissionMode: 'bypassPermissions' });
+    expect(said(await say(first.session, first.events, 'hello')).at(-1)).toMatch(/:yolo$/);
+    const sessionId = first.session.sessionId!;
+    first.session.close();
+    await ended(first.events);
+    const onPermissionRequest = async () => ({ approve: true });
+    const second = await open(t, { resumeSessionId: sessionId, onPermissionRequest });
+    expect(said(await say(second.session, second.events, 'hello')).at(-1)).toMatch(/:default$/);
+    second.session.close();
+    await ended(second.events);
+
+    t.registry.setConfigured([fakeAgent({ modes: { bypassPermissions: 'yolo' } })]);
+    await expect(open(t)).rejects.toThrow(/runs only with bypass permissions/);
+    await cleared(t);
   }, 30_000);
 
   it('cannot continue a session on an agent that cannot reopen one, and says so', async () => {
@@ -219,10 +273,11 @@ describe('an ACP session', () => {
     await say(first.session, first.events, 'hello');
     const sessionId = first.session.sessionId!;
     first.session.close();
-    for (let i = 0; i < 200 && !first.events.some((e) => e.type === 'exited'); i++) await sleep(25);
+    await ended(first.events);
     await expect(open(t, { resumeSessionId: sessionId })).rejects.toThrow(
       /cannot reopen a saved session/,
     );
+    await cleared(t);
   }, 30_000);
 
   it('reports a quota refusal as a limit that is safe to run again, and a missing key as signed out', async () => {
@@ -279,11 +334,10 @@ describe('an ACP session', () => {
 });
 
 describe('a chat on an ACP model', () => {
-  it('runs through the chat core: spawn, a turn, the record, and a second turn on the same session', async () => {
-    const t = setup();
+  /** A host over what `t` holds: a second over the same is that host restarted. */
+  function hostOver(t: ReturnType<typeof setup>, known: Set<string>) {
     const events: WireEvent[] = [];
     const metaStore = createMetaStore(join(t.root, 'patch-home'));
-    const known = new Set<string>();
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore,
@@ -307,6 +361,44 @@ describe('a chat on an ACP model', () => {
       generateChatId: () => 'chat-1',
     });
     daemon.folderTrust.trust(t.cwd); // an ACP agent starts only in a trusted folder
+    return { daemon, events, metaStore };
+  }
+
+  it('has an agent an older build left, which may have been told to stop asking, replaced at its next message', async () => {
+    const t = setup();
+    const known = new Set<string>();
+    const before = hostOver(t, known);
+    const chatId = await before.daemon.spawner.spawn({
+      folder: t.cwd,
+      model: 'acp/fake/fake-pro',
+      permissionMode: 'acceptEdits',
+    } as any);
+    await before.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    detachDurableTurns();
+    resetDurableTurnsForTest();
+    const turn = join(t.config.turnsDir, chatId, 'turn.json');
+    const written = JSON.parse(readFileSync(turn, 'utf8'));
+    writeFileSync(turn, JSON.stringify({ ...written, controlContract: 4 }));
+
+    const { daemon } = hostOver(t, known);
+    daemon.startup.hydrate();
+    await daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    const methods = t.requests().map((r) => r.method);
+    expect(methods.filter((m) => /initialize|session\/(new|load|prompt)/.test(m))).toEqual([
+      'initialize',
+      'session/new',
+      'session/prompt',
+      'initialize',
+      'session/load',
+      'session/prompt',
+    ]);
+    daemon.shutdown();
+    await daemon.sessionTurns.closeAll('shutdown');
+  }, 60_000);
+
+  it('runs through the chat core: spawn, a turn, the record, and a second turn on the same session', async () => {
+    const t = setup();
+    const { daemon, events, metaStore } = hostOver(t, new Set());
     const chatId = await daemon.spawner.spawn({
       folder: t.cwd,
       model: 'acp/fake/fake-pro',

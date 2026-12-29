@@ -315,6 +315,9 @@ export const View = React.forwardRef<unknown, Record<string, unknown>>((props, r
   React.useImperativeHandle(ref, () => ({
     measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) =>
       cb(0, 0, _window.width, _window.height),
+    // Every View sits 120 down its parent, so a test can see that a scroll went to it.
+    measureLayout: (_to: unknown, cb: (x: number, y: number, w: number, h: number) => void) =>
+      cb(0, 120, _window.width, 40),
   }));
   React.useEffect(() => {
     if (collapsable === false) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, ..._window } } });
@@ -324,7 +327,29 @@ export const View = React.forwardRef<unknown, Record<string, unknown>>((props, r
 View.displayName = 'View';
 export const Text = passthrough('Text');
 export const Image = passthrough('Image');
-export const ScrollView = passthrough('ScrollView');
+// As the real one gives an app.
+globalThis.requestAnimationFrame ??= (run) => setTimeout(() => run(0), 0) as unknown as number;
+globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
+
+let _scrollContent = 100;
+/** How tall what a ScrollView holds is when it is mounted; it shows 100 of it. */
+export function __setScrollContent(height: number): void {
+  _scrollContent = height;
+}
+/** Measured once it is mounted, as a real one is; a test may measure it again. */
+export const ScrollView = React.forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+  const { onLayout, onContentSizeChange, children } = props as {
+    onLayout?: (e: unknown) => void;
+    onContentSizeChange?: (w: number, h: number) => void;
+    children?: React.ReactNode;
+  };
+  React.useEffect(() => {
+    onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: 100, height: 100 } } });
+    onContentSizeChange?.(100, _scrollContent);
+  }, []);
+  return React.createElement('ScrollView', { ...props, ref }, children);
+});
+ScrollView.displayName = 'ScrollView';
 export const ActivityIndicator = passthrough('ActivityIndicator');
 export const KeyboardAvoidingView = passthrough('KeyboardAvoidingView');
 
@@ -537,6 +562,15 @@ function FlatListInner<T>(
     const Comp = n as React.ComponentType;
     return React.createElement(Comp, { key });
   };
+  // Real RN wraps the header, footer and rows of an inverted list in its own upright View, but hands the empty
+  // slot its un-flip as a `style` prop on the caller's element. Android's flip is on both axes.
+  const renderEmpty = (n: FlatListProps<T>['ListEmptyComponent'], flipped: boolean) => {
+    const node = renderNode(n, '__empty');
+    if (!flipped || !React.isValidElement<{ style?: unknown }>(node)) return node;
+    return React.cloneElement(node, {
+      style: [{ transform: [{ scale: -1 }] }, node.props.style],
+    });
+  };
   // A real footer sits after the last DATA item; inverted flips which visual
   // end that is, so the stub renders Footer first / Header last when inverted
   // to keep the tree in the same top-to-bottom order a person would see.
@@ -546,7 +580,7 @@ function FlatListInner<T>(
     'FlatList',
     { ...rest, onScroll },
     items.length === 0
-      ? renderNode(ListEmptyComponent, '__empty')
+      ? renderEmpty(ListEmptyComponent, inverted === true)
       : [
           renderNode(leadingNode, '__leading'),
           ...displayItems.map((item, displayIndex) => {

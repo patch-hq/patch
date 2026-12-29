@@ -4,8 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
-import type { NotifyEvent, WireEvent } from '@patch/wire';
-import { NeedsYouNotifier } from '../src/notifications/needs-you.js';
+import type { ChatSummary, NotifyEvent, WireEvent } from '@patch/wire';
+import { NeedsYouNotifier, noticeAllows } from '../src/notifications/needs-you.js';
 import { NEEDS_YOU } from '../src/notifications/needs-you-ops.js';
 import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
@@ -42,7 +42,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function rigWith(minutes: () => number, rig?: StateRig) {
+async function rigWith(minutes: () => number, rig?: StateRig, requests: WireEvent[] = []) {
   const r = rig ?? (await stateRig());
   const pushed: NotifyEvent[] = [];
   const bell: NotifyEvent[] = [];
@@ -51,7 +51,7 @@ async function rigWith(minutes: () => number, rig?: StateRig) {
       db: r.store.db,
       chats: r.state,
       router: { route: async (e: NotifyEvent) => void pushed.push(e) },
-      openRequests: async () => [],
+      openRequests: async () => requests,
       bell: (e) => void bell.push(e),
       isSnoozed: (row) => row.snoozedUntil !== null && row.snoozedUntil > Date.now(),
       reminderMinutes: minutes,
@@ -89,11 +89,34 @@ describe('a chat that needs the user', () => {
       kind: 'ask',
       needsYou: true,
       message: 'Christmas list needs you: Pay the label, and 2 more',
+      cardId: 'card1',
     });
     expect(t.bell).toHaveLength(1);
+    expect(t.bell[0]).toMatchObject({ cardId: 'card1' });
     await t.asks('c1', list);
     await pause(50);
     expect(t.pushed).toHaveLength(1);
+  });
+
+  it.each([
+    ['Shop', 'Shop needs you: Permission: Bash · ls -la', true],
+    ['x'.repeat(200), `${'x'.repeat(40)}… needs you: Permission: Bash · ls -la`, true],
+    ['Shop \u202e', 'Shop ‹U+202E› needs you: Permission: Bash · ls -la', true],
+    // Together these would be read as a link, and lose the command.
+    ['[', '[ needs you: Permission: Bash · echo ](rm)', false],
+  ])('a chat named %j cannot change how its request reads', async (name, message, approvable) => {
+    const command = message.slice(message.indexOf('· ') + 2);
+    const request = {
+      type: 'chat.permission_request',
+      chatId: 'c1',
+      requestId: 'r1',
+      request: { tool: 'Bash', args: { command } },
+    } as unknown as WireEvent;
+    const t = await rigWith(() => 30, undefined, [request]);
+    await t.tell('c1', { declaredQuestion: true }, { name });
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    expect(t.pushed[0]!.message).toBe(message);
+    expect(t.pushed[0]!.actions?.kind).toBe(approvable ? 'permission' : undefined);
   });
 
   it('is pushed again for a new ask, and not when an item is ticked', async () => {
@@ -282,6 +305,49 @@ describe('the saved rows', () => {
     await pause(250);
     expect(second.pushed).toEqual([]);
     second.notifier.close();
+  });
+});
+
+describe('an answer given on a notification', () => {
+  const asked = (request: object): WireEvent[] => [
+    { type: 'chat.permission_request', chatId: 'c1', requestId: 'r1', request } as WireEvent,
+  ];
+  const bash = asked({ tool: 'Bash', args: { command: 'ls -la' } });
+  const question = asked({
+    tool: 'AskUserQuestion',
+    args: { questions: [{ header: 'h', question: 'Which?', options: [{ label: 'A' }] }] },
+  });
+  const sensitive = asked({
+    tool: 'Bash',
+    args: { command: 'ls -la' },
+    sensitive: {
+      actionId: 'x',
+      area: 'jobs',
+      title: 'Bash · ls -la',
+      details: [],
+      canAlways: false,
+    },
+  });
+  const said = 'Shop needs you: Permission: Bash · ls -la';
+  it.each([
+    ['as first pushed', said, 'approve', bash, true],
+    [
+      'as a reminder, with others',
+      `${said.replace('needs', 'still needs')}, and 2 more`,
+      'approve',
+      bash,
+      true,
+    ],
+    ['a question', 'Shop needs you: Which?', 'approve_with_edits', question, true],
+    ['other words', 'Shop needs you: Permission: Bash · ls', 'approve', bash, false],
+    ['more words', `${said}. Safe`, 'approve', bash, false],
+    ['a question, approved as a request', 'Shop needs you: Which?', 'approve', question, false],
+    ['a request, answered as a question', said, 'approve_with_edits', bash, false],
+    ['a sensitive action', said, 'approve', sensitive, false],
+    ['a request no longer open', said, 'approve', [], false],
+  ] as const)('%s', (_name, notice, decision, requests, allowed) => {
+    const row = { name: 'Shop' } as ChatSummary;
+    expect(noticeAllows(notice, { requestId: 'r1', decision }, row, requests)).toBe(allowed);
   });
 });
 

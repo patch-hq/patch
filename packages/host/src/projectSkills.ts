@@ -39,33 +39,42 @@ export function discoverSkills(
   home = process.env['HOME'] ?? homedir(),
 ): FoundSkill[] {
   const found = new Map<string, FoundSkill>();
+  for (const { name, file } of skillFiles(folder, home)) {
+    if (found.has(name)) continue;
+    let description = '';
+    try {
+      description = parseFrontmatterFields(readFileSync(file, 'utf8'))['description'] ?? '';
+    } catch {
+      continue;
+    }
+    found.set(name, { name, file, description });
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Each skill file in `skillDirs` order, nearest first, unread: a name in more than one directory appears for each. */
+function skillFiles(
+  folder: string | undefined,
+  home: string,
+): Array<{ name: string; file: string }> {
+  const files: Array<{ name: string; file: string }> = [];
   for (const dir of skillDirs(folder, home)) {
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
-      let file: string | undefined;
-      let name = entry.name;
       try {
         if (statSync(path).isDirectory()) {
-          if (existsSync(join(path, 'SKILL.md'))) file = join(path, 'SKILL.md');
+          if (existsSync(join(path, 'SKILL.md')))
+            files.push({ name: entry.name, file: join(path, 'SKILL.md') });
         } else if (entry.name.endsWith('.md')) {
-          file = path;
-          name = entry.name.slice(0, -'.md'.length);
+          files.push({ name: entry.name.slice(0, -'.md'.length), file: path });
         }
       } catch {
         continue; // dangling symlink
       }
-      if (!file || found.has(name)) continue;
-      let description = '';
-      try {
-        description = parseFrontmatterFields(readFileSync(file, 'utf8'))['description'] ?? '';
-      } catch {
-        continue;
-      }
-      found.set(name, { name, file, description });
     }
   }
-  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return files;
 }
 
 /**
@@ -86,12 +95,15 @@ export function skillCatalogueText(
 }
 
 /**
- * Fingerprint of the skills a chat in `folder` can see: name, file, mtime and
- * description. Any add, remove, rename or edit changes it.
+ * Fingerprint of the skills a chat in `folder` can see: name, file, size and mtime. Any add, remove, rename or edit
+ * changes it, and no file is opened: this runs at every tool boundary of every live turn.
  */
 function skillsFingerprint(folder: string | undefined, home: string): string {
-  return discoverSkills(folder, home)
-    .map((s) => `${s.name}\0${s.file}\0${statSync(s.file).mtimeMs}\0${s.description}`)
+  return skillFiles(folder, home)
+    .map((s) => {
+      const st = statSync(s.file);
+      return `${s.name}\0${s.file}\0${st.size}\0${st.mtimeMs}`;
+    })
     .join('\n');
 }
 

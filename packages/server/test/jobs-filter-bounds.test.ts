@@ -56,9 +56,21 @@ describe('filter bounds', () => {
     ].map((p) => p.catch((e: unknown) => e));
     const results = await Promise.all(all);
     expect((results[0] as FilterError).message).toMatch(/took longer/);
-    expect((results.at(-1) as FilterError).message).toMatch(/too many filters are waiting/);
+    expect((results.at(-1) as FilterError).message).toMatch(
+      /too many events are waiting for this filter/,
+    );
     // Everything that did wait was evaluated once the stuck one was stopped.
     expect(results.slice(1, -1).every((r) => r === true)).toBe(true);
+  }, 20_000);
+
+  it('holds a filter up by no more than one evaluation of another that a sender made slow', async () => {
+    let stopped = 0;
+    const slow = Array.from({ length: 6 }, () =>
+      evaluateFilter(HANGS, {}).catch(() => (stopped += 1)),
+    );
+    expect(await evaluateFilter('payload.n = 3', { payload: { n: 3 } })).toBe(true);
+    expect(stopped).toBeLessThanOrEqual(1);
+    await Promise.all(slow);
   }, 20_000);
 
   it('still says what is wrong with a filter that does not parse', async () => {

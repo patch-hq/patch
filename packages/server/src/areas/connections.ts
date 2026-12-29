@@ -5,10 +5,10 @@ import {
   AUTH_CLOSE_REASONS,
   CLOSE_AUTH_FAILED,
   encode,
-  voiceAppView,
   type FeedFollow,
   type WireEvent,
 } from '@patch/wire';
+import { sentView, type SentView } from '../caller/sent.js';
 import type { PresenceTracker } from '../presence.js';
 import { SurfaceCalls } from '../voice/surface-calls.js';
 
@@ -17,6 +17,10 @@ export interface ConnectedSurface {
   accountId: string;
   surfaceId: string;
   surfaceKind: SurfaceKind;
+  /** The wire protocol the app said in its hello. */
+  protocol: number;
+  /** Its app is known to prove its device key, and has not on this socket (`caller/device-proof.ts`). */
+  unproved?: boolean;
   /** When its credential runs out (unix seconds) and the socket is closed; null for a screen's, which does not. */
   expiresAt: number | null;
   /**
@@ -81,7 +85,8 @@ export class SurfaceConnections {
   ) {}
 
   addConn(conn: ConnectedSurface): void {
-    if (conn.surfaceKind === 'voice-app') this.limitToVoiceApp(conn);
+    const view = sentView(conn);
+    if (view) this.holdTo(view, conn);
     let conns = this.bySurface.get(conn.surfaceId);
     if (!conns) {
       conns = new Set();
@@ -91,13 +96,11 @@ export class SurfaceConnections {
   }
 
   /**
-   * Patch Voice's socket carries calls and the chat list and nothing else
-   * (spec/07 § What its credential can do). Every send to it, from the fan-out,
-   * the greeting, a history page or a handler writing to the socket itself,
-   * passes `voiceAppView` here, so a path that bypasses the methods below is
-   * still held to the same list.
+   * Every send to this socket, from the fan-out, the greeting, a history page or a handler
+   * writing to the socket itself, passes `view` (`caller/sent.ts`), so a path that bypasses
+   * the methods below is still held to it.
    */
-  private limitToVoiceApp(conn: ConnectedSurface): void {
+  private holdTo(view: SentView, conn: ConnectedSurface): void {
     const socket = conn.socket;
     const send = socket.send.bind(socket) as (...args: unknown[]) => void;
     const logger = this.deps.logger;
@@ -106,19 +109,16 @@ export class SurfaceConnections {
       let type = 'binary';
       if (typeof data === 'string') {
         try {
-          const event = JSON.parse(data) as Record<string, unknown>;
-          type = String(event['type']);
-          const view = voiceAppView(event, conn.followedChats);
-          out = view === null ? null : view === event ? data : JSON.stringify(view);
+          const event = JSON.parse(data) as WireEvent;
+          type = String(event.type);
+          const seen = view(event, conn);
+          out = seen === null ? null : seen === event ? data : JSON.stringify(seen);
         } catch {
           out = null;
         }
       }
       if (out === null) {
-        logger.debug(
-          { type, surfaceId: conn.surfaceId },
-          'voice-only app: event not sent to its socket',
-        );
+        logger.debug({ type, surfaceId: conn.surfaceId }, 'event not sent: outside its view');
         const done = rest.find((a) => typeof a === 'function') as (() => void) | undefined;
         done?.();
         return;

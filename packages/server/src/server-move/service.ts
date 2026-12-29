@@ -84,6 +84,12 @@ export interface MoveServiceOptions {
   newId?: () => string;
 }
 
+/** How long the target has, once asked, to install a server and ask for the data. */
+const PREPARE_LIMIT_MS = 60 * 60 * 1000;
+
+const keysAreOut = (host: string): string =>
+  `${host} already had this server's data and keys. If you do not trust it, run \`patch-server pair --recover\` on the server's machine.`;
+
 type Phase = 'idle' | 'freezing' | 'frozen' | 'handed-over' | 'arrived';
 
 export function carriedConfig(relayUrl: string | undefined): Record<string, string> {
@@ -104,8 +110,6 @@ export class MoveService {
   private hosts: MoveHosts | null = null;
   private manifest: (Manifest & { byPath: Map<string, ServerMoveManifestEntry> }) | null = null;
   private readonly reconnected = new Set<string>();
-  /** The target has taken the keys; a hand-over without them would leave it unable to read its secrets. */
-  private keysTaken = false;
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly marker: SourceMarker | ArrivedMarker | null;
@@ -134,7 +138,12 @@ export class MoveService {
 
   /** The move a surface is shown: the one under way, or the last one that ended and has not been confirmed. */
   record(): ServerMoveRecord | null {
-    return this.current;
+    const rec = this.current;
+    const preparing = this.phase === 'idle' && rec?.state === 'running';
+    if (preparing && this.now() - rec.startedAt > PREPARE_LIMIT_MS) {
+      return this.end('failed', `${rec.targetName} was not ready for the server within an hour.`);
+    }
+    return rec;
   }
 
   private set(next: ServerMoveRecord | null): void {
@@ -236,7 +245,7 @@ export class MoveService {
   }
 
   async start(req: ServerMoveStartRequest): Promise<ServerMoveRecord> {
-    if (this.phase !== 'idle' || this.current?.state === 'running') {
+    if (this.phase !== 'idle' || this.record()?.state === 'running') {
       throw new MoveRefused(409, 'already_moving', 'A move is already under way.');
     }
     const refusal = this.serverRefusal();
@@ -291,11 +300,13 @@ export class MoveService {
     const failedStep = SERVER_MOVE_STEPS.find(
       (s) => rec.steps.find((x) => x.step === s)?.status === 'active',
     );
+    const m = readMarker(this.o.dataDir);
     const ended: ServerMoveRecord = {
       ...rec,
       state,
       cancellable: false,
-      reason,
+      reason:
+        m?.role === 'source' && m.keysTaken ? `${reason} ${keysAreOut(rec.targetName)}` : reason,
       steps: stepsAt(failedStep ?? null, state === 'failed'),
     };
     if (this.phase === 'freezing') {
@@ -317,6 +328,13 @@ export class MoveService {
     return ended;
   }
 
+  /** A recovery ends the move under way, unless this server is the one that arrived by it. */
+  endForRecovery(): void {
+    if (this.phase !== 'arrived' && this.record()?.state === 'running') {
+      this.end('cancelled', 'This server was recovered.');
+    }
+  }
+
   /** The person has seen how it ended. A move that arrived is closed for good. */
   confirm(): void {
     const rec = this.current;
@@ -334,7 +352,7 @@ export class MoveService {
   // ---- the target host's side -----------------------------------------------
 
   private moveFor(moveId: string, hostId: string): ServerMoveRecord {
-    const rec = this.current;
+    const rec = this.record();
     if (!rec || rec.moveId !== moveId || rec.targetHostId !== hostId || rec.state !== 'running') {
       throw new MoveRefused(404, 'unknown_move', 'That move is not under way.');
     }
@@ -466,7 +484,7 @@ export class MoveService {
   /** The keys the data folder no longer carries, for the target to import and check before it commits. */
   keys(moveId: string, hostId: string): { keys: Record<string, string> } {
     this.frozenFor(moveId, hostId);
-    this.keysTaken = true;
+    annotateSource(this.o.dataDir, { keysTaken: true });
     return { keys: this.o.keys() };
   }
 
@@ -491,7 +509,7 @@ export class MoveService {
       return { moveId, rootHash };
     }
     const manifest = this.frozenFor(moveId, hostId);
-    if (!this.keysTaken) {
+    if (m?.role !== 'source' || !m.keysTaken) {
       throw new MoveRefused(
         409,
         'keys_not_taken',
@@ -501,7 +519,7 @@ export class MoveService {
     if (manifest.rootHash !== rootHash) {
       throw new MoveRefused(409, 'frozen', 'The copy does not match the data folder it came from.');
     }
-    transition(this.o.dataDir, { ...(m as SourceMarker), state: 'handed-over', at: this.now() });
+    transition(this.o.dataDir, { ...m, state: 'handed-over', at: this.now() });
     this.phase = 'handed-over';
     this.set({ ...(rec as ServerMoveRecord), cancellable: false, steps: stepsAt('start') });
     return { moveId, rootHash };

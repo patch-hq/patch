@@ -1,9 +1,18 @@
 import React from 'react';
-import { ASK_USER_QUESTION } from '@patch/wire';
-import { type ChatEventEntry } from '@patch/client';
+import { View } from 'react-native';
+import { requestCard, requestView } from '@patch/wire';
+import {
+  answerPermission,
+  askedOf,
+  CardTexts,
+  useAllShown,
+  type ChatEventEntry,
+} from '@patch/client';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
+import { CardDetails } from '../CardDetails';
+import { SensitiveCard } from '../SensitiveCard';
 import { PermissionOptions } from './PermissionOptions';
 import { PermissionOutcome } from './PermissionOutcome';
 import { QuestionPermission } from './QuestionPermission';
@@ -17,26 +26,54 @@ export function PermissionItem({
   chatId: string;
   entry: ChatEventEntry;
 }): React.ReactElement {
-  if (entry.tool === ASK_USER_QUESTION) return <QuestionPermission chatId={chatId} entry={entry} />;
-  if (entry.tool === 'Screen control') {
-    return <ScreenControlPermission chatId={chatId} entry={entry} />;
-  }
+  const { allShown, onText } = useAllShown();
   const resolved = entry.permissionResolved;
+  const { requestId, permissionSensitive: card } = entry;
+  if (card) {
+    return resolved ? (
+      <SensitiveCard
+        card={card}
+        outcome={<PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />}
+      />
+    ) : (
+      <SensitiveCard
+        card={card}
+        onAnswer={
+          requestId ? (answer) => answerPermission({ chatId, requestId }, answer) : undefined
+        }
+      />
+    );
+  }
+  const kind = requestCard(askedOf(entry));
+  if (kind === 'question') return <QuestionPermission chatId={chatId} entry={entry} />;
+  if (kind === 'screen') return <ScreenControlPermission chatId={chatId} entry={entry} />;
+  const { tool, about, details } = requestView(askedOf(entry), {
+    answered: resolved !== undefined,
+  });
   return (
     <Group
       testID={resolved ? 'permission-resolved' : 'permission'}
       style={{ marginBottom: space.sm }}
     >
-      <Row
-        title={`Permission needed: ${entry.tool}`}
-        subtitle={entry.permissionDescription}
-        right={
-          resolved ? (
-            <PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />
-          ) : undefined
-        }
-      />
-      {resolved ? null : <PermissionOptions chatId={chatId} entry={entry} />}
+      <View>
+        <Row
+          title={`Permission needed: ${tool}`}
+          subtitle={about}
+          right={
+            resolved ? (
+              <PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />
+            ) : undefined
+          }
+        />
+        {details.length > 0 ? (
+          <View style={{ paddingBottom: space.md }}>
+            <CardTexts value={onText}>
+              <CardDetails details={details} />
+            </CardTexts>
+          </View>
+        ) : null}
+      </View>
+      {resolved ? null : <PermissionOptions chatId={chatId} entry={entry} allShown={allShown} />}
     </Group>
   );
 }

@@ -1,14 +1,16 @@
 // The address of the Patch server this page talks to. In a browser that is the
 // page's own origin. In the desktop app the page is the app's own screens, at
 // `patch://app` (spec/05 § Desktop web bundle), so the server's address comes
-// from the shell: every request, the sockets, the media a page shows, and the
-// pairing codes, install commands, webhook URLs and share links name the
-// server, never the app's own address.
+// from the shell: every request, the sockets and the media a page shows go
+// where the shell reaches the server, and pairing codes, install commands,
+// webhook URLs and share links name its lasting address, never the app's own.
 
 import { getDesktopBridge } from './desktopBridge.js';
 
+/** The server's lasting address, to show, copy and know its links by. */
 export function serverOrigin(): string {
-  return getDesktopBridge()?.serverOrigin ?? window.location.origin;
+  const bridge = getDesktopBridge();
+  return bridge?.serverAddress ?? bridge?.serverOrigin ?? window.location.origin;
 }
 
 /**

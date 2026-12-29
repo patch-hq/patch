@@ -47,8 +47,8 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
     queryKey: ['webhook-subscriptions'],
     queryFn: () => api.listWebhookSubscriptions(),
   });
-  const jobsView = useQueryView(jobsRead);
-  const subsView = useQueryView(subs);
+  const jobsView = useQueryView(jobsRead, jobsRead.retry);
+  const subsView = useQueryView(subs, ['webhook-subscriptions']);
   const view = combineViews(jobsView.view, subsView.view);
   const loaded = data !== undefined && subs.data !== undefined;
   const { groups } = useGroupList();

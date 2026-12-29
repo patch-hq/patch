@@ -73,7 +73,11 @@ describe('TerminalSessions', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-term-'));
     sink = collector();
-    sessions = new TerminalSessions({ runDir: join(dir, '.terminals'), emit: sink.emit });
+    sessions = new TerminalSessions({
+      runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
+      emit: sink.emit,
+    });
   });
 
   afterEach(async () => {
@@ -280,7 +284,11 @@ describe('TerminalSessions', () => {
     expect(sink.frames.some((f) => f.type === 'patch.terminal.exit')).toBe(false);
     expect(sessions.count()).toBe(0);
     // The shells are still there for the next host to adopt — and end.
-    const next = new TerminalSessions({ runDir: join(dir, '.terminals'), emit: sink.emit });
+    const next = new TerminalSessions({
+      runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
+      emit: sink.emit,
+    });
     expect(await next.adopt()).toBe(2);
     await next.closeAll();
   });
@@ -322,6 +330,7 @@ describe('TerminalSessions', () => {
     // With a logger attached, so the failure is reported to the host log too.
     sessions = new TerminalSessions({
       runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
       emit: sink.emit,
       logger: pino({ level: 'silent' }),
     });
@@ -376,6 +385,7 @@ describe('TerminalSessions', () => {
     // would drop the user somewhere they'd only have to cd out of.
     sessions = new TerminalSessions({
       runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
       emit: sink.emit,
       defaultCwd: () => dir,
     });
@@ -446,7 +456,11 @@ describe('TerminalSessions — command completion', () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-term-exit-'));
     sink = collector();
-    sessions = new TerminalSessions({ runDir: join(dir, '.terminals'), emit: sink.emit });
+    sessions = new TerminalSessions({
+      runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
+      emit: sink.emit,
+    });
     sessions.handle({ type: 'patch.terminal.open', hostId: 'd1', sessionId: 's1', folder: dir });
     await sink.waitFor((e) => e.type === 'patch.terminal.ready', 'ready');
   });

@@ -72,6 +72,7 @@ function harness(opts: { probe?: () => ScreenProbe } = {}) {
     open: async () => void calls.push('open'),
     look: async () => ({ app: 'Finder', elements: [], truncated: false }),
     act: async (ref) => ({ ref, role: 'AXButton', depth: 0 }),
+    reachesPatch: async () => false,
     screenshot: async () => ({
       png: Buffer.from('png'),
       width: 800,
@@ -108,10 +109,11 @@ function harness(opts: { probe?: () => ScreenProbe } = {}) {
     mode: () => 'enabled',
     setMode: () => undefined,
     experimental: () => true,
-    askPermission: async () => ({ approve: true }),
+    askPermission: async () => ({ approve: true, by: 'user' }),
     chatName: (id) => `Chat ${id}`,
     sessionChanged: (id) => void changed.push(id),
     stopped: new Set(),
+    mayInput: () => undefined,
     permissionPollMs: 5,
   });
   return {
@@ -199,6 +201,36 @@ describe('the session begins and ends', () => {
     expect(h.shows.at(-1)).toBeNull();
   });
 
+  it('ends before a person is asked about the Patch app, so that answering here is no take over', async () => {
+    const h = harness();
+    await h.svc.screenshot('c1');
+    const click = { action: 'click', x: 1, y: 1 } as const;
+    expect(await h.svc.reachesPatch('c1', { pointer: click })).toBe(false);
+    expect(h.view()).toBeDefined();
+    h.driver.reachesPatch = async () => true;
+    expect(await h.svc.reachesPatch('c1', { pointer: click })).toBe(true);
+    expect(h.view()).toBeUndefined();
+    h.person('take-over');
+    // Its picture still says where the click goes.
+    await h.svc.mouse('c1', click, 'patch');
+    expect(h.calls).toEqual(['pointer click']);
+    expect(h.view()).toBeUndefined();
+  });
+
+  it('is kept while it has a take over to tell of, whatever is asked meanwhile', async () => {
+    const h = harness();
+    h.driver.reachesPatch = async () => true;
+    await h.svc.look('c1', {});
+    h.person('take-over');
+    await h.svc.reachesPatch('c1', 'keyboard');
+    expect(h.view()).toMatchObject({ driver: 'user' });
+    (await handBack(h))();
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+    await h.svc.reachesPatch('c1', 'keyboard');
+    await expect(h.svc.keys('c1', ['a'], 'patch')).rejects.toBeInstanceOf(ScreenUserDrivingError);
+    expect(h.calls).toEqual([]);
+  });
+
   it('a banner that cannot be drawn fails the call rather than acting unseen', async () => {
     const h = harness();
     h.failShows(new Error('no display to draw on'));
@@ -247,7 +279,7 @@ describe('a person takes over', () => {
     const gap = pauseBetweenKeys(h);
     const pressing = h.svc.keys('c1', ['a', 'b']);
     await gap.reached;
-    h.person('input');
+    h.person('take-over');
     expect(h.view()).toMatchObject({ driver: 'user' });
     expect(h.shows.at(-1)).toEqual({ driver: 'user', title: 'Chat c1' });
     gap.resume();
@@ -260,7 +292,7 @@ describe('a person takes over', () => {
     const gap = pauseBetweenKeys(h);
     const first = h.svc.keys('c1', ['a', 'b']);
     await gap.reached;
-    h.person('input');
+    h.person('take-over');
     gap.resume();
     await expect(first).rejects.toBeInstanceOf(ScreenUserDrivingError);
     let settled = false;
@@ -275,7 +307,7 @@ describe('a person takes over', () => {
   it('between actions: the next call fails with user_was_driving at once, then calls wait', async () => {
     const h = harness();
     await h.svc.look('c1', {});
-    h.person('input');
+    h.person('take-over');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     let settled = false;
     void h.svc.look('c1', {}).finally(() => (settled = true));
@@ -283,7 +315,7 @@ describe('a person takes over', () => {
     expect(settled).toBe(false);
   });
 
-  it('Take over in the chat is the same as using the mouse', async () => {
+  it('Take over in the chat is the same as on the banner', async () => {
     const h = harness();
     await h.svc.look('c1', {});
     h.svc.session.drive('c1', 'take-over');
@@ -291,21 +323,21 @@ describe('a person takes over', () => {
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
   });
 
-  it('input while the agent has not yet been shown as still takes control at once', async () => {
+  it('pressed before the agent has control, still takes it at once', async () => {
     const h = harness();
     const still = h.holdAgentBanner();
     const first = h.svc.look('c1', {});
     await vi.waitFor(() => expect(h.shows).toHaveLength(1));
-    h.person('input');
+    h.person('take-over');
     still();
     await expect(first).rejects.toBeInstanceOf(ScreenUserDrivingError);
     expect(h.view()).toMatchObject({ driver: 'user' });
   });
 
-  it('a call that waits 10 minutes for the person fails user_driving', async () => {
+  it('a call that waits 4 minutes for the person fails user_driving', async () => {
     const h = harness();
     await h.svc.look('c1', {});
-    h.person('input');
+    h.person('take-over');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     const waiting = h.svc.look('c1', {});
     const failed = expect(waiting).rejects.toBeInstanceOf(ScreenStillDrivingError);
@@ -331,16 +363,17 @@ describe('a person takes over', () => {
       experimental: () => true,
       askPermission: async (chatId) => {
         asked.push(chatId);
-        return { approve: true };
+        return { approve: true, by: 'user' };
       },
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
       stopped: new Set(),
+      mayInput: () => undefined,
     });
     await svc.look('c1', {});
     await svc.look('c1', {});
     expect(asked).toEqual(['c1']);
-    h.person('input');
+    h.person('take-over');
     // Told straight away, and no card: the person has control.
     await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     expect(asked).toEqual(['c1']);
@@ -361,7 +394,7 @@ describe('Hand back', () => {
   async function takenOver() {
     const h = harness();
     await h.svc.look('c1', {});
-    h.person('input');
+    h.person('take-over');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     return h;
   }
@@ -399,7 +432,7 @@ describe('Hand back', () => {
   it('after a long take over keeps the session, so the first acting call is still told', async () => {
     const h = harness();
     await h.svc.look('c1', {});
-    h.person('input');
+    h.person('take-over');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     h.clock.advance(SESSION_IDLE_MS * 3);
     h.person('hand-back');
@@ -410,10 +443,10 @@ describe('Hand back', () => {
     expect(h.calls).toEqual([]);
   });
 
-  it('is void if the person is still using the computer: they keep control', async () => {
+  it('is void if they take over again before the agent has control', async () => {
     const h = await takenOver();
     const still = await handBack(h);
-    h.person('input');
+    h.person('take-over');
     still();
     await vi.waitFor(() => expect(h.shows.at(-1)).toEqual({ driver: 'user', title: 'Chat c1' }));
     expect(h.view()).toMatchObject({ driver: 'user' });
@@ -500,7 +533,7 @@ describe('Stop', () => {
   it('works at once while a hand back waits for the person to be still', async () => {
     const h = harness();
     await h.svc.look('c1', {});
-    h.person('input');
+    h.person('take-over');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     const still = await handBack(h);
     const waiting = h.svc.look('c1', {});
@@ -611,7 +644,7 @@ describe('two chats', () => {
 
   it('a call waiting on its approval card is dropped when its turn ends', async () => {
     const h = harness();
-    let answer!: (v: { approve: boolean }) => void;
+    let answer!: (v: { approve: boolean; by: 'user' }) => void;
     const svc = new ScreenService({
       driver: h.driver,
       logger,
@@ -624,13 +657,14 @@ describe('two chats', () => {
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
       stopped: new Set(),
+      mayInput: () => undefined,
     });
     const looking = svc.look('c1', {});
     await vi.waitFor(() => expect(answer).toBeDefined());
     const dropped = expect(looking).rejects.toBeInstanceOf(ScreenReleasedError);
     svc.session.chatRested('c1');
     await dropped;
-    answer({ approve: true });
+    answer({ approve: true, by: 'user' });
     await new Promise((r) => setTimeout(r, 5));
     expect(h.shows).toEqual([]);
     expect(svc.session.viewOf('c1')).toBeUndefined();
@@ -671,7 +705,7 @@ describe('who a drive event reaches', () => {
 });
 
 describe('waiting for a system permission', () => {
-  it('takes the banner down, carries the permission, and does not treat input as a take over', async () => {
+  it('takes the banner down and carries the permission', async () => {
     let probe: ScreenProbe = {
       reach: 'none',
       apps: [],
@@ -682,9 +716,6 @@ describe('waiting for a system permission', () => {
     await vi.waitFor(() =>
       expect(h.view()).toMatchObject({ waitingFor: { permission: 'accessibility' } }),
     );
-    // Allowing the permission takes the mouse.
-    h.person('input');
-    expect(h.view()).toMatchObject({ driver: 'agent' });
     // Stop reaches the wait.
     const stopped = expect(looking).rejects.toBeInstanceOf(ScreenStoppedError);
     h.svc.session.drive('c1', 'stop');

@@ -23,6 +23,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.runs-started {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
 .job-facts {
   display: flex;
   flex-wrap: wrap;
@@ -111,6 +115,12 @@ a.run-line[aria-current='true'],
 .run-what > .run-error {
   font-size: var(--text-min);
   color: var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.run-what > .run-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .run-chip {
   color: var(--danger);

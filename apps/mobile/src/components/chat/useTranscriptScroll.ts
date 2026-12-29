@@ -1,5 +1,5 @@
 import React from 'react';
-import { type ChatEventEntry, isDictatedSend } from '@patch/client';
+import { type ChatEventEntry, type WaitingCards, isDictatedSend } from '@patch/client';
 import {
   FlatList,
   Keyboard,
@@ -41,14 +41,20 @@ export function useTranscriptScroll({
   timeline,
   invertedRows,
   targetSeq,
+  waiting,
   justCreated,
 }: {
   chatId: string;
   timeline: ChatEventEntry[];
   invertedRows: TimelineRow[];
   targetSeq: number | null;
+  /** The cards the chat waits on. */
+  waiting: WaitingCards | null;
   justCreated: boolean;
 }) {
+  const waitingCardSeq = waiting?.seqs[0] ?? null;
+  // Following the newest message shows a card at the end by itself.
+  const waitingSeq = waiting?.last === true ? null : waitingCardSeq;
   // Opening a chat lands on the LATEST message, or restores where the user had scrolled to. `followRef` pins
   // to the newest message while the user is there and turns off the moment they drag away.
   const listRef = React.useRef<FlatList>(null);
@@ -77,6 +83,8 @@ export function useTranscriptScroll({
   const settledRef = React.useRef(false);
   const settleTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const openedAtRef = React.useRef(0);
+  // Until when this open may still land on a waiting card; 0 once it has.
+  const waitingUntilRef = React.useRef(0);
   // Jump-to (spec/03 § Chat search): the message this open should land on, until found or JUMP_WAIT_MS runs
   // out. Looked for on every content measurement, as the transcript hydrates over several frames. Never
   // writes chatScrollMemory: only the user's own scroll does. Once scrolled to, `key` is the row jumped to
@@ -98,9 +106,30 @@ export function useTranscriptScroll({
   // ANY scroll (ours or the user's) — for `onLayout`'s hold-the-top-edge rule.
   const listHeightRef = React.useRef<number | null>(null);
   const offsetRef = React.useRef(0);
+  // Where the oldest waiting card is from what is on screen, 'inView' while any is; null when none waits.
+  const [waitingAt, setWaitingAt] = React.useState<'above' | 'inView' | 'below' | null>(null);
+  // The rows on screen, by index: the list is inverted, so an older row has a higher one.
+  const viewableRef = React.useRef({ newest: 0, oldest: 0 });
+  const placeWaitingRef = React.useRef((): void => {});
+  placeWaitingRef.current = () => {
+    if (waiting === null) {
+      setWaitingAt(null);
+      return;
+    }
+    const { newest, oldest } = viewableRef.current;
+    const at = waiting.seqs.map((seq) => rowIndexForSeq(invertedRowsRef.current, seq));
+    if (at.some((i) => i >= newest && i <= oldest)) setWaitingAt('inView');
+    else setWaitingAt(at[0]! !== -1 && at[0]! < newest ? 'below' : 'above');
+  };
+  React.useEffect(() => placeWaitingRef.current(), [waiting, invertedRows]);
   const onViewableItemsChanged = React.useRef(
     ({ viewableItems }: { viewableItems: Array<{ index?: number | null | undefined }> }): void => {
       if (viewableItems.length === 0) return;
+      const shown = viewableItems.flatMap((v) => (typeof v.index === 'number' ? [v.index] : []));
+      if (shown.length > 0) {
+        viewableRef.current = { newest: Math.min(...shown), oldest: Math.max(...shown) };
+        placeWaitingRef.current();
+      }
       const mid = viewableItems[Math.floor((viewableItems.length - 1) / 2)];
       const index = mid?.index;
       if (index === null || index === undefined) return;
@@ -111,7 +140,7 @@ export function useTranscriptScroll({
       if (seq !== null) anchorSeqRef.current = seq;
     },
   ).current;
-  const viewabilityConfig = React.useRef({ itemVisiblePercentThreshold: 50 }).current;
+  const viewabilityConfig = React.useRef({ itemVisiblePercentThreshold: 10 }).current;
   // The row jumped to, tinted for `JUMP_HIGHLIGHT_MS` so the eye finds it.
   const [highlightKey, setHighlightKey] = React.useState<string | null>(null);
 
@@ -149,6 +178,7 @@ export function useTranscriptScroll({
     settledRef.current = justCreated;
     setSettled(justCreated);
     openedAtRef.current = Date.now();
+    waitingUntilRef.current = openedAtRef.current + JUMP_WAIT_MS;
     // Also covers unmount, so a chat closed mid-settle never reveals into a torn-down screen.
     return () => {
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
@@ -164,6 +194,15 @@ export function useTranscriptScroll({
     setHighlightKey(null);
     if (restoredRef.current) tryJumpRef.current();
   }, [chatId, targetSeq]);
+
+  // A chat that would open at its newest message opens at the card it waits on, however it was opened.
+  React.useEffect(() => {
+    if (waitingSeq === null || targetSeq !== null || !followRef.current) return;
+    if (Date.now() > waitingUntilRef.current) return;
+    waitingUntilRef.current = 0;
+    jumpRef.current = { seq: waitingSeq, deadline: Date.now() + JUMP_WAIT_MS, highlight: true };
+    if (restoredRef.current) tryJumpRef.current();
+  }, [chatId, waitingSeq, targetSeq]);
 
   React.useEffect(() => {
     if (highlightKey === null) return;
@@ -432,6 +471,11 @@ export function useTranscriptScroll({
     scrollToNewest(true);
   }, [scrollToNewest]);
 
+  const goToWaiting = React.useCallback((): void => {
+    if (waitingSeq === null) goToNewest();
+    else jumpToSeq(waitingSeq);
+  }, [waitingSeq, goToNewest, jumpToSeq]);
+
   const goToBeginning = React.useCallback((): void => {
     followRef.current = false;
     listRef.current?.scrollToEnd({ animated: true });
@@ -441,10 +485,13 @@ export function useTranscriptScroll({
     listRef,
     settled,
     highlightKey,
-    showScrollToBottom,
+    // With the newest entry the card itself, and on screen, there is nowhere to go.
+    showScrollToBottom: showScrollToBottom && waitingAt !== 'inView',
+    waitingAt,
     showToBeginning,
     callOn,
     goToNewest,
+    goToWaiting,
     goToBeginning,
     jumpToSeq,
     listProps: {

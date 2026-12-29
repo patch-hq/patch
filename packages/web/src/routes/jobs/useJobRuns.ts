@@ -6,7 +6,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { LoadView } from '@patch/client';
 import { api } from '../../api/rest.js';
+import { useAskAgain, useQueryView } from '../../lib/useQueryView.js';
 import { RUNS_MAX, RUNS_PAGE, nextLimit, shapeRuns, type RunsView } from './model/runs.js';
 
 export const QUEUE_POLL_MS = 5_000;
@@ -15,6 +17,9 @@ export const HISTORY_POLL_MS = 30_000;
 export interface JobRuns {
   view: RunsView | null;
   error: Error | null;
+  /** What the runs card draws until there are runs to show (spec/12 § Loading). */
+  load: LoadView;
+  retry(): void;
   showHeld: boolean;
   setShowHeld(on: boolean): void;
   showMore(): void;
@@ -51,5 +56,13 @@ export function useJobRuns(jobId: string, linked?: string): JobRuns {
   );
   const showMore = useCallback(() => setLimit(nextLimit), []);
   const error = (queue.error ?? runs.error) as Error | null;
-  return { view, error, showHeld, setShowHeld, showMore };
+  const askAgain = useAskAgain();
+  const { view: load, retry } = useQueryView(
+    { data: runs.data, isFetching: runs.isFetching, error },
+    () => {
+      askAgain(['job-queue', jobId]);
+      askAgain(['job-runs', jobId, limit]);
+    },
+  );
+  return { view, error, load, retry, showHeld, setShowHeld, showMore };
 }

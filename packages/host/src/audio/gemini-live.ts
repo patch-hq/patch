@@ -104,7 +104,8 @@ interface GeminiServerMessage {
     modelTurn?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> };
     turnComplete?: boolean;
     interrupted?: boolean;
-    inputTranscription?: { text?: string };
+    /** Comes in pieces, in no order with the reply. `finished` is in Google's SDK types, not in the v1beta schema. */
+    inputTranscription?: { text?: string; finished?: boolean };
     outputTranscription?: { text?: string };
   };
   usageMetadata?: GeminiUsageMetadata;
@@ -209,6 +210,8 @@ class GeminiLiveAdapter implements EngineAdapter {
   /** The turn called a tool: its speech comes with the tool's answer, in the next turn. */
   private turnHadToolCall = false;
   private inputTranscriptBuf = '';
+  /** Gemini marked the last piece of the user's words as the end of them. */
+  private inputFinished = false;
   private userWritten = false;
   /** The user's words this turn, in the chat from their first words and grown as they stream. */
   private userTurn?: VoiceTurnWriter;
@@ -406,6 +409,7 @@ class GeminiLiveAdapter implements EngineAdapter {
     if (heard) {
       if (!this.turnHadInput) {
         this.host.log('user speaking');
+        this.host.whose.heard();
         if (this.host.replies.playing()) this.host.bargeIn();
       }
       this.inputTranscriptBuf += heard;
@@ -419,8 +423,10 @@ class GeminiLiveAdapter implements EngineAdapter {
         text: this.inputTranscriptBuf.trim(),
       });
     }
+    if (sc.inputTranscription) this.inputFinished = sc.inputTranscription.finished === true;
     if (sc.interrupted) {
-      // Gemini's own activity detection heard the user speak over its reply.
+      // Gemini heard a sound over its reply, which may not be speech. Words already in are still to be answered.
+      if (this.turnHadInput) this.host.whose.heard();
       this.host.bargeIn();
       this.droppingReply = false;
       this.turnHadAudioOut = false;
@@ -434,8 +440,7 @@ class GeminiLiveAdapter implements EngineAdapter {
       this.host.log('model speaking', { prompted: this.turnHadInput, relaying: this.relaying });
     }
     if (outText) this.turnModelText += outText;
-    // The model has started answering, so the utterance is finished: it goes
-    // into the chat ahead of the reply.
+    // The user's words go into the chat ahead of the reply, though more may still come.
     if (hasAudio || outText) this.commitUserWords();
     if (this.relaying && (hasAudio || outText)) this.relayHadOutput = true;
     // Everything the voice says is written into the chat, including its words about an
@@ -470,7 +475,6 @@ class GeminiLiveAdapter implements EngineAdapter {
       relaying: this.relaying,
     });
     this.commitUserWords();
-    if (this.turnHadInput) this.host.countTurn();
     this.host.replies.finish();
     if (this.turnUsage) {
       // What the provider held for this turn, so cost growth shows in the log.
@@ -507,7 +511,9 @@ class GeminiLiveAdapter implements EngineAdapter {
       }
     }
     this.deps.sendAudio({ type: 'audio.tts_end', sessionId: this.host.sessionId });
+    this.host.whose.ended();
     this.inputTranscriptBuf = '';
+    this.inputFinished = false;
     this.turnHadInput = false;
     this.turnHadAudioOut = false;
     this.turnInterrupted = false;
@@ -522,16 +528,13 @@ class GeminiLiveAdapter implements EngineAdapter {
     this.host.call.flush();
   }
 
-  /** Settle the finished utterance in the chat, once, and tell the surface it is final. */
+  /** Settle the utterance in the chat, once, and tell the surface it is final. */
   private commitUserWords(): void {
     if (!this.turnHadInput || this.userWritten) return;
     this.userWritten = true;
     const text = this.inputTranscriptBuf.trim();
     if (text.length === 0) return;
-    this.userTurn?.finish();
-    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
-    // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.host.answerPermission(text);
+    this.host.userSaid(text, { finished: this.inputFinished, turn: this.userTurn });
   }
 
   /** Hands-free: the shared gate heard the user speak over the reply. Gemini has no message to cancel one, so the rest is dropped here. */
@@ -617,20 +620,6 @@ class GeminiLiveAdapter implements EngineAdapter {
 
   async injectTranscript(text: string): Promise<void> {
     if (this.host.live) this.sendFrame(userTurn(text), 'transcript injected');
-  }
-
-  /**
-   * Gemini Live has no raw "say exactly this" primitive short of its separate TTS-only
-   * models, so the live model is told to read the text out: audibly close, not
-   * byte-identical prosody.
-   */
-  async speak(text: string): Promise<void> {
-    if (this.host.live) {
-      this.sendFrame(
-        userTurn(`Say exactly the following out loud, verbatim, and nothing else: ${text}`),
-        'speak',
-      );
-    }
   }
 
   engineCosting(): EngineCosting {

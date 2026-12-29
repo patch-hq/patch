@@ -1,14 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   APK_OUTPUT,
   apkOutput,
   boxBuildCommand,
   gradleArgs,
   gradleEnv,
-  TEST_LINKS_VALUE,
-  testLinksMismatch,
   parseArgs,
   parseFlavors,
 } from './build-apk-local.mjs';
@@ -41,6 +39,23 @@ test('both apps are built by one gradle run', () => {
     'assemblePatchRelease',
     'assembleVoiceRelease',
   ]);
+});
+
+test('building both apps makes their one bundle once', () => {
+  const init = (flavors) => gradleArgs({ box: false, flavors }).indexOf('--init-script');
+  assert.equal(init(['main']), -1);
+  const args = gradleArgs({ box: false, flavors: ['main', 'voice'] });
+  assert.ok(existsSync(args[init(['main', 'voice']) + 1]));
+});
+
+test('the lint an APK build leaves out is run by the job every release waits for', () => {
+  const args = gradleArgs({ box: false, flavors: ['main', 'voice'] });
+  const workflow = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
+  for (const app of ['Patch', 'Voice']) {
+    const lint = `:app:lintVital${app}Release`;
+    assert.equal(args[args.indexOf(lint) - 1], '-x');
+    assert.match(workflow, new RegExp(`[^x] ${lint}\\s`), lint);
+  }
 });
 
 test('an unknown flavour is refused, not built as something else', () => {
@@ -96,26 +111,4 @@ test('a release without its signing properties is signed with nothing and fails,
   for (const name of ['STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD']) {
     assert.ok(gradle.includes(`findProperty('PATCH_RELEASE_${name}') ?: ''\n`), name);
   }
-});
-
-test('only a --test-links build takes a patch://pair link, whatever the caller has in its environment', () => {
-  const env = (testLinks) =>
-    gradleEnv({
-      base: { EXPO_PUBLIC_PATCH_TEST_LINKS: 'on' },
-      info: { version: '0.1.1', gitSha: 'abc', builtAt: 't' },
-      signing: {},
-      home: '/h',
-      platform: 'linux',
-      testLinks,
-    }).EXPO_PUBLIC_PATCH_TEST_LINKS;
-  assert.equal(env(undefined), '');
-  assert.equal(env(true), TEST_LINKS_VALUE);
-});
-
-test('a release reusing a test build’s bundle is refused, and so is the reverse', () => {
-  const testBundle = `…${TEST_LINKS_VALUE}…`;
-  assert.match(testLinksMismatch(testBundle, false), /release bundle takes test pairing links/);
-  assert.match(testLinksMismatch('…', true), /does not carry it/);
-  assert.equal(testLinksMismatch(testBundle, true), null);
-  assert.equal(testLinksMismatch('…', false), null);
 });

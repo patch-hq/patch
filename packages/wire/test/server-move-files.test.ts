@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ServerMoveFrozen } from '../src/server-move.js';
 import { UnmovableEntry, buildManifest, rootOf } from '../src/server-move-files.js';
 
 let dir: string;
@@ -108,4 +109,16 @@ describe('the manifest of a data folder', () => {
     expect(m.files).toBe(400);
     expect(m.entries.map((e) => e.path)).toEqual([...m.entries.map((e) => e.path)].sort());
   }, 60_000);
+});
+
+it.each([
+  { NODE_OPTIONS: '--require /tmp/x.js' },
+  { PATCH_RELAY_URL: 'wss://relay.example\nNODE_OPTIONS=--require=/tmp/x.js' },
+  { PATCH_RELAY_URL: 'not an address' },
+])('a move carries no setting but the relay address, as in %j', (config) => {
+  const frozen = { rootHash: 'a'.repeat(64), files: 0, bytes: 0, hosts: [] };
+  const taken = (given: object) =>
+    ServerMoveFrozen.safeParse({ ...frozen, moveId: 'm', config: given }).success;
+  expect(taken({ PATCH_RELAY_URL: 'wss://relay.example' })).toBe(true);
+  expect(taken(config)).toBe(false);
 });

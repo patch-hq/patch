@@ -94,6 +94,9 @@ class FakeGeminiWs extends EventEmitter {
   say(m: unknown): void {
     this.emit('message', JSON.stringify(m), false);
   }
+  hear(text: string): void {
+    this.say({ serverContent: { inputTranscription: { text } } });
+  }
   toolNames(): string[] {
     return this.sent[0]!['setup'].tools[0].functionDeclarations.map(
       (d: { name: string }) => d.name,
@@ -189,8 +192,8 @@ describe('audio server — a hosted call to the Manager', () => {
       },
     ];
     const lookup = createChatLookup({
-      listOpenChats: async () => account as never,
       listChats: async () => account as never,
+      chatsUnasked: async () => account as never,
       peekChat: async (chatId) => ({ chatId, lastMessages: [] }),
     });
     const managerVoice = createManagerVoiceTools({
@@ -208,6 +211,7 @@ describe('audio server — a hosted call to the Manager', () => {
       } as unknown as ChatVoiceHost,
       sessionsOnChat: () => [],
       isDirectCall: () => false,
+      isRestricted: () => false,
       lookup,
       deliver: async (req) => {
         delivered.push(req);
@@ -284,6 +288,7 @@ describe('audio server — a hosted call to the Manager', () => {
     await until(() => expect(g.responses()).toHaveLength(1));
     expect(g.responses()[0]!['response'].result).toContain('Garden planning = c-garden');
 
+    g.hear('put ferns in the north bed');
     g.say({
       toolCall: {
         functionCalls: [
@@ -303,6 +308,7 @@ describe('audio server — a hosted call to the Manager', () => {
     });
     await until(() => expect(g.responses()).toHaveLength(2));
     expect(g.responses()[1]!['response'].result).toBe('sent');
+    g.say({ serverContent: { turnComplete: true } });
 
     t.playTurn('c-garden', t.delivered[0]!.localId, 'Added ferns to the north bed.');
     await until(() => expect(g.clientTurns()).toHaveLength(1));
@@ -329,6 +335,7 @@ describe('audio server — a hosted call to the Manager', () => {
     const g = t.gemini[0]!;
     expect(g.toolNames()).toEqual(expect.arrayContaining(['check_status', 'switch_chat']));
     expect(g.toolNames()).not.toContain('ask_agent');
+    g.hear('is the key set up');
     g.say({
       toolCall: {
         functionCalls: [
@@ -363,6 +370,7 @@ describe('audio server — a hosted call to the Manager', () => {
       'end_call',
       'switch_chat',
     ]);
+    g.hear('what next');
     g.say({
       toolCall: {
         functionCalls: [{ id: 'd', name: PASS_TO_AGENT_TOOL_NAME, args: { request: 'what next' } }],

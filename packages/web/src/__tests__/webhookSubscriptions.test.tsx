@@ -6,14 +6,12 @@ import type { WebhookSubscriptionRow } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { TimelineEntry } from '../chat/timeline/TimelineEntry.js';
-import { WebhookSubscriptionCard } from '../chat/timeline/WebhookSubscriptionCard.js';
 
 const SUB: WebhookSubscriptionRow = {
   id: 'j_sub',
   description: 'Delivery updates',
   filter: 'payload.app = "Royal Mail"',
   group: { id: 'g_p', name: 'Personal messages' },
-  pending: false,
   chatId: 'c1',
 };
 
@@ -104,47 +102,20 @@ describe('a delivered request', () => {
   });
 });
 
-describe('the Allow card', () => {
+it('an old chat’s request to subscribe is a plain line', () => {
   const line = {
     type: 'webhook_subscription',
     jobId: 'j_sub',
     name: 'delivery updates',
     target: 'Personal messages',
     targetKind: 'group',
-  } as const;
-
-  it('asks in one sentence and answers Allow through the server', async () => {
-    const get = vi
-      .spyOn(api, 'webhookSubscription')
-      .mockResolvedValue({ state: 'pending', chatId: 'c1' });
-    const answer = vi
-      .spyOn(api, 'answerWebhookSubscription')
-      .mockResolvedValue({ state: 'allowed' });
-    wrap(<WebhookSubscriptionCard line={line} />);
-    const card = await screen.findByTestId('webhook-subscription-card');
-    expect(card).toHaveTextContent(
-      'Subscribe to the Personal messages webhooks for delivery updates?',
-    );
-    await screen.findByTestId('webhook-subscription-allow');
-    get.mockResolvedValue({ state: 'allowed' });
-    fireEvent.click(screen.getByTestId('webhook-subscription-allow'));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith('j_sub', 'allow'));
-    expect(await screen.findByTestId('webhook-subscription-result')).toHaveTextContent('Allowed');
-    expect(screen.queryByTestId('webhook-subscription-allow')).toBeNull();
-  });
-
-  it('answers Deny', async () => {
-    vi.spyOn(api, 'webhookSubscription').mockResolvedValue({ state: 'pending', chatId: 'c1' });
-    const answer = vi.spyOn(api, 'answerWebhookSubscription').mockResolvedValue({ state: 'gone' });
-    wrap(<WebhookSubscriptionCard line={line} />);
-    fireEvent.click(await screen.findByTestId('webhook-subscription-deny'));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith('j_sub', 'deny'));
-  });
-
-  it('draws again after a reload as what was answered, with no buttons', async () => {
-    vi.spyOn(api, 'webhookSubscription').mockResolvedValue({ state: 'gone' });
-    wrap(<WebhookSubscriptionCard line={line} />);
-    expect(await screen.findByTestId('webhook-subscription-result')).toHaveTextContent('Denied');
-    expect(screen.queryByTestId('webhook-subscription-allow')).toBeNull();
-  });
+  };
+  const entry = { key: 'k', kind: 'line', line } as never;
+  wrap(
+    <TimelineEntry
+      {...({ entry, chatId: 'c1' } as unknown as ComponentProps<typeof TimelineEntry>)}
+    />,
+  );
+  expect(document.body).toHaveTextContent('subscribe to Personal messages');
+  expect(screen.queryByRole('button', { name: /allow|deny/i })).toBeNull();
 });

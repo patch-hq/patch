@@ -58,6 +58,9 @@ const REPLY: PlannedAction = {
   textInput: { submitButtonTitle: 'Send', placeholder: 'Reply…' },
 };
 
+const quickRepliesOf = (actions: NotifyActionsPayload | undefined): string[] =>
+  actions?.restrictedReplies ?? actions?.quickReplies ?? [];
+
 /**
  * The buttons a notification carrying `actions` should show. Absent
  * `actions` (a plain chat-completion/failed doorbell with
@@ -65,9 +68,8 @@ const REPLY: PlannedAction = {
  */
 export function planActions(actions: NotifyActionsPayload | undefined): PlannedAction[] {
   if (!actions || actions.kind === 'message') {
-    const quick = actions?.quickReplies ?? [];
     return [
-      ...quick.map(
+      ...quickRepliesOf(actions).map(
         (text, i): PlannedAction => ({
           identifier: quickReplyAction(i),
           buttonTitle: text,
@@ -100,7 +102,7 @@ export function planActions(actions: NotifyActionsPayload | undefined): PlannedA
 /** Which pre-registered category a notification's actions should render under. */
 export function categoryIdentifierFor(actions: NotifyActionsPayload | undefined): string {
   if (!actions || actions.kind === 'message') {
-    return (actions?.quickReplies?.length ?? 0) > 0 ? DYNAMIC_CATEGORY : REPLY_CATEGORY;
+    return quickRepliesOf(actions).length > 0 ? DYNAMIC_CATEGORY : REPLY_CATEGORY;
   }
   if (actions.kind === 'permission') return PERMISSION_CATEGORY;
   const options = actions.options;
@@ -137,7 +139,7 @@ export function questionAnswerMap(questionText: string, answer: string): Record<
 }
 
 type ResponseIntent =
-  | { kind: 'reply'; chatId: string; text: string }
+  | { kind: 'reply'; chatId: string; text: string; restricted?: true }
   | { kind: 'permission'; chatId: string; requestId: string; decision: 'approve' | 'deny' }
   | {
       kind: 'question_answer';
@@ -221,9 +223,10 @@ export function decideResponseIntent(input: NotificationResponseInput): Response
 
   if (actionIdentifier.startsWith('quickreply-')) {
     const index = Number(actionIdentifier.slice('quickreply-'.length));
-    const text = actions?.quickReplies?.[index];
+    const text = quickRepliesOf(actions)[index];
     if (text === undefined) return { kind: 'ignore' };
-    return { kind: 'reply', chatId, text };
+    const restricted = actions?.restrictedReplies !== undefined;
+    return { kind: 'reply', chatId, text, ...(restricted ? { restricted } : {}) };
   }
 
   return { kind: 'ignore' };

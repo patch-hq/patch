@@ -15,22 +15,26 @@
 // Pure TS — uses the built-in Intl API (no runtime dep, per the wire
 // package's zero-dep rule).
 
+import { zoneFormatter } from './zoneFormatter.js';
+
+const clockIn = zoneFormatter('en-US', {
+  hour12: false,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+const namedZone = zoneFormatter('en-US', {});
+
 /** Minutes east of UTC for `tz` at instant `atMs` (e.g. Europe/London BST → 60). */
 export function tzOffsetMinutes(tz: string, atMs: number): number {
   // Intl gives us the wall-clock the zone shows for this instant; the delta
   // between that wall-clock (read back as if UTC) and the real instant is the
   // offset. Throws (caught by caller) if `tz` is not a valid IANA zone.
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  const parts = dtf.formatToParts(new Date(atMs));
+  const parts = clockIn(tz).formatToParts(new Date(atMs));
   const get = (t: string): number => {
     const p = parts.find((x) => x.type === t);
     if (!p) throw new Error(`tzOffsetMinutes: missing ${t} for ${tz}`);
@@ -64,7 +68,7 @@ export function tzOffsetMinutes(tz: string, atMs: number): number {
 export function isValidTimeZone(tz: string): boolean {
   if (tz.length === 0) return false;
   try {
-    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone;
+    const resolved = namedZone(tz).resolvedOptions().timeZone;
     return !/^[+-]/.test(resolved);
   } catch {
     return false;
@@ -253,7 +257,7 @@ export function cronZoneLabel(
   if (jobZone === viewerTimeZone) return null;
   const canonical = (tz: string): string | null => {
     try {
-      return new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone;
+      return namedZone(tz).resolvedOptions().timeZone;
     } catch {
       return null;
     }

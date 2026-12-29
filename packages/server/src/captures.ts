@@ -1,14 +1,14 @@
 // Real-screen captures (agents can't see real Patch otherwise).
 //
-// A surface (web today) posts what it is showing: a screenshot where it can
+// A surface posts what it is showing, for the chat the user has open: a screenshot where it can
 // take one, and the page's markup and stylesheet where it has them. An agent
 // reads the newest back through `patch_capture_screen` (the pad bridge's
 // `capture` op) as files it can open and build a design from.
 //
 // POST /api/captures — surface bearer; stores one capture.
+// The page's links are the person's to use, so the chat's agent is given it without them.
 // Stored under `<dir>/<id>/` as meta.json plus the files; only the newest
-// MAX_CAPTURES are kept. NO FALLBACK: an invalid body is a 400, an empty store
-// is an error to the agent, never a made-up screen.
+// MAX_CAPTURES are kept. NO FALLBACK: an invalid body is a 400.
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -23,6 +23,7 @@ import {
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { withoutLinks } from './links.js';
 
 export const MAX_CAPTURES = 20;
 /** A capture being written, before it is renamed into place. */
@@ -32,6 +33,8 @@ const MAX_FILE_CHARS = 12 * 1024 * 1024;
 export const CaptureBody = z
   .object({
     surface: z.enum(['web', 'phone']),
+    /** The chat it was taken for, which is all that may read it. An app from before this was sent names none. */
+    chatId: z.string().min(1).max(200).optional(),
     /** Where in the app the screen was (route or screen name). */
     route: z.string().max(500),
     viewport: z
@@ -53,14 +56,11 @@ export type CaptureBody = z.infer<typeof CaptureBody>;
 export interface CaptureMeta {
   id: string;
   surface: 'web' | 'phone';
+  chatId?: string | undefined;
   route: string;
   viewport: { width: number; height: number };
   takenAt: number;
   files: string[];
-}
-
-export class CaptureError extends Error {
-  override readonly name = 'CaptureError';
 }
 
 export class CaptureStore {
@@ -77,11 +77,12 @@ export class CaptureStore {
       files.push(name);
     };
     if (body.png !== undefined) put('screen.png', Buffer.from(body.png, 'base64'));
-    if (body.html !== undefined) put('page.html', Buffer.from(body.html, 'utf8'));
+    if (body.html !== undefined) put('page.html', Buffer.from(withoutLinks(body.html), 'utf8'));
     if (body.css !== undefined) put('real.css', Buffer.from(body.css, 'utf8'));
     const meta: CaptureMeta = {
       id,
       surface: body.surface,
+      chatId: body.chatId,
       route: body.route,
       viewport: body.viewport,
       takenAt: now,
@@ -102,18 +103,7 @@ export class CaptureStore {
       .sort((a, b) => b.takenAt - a.takenAt);
   }
 
-  /** The newest capture, optionally of one surface; throws when there is none. */
-  latest(surface?: 'web' | 'phone'): {
-    meta: CaptureMeta;
-    files: { path: string; base64: string }[];
-  } {
-    const meta = this.list().find((m) => surface === undefined || m.surface === surface);
-    if (!meta) {
-      const which = surface ? `${surface} ` : '';
-      throw new CaptureError(
-        `no ${which}capture yet: ask the user to run "Capture this screen" in Patch (web: ⌘⇧K) and try again`,
-      );
-    }
+  read(meta: CaptureMeta): { meta: CaptureMeta; files: { path: string; base64: string }[] } {
     const files = meta.files.map((path) => ({
       path,
       base64: readFileSync(join(this.dir, meta.id, path)).toString('base64'),

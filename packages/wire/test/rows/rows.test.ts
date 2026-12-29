@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SensitiveCard, WireEvent } from '../../src/index.js';
 import { applyEvents, cutToWindow, emptyRows, pageAttempts, rowsOf } from '../../src/rows/index.js';
 import {
   answered,
@@ -57,9 +58,82 @@ describe('keys', () => {
     expect(row).not.toMatchObject({ entry: { localId: 'L' } });
   });
 
+  it('carry the card a queued turn answers until the host’s own message lands', () => {
+    const answers = { decisionId: 'k1', picks: ['A'] };
+    const a = build([{ ...queued('L', 'hi'), answers } as never]);
+    expect(rowsOf(a.state)[0]).toMatchObject({ entry: { localId: 'L', answers } });
+    const b = applyEvents(a.state, [user(5, '[Decision] x', { localId: 'L' })], FACTS);
+    expect(rowsOf(b.state)[0]).not.toHaveProperty('entry.answers');
+    expect(rowsOf(b.state)[0]).not.toHaveProperty('entry.localId');
+  });
+
   it('draw a cancelled queued turn nowhere, and ignore its late announcement', () => {
     const { state } = build([queued('L', 'hi')], [dequeued('L', 'cancelled')], [queued('L', 'hi')]);
     expect(keys(state)).toEqual([]);
+  });
+
+  describe('a turn the chat refuses by name', () => {
+    const refusal = (seq: number | undefined) =>
+      failure(seq, 'That decision is already answered', 'decision_not_open', {
+        rejectedLocalId: 'L',
+      });
+    const answers = { decisionId: 'k1' };
+
+    it.each([undefined, 9])(
+      'is that turn, not sent, with its reason, and no row of its own (seq %s)',
+      (seq) => {
+        const { state } = build([{ ...queued('L', 'hi'), answers } as never], [refusal(seq)]);
+        expect(keys(state)).toEqual(['L']);
+        expect(rowsOf(state)[0]).toMatchObject({
+          entry: {
+            localId: 'L',
+            answers,
+            queued: false,
+            refused: { code: 'decision_not_open', message: 'That decision is already answered' },
+          },
+        });
+      },
+    );
+
+    it('stays refused through a late queued or dequeued', () => {
+      const { state } = build(
+        [queued('L', 'hi')],
+        [refusal(9)],
+        [queued('L', 'hi')],
+        [dequeued('L', 'running')],
+      );
+      expect(rowsOf(state)[0]).toMatchObject({ entry: { queued: false, refused: {} } });
+    });
+
+    it('is drawn nowhere once cancelled', () => {
+      const { state } = build([queued('L', 'hi')], [refusal(9)], [dequeued('L', 'cancelled')]);
+      expect(keys(state)).toEqual([]);
+    });
+
+    it('with no turn held is the chat’s own error, and the late announcement of that turn is ignored', () => {
+      const { state } = build([refusal(9)], [queued('L', 'hi')]);
+      expect(kinds(state)).toEqual(['entry']);
+      expect(rowsOf(state)[0]).toMatchObject({ entry: { kind: 'error' } });
+    });
+
+    it('with no turn held marks no other turn as failed, whatever code the host gave', () => {
+      const { state } = build(
+        [user(1), reply(2)],
+        [failure(9, 'That decision is already answered', 'sdk_error', { rejectedLocalId: 'L' })],
+      );
+      expect(JSON.stringify(rowsOf(state))).not.toContain('turnFailure');
+      expect(rowsOf(state).at(-1)).toMatchObject({
+        entry: { kind: 'error', content: 'That decision is already answered' },
+      });
+    });
+
+    it('leaves a try-later refusal to the link', () => {
+      const { state } = build(
+        [queued('L', 'hi')],
+        [failure(undefined, 'away', 'daemon_unavailable', { rejectedLocalId: 'L' })],
+      );
+      expect(rowsOf(state)[0]).not.toHaveProperty('entry.refused');
+    });
   });
 
   it('key a second message at a replayed seq apart from the first', () => {
@@ -466,6 +540,24 @@ describe('what an event adds to an entry', () => {
       user(4, 'wait', { midTurn: true }),
     ]);
     expect(rowsOf(state)[2]).toMatchObject({ entry: { midTurn: true } });
+  });
+
+  it('keeps a sensitive action’s card on its row', () => {
+    const sensitive: SensitiveCard = {
+      actionId: 'chat.stop',
+      area: 'other-chats',
+      title: 'T',
+      details: [],
+      canAlways: true,
+    };
+    const { state } = build([permission(1, 'p', 'T', {}, sensitive)]);
+    expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionSensitive: sensitive } });
+  });
+
+  it('keeps that a request’s description is the agent’s own words', () => {
+    const asked = permission(1, 'p') as Extract<WireEvent, { type: 'chat.permission_request' }>;
+    const { state } = build([{ ...asked, request: { ...asked.request, agentWords: true } }]);
+    expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionAgentWords: true } });
   });
 
   it('keeps the approval a person gave when an interrupt then denies it', () => {

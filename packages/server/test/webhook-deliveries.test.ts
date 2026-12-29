@@ -143,7 +143,9 @@ describe('an address’s memory of deliveries', () => {
     expect(m.remember('a_1', { key: 'k', until: 2_000 })).toBe('new');
     expect(m.remember('a_1', { key: 'k', until: 2_000 })).toBe('duplicate');
     expect(m.remember('a_2', { key: 'k', until: 2_000 })).toBe('new');
-    now = 2_000;
+    now = 2_000; // the last moment the check still takes it
+    expect(m.remember('a_1', { key: 'k', until: 2_000 })).toBe('duplicate');
+    now = 2_001;
     expect(m.remember('a_1', { key: 'k', until: 3_000 })).toBe('new');
   });
 
@@ -166,7 +168,7 @@ describe('an address’s memory of deliveries', () => {
       expect(m.remember('a_1', { key: `k${i}`, until: 2_000 })).toBe('new');
     }
     expect(m.remember('a_1', { key: 'one-more', until: 2_000 })).toBe('full');
-    now = 2_000;
+    now = 2_001;
     expect(m.remember('a_1', { key: 'one-more', until: 3_000 })).toBe('new');
   });
 

@@ -8,6 +8,12 @@ supportedArchitectures:
   os: [linux, darwin]
   cpu: [x64, arm64]
 
+# A version published in the last three days (in minutes) is not taken: a hijacked package is
+# usually found and pulled within hours. Claude's own SDK is followed as it comes out.
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  - '@anthropic-ai/*'
+
 # These ship TS sources/typings against react-native's View but declare no
 # @types/react, so they were resolved against the one hoisted for the ink CLI
 # (React 18) and failed the app's typecheck. Peer it from the app instead.

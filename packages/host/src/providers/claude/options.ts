@@ -3,6 +3,7 @@ import { PROMPT_CATALOGUE } from '@patch/wire';
 import { prompts } from '../../promptStore.js';
 import { resolveClaudeExecutable } from '../../claudeExecutable.js';
 import { setFolderTrustInChatConfig, spawnClaudeInGroup } from '../../claudeSpawn.js';
+import { linkUserConfigIntoChatDir } from '../../claudeUserConfig.js';
 import { loadsProject } from '../../folderTrust.js';
 import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor, supervisorHooks } from '../../mcpSupervisor.js';
@@ -17,8 +18,9 @@ import type {
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
+import { AnswerTool, SdkRunOptions, ToolCall } from '../../sdkBackend.js';
 import { REPO_PLUGIN } from '../../chat/repoConfig.js';
+import { claudeSettingsFiles } from '../../watchConfinement.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
@@ -55,52 +57,47 @@ export const INVESTIGATOR_SYSTEM_PROMPT = PROMPT_CATALOGUE.get(
   'oneshot.system.investigator',
 ).default;
 
+/** A profile's few tools are the whole of what it may do, so none of them asks. */
+export const PROFILE_MODE = 'bypassPermissions';
+
+const BARE_RUN = {
+  skills: [],
+  settingSources: [],
+  thinking: { type: 'disabled' },
+  effort: 'low',
+  persistSession: false,
+  includePartialMessages: false,
+  mcpServers: {},
+} satisfies Partial<Options>;
+
 export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
+  if (opts.inferenceProfile === undefined) return {};
   // A classifier that may look at the working folder: read-only tools, bounded steps.
   if (opts.inferenceProfile === 'investigator') {
     return {
+      ...BARE_RUN,
       tools: ['Read', 'Grep', 'Glob'],
-      skills: [],
-      settingSources: [],
       systemPrompt: prompts.text('oneshot.system.investigator'),
-      thinking: { type: 'disabled' },
-      effort: 'low',
       maxTurns: 30,
-      persistSession: false,
-      includePartialMessages: false,
-      mcpServers: {},
     };
   }
   // Same bare run as a classifier, plus web search and a few turns to use it.
   if (opts.inferenceProfile === 'research') {
     return {
+      ...BARE_RUN,
       tools: ['WebSearch', 'WebFetch'],
-      skills: [],
-      settingSources: [],
       systemPrompt: prompts.text('oneshot.system.research'),
-      thinking: { type: 'disabled' },
-      effort: 'low',
       maxTurns: 8,
-      persistSession: false,
-      includePartialMessages: false,
-      mcpServers: {},
     };
   }
-  if (opts.inferenceProfile !== 'classifier') return {};
   const schema = opts.answerSchema;
   return {
+    ...BARE_RUN,
     tools: [],
-    skills: [],
-    settingSources: [],
     systemPrompt: prompts.text(schema ? 'oneshot.system.answer' : 'oneshot.system.classifier'),
-    thinking: { type: 'disabled' },
-    effort: 'low',
     // Claude Code asks once more for the field when the first reply left it out.
     maxTurns: schema ? 2 : 1,
     ...(schema ? { outputFormat: { type: 'json_schema', schema } } : {}),
-    persistSession: false,
-    includePartialMessages: false,
-    mcpServers: {},
   };
 }
 
@@ -174,6 +171,8 @@ export function hostOpts(
   // How claude ended, however it was spawned: a cut stream is reported with it,
   // since "killed by SIGKILL" and "exited 1" point at different causes.
   const spawnClaudeCodeProcess = (spawnOpts: SpawnOptions): SpawnedProcess => {
+    // A restricted process was given a copy as its folder was made.
+    if (opts.patchHomeOnly === undefined) linkUserConfigIntoChatDir(spawnOpts.env);
     setFolderTrustInChatConfig(spawnOpts.env, spawnOpts.cwd, loadsProject(opts.settingSources));
     const proc = spawnRaw(spawnOpts);
     if (onExit) proc.once('exit', (code, signal) => onExit({ code, signal }));
@@ -205,25 +204,61 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
   };
 }
 
+type Loads = Pick<SdkRunOptions, 'folderHeld' | 'patchHomeOnly'>;
+
+/**
+ * Whether outside content may have written what claude would load now: its folder is held, or the process is
+ * a restricted one, which can write its own config dir.
+ */
+const loadsNoMore = ({ folderHeld, patchHomeOnly }: Loads): boolean =>
+  patchHomeOnly !== undefined || folderHeld?.() === true;
+
+/** Has claude read its plugins and skills again, and with them the folder's servers. */
+export async function reloadPlugins(
+  loads: Loads,
+  query: { reloadPlugins(): Promise<unknown> },
+): Promise<void> {
+  if (!loadsNoMore(loads)) await query.reloadPlugins();
+}
+
+const toldOfCalls = (called: (call: ToolCall) => void): HookCallbackMatcher[] => [
+  {
+    hooks: [
+      async (input) => {
+        called(input as unknown as ToolCall);
+        return {};
+      },
+    ],
+  },
+];
+
 /**
  * The SDK `hooks` option for an agent process: `reload` at each tool boundary, so a skill changed
- * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; and the MCP supervisor's when there is one.
+ * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; the MCP supervisor's
+ * when there is one; and no change of settings once it `loadsNoMore`. That refuses the user's own too: after
+ * any change it takes, claude reads every settings file again.
  */
 export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
-  confineReadsTo?: string,
-  patchHomeOnly?: SdkRunOptions['patchHomeOnly'],
-): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
+  settingsFiles: () => string[],
+  opts: Pick<
+    SdkRunOptions,
+    'confineReadsTo' | 'patchHomeOnly' | 'configDir' | 'memory' | 'folderHeld'
+  > = {},
+): { hooks: Record<'PreToolUse' | 'PostToolBatch' | 'ConfigChange', HookCallbackMatcher[]> } {
+  const { confineReadsTo } = opts;
+  const called = opts.memory?.called;
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
     hooks: {
       PreToolUse: [
-        ...hostKeyHooks(patchHomeOnly),
+        ...hostKeyHooks(opts),
         ...detachRefusalHooks(),
-        ...watchAskHooks(currentMode),
+        ...watchAskHooks(currentMode, settingsFiles),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
+        ...(called !== undefined ? toldOfCalls(called) : []),
         ...(supervised?.PreToolUse ?? []),
       ],
       PostToolBatch: [
@@ -236,6 +271,9 @@ export function agentHooks(
           ],
         },
         ...(supervised?.PostToolBatch ?? []),
+      ],
+      ConfigChange: [
+        { hooks: [async () => (loadsNoMore(opts) ? { decision: 'block' as const } : {})] },
       ],
     },
   };
@@ -367,6 +405,8 @@ export interface QueryOptionsContext {
   built: ReturnType<typeof buildSdkEnv>;
   settings: ReturnType<typeof sdkFlagSettings>;
   live: LiveRun;
+  /** The message the resumed session is reopened at, when not its last. */
+  resumeAt?: string | undefined;
   durable: ClaudeRunner | undefined;
   sup: McpSupervisor | undefined;
   onExit: (exit: ProcessExit) => void;
@@ -388,6 +428,7 @@ export async function claudeQueryOptions(
     abortController: opts.abortController,
     resume: opts.resumeSessionId,
     ...forkOptsFor(opts),
+    ...(ctx.resumeAt !== undefined ? { resumeSessionAt: ctx.resumeAt } : {}),
     ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
     ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
@@ -405,8 +446,8 @@ export async function claudeQueryOptions(
       ctx.reloadSkills,
       ctx.sup,
       () => ctx.live.mode,
-      opts.confineReadsTo,
-      opts.patchHomeOnly,
+      () => claudeSettingsFiles(opts.cwd, opts.configDir),
+      opts,
     ),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),

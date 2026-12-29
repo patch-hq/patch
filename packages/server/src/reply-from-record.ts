@@ -22,15 +22,20 @@ export type RecordedReply =
 export const ASKED_WINDOW = 100;
 const SCAN_PAGE = 200;
 
-/** The seq of the user message delivered with `localId`, once the record holds it. */
+/** The seq of the user message delivered with `localId` (by the chat `from`, when named), once the record holds it. */
 export async function askedAt(
   records: Pick<RecordStore, 'latest'>,
   chatId: string,
   localId: string,
+  from?: string,
 ): Promise<number | undefined> {
   const recent = await records.latest(chatId, { types: ['chat.message'], limit: ASKED_WINDOW });
   const asked = recent.find(
-    (e) => e.type === 'chat.message' && e.role === 'user' && e.localId === localId,
+    (e) =>
+      e.type === 'chat.message' &&
+      e.role === 'user' &&
+      e.localId === localId &&
+      (from === undefined || e.from?.chatId === from),
   );
   return asked?.type === 'chat.message' ? asked.seq : undefined;
 }

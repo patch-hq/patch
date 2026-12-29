@@ -806,6 +806,31 @@ describe('message dispatch', () => {
     expect(useTerminalStore.getState().sessions['t1']?.status).toBe('error');
   });
 
+  it('a host that goes offline ends its terminals here, and frees them to reopen', () => {
+    const sock = open();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    for (const id of ['d1', 'd2']) {
+      sock.emitMessage(JSON.stringify({ type: 'host.online', hostId: id }));
+      useTerminalStore.getState().start(`t-${id}`, id, '/srv');
+      sock.emitMessage(
+        JSON.stringify({
+          type: 'patch.terminal.ready',
+          sessionId: `t-${id}`,
+          cwd: '/srv',
+          pty: true,
+        }),
+      );
+    }
+    sock.emitMessage(JSON.stringify({ type: 'host.offline', hostId: 'd1' }));
+    const { sessions } = useTerminalStore.getState();
+    expect(sessions['t-d1']).toMatchObject({
+      status: 'ended',
+      reopen: 'now',
+      message: 'Host offline, waiting for it to return',
+    });
+    expect(sessions['t-d2']?.status).toBe('live');
+  });
+
   const ringing = (over: object = {}) =>
     callRecord('c1', {
       callId: 'call1',

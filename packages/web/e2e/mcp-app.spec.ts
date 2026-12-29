@@ -1,4 +1,3 @@
-import { CONTENT_SANDBOX } from '@patch/wire';
 import { test, expect } from '@playwright/test';
 
 // MCP Apps (SEP-1865) — a tool whose server declares a UI template is drawn as
@@ -47,7 +46,7 @@ test.describe('MCP Apps', () => {
 
     const frameEl = page.getByTestId('mcp-app-frame');
     await expect(frameEl).toBeVisible();
-    await expect(frameEl).toHaveAttribute('sandbox', CONTENT_SANDBOX);
+    await expect(frameEl).toHaveAttribute('sandbox', 'allow-scripts');
     expect(calls[0]).toMatchObject({
       chatId: 'chat_mcp_app',
       op: 'resource',
@@ -65,8 +64,11 @@ test.describe('MCP Apps', () => {
     const origin = await app.locator('body').evaluate(() => window.origin);
     expect(origin).toBe('null');
 
-    // A button calls a tool on the same server, through the host.
+    // A button asks for a tool on the same server; it runs once allowed outside the frame.
     await app.locator('#call').click();
+    await expect(page.getByTestId('page-ask-text')).toContainText('Run refresh {"by":5}');
+    expect(calls).toHaveLength(1);
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(app.locator('#out')).toHaveText('called: refreshed 5');
     expect(calls[1]).toMatchObject({
       op: 'call',

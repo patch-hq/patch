@@ -443,7 +443,7 @@ describe('patch_host_log — a host log, read by the server', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual(log);
-    expect(asked).toEqual([['mgr', { chatId: 'c2' }, 10]]);
+    expect(asked).toEqual([['mgr', { chatId: 'c2' }, 10, {}]]);
   });
 
   it('refuses a call that names both a host and a chat, or neither', async () => {

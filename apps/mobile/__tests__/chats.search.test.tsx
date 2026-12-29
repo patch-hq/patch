@@ -314,7 +314,7 @@ describe('server search — request', () => {
     openSearch(r);
     type(r, 'pancakes');
     await settle();
-    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe('Search failed');
+    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe('Search failedRetry');
     expect(useUiStore.getState().errors).toEqual([]);
   });
 });

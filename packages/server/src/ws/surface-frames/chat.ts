@@ -1,17 +1,21 @@
 import { NOT_A_CHAT_ID, safeChatId } from '../../chat-id.js';
 import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
-import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
+import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
+import { isPersonsApp, speaksForOwner } from '../../caller/caller.js';
 import type { ActivityLog } from '../../activity-log.js';
 import type { ChatState } from '../../chat-state.js';
+import { noticeAllows } from '../../notifications/needs-you.js';
+import { pendingRequests } from '../../pending-requests.js';
 import type { RecordStore } from '../../record-store.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
 import type { HostLink } from '../../host-link.js';
 import type { PresenceTracker } from '../../presence.js';
 import type { ServerQueue } from '../../server-queue.js';
 import type { TaskStore } from '../../tasks.js';
+import type { SensitiveAnswers } from '../../permissions/answers.js';
 import type { HostPresence } from '../host-presence.js';
 import { applyTaskOp } from './stores.js';
 import { rows, sendControlError, type FrameTable, type Verdict } from './table.js';
@@ -27,9 +31,8 @@ export interface ChatFrameDeps {
   hostLink: Pick<HostLink, 'send' | 'hostId'>;
   chatState: Pick<ChatState, 'open' | 'held' | 'stateEventFor'>;
   refuseAway: RefuseAway;
-  records: Pick<RecordStore, 'forkPoint'>;
+  records: Pick<RecordStore, 'forkPoint' | 'openRequests'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
-  onUserInput?: (chatId: string) => Promise<void>;
   onChatOpened?: (chatId: string) => void;
   serverQueue?: Pick<
     ServerQueue,
@@ -42,6 +45,8 @@ export interface ChatFrameDeps {
   idGenerator: () => string;
   /** The shared voice devices and screens the owner has said trust everyone. */
   voiceTrustedDevices: () => readonly string[];
+  /** Records the answer to a sensitive card before the host hears it (`permissions/answers.ts`). */
+  sensitiveAnswers: SensitiveAnswers;
   tasks?: Pick<TaskStore, 'apply'>;
 }
 
@@ -51,7 +56,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
   const refuseInput = (
     conn: ConnectedSurface,
     event: { chatId?: string; localId?: string },
-    code: 'input_not_saved' | 'speaker_not_trusted',
+    code: 'input_not_saved' | 'speaker_not_trusted' | 'forbidden',
     message: string,
   ): void => {
     if (event.chatId === undefined) return;
@@ -183,11 +188,18 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.
       conn.watchedChats.add(event.chatId);
-      // Anyone in earshot of a screen can be heard by its open microphone (spec/16 § Who is
-      // speaking), so those words are the owner's only where the owner said the screen trusts them.
+      if (!speaksForOwner(conn, deps.voiceTrustedDevices())) {
+        refuseInput(conn, event, 'speaker_not_trusted', SCREEN_UNTRUSTED);
+        return;
+      }
+      // Heard by a screen's open microphone, not sent by a press (spec/16 § Who is speaking).
       const overheard = event.spoken === true && conn.surfaceKind === 'screen';
-      if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
-        refuseInput(conn, event, 'speaker_not_trusted', ONE_WAY_UNTRUSTED);
+      // A card is answered by a person in their app: not by an app's words, nor by what a microphone heard.
+      if (
+        event.answers !== undefined &&
+        (event.fromApp !== undefined || event.spoken === true || !isPersonsApp(conn))
+      ) {
+        refuseInput(conn, event, 'forbidden', 'Only a person can answer a card.');
         return;
       }
       // A message sent is a draft done, whichever surface sent it. Only while the
@@ -227,14 +239,15 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
           : sanitized;
       try {
         if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
-          if (!relayToHost(conn, sanitizedEvent, log)) return;
+          // Not accepted: sent as a change (a side thread's message), it stays with its sender.
+          if (!relayToHost(conn, sanitizedEvent, log)) return 'later';
           deps.serverQueue?.ack(conn.surfaceId, sanitizedEvent);
         }
       } catch (err) {
         refuseUnsaved(conn, sanitizedEvent, err as Error, log);
-        return;
+        return 'later';
       }
-      if (!fromApp) void deps.onUserInput?.(event.chatId);
+      return undefined;
     },
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.
@@ -246,7 +259,15 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       // The chat is filed under its task here; the host's schema does not know the field.
       // A task that has gone since the surface drew it is reported, and the chat still
       // starts (Unsorted) so what the user typed is not lost.
-      const { taskId, ...forHost } = event;
+      // Who started a chat, and what it starts without, are said only by the server and the host.
+      const {
+        taskId,
+        source: _source,
+        parentChatId: _parent,
+        nextSeq: _nextSeq,
+        disabledTools: _tools,
+        ...forHost
+      } = event;
       if (taskId !== undefined)
         applyTaskOp(deps.tasks, conn, { kind: 'chat.assign', chatId, taskId });
       conn.watchedChats.add(chatId);
@@ -289,8 +310,24 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         ? undefined
         : 'later';
     }),
-    'chat.permission_response': (event, conn, log) =>
-      relayToHost(conn, event, log) ? undefined : 'later',
+    'chat.permission_response': async ({ notice, ...event }, conn, log) => {
+      if (notice !== undefined && event.chatId !== undefined && event.decision !== 'deny') {
+        const row = await deps.chatState.open(event.chatId);
+        const requests = await pendingRequests(deps.records, event.chatId, row);
+        if (!row || !noticeAllows(notice, event, row, requests)) {
+          sendControlError(conn, 'forbidden', 'Open the chat to answer this.', event.chatId);
+          return 'stale';
+        }
+      }
+      const answered = deps.sensitiveAnswers(event, conn);
+      if (answered !== 'pass') {
+        if (event.chatId !== undefined) {
+          sendControlError(conn, 'forbidden', answered.refused, event.chatId);
+        }
+        return 'stale';
+      }
+      return relayToHost(conn, event, log) ? undefined : 'later';
+    },
     'chat.continue_request': async ({ turnId, ...event }, conn) => {
       const status = (await deps.chatState.open(event.chatId))?.chatStatus;
       // The failure the person saw is no longer the latest: there is nothing left to continue.

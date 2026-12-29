@@ -46,7 +46,7 @@ const REJECTED = {
     method: 'POST',
     headers: { 'x-todoist-hmac-sha256': '••••', 'content-type': 'application/json' },
     body: '{"event_name":"item:added","event_data":{"id":"6X7r","project_id":"p1"}}',
-    signature: { received: 'abc=', expected: 'def=', signedText: '{"event_name":"item:added"}' },
+    signature: { received: 'abc=', signedText: '{"event_name":"item:added"}' },
   },
 };
 
@@ -59,7 +59,7 @@ test.describe('webhook', () => {
       'Todoist · 8 jobs',
     );
     await expect(page.getByTestId('job-address-summary')).toHaveText(
-      'Sent by Todoist · signature checked ·Edit address',
+      'Sent by Todoist · signature checked · Edit address',
     );
     // The address's own fields are not repeated on each job.
     await expect(page.getByTestId('job-webhook-secret')).toHaveCount(0);
@@ -103,7 +103,7 @@ test.describe('webhook', () => {
   test('a new webhook job starts on a new address, ready to be named', async ({ page }) => {
     await stubEditor(page, { jobs: [], addresses: ADDRESSES });
     await page.goto(NEW_JOB);
-    await page.getByTestId('job-when-webhook').click();
+    await page.getByTestId('job-starts-webhook').click();
     await expect(page.getByTestId('job-webhook-address').locator('option:checked')).toHaveText(
       'New address',
     );
@@ -244,7 +244,6 @@ test.describe('webhook', () => {
     await expect(page.getByTestId('job-last-received-sig')).toBeHidden();
     await page.getByTestId('job-last-details').locator('> summary').click();
     await expect(page.getByTestId('job-last-received-sig')).toHaveText('abc=');
-    await expect(page.getByTestId('job-last-expected-sig')).toHaveText('def=');
   });
 
   test('a retired listener shows its problem and cannot be enabled as it is', async ({ page }) => {
@@ -280,7 +279,7 @@ test.describe('webhook', () => {
     });
     await page.goto(editJob('s'));
     await expect(page.getByTestId('job-follows')).toContainText('Step 1 of Deploy');
-    await expect(page.getByTestId('job-follows')).toContainText('Always');
-    await expect(page.getByTestId('job-when-schedule')).toHaveCount(0);
+    await expect(page.getByTestId('job-follows')).toContainText('always');
+    await expect(page.getByTestId('job-starts-schedule')).toHaveCount(0);
   });
 });

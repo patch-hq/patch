@@ -15,6 +15,8 @@ import { encodePairingUri } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
+import { useQueryView } from '../lib/useQueryView.js';
+import { LoadState } from './LoadState.js';
 
 /** Wait this long after a failed re-make of an expired code before trying again. */
 const REMINT_RETRY_MS = 10_000;
@@ -41,13 +43,16 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
 
   // Mint the nonce. Re-mint ~30s before the 5-min nonce TTL elapses so the QR
   // stays scannable while the panel is open.
-  const { data, error, refetch, isFetching } = useQuery({
+  const read = useQuery({
     queryKey: ['surface-pair-nonce', target],
     queryFn: () => api.surfacePairStart(target === 'computer'),
     // A typed code is re-made the moment it runs out (below); a QR a little early.
     refetchInterval: target === 'phone' ? 4.5 * 60 * 1000 : false,
     refetchOnWindowFocus: false,
   });
+
+  const { data, error, refetch } = read;
+  const { view, retry } = useQueryView(read, ['surface-pair-nonce', target]);
 
   const payload = data ? buildPairingPayload(data) : null;
   // The raw code is never shown (it is long); Copy code puts it on the clipboard
@@ -122,13 +127,13 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
     </div>
   );
 
-  if (error) {
+  if (error && view !== 'waiting') {
     return (
       <div className="set-pair" data-testid="link-device">
         {switcher}
         <p className="set-error" data-testid="link-device-error">
           Could not issue a pairing code: {(error as Error).message}
-          <button type="button" className="btn" onClick={() => refetch()}>
+          <button type="button" className="btn" onClick={retry}>
             Retry
           </button>
         </p>
@@ -151,10 +156,13 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
           </p>
         </div>
       ) : !data ? (
-        <p className="muted" data-testid="link-device-loading">
-          {/* v8 ignore next -- defensive only: this branch only renders once `open` gates the query on, at which point react-query begins fetching synchronously with no cached data, so `isFetching` is always true here (and not errored). */}
-          {isFetching ? 'Issuing a pairing code…' : 'Preparing…'}
-        </p>
+        view === 'loading' ? (
+          <p className="muted" data-testid="link-device-loading">
+            Issuing a pairing code…
+          </p>
+        ) : (
+          <LoadState view={view} failed={{ text: '' }} onRetry={retry} />
+        )
       ) : (
         <div className="set-qr">
           <canvas

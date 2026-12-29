@@ -22,8 +22,13 @@ import {
   flush,
 } from './testUtils/render';
 import { serveLinks } from './testUtils/mediaLinks';
-import { useChatStore, usePresenceStore } from '@patch/client';
-import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import { PAGE_ASKS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
+import { __injected } from './stubs/webview';
+import {
+  __getLinkingOpenedUrls,
+  __resetLinkingOpenedUrls,
+  __setScrollContent,
+} from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __resetArtifactViewer } from '../src/components/ArtifactViewer';
 import { routerMock, __setLocalSearchParams } from './stubs/expo-router';
@@ -131,6 +136,45 @@ describe('Artifact card', () => {
     ]);
   });
 
+  it("what the page asks to send goes only when Send is pressed on the app's own control", async () => {
+    const sent = vi.fn(
+      async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }),
+    );
+    serveLinks((url, init) =>
+      url.endsWith('/action') ? sent(url, init) : Promise.reject(new Error(`unexpected ${url}`)),
+    );
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Dinner', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    const action = { id: 'x1', text: 'Step done' };
+    const data = JSON.stringify({ type: 'patch:artifact-action', ...action });
+    __setScrollContent(400);
+    actSync(() =>
+      findHost(r.root, byTestId('artifact-viewer-webview')).props.onMessage({
+        nativeEvent: { data },
+      }),
+    );
+    __setScrollContent(100);
+    expect(hasText(findHost(r.root, byTestId('page-ask')), 'Step done')).toBe(true);
+    await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ASKS_READ_MS + 50)));
+    // The box shows 160 of 400: Send waits for the rest to be scrolled to.
+    const text = findHost(r.root, byTestId('page-ask-text')).props;
+    const sendOff = () => findHost(r.root, byTestId('page-ask-send')).props.disabled;
+    actSync(() => text.onLayout({ nativeEvent: { layout: { height: 160 } } }));
+    expect(sendOff()).toBe(true);
+    actSync(() => text.onScroll({ nativeEvent: { contentOffset: { y: 240 } } }));
+    expect(sendOff()).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    actSync(() => findHost(r.root, byTestId('page-ask-send')).props.onPress());
+    await flush();
+    const [url, init] = sent.mock.calls[0]!;
+    expect(url).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1/action`);
+    expect(JSON.parse(init!.body as string)).toEqual(action);
+    expect(queryHost(r.root, byTestId('page-ask'))).toBeNull();
+    expect(__injected.at(-1)).toContain('"id":"x1","ok":true');
+  });
+
   it('a published artifact opens in the browser at the address that needs sign-in', async () => {
     useChatStore.getState().applyEvent({
       ...artifactEvent('a1', 'Bristol bus times', 1),
@@ -200,6 +244,22 @@ describe('Artifact card', () => {
       true,
     );
     expect(queryHost(r.root, byTestId('artifact-viewer-webview'))).toBeNull();
+  });
+
+  it('a failed page has Retry that loads it again', async () => {
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    actSync(() =>
+      findHost(r.root, byTestId('artifact-viewer-webview')).props.onError({
+        nativeEvent: { description: 'net::ERR_TIMED_OUT' },
+      }),
+    );
+    actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+    await flush();
+    expect(queryHost(r.root, byTestId('artifact-viewer-error'))).toBeNull();
+    expect(queryHost(r.root, byTestId('artifact-viewer-webview'))).not.toBeNull();
   });
 
   it('an HTTP error status from the page is shown as an error', async () => {

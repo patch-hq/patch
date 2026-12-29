@@ -159,6 +159,17 @@ describe('ModelPicker — the list', () => {
   });
 });
 
+describe('ModelPicker — a host with no models', () => {
+  it('says so', async () => {
+    modelsSpy.mockResolvedValue({ models: [] });
+    const r = await renderPicker();
+    actSync(() => findHost(r.root, byTestId('new-chat-model-pill')).props.onPress());
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-empty')))).toBe(
+      'This host offers no models',
+    );
+  });
+});
+
 describe('ModelPicker — a failed load', () => {
   it('names the failure as a model-list problem, drops the next-message note and offers retry', async () => {
     modelsSpy.mockRejectedValueOnce(new Error('daemon_timeout'));
@@ -296,5 +307,64 @@ describe('ModelPicker — a malformed catalogue', () => {
     const r = await renderPicker();
     open(r);
     expect(queryHost(r.root, byTestId('new-chat-model-error'))).not.toBeNull();
+  });
+});
+
+describe('ModelPicker — a lead choice', () => {
+  const lead = { label: 'Job default · Opus 5', onPick: vi.fn() };
+  const models = [
+    { id: 'claude-opus-5', label: 'Opus 5' },
+    { id: 'openai/gpt-5-codex', label: 'GPT-5 Codex' },
+  ];
+
+  beforeEach(() => lead.onPick.mockReset());
+
+  it('reads on the closed pill while nothing is pinned, and is ticked in the list', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    const r = await renderPicker({ lead, variant: 'field' });
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-pill')))).toBe(lead.label);
+    open(r);
+    expect(textOf(findHost(r.root, byTestId('model-lead')))).toContain(lead.label);
+  });
+
+  it('stays while searching, even when nothing matches, and reports its pick', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    const r = await renderPicker({ lead });
+    open(r);
+    actSync(() => findHost(r.root, byTestId('model-picker-search')).props.onChangeText('zzz'));
+    expect(queryHost(r.root, byTestId('new-chat-model-empty'))).not.toBeNull();
+    actSync(() => findHost(r.root, byTestId('model-lead')).props.onPress());
+    expect(lead.onPick).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays choosable when the list failed to load, named in words', async () => {
+    modelsSpy.mockRejectedValue(new Error('host_offline'));
+    const r = await renderPicker({ lead });
+    open(r);
+    expect(queryHost(r.root, byTestId('model-lead'))).not.toBeNull();
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-error')))).toBe('Host offline');
+  });
+
+  it('shows a pinned model the list lacks, ticked, and keeps the pill on it', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    const r = await renderPicker({ lead, selected: 'claude-retired-1', variant: 'field' });
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-pill')))).toBe('Retired 1');
+    open(r);
+    expect(queryHost(r.root, byTestId('new-chat-model-option-claude-retired-1'))).not.toBeNull();
+  });
+});
+
+describe('ModelPicker — providers that failed', () => {
+  it('names each failed backend beside the models that did load', async () => {
+    modelsSpy.mockResolvedValue({
+      models: [{ id: 'claude-opus-5', label: 'Opus 5' }],
+      errors: [{ backend: 'codex', code: 'daemon_timeout', message: '' }],
+    });
+    const r = await renderPicker();
+    open(r);
+    expect(textOf(findHost(r.root, byTestId('model-backend-error-codex')))).toBe(
+      'codex: Host not answering',
+    );
+    expect(queryHost(r.root, byTestId('new-chat-model-option-claude-opus-5'))).not.toBeNull();
   });
 });

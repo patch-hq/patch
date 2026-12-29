@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { loggedOf } from '@patch/wire/rows';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
-import { type ChatEventEntry, isDictatedSend } from '@patch/client';
+import { type ChatEventEntry, type WaitingCards, isDictatedSend } from '@patch/client';
 import { useViewPositionStore, type ScrollAnchor } from '../stores/viewPositionStore.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 
@@ -29,6 +29,8 @@ const SCROLL = {
   railIdleMs: 4000,
   /** Within this many px of the end counts as at the bottom. */
   atBottomPx: 50,
+  /** A waiting card showing this much is on screen. */
+  onScreenPx: 40,
   /** A scroll event within this of the value we set is our own echo. */
   echoTolerancePx: 2,
   /** A finger dragged this far down the screen is scrolling the transcript up. */
@@ -60,19 +62,28 @@ export function useTranscriptScroll({
   chatId,
   timeline,
   initialSeq,
+  waiting,
   onSeqConsumed,
 }: {
   chatId: string;
   timeline: readonly ChatEventEntry[];
   initialSeq: number | null;
+  /** The cards the chat waits on. */
+  waiting: WaitingCards | null;
   onSeqConsumed?: () => void;
 }) {
+  const waitingCardSeq = waiting?.seqs[0] ?? null;
+  const waitingSeqs = waiting?.seqs.join() ?? '';
+  // Following the newest message shows a card at the end by itself.
+  const waitingSeq = waiting?.last === true ? null : waitingCardSeq;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   // Opening a chat lands on the newest message; a new message or reply scrolls into view.
   const streamRef = useRef<HTMLElement>(null);
   // Mirrors `followRef` for the floating down arrow (spec/14 § Main chat panel).
   const [showScrollDown, setShowScrollDown] = useState(false);
+  // Where the oldest waiting card is from what is on screen, 'inView' while any is; null when none waits.
+  const [waitingAt, setWaitingAt] = useState<'above' | 'inView' | 'below' | null>(null);
   // A call is on in this chat, from this surface or another (spec/14 § Main
   // chat panel — Scroll position): its live turns are the point of the view.
   const callOn = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
@@ -109,18 +120,25 @@ export function useTranscriptScroll({
   }
   function railJump(seq: number | undefined, first: boolean): void {
     if (seq === undefined) return;
+    jumpTo(first ? (timelineRef.current[0]?.seq ?? seq) : seq);
+    armRailHide();
+  }
+  function jumpTo(seq: number): void {
     followRef.current = false;
     setShowScrollDown(true);
     restoreAnchorRef.current = null;
     jumpRef.current = {
       chatId,
-      seq: first ? (timelineRef.current[0]?.seq ?? seq) : seq,
+      seq,
       found: false,
       settleUntil: 0,
       expireAt: Date.now() + SCROLL.jumpWaitMs,
     };
     tryJump();
-    armRailHide();
+  }
+  function goToWaiting(): void {
+    if (waitingSeq === null) followBottom();
+    else jumpTo(waitingSeq);
   }
   useEffect(
     () => () => {
@@ -205,6 +223,8 @@ export function useTranscriptScroll({
   // URL, because the param is cleared as soon as it is taken — so a later
   // re-render (or reopening the chat) never jumps again.
   const jumpRef = useRef<JumpTarget | null>(null);
+  // Until when this open may still land on a waiting card; 0 once it has, or has landed elsewhere.
+  const waitingUntilRef = useRef(0);
   // A restore that landed on an anchor message, re-applied by the ResizeObserver for
   // `restoreSettleMs` as late layout shifts height above it. Null once settled or overtaken by the user.
   const restoreAnchorRef = useRef<{
@@ -318,9 +338,7 @@ export function useTranscriptScroll({
       jumpRef.current = null;
       return false;
     }
-    const target = el.querySelector<HTMLElement>(
-      `[data-testid="msg"][data-seq="${String(jump.seq)}"]`,
-    );
+    const target = el.querySelector<HTMLElement>(`[data-seq="${String(jump.seq)}"]`);
     if (target === null) {
       ensureSeqMounted(jump.seq);
       return false;
@@ -328,9 +346,10 @@ export function useTranscriptScroll({
     const box = el.getBoundingClientRect();
     const t = target.getBoundingClientRect();
     const offset = el.scrollTop + (t.top - box.top);
-    // A message taller than the stream can't be centred; show its start.
-    const top =
-      t.height > el.clientHeight ? offset - 16 : offset - (el.clientHeight - t.height) / 2;
+    // The decision dock covers the foot of the stream (its scroll-padding): centre in what is left.
+    // A message taller than that can't be centred; show its start.
+    const room = el.clientHeight - (parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0);
+    const top = t.height > room ? offset - 16 : offset - (room - t.height) / 2;
     followRef.current = false;
     scrolledUpSinceUserMsgRef.current = true;
     setSelfScrollTop(el, Math.max(0, top));
@@ -387,6 +406,7 @@ export function useTranscriptScroll({
     scrolledUpSinceUserMsgRef.current = saved ? !saved.atBottom : false;
     lastScrollRef.current = { top: 0, maxTop: 0 };
     touchStartYRef.current = null;
+    waitingUntilRef.current = Date.now() + SCROLL.jumpWaitMs;
     applyInitialScroll();
   }, [chatId]);
 
@@ -400,6 +420,7 @@ export function useTranscriptScroll({
       return;
     }
     onSeqConsumed?.();
+    waitingUntilRef.current = 0;
     jumpRef.current = {
       chatId,
       seq: initialSeq,
@@ -409,6 +430,48 @@ export function useTranscriptScroll({
     };
     tryJump();
   }, [chatId, initialSeq, onSeqConsumed]);
+
+  // A chat that would open at its newest message opens at the card it waits on, however it was opened.
+  useEffect(() => {
+    if (waitingSeq === null || !followRef.current || Date.now() > waitingUntilRef.current) return;
+    waitingUntilRef.current = 0;
+    jumpTo(waitingSeq);
+  }, [chatId, waitingSeq]);
+
+  useEffect(() => {
+    if (waitingCardSeq === null) {
+      setWaitingAt(null);
+      return;
+    }
+    const el = streamRef.current;
+    const drawn = (seq: number | string): Element | null =>
+      el?.querySelector(`[data-seq="${String(seq)}"]`) ?? null;
+    const oldest = drawn(waitingCardSeq);
+    const places = new Map<Element, 'above' | 'inView' | 'below'>();
+    // Older than the rows drawn (`windowStart`).
+    if (!oldest) setWaitingAt('above');
+    const watch = new IntersectionObserver(
+      (seen) => {
+        // The decision dock covers the foot of the stream.
+        const dock = parseFloat(getComputedStyle(el!).getPropertyValue('--dock-h')) || 0;
+        for (const { target, rootBounds, boundingClientRect } of seen) {
+          const root = rootBounds!;
+          const { top, bottom, height } = boundingClientRect;
+          const shown = Math.min(bottom, root.bottom - dock) - Math.max(top, root.top);
+          if (shown >= Math.min(height, SCROLL.onScreenPx)) places.set(target, 'inView');
+          else places.set(target, top < root.top ? 'above' : 'below');
+        }
+        if ([...places.values()].includes('inView')) setWaitingAt('inView');
+        else setWaitingAt((oldest && places.get(oldest)) ?? 'above');
+      },
+      { root: el, threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
+    );
+    for (const seq of waitingSeqs.split(',')) {
+      const card = drawn(seq);
+      if (card) watch.observe(card);
+    }
+    return () => watch.disconnect();
+  }, [chatId, waitingCardSeq, waitingSeqs, windowStart]);
 
   // The timeline hydrates over several frames after an open; retry a jump
   // whose message has not rendered yet each time it grows.
@@ -586,7 +649,9 @@ export function useTranscriptScroll({
     contentRef,
     windowStart,
     expandTo,
-    showScrollDown,
+    // With the newest entry the card itself, and on screen, there is nowhere to go.
+    showScrollDown: showScrollDown && waitingAt !== 'inView',
+    waitingAt,
     showScrollUp,
     railPoints,
     callOn,
@@ -594,6 +659,7 @@ export function useTranscriptScroll({
     armRailHide,
     railJump,
     followBottom,
+    goToWaiting,
     streamProps: {
       onScroll: onStreamScroll,
       onWheel: onStreamWheel,

@@ -19,7 +19,7 @@ import { tmpdir, uptime } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
@@ -34,7 +34,7 @@ import {
   versionDirsInUse,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
-import { RUNNER_PROTOCOL } from '../src/turnRunner.js';
+import { RUNNER_PROTOCOL, RUNNER_SOCKET } from '../src/turnRunner.js';
 import { pruneOldVersions } from '../src/update/prune.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +45,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 function configIn(root: string): DurableTurnConfig {
   return {
     turnsDir: join(root, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -134,6 +135,29 @@ describe('a durable turn', () => {
     turn.release();
     expect(texts(d.lines)).toEqual(['a1', 'a2']);
     await until(() => !existsSync(turn.dir), 'the directory to go');
+  }, 20000);
+
+  it('takes nothing from a connection that is not the host’s', async () => {
+    const { cfg, cwd } = fresh();
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'c1', localId: 'L1', log });
+    const d = drive(turn.spawn({ ...spawnOpts, cwd }));
+    d.send(initialize('r1'));
+    d.send(prompt);
+    await d.until(() => texts(d.lines).includes('a1'), 'a1');
+    for (const first of [[], [{ t: 'host', key: 'guessed' }]]) {
+      const stranger = connect(join(turn.dir, RUNNER_SOCKET));
+      const dropped = new Promise((r) => stranger.once('close', r));
+      stranger.on('error', () => undefined);
+      const planted = { t: 'in', line: JSON.stringify({ type: 'user', planted: true }) };
+      for (const frame of [...first, planted, { t: 'kill', signal: 'SIGKILL' }])
+        stranger.write(`${JSON.stringify(frame)}\n`);
+      await dropped;
+    }
+    expect(readFileSync(join(turn.dir, 'in.jsonl'), 'utf8')).not.toContain('planted');
+    writeFileSync(join(cwd, 'go'), '');
+    await d.until(() => d.lines.some((l) => l['type'] === 'result'), 'result');
+    turn.release();
+    await d.exited;
   }, 20000);
 
   it('survives the host going away and is picked up, without repeats, by the next one', async () => {
@@ -459,11 +483,12 @@ describe('runner protocol version', () => {
     const attached: Array<{ t: string; from: number }> = [];
     const server = createServer((sock) => {
       sock.on('data', (chunk) => {
-        const frame = JSON.parse(String(chunk).split('\n')[0] as string) as {
-          t: string;
-          from: number;
-        };
-        attached.push(frame);
+        const frames = String(chunk)
+          .trimEnd()
+          .split('\n')
+          .map((frame) => JSON.parse(frame) as { t: string; from: number });
+        attached.push(...frames.filter(({ t }) => t === 'attach'));
+        if (attached.length === 0) return;
         const finish = async (): Promise<void> => {
           await sleep(100);
           appendFileSync(join(dir, 'out.jsonl'), say({ type: 'assistant', text: 'a2' }));

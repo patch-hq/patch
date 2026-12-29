@@ -15,8 +15,8 @@ struct Control {
 
     /// The agent gets control back once there has been no person input for this long.
     static let stillFor = 1.0
-    /// If a person is still using the computer this long after the request, they keep it.
-    static let giveUpAfter = 5.0
+    /// The agent gets control back this long after the request even if a person is still using the computer.
+    static let waitAtMost = 5.0
 
     private(set) var phase: Phase
     /// The last event that was a person's.
@@ -44,28 +44,26 @@ struct Control {
         }
     }
 
-    /// A person's event. Returns true when it takes the computer from the agent.
-    mutating func personInput(at now: Double) -> Bool {
-        lastPerson = now
+    /// A person's event. It never takes the computer from the agent: only Take over does.
+    mutating func personInput(at now: Double) { lastPerson = now }
+
+    /// Take over on the banner. Returns true when it takes the computer from the agent.
+    mutating func takeOver() -> Bool {
         guard phase == .agent else { return false }
         phase = .person
         return true
     }
 
-    /// Time passing during a hand back. Returns true when the person keeps control, which is
-    /// reported as input.
-    mutating func elapse(now: Double) -> Bool {
-        guard case .handingBack(let since) = phase else { return false }
-        if still(at: now) { phase = .agent; return false }
-        guard now - since >= Control.giveUpAfter else { return false }
-        phase = .person
-        return true
+    /// Time passing during a hand back.
+    mutating func elapse(now: Double) {
+        guard case .handingBack(let since) = phase else { return }
+        if still(at: now) || now - since >= Control.waitAtMost { phase = .agent }
     }
 
     /// When `elapse` next has something to decide.
     func deadline() -> Double? {
         guard case .handingBack(let since) = phase else { return nil }
-        return min((lastPerson ?? since) + Control.stillFor, since + Control.giveUpAfter)
+        return min((lastPerson ?? since) + Control.stillFor, since + Control.waitAtMost)
     }
 }
 
@@ -79,6 +77,12 @@ func personLastSeen(person: Double?, system: Double, ownPostFinished: Double?, s
     case (nil, true): return system
     case (nil, false): return nil
     }
+}
+
+/// Whether a bundle id is one of `apps`, or a helper of one (`<id>.helper`).
+func isApp(_ bundleId: String?, among apps: [String]) -> Bool {
+    guard let bundleId else { return false }
+    return apps.contains { bundleId == $0 || bundleId.hasPrefix($0 + ".") }
 }
 
 enum Edge { case top, bottom }

@@ -14,7 +14,8 @@ import {
 import { BulkBar } from '../components/chat-query/BulkBar.js';
 import { QueryList } from '../components/chat-query/QueryList.js';
 import { QueryToolbar } from '../components/chat-query/QueryToolbar.js';
-import { NO_SELECTION, toggle, type Selection } from '@patch/client';
+import { NO_SELECTION, toggle, useRetryView, type Selection } from '@patch/client';
+import { LoadState } from '../components/LoadState.js';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { useChatQuery } from '../lib/useChatQuery.js';
 
@@ -54,12 +55,23 @@ function LifecycleView({
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const state = useChatQuery(viewQuery(kind, chosen));
   const host = useRef<HTMLElement | null>(null);
+  const { view: load, retry } = useRetryView(
+    { hasValue: state.total !== null, pending: state.loading, error: state.error },
+    state.retry,
+  );
 
   // What was selected was selected under another query.
   useEffect(() => setSelection(NO_SELECTION), [state.query]);
   // A page that does not reach the bottom of the window would never be scrolled for the next.
   useEffect(() => {
-    if (host.current && isNearScrollBottom(host.current) && state.hasMore) state.loadMore();
+    // A page that was refused waits for Retry rather than being asked for again at once.
+    if (
+      host.current &&
+      isNearScrollBottom(host.current) &&
+      state.hasMore &&
+      state.moreError === null
+    )
+      state.loadMore();
   }, [state]);
 
   return (
@@ -88,24 +100,36 @@ function LifecycleView({
             onChange={setSelection}
           />
         ) : null}
-        {state.error !== null ? (
-          <div className="empty-hint" data-testid="lifecycle-load-error">
-            Failed to load {view.title.toLowerCase()} chats: {state.error}
-          </div>
-        ) : null}
-        {state.total === 0 && !state.loading ? (
+        {load !== 'shown' ? (
+          <LoadState
+            view={load}
+            failed={{
+              text: `Failed to load ${view.title.toLowerCase()} chats: ${state.error ?? ''}`,
+            }}
+            onRetry={retry}
+          />
+        ) : state.total === 0 ? (
           <div className="empty-hint" data-testid="lifecycle-route-empty">
             No {view.title.toLowerCase()} chats
           </div>
         ) : (
-          <QueryList
-            kind={kind}
-            rows={state.rows}
-            by={sortOfView(kind, state.query).by}
-            selection={selection}
-            selectable={view.bulk.length > 0}
-            onToggle={(id) => setSelection((s) => toggle(s, id))}
-          />
+          <>
+            <QueryList
+              kind={kind}
+              rows={state.rows}
+              by={sortOfView(kind, state.query).by}
+              selection={selection}
+              selectable={view.bulk.length > 0}
+              onToggle={(id) => setSelection((s) => toggle(s, id))}
+            />
+            {state.moreError !== null ? (
+              <LoadState
+                view="failed"
+                failed={{ text: `Couldn’t load more chats: ${state.moreError}` }}
+                onRetry={state.retry}
+              />
+            ) : null}
+          </>
         )}
       </div>
     </main>

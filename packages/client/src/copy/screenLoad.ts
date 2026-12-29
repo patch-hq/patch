@@ -10,7 +10,15 @@ import { useLoadView, type LoadView } from './loadView.js';
 export function useScreenLoad<T>(
   key: string | null,
   load: (signal: AbortSignal) => Promise<T>,
-): { value: T | undefined; view: LoadView; error: string | null; retry(): Promise<void> } {
+): {
+  value: T | undefined;
+  view: LoadView;
+  error: string | null;
+  /** Ask again, joining an ask already under way: a poll never cuts a slow answer short. */
+  refresh(): Promise<void>;
+  /** Start over, dropping an ask already under way. */
+  retry(): Promise<void>;
+} {
   const latest = useRef(load);
   latest.current = load;
   const owner = useMemo(
@@ -30,5 +38,5 @@ export function useScreenLoad<T>(
     error,
     since,
   });
-  return { value, view, error, retry: owner.retry };
+  return { value, view, error, refresh: owner.refresh, retry: owner.retry };
 }

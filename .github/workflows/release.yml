@@ -6,8 +6,8 @@
 # Each push to main is tested and built in the same run: the builds start with
 # the tests rather than after them, and nothing is signed, published or deployed
 # until that commit's tests have passed.
-#   stable   `node scripts/promote.mjs <version>` re-publishes a dev release,
-#            unchanged, as v<version>
+#   stable   promote.yml publishes a dev release's files again as v<version>,
+#            signed as stable
 #
 # Servers follow a channel (`patch-server channel dev|stable`), mirror its
 # newest release and update themselves; hosts, the desktop app and the phone
@@ -17,15 +17,19 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
-# One job can write to the repository: `sign`, the only one that sees the release, artifact, phone-update and Android
-# keys. `sign` installs nothing and runs one
+# Two jobs can write to the repository, and neither installs anything. `sign`, the only one
+# that sees the release, artifact, phone-update and Android keys, runs one
 # script that imports only Node's own modules (scripts/sign-release.mjs) and the
 # runner's own apksigner, so no build dependency can read those keys or publish
-# a file (spec/11 § Release verification). The commit's tag is pushed by
+# a file (spec/11 § Release verification). `stage` holds no key and uploads files to a draft
+# that only `sign` publishes, once it has compared them with what it signed. The commit's tag is pushed by
 # tag.yml as the commit lands. Only the `mac-sign` job sees the
 # Developer ID certificate and the Apple key, and it too installs nothing.
 #
-# Secrets:
+# Every secret is held in a GitHub environment only main may use (deploy.md § Secrets).
+# On another branch a run builds and tests, and signs, publishes and deploys nothing.
+#
+# Secrets, in `release` but for Cloudflare's, which are in `relay`:
 #   PATCH_RELEASE_SIGNING_KEY        the project release key: signs release.json, which every
 #                                    updater verifies against release/patch-release.pub
 #   PATCH_ARTIFACT_SIGNING_KEY       the ed25519 key hosts from before release.json verify
@@ -47,15 +51,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      rehearsal:
-        description: Build, sign with the real keys and verify, but publish and deploy nothing
-        type: boolean
-        default: false
-      without_mac:
-        description: In a rehearsal only, skip the Mac job (for when no macOS runner is to be had)
-        type: boolean
-        default: false
 
 # What every job gets unless it says otherwise: enough to check the commit out.
 permissions:
@@ -64,14 +59,14 @@ permissions:
 # One release runs at a time and is never cancelled. Of the pushes that land
 # meanwhile only the newest waits (GitHub replaces a waiting run with a newer
 # one), so the release that follows is always for the newest commit and
-# everything in between is collapsed into it. A rehearsal publishes nothing, so
-# it queues only behind rehearsals of its own branch.
+# everything in between is collapsed into it. Another branch queues only behind itself.
 concurrency:
-  group: ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) || 'release' }}
+  group: ${{ github.ref == 'refs/heads/main' && 'release' || github.ref }}
   cancel-in-progress: false
 
-# A download that has stalled is dropped after 20 seconds and tried again by the checkout
-# step, instead of holding its job until the job's own limit.
+# A download that slows to nothing is dropped after 20 seconds and tried again by the checkout
+# step. One in 250 hangs before it starts, which this does not see, so each checkout also has
+# two minutes (it takes up to 35 seconds) and one more try.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
@@ -94,18 +89,26 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
       tarball_sha256: ${{ steps.tarball.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &server-code
           ref: ${{ github.sha }}
           fetch-depth: 0 # the patch component of the version is the commit count
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *server-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - id: version
         run: |
@@ -121,7 +124,8 @@ jobs:
       # address (spec/11 § Host installation).
       - name: Publish the host bootstrap beside the server installer
         run: cp packages/host/installer/curl-install.sh dist/server/install-host.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: server
           if-no-files-found: error
@@ -152,15 +156,25 @@ jobs:
       fail-fast: false
       matrix:
         target: [linux-x64, linux-arm64]
+    outputs:
+      linux-x64: ${{ steps.artifact.outputs.linux-x64 }}
+      linux-arm64: ${{ steps.artifact.outputs.linux-arm64 }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &host-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *host-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Build the host's JavaScript
         run: pnpm turbo build --filter=@patch/host... --output-logs=errors-only
@@ -185,50 +199,76 @@ jobs:
           else
             node scripts/host-smoke.mjs --artifact "$ART" --scan-only
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
         with:
           name: host-${{ matrix.target }}
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/out/*.tar.gz
             ${{ runner.temp }}/out/host-latest-*.json
+      # Both targets run this job, so each names its own output.
+      - id: artifact
+        run: echo "${{ matrix.target }}=${{ steps.upload.outputs.artifact-id }}" >> "$GITHUB_OUTPUT"
 
   android:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       apk: ${{ steps.build.outputs.apk }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &android-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *android-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
-      - name: Android SDK pieces the build needs
+      # Beside the steps after it, which need neither: the SDK takes half a minute, and apt up to
+      # one. "Compile native code through ccache" waits for both and shows their logs.
+      - name: Start on the SDK pieces and ccache
         run: |
           set -euo pipefail
-          # Feeding "y" from a process substitution: a pipe would make `yes`
-          # exit on SIGPIPE when sdkmanager stops reading, which pipefail
-          # reports as a failure of a step that worked.
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
-          # The NDK download occasionally arrives as a corrupt zip; retry it.
-          for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
-              exit 0
-            fi
-            echo "sdkmanager attempt $attempt failed" >&2
-            rm -rf "$ANDROID_HOME/ndk/27.1.12297006"
-            sleep 10
+          sdk() {
+            set -euo pipefail
+            # Feeding "y" from a process substitution: a pipe would make `yes`
+            # exit on SIGPIPE when sdkmanager stops reading, which pipefail
+            # reports as a failure of a step that worked.
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
+            # The NDK download occasionally arrives as a corrupt zip; retry it.
+            for attempt in 1 2 3; do
+              if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
+                return 0
+              fi
+              echo "sdkmanager attempt $attempt failed" >&2
+              rm -rf "$ANDROID_HOME/ndk/27.1.12297006"
+              sleep 10
+            done
+            return 1
+          }
+          ccache() { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
+          export -f sdk ccache
+          for piece in sdk ccache; do
+            (
+              status=0
+              bash -c "$piece" || status=$?
+              echo "$status" > "$RUNNER_TEMP/$piece.status"
+            ) > "$RUNNER_TEMP/$piece.log" 2>&1 &
           done
-          exit 1
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      - run: pnpm install --frozen-lockfile
       # Maven Central rate-limits shared runner IPs (429); a warm cache means
       # most builds never ask it for anything.
       - id: gradle
@@ -237,10 +277,17 @@ jobs:
           version=$(sed -nE 's#^distributionUrl=.*/gradle-([0-9.]+)-(all|bin)\.zip$#\1#p' apps/mobile/android/gradle/wrapper/gradle-wrapper.properties)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+          # The libraries and the app's own native code: what decides the two caches of compiled
+          # code below.
+          native=$(git ls-files -s pnpm-lock.yaml patches apps/mobile/android apps/mobile/plugins | sha256sum)
+          echo "native=${native%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
+          # Without the build cache, which has an entry of its own below. test.yml's phone job
+          # restores this one, so it lists the same paths.
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ steps.gradle.outputs.version }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/android/**/*.gradle', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
@@ -273,25 +320,39 @@ jobs:
           exit 1
       # The native code is most of this job and rarely changes between releases:
       # ccache reuses an object only when its source, headers, flags and compiler
-      # are the same. A new entry per release, starting from the newest one.
-      - uses: actions/cache@v4
+      # are the same. A new entry when native code changes, starting from the newest one. Not
+      # one per release: GitHub keeps 10 GB for the repository, and what two releases saved
+      # pushed out the libraries above, which then took two minutes to fetch again.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ccache
-          key: ccache-android-${{ github.sha }}
+          key: ccache-android-${{ steps.gradle.outputs.native }}
           restore-keys: ccache-android-
       # Gradle's own cache of task outputs: the libraries' Java, Kotlin and dex, which change as
-      # rarely. Kept as ccache's is, since the cache of ~/.gradle above is not saved again on a hit.
-      - uses: actions/cache@v4
+      # rarely, and are kept in the same way.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: gradle-build-${{ github.sha }}
+          key: gradle-build-${{ steps.gradle.outputs.native }}
           restore-keys: gradle-build-
+      # Every entry reads as last used long ago, so that afterwards the ones this build read show.
+      - name: Mark the build cache unused
+        run: |
+          mkdir -p ~/.gradle/caches/build-cache-1
+          find ~/.gradle/caches/build-cache-1 -type f -exec touch -a -d 2000-01-01 {} +
       # The NDK is installed afresh each run, so its compiler is known by content,
       # not by mtime; React Native's precompiled headers need the pch sloppiness.
       - name: Compile native code through ccache
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+          for piece in sdk ccache; do
+            for ((i = 0; i < 600; i++)); do
+              [ -s "$RUNNER_TEMP/$piece.status" ] && break
+              sleep 1
+            done
+            cat "$RUNNER_TEMP/$piece.log"
+            [ "$(cat "$RUNNER_TEMP/$piece.status")" = 0 ] || { echo "::error::$piece did not install"; exit 1; }
+          done
           ccache --set-config=cache_dir="$HOME/.cache/ccache"
           ccache --set-config=max_size=1500M
           ccache --set-config=base_dir="$GITHUB_WORKSPACE"
@@ -352,7 +413,17 @@ jobs:
           collect_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
-      - uses: actions/upload-artifact@v4
+      # The rest are other releases' (their bundles, for one), which would only make the cache
+      # larger each time.
+      - name: Keep only what this build used in the build cache
+        run: |
+          set -euo pipefail
+          cd ~/.gradle/caches/build-cache-1
+          echo "before: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
+          find . -type f -regextype posix-extended -regex '\./[0-9a-f]{32}' ! -newerat 2001-01-01 -delete
+          echo "after: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: android
           if-no-files-found: error
@@ -367,15 +438,24 @@ jobs:
   tv:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &tv-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *tv-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
@@ -391,7 +471,7 @@ jobs:
       - name: Cache day
         id: day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -434,7 +514,8 @@ jobs:
             exit 1
           fi
           rm -rf "$HOME/.patch-mobile-credentials"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: tv
           if-no-files-found: error
@@ -447,8 +528,8 @@ jobs:
   # the uploads take a quarter of an hour, and nothing else waits for them. Until the
   # app lands, this release carries the last one (the `sign` job).
   mac:
-    if: github.repository == 'patch-hq/patch' && !(inputs.rehearsal && inputs.without_mac)
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER && format('{0}-release', vars.MAC_RUNNER) || 'macos-15' }}
     # Builds the host unsigned: this job runs dependency code, so it holds no
     # certificate. `mac-sign` signs what it uploads. Reads the previous release, to
     # see whether the app has to be built again (scripts/desktop-scope.mjs): a release
@@ -456,20 +537,28 @@ jobs:
     permissions:
       contents: read
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       build: ${{ steps.scope.outputs.build }}
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
     # release waited behind it until it was cancelled.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mac-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mac-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Does this release change anything inside the Mac app?
         id: scope
@@ -478,8 +567,8 @@ jobs:
         run: |
           set -euo pipefail
           # The release this run follows (runs are serialised: see `concurrency`).
-          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          PREV=$("$GITHUB_WORKSPACE/scripts/newest-release.sh")
+          PREV=${PREV% *}
           BASE=""
           # Read first, test after: a failed read must fail this step, not read as "no app".
           ASSETS=""
@@ -511,7 +600,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/unsigned"
           cp dist/host/*.tar.gz "$RUNNER_TEMP/unsigned/"
           cp dist/host/host-latest.json "$RUNNER_TEMP/unsigned/host-latest-darwin-arm64.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mac-unsigned
           if-no-files-found: error
@@ -524,16 +614,25 @@ jobs:
   # mac-app.yml's `sign` hold. It installs nothing and runs one script, which uses
   # Node and Apple's tools only. It does not wait for the tests: what is published does.
   mac-sign:
+    if: github.ref == 'refs/heads/main'
     needs: [mac]
+    environment:
+      name: release
+      deployment: false
     # A job of its own, in its own throwaway VM on main, so no dependency code runs
     # where the certificate is.
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER && format('{0}-release', vars.MAC_RUNNER) || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mac-sign-code
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -548,20 +647,25 @@ jobs:
             /packages/desktop/build/entitlements.node.plist
             /packages/desktop/scripts/notarize.cjs
             /release/
-            /.nvmrc
             /scripts/mac-keychain.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mac-sign-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: mac-unsigned
+          artifact-ids: ${{ needs.mac.outputs.artifact }}
+          merge-multiple: true
           path: ${{ runner.temp }}/unsigned
       - name: Signing keychain
         env:
           P12_B64: ${{ secrets.PATCH_MAC_CERT_P12_B64 }}
           P12_PASSWORD: ${{ secrets.PATCH_MAC_CERT_PASSWORD }}
-        run: bash scripts/mac-keychain.sh
+        run: bash scripts/mac-keychain.sh "Developer ID Application"
       - name: Sign
         run: node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --out="$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mac-host
           if-no-files-found: error
@@ -571,18 +675,25 @@ jobs:
   # Runs the host mac-sign made, with no secrets: the release waits for it.
   mac-verify:
     needs: [mac-sign]
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER && format('{0}-release', vars.MAC_RUNNER) || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mac-verify-code
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mac-verify-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-host
           path: ${{ runner.temp }}/out
@@ -592,8 +703,8 @@ jobs:
   # Starts the Mac app's own run, when something inside the app changed. It publishes
   # nothing until this run's release is out, so an app never outruns its tests.
   mac-app:
-    if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && github.ref == 'refs/heads/main' && needs.mac.outputs.build == 'true'
-    needs: [mac, mac-sign]
+    if: needs.mac.outputs.build == 'true'
+    needs: [mac]
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -602,45 +713,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run mac-app.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID" -f "sha=$GITHUB_SHA"
 
-  # A rehearsal takes the app through the same workflow, as part of its own run.
-  mac-app-rehearsal:
-    if: github.repository == 'patch-hq/patch' && inputs.rehearsal && !inputs.without_mac
-    needs: [mac, mac-sign]
-    # What mac-app.yml's jobs ask for: a run that grants less does not start.
-    permissions:
-      contents: write
-      actions: read
-    uses: ./.github/workflows/mac-app.yml
-    secrets: inherit
-    with:
-      run: ${{ github.run_id }}
-      sha: ${{ github.sha }}
-      rehearsal: true
-
   # The Linux desktop app: one x86_64 AppImage carrying the server release and
   # the linux-x64 host build from the `host` job, so "On this computer" works with
   # nothing installed, as on the Mac. electron-updater reads latest-linux.yml
   # from the server the app is connected to and replaces the AppImage in place.
   #
   # Built only when something inside it changed, like the Mac app; otherwise
-  # the last build is carried forward (desktop-linux-latest.json names it).
+  # the `sign` job carries the last one.
   linux-desktop:
     if: github.repository == 'patch-hq/patch'
     needs: [host]
     runs-on: ubuntu-latest
-    # Reads the previous release, to carry the last app build forward.
+    # Reads the previous release, to see whether the app has to be built again.
     permissions:
       contents: read
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+      build: ${{ steps.scope.outputs.build }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &linux-desktop-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *linux-desktop-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Does this release change anything inside the Linux app?
         id: scope
@@ -648,8 +754,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          PREV=$("$GITHUB_WORKSPACE/scripts/newest-release.sh")
+          PREV=${PREV% *}
           BASE=""
           ASSETS=""
           if [ -n "$PREV" ]; then
@@ -663,38 +769,18 @@ jobs:
           DECISION=$(node scripts/desktop-scope.mjs "$BASE")
           echo "Linux app: $DECISION (previous release ${PREV:-none}, last app build ${BASE:-none})"
           echo "build=$([ "$DECISION" = build ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "prev=$PREV" >> "$GITHUB_OUTPUT"
-      # The linux-x64 host build this release publishes, laid out where
-      # the desktop build looks for it (dist/host, as `pnpm build:host` leaves it).
-      - uses: actions/download-artifact@v4
+      # The linux-x64 host build this release publishes.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.scope.outputs.build == 'true'
         with:
           name: host-linux-x64
           path: dist/host
-      - name: Build the AppImage
+      - name: Build the AppImage, start it and check its size
         if: steps.scope.outputs.build == 'true'
         run: |
           set -euo pipefail
           mv dist/host/host-latest-linux-x64.json dist/host/host-latest.json
-          # The host's own installer, which build-host.mjs puts beside its builds
-          # and the app's server hands to `curl …/api/daemon/install.sh | sh`.
-          cp packages/host/installer/curl-install.sh dist/host/install.sh
-          pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
-          pnpm --filter @patch/desktop dist
-      - name: Check the AppImage starts and offers the first run
-        if: steps.scope.outputs.build == 'true'
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y --no-install-recommends xvfb >/dev/null
-          IMAGE=$(ls packages/desktop/release/Patch-*-x86_64.AppImage)
-          chmod +x "$IMAGE"
-          # The runner has no FUSE and its kernel refuses Chromium's sandbox to
-          # unprivileged users; neither applies to what is being checked here.
-          APPIMAGE_EXTRACT_AND_RUN=1 PATCH_SMOKE_HOME="$RUNNER_TEMP/smoke-home" \
-            xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$IMAGE" --no-sandbox
-      - name: Size budget
-        if: steps.scope.outputs.build == 'true'
-        run: node scripts/check-app-size.mjs packages/desktop/release/linux-unpacked 720
+          bash scripts/build-linux-app.sh dist/host
       - name: Collect the Linux desktop release
         if: steps.scope.outputs.build == 'true'
         run: |
@@ -706,23 +792,9 @@ jobs:
           cp "$REL/latest-linux.yml" "$REL/$IMAGE" "$RUNNER_TEMP/out/"
           grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
           printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
-      - name: Carry the last Linux app build forward unchanged
-        if: steps.scope.outputs.build != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREV: ${{ steps.scope.outputs.prev }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/out"
-          cp "$RUNNER_TEMP/prev/desktop-linux-latest.json" "$RUNNER_TEMP/out/"
-          IMAGE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-linux-latest.json")
-          "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
-            --pattern latest-linux.yml --pattern "$IMAGE"
-          # NO FALLBACK: the feed and the AppImage it names must both be there.
-          test -f "$RUNNER_TEMP/out/latest-linux.yml"
-          test -f "$RUNNER_TEMP/out/$IMAGE"
-          grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
+        if: steps.scope.outputs.build == 'true'
         with:
           name: linux-desktop
           if-no-files-found: error
@@ -737,15 +809,24 @@ jobs:
   mobile-update:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mobile-update-code
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mobile-update-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Build the phone's workspace dependencies
         run: pnpm turbo build --filter='@patch/mobile^...' --output-logs=errors-only
@@ -755,7 +836,8 @@ jobs:
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
           node scripts/build-mobile-update.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" \
             --repo "$GITHUB_REPOSITORY" --tag "dev-$VERSION" --out "$RUNNER_TEMP/mobile-update"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mobile-update
           if-no-files-found: error
@@ -765,26 +847,32 @@ jobs:
   # not a release asset — every version of every client reaches the same one. It
   # is deployed from main once the commit's tests pass, and only when its code
   # changed, because a deploy restarts every channel and drops each relayed
-  # connection once (both ends redial). Then /healthz has to answer every time,
-  # not once, and the relay's behaviour tests run against the live address. Only
-  # main deploys: a run dispatched on another branch must not put that branch live,
-  # and a rehearsal deploys nothing. It waits for the update proof, so a release the
-  # proof stops deploys nothing; the change rides on the next release, which compares
-  # with the last one published.
-  #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
-  relay:
-    if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && github.ref == 'refs/heads/main'
-    needs: [tests, proof]
+  # connection once (both ends redial). Only main deploys: a run dispatched on
+  # another branch must not put that branch live.
+  # This job says whether it changed and bundles it; `relay` deploys the bundle and
+  # `relay-check` has the live address tried.
+  relay-build:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Reads the releases, to find the commit the relay was last deployed from.
     permissions:
       contents: read
     timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+      deploy: ${{ steps.changed.outputs.deploy }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-code
       # Compared with the commit the newest dev release was built from, not the
       # previous push: a superseded commit (see `concurrency`) publishes nothing
       # and deploys nothing, so its relay change has to ride on this one.
@@ -793,12 +881,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The commit is the tag's: a release published onto a tag that exists says only "main".
           # Not this commit's own release, which may publish before this job runs.
+          tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -rV)
           last=""; BEFORE=""
-          read -r last BEFORE < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$GITHUB_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true) || true
+          for tag in $tags; do
+            commit=$(git rev-parse "refs/tags/$tag^{commit}")
+            [ "$commit" != "$GITHUB_SHA" ] || continue
+            last=$tag; BEFORE=$commit
+            break
+          done
           echo "last dev release: ${last:-none} at ${BEFORE:-unknown}"
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packages/relay-worker packages/relay/src; then
             echo "the relay did not change; not deploying"
@@ -807,64 +902,136 @@ jobs:
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changed.outputs.deploy == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - if: steps.changed.outputs.deploy == 'true'
-        run: corepack enable && pnpm install --frozen-lockfile
+        run: |
+          corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+          pnpm install --frozen-lockfile
       - if: steps.changed.outputs.deploy == 'true'
         run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
+      - if: steps.changed.outputs.deploy == 'true'
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm --filter @patch/relay-worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/relay"
+      - if: steps.changed.outputs.deploy == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
+        with:
+          name: relay
+          if-no-files-found: error
+          path: ${{ runner.temp }}/relay/index.js
+
+  # Installs nothing, so no dependency runs beside the Cloudflare token.
+  # It waits for the update proof, so a release the
+  # proof stops deploys nothing; the change rides on the next release, which compares
+  # with the last one published.
+  #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
+  relay:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.relay-build.outputs.deploy == 'true'
+    needs: [tests, proof, relay-build]
+    environment:
+      name: relay
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-deploy-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/deploy-relay.mjs
+            /scripts/lib/is-main.mjs
+            /packages/relay-worker/wrangler.json
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-deploy-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.relay-build.outputs.artifact }}
+          merge-multiple: true
+          path: bundle
       - name: Deploy the relay
-        if: steps.changed.outputs.deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: pnpm --filter @patch/relay-worker run deploy
-      - name: Check the live relay
-        if: steps.changed.outputs.deploy == 'true'
+        run: node scripts/deploy-relay.mjs bundle/index.js
+
+  # Tries the live address in a run of its own (relay-check.yml): it takes three to eight
+  # minutes, and the next release waits for this run to end.
+  relay-check:
+    needs: [relay]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run relay-check.yml --repo "$GITHUB_REPOSITORY" --ref main -f "sha=$GITHUB_SHA"
+
+  # Uploads the large files while the tests run, to a draft that only people who can write to
+  # the repository see: they are most of the time publishing takes. The draft is made visible
+  # by `sign` alone, which compares every file in it with what it signed. It holds no key,
+  # installs nothing and runs nothing a build made. The draft of a release that is never
+  # published is removed by the next one.
+  stage:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+    needs: [server, host, mac, mac-sign, linux-desktop, mobile-update]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &stage-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/carry-apps.sh
+            /scripts/newest-release.sh
+            /scripts/check-release.sh
+            /scripts/publish-release.sh
+            /scripts/gh-retry.sh
+            /release/
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *stage-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: '{server,host-linux-*,linux-desktop,mac-host,mobile-update}'
+          merge-multiple: true
+          path: assets
+      - name: Upload the large files to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.server.outputs.version }}
+          MAC_CHANGED: ${{ needs.mac.outputs.build }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
         run: |
           set -euo pipefail
-          for i in $(seq 1 20); do
-            curl -fsS --max-time 10 https://relay.patchhq.dev/healthz
-            echo
-            sleep 3
-          done
-          # A fresh deploy can answer 500 while Cloudflare rolls its Durable Objects
-          # over (run 51222563394: the same suite passed minutes later). Three tries,
-          # a minute apart; a relay that is really broken still fails all three.
-          for attempt in 1 2 3; do
-            if node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev; then exit 0; fi
-            echo "live relay suite failed (attempt $attempt of 3)"
-            [ "$attempt" -lt 3 ] && sleep 60
-          done
-          exit 1
+          bash scripts/carry-apps.sh assets "$VERSION"
+          bash scripts/publish-release.sh stage "$VERSION" assets
 
   # Signs the release and publishes it, only once the update proof has passed.
-  # The only job that can write to the repository and the only one given the release keys, so it runs nothing the
-  # build jobs ran: no install, no package manager, one script from the commit
+  # The only job given the release keys, and one of two that can write to the repository, so it
+  # runs nothing the build jobs ran: no install, no package manager, one script from the commit
   # being released that imports only Node's own modules. What it signs is then
   # checked with the runner's own ssh-keygen and sha256sum against the committed
   # public key, and nothing is added to the folder after that.
-  #
-  # Only main publishes. A rehearsal (the `rehearsal` input, on any branch) does
-  # all of it with the real keys, signing under a namespace no updater accepts,
-  # and stops before `gh release create` — how a
-  # change to the release itself is proved before it merges.
   sign:
-    # Every build and the update proof must have succeeded. The one exception is
-    # the Mac job a rehearsal was asked to skip, and a rehearsal publishes nothing.
-    if: >-
-      !cancelled() && github.repository == 'patch-hq/patch' &&
-      (github.ref == 'refs/heads/main' || inputs.rehearsal) &&
-      needs.tests.result == 'success' && needs.server.result == 'success' &&
-      needs.proof.result == 'success' &&
-      needs.host.result == 'success' && needs.linux-desktop.result == 'success' &&
-      needs.android.result == 'success' && needs.tv.result == 'success' &&
-      needs.mobile-update.result == 'success' &&
-      ((needs.mac.result == 'success' && needs.mac-sign.result == 'success' &&
-        needs.mac-verify.result == 'success') ||
-       (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
     needs:
       [
         tests,
@@ -878,17 +1045,26 @@ jobs:
         android,
         tv,
         mobile-update,
+        stage,
       ]
+    environment:
+      name: release
+      deployment: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # Never while mac-app.yml is putting an app into the release before this one.
+    # Never while mac-app.yml is putting an app into the release before this one. Every job
+    # keeps its place: by default a second one to wait would cancel the first.
     concurrency:
-      group: publish${{ inputs.rehearsal && format('-{0}', github.run_id) || '' }}
+      group: publish
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &sign-code
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # the version is counted here, not taken from a build job
@@ -896,11 +1072,18 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/sign-release.mjs
+            /scripts/carry-apps.sh
+            /scripts/newest-release.sh
             /scripts/check-release.sh
+            /scripts/publish-release.sh
             /scripts/gh-retry.sh
             /release/
             /apps/mobile/certs/
             /package.json
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *sign-code
       # As scripts/version.mjs counts it. A build job runs dependency code, so
       # the version it reports is only compared with this one, never signed.
       - name: The version being signed
@@ -914,65 +1097,50 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "NAMESPACE=${{ inputs.rehearsal && 'patch-release-rehearsal' || 'patch-release' }}" >> "$GITHUB_ENV"
-      # Each artifact into its own folder, then only the ones named here into
-      # assets/. The run also holds artifacts kept for reading a failed run
-      # (screenshots, the unsigned Mac build, the tests' own), never release files.
+      # By the id each job was given: the build jobs run dependency code, and one could upload
+      # another artifact under a second one's name. Each lands in a folder of its own.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          artifact-ids: >-
+            ${{ needs.server.outputs.artifact }},
+            ${{ needs.host.outputs.linux-x64 }},
+            ${{ needs.host.outputs.linux-arm64 }},
+            ${{ needs.android.outputs.artifact }},
+            ${{ needs.tv.outputs.artifact }},
+            ${{ needs.mobile-update.outputs.artifact }},
+            ${{ needs.linux-desktop.outputs.artifact }},
+            ${{ needs.mac-sign.outputs.artifact }}
           path: artifacts
       - name: Gather the release files
+        env:
+          PROVED: ${{ needs.proof.outputs.tarball_sha256 }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
         run: |
           set -euo pipefail
-          mkdir -p assets
-          for dir in artifacts/*/; do
-            name=$(basename "$dir")
-            case "$name" in
-              server | host-linux-x64 | host-linux-arm64 | android | tv | mobile-update | \
-                linux-desktop | mac-host) cp -a "$dir". assets/ ;;
-              *) echo "not published: $name" ;;
-            esac
+          names=(server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host)
+          [ "$LINUX_BUILT" != true ] || names+=(linux-desktop)
+          mkdir assets
+          # The download only warns of an id it did not find; a folder missing here fails.
+          for name in "${names[@]}"; do
+            for file in "artifacts/$name"/*; do
+              to="assets/$(basename "$file")"
+              [ ! -e "$to" ] || { echo "more than one job made $(basename "$file")" >&2; exit 1; }
+              cp -a "$file" "$to"
+            done
           done
           # The server files published are the bytes the update proof ran.
           for f in assets/patch-server-[0-9]*.tar.gz assets/patch-server.tar.gz; do
-            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "${{ needs.proof.outputs.tarball_sha256 }}" ] || { echo "$f is not the tarball the update proof ran" >&2; exit 1; }
+            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$PROVED" ] || { echo "$f is not the tarball the update proof ran" >&2; exit 1; }
           done
           # A server refuses an update whose published checksum is wrong.
           (cd assets && for f in patch-server*.sha256; do sha256sum -c "$f"; done)
           ls assets | grep -E '^[0-9]+-.*\.png$' && { echo "a first-run screenshot is in the release files" >&2; exit 1; } || true
-      # The Mac app follows in a run of its own (mac-app.yml), so a release starts with
-      # the last one published, checked against that release's signature. It is complete
-      # for this release only when nothing inside the app changed; the server reports it
-      # as pending until then.
-      - name: Carry the last Mac app forward
+      - name: Carry the last desktop apps forward
         env:
           GH_TOKEN: ${{ github.token }}
-          APP_CHANGED: ${{ needs.mac.outputs.build }}
-        run: |
-          set -euo pipefail
-          prev=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
-          [ -n "$prev" ] || { echo "no release yet, so no Mac app to carry"; exit 0; }
-          names=$(bash scripts/gh-retry.sh release view "$prev" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          grep -qx desktop-latest.json <<<"$names" || { echo "$prev has no Mac app to carry"; exit 0; }
-          mkdir -p "$RUNNER_TEMP/carried" && cd "$RUNNER_TEMP/carried"
-          fetch() {
-            local patterns=()
-            for name in "$@"; do patterns+=(--pattern "$name"); done
-            bash "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$prev" --repo "$GITHUB_REPOSITORY" --clobber "${patterns[@]}"
-          }
-          fetch release.json release.json.sig desktop-latest.json latest-mac.yml
-          zip=$(jq -re .file desktop-latest.json)
-          dmg=$(jq -re .dmg desktop-latest.json)
-          fetch "$zip" "$zip.blockmap" "$dmg"
-          for name in "$zip" "$zip.blockmap" "$dmg"; do test -f "$name"; done
-          grep -qF "$zip" latest-mac.yml
-          (cd "$GITHUB_WORKSPACE" && bash scripts/check-release.sh "$RUNNER_TEMP/carried" "${prev#dev-}" patch-release)
-          rm release.json release.json.sig
-          if [ "$APP_CHANGED" = false ]; then
-            jq -c --arg release "$VERSION" '.release = $release' desktop-latest.json > stamped && mv stamped desktop-latest.json
-          fi
-          cp -a . "$GITHUB_WORKSPACE/assets/"
+          MAC_CHANGED: ${{ needs.mac.outputs.build }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
+        run: bash scripts/carry-apps.sh assets "$VERSION"
       # Before the manifest is made: it names the apps as they are published.
       - name: Sign the Android apps with the release key
         env:
@@ -1040,21 +1208,10 @@ jobs:
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
           PATCH_ARTIFACT_SIGNING_KEY="$keys/artifact.key" \
           PATCH_UPDATE_SIGNING_KEY="$keys/update.key" \
-          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$GITHUB_SHA" \
-            ${{ inputs.rehearsal && '--rehearsal' || '' }}
+          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$GITHUB_SHA"
       - name: Verify the signature and every file against the committed key
-        run: bash scripts/check-release.sh assets "$VERSION" "$NAMESPACE"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ inputs.rehearsal }}
-        with:
-          name: rehearsal-signed
-          if-no-files-found: error
-          path: |
-            assets/release.json
-            assets/release.json.sig
-            assets/host-latest-*.json
+        run: bash scripts/check-release.sh assets "$VERSION"
       - name: Publish the release
-        if: ${{ !inputs.rehearsal }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1070,21 +1227,4 @@ jobs:
             echo "::error::$tag is on $tagged, not on $GITHUB_SHA" >&2
             exit 1
           fi
-          # Asset upload can time out, and the releases API answers 500 for minutes at a time; retry from a clean slate.
-          for attempt in 1 2 3 4 5; do
-            if out=$(gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" \
-              --title "Patch $VERSION" --prerelease \
-              --notes "Development build $VERSION of ${GITHUB_SHA::8}." 2>&1); then
-              echo "$out"
-              break
-            fi
-            echo "$out" >&2
-            if grep -q 'HTTP 403' <<<"$out"; then
-              echo "::error::GitHub refused this workflow's token permission to publish $tag; retrying cannot change that" >&2
-              exit 1
-            fi
-            [ "$attempt" = 5 ] && exit 1
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes || true
-            sleep $((attempt * 30))
-          done
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+          bash scripts/publish-release.sh publish "$VERSION" assets

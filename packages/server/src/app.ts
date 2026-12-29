@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
 import { buildActivityArea } from './areas/activity.js';
+import { openToAgents } from './areas/agent-requests.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
 import { buildChatsArea } from './areas/chats.js';
@@ -21,6 +22,7 @@ import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
 import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
+import { buildPermissionsArea } from './areas/permissions.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
 import { buildServerInfoArea } from './areas/server-info.js';
@@ -29,8 +31,8 @@ import { buildVoiceArea } from './areas/voice.js';
 import { buildWebArea } from './areas/web.js';
 import type { UpdateControl } from './update-control.js';
 import type { HostAwayTimers } from './host-away.js';
-import { reachGate } from './reach-gate.js';
 import type { Registry } from './registry.js';
+import type { AdministratorsFolder } from './administrator.js';
 import type { SealedStore } from './sealed-store.js';
 import type { PresenceTracker } from './presence.js';
 import type { HostLink } from './host-link.js';
@@ -48,6 +50,7 @@ import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { JobsInterface } from './jobs/types.js';
 import type { AddressBook } from './jobs/webhook/addresses.js';
+import type { ZoneMovable } from './jobs/zone-move.js';
 import type { JobDispatcher } from './jobs/dispatcher.js';
 import type { HooksInterface } from './hooks/types.js';
 import type { HookRunner } from './hooks/runner.js';
@@ -101,6 +104,8 @@ export interface BuildOptions {
   relay?: RelayService;
   /** The server's part in a move to another machine (`server-move/`); absent in tests that have none. */
   moves?: MoveService;
+  /** Where the machine's administrator vouches for a recovery; tests, not run by root, give a folder of their own. */
+  administrator?: AdministratorsFolder;
   /** Holds pairing-code slots for a public address with no relay (tests supply their own; otherwise the relay's slot directory is used). */
   directSlots?: { claim(slot: string, expiresAt: number): Promise<void> };
   /** Override clock for tests. */
@@ -123,7 +128,7 @@ export interface BuildOptions {
   /** Days a request to a webhook stays in its log (`webhooks.requestRetentionDays`); default 30. */
   webhookRequestRetentionDays?: number;
   /** Inject a jobs store (tests); otherwise constructed from dataDir. */
-  jobsStore?: JobsInterface & AddressBook;
+  jobsStore?: JobsInterface & AddressBook & ZoneMovable;
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;
@@ -207,8 +212,6 @@ export async function build(opts: BuildOptions = {}): Promise<FastifyInstance> {
   return built.app;
 }
 
-export { SCREEN_PAGE_CSP } from './areas/web.js';
-
 /**
  * Builds the server one area at a time, each only from areas above it, so
  * every dependency exists when it is wanted. Teardown is the reverse of this
@@ -219,11 +222,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);
+  const permissions = buildPermissionsArea(app, core, settings);
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
-  const gate = reachGate(core.chatState, () => settings.current().agentsControlChats);
-  const activity = buildActivityArea(app, core, gate);
-  buildMemoriesArea(app, core, gate);
+  const activity = buildActivityArea(app, core, permissions);
+  const memories = buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
@@ -231,21 +234,21 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const artifacts = buildArtifactsArea(app, core, settings);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,
-    artifacts,
     drafts,
     devices,
     activity,
     notifications,
     downloads,
     web,
+    permissions,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
   const rehome = buildRehome(core, { hub });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
-    gate,
     downloadsDir: downloads.dir,
+    permissions: permissions.permissions,
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
@@ -255,27 +258,45 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     serverQueue,
     settings,
-    gate,
     drafts,
     artifacts,
     rehome,
+    permissions,
   });
-  buildAccountsArea(app, opts, core, { settings });
+  buildAccountsArea(app, opts, core, { settings, permissions });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
     hostFiles: hosts.hostFiles,
     hub,
   });
-  buildAuthArea(app, opts, core, {
-    hub,
+  const scheduling = buildJobsArea(app, opts, core, {
+    jobs,
+    settings,
+    permissions,
+  });
+  const { signInLabel } = buildAuthArea(app, opts, core, {
+    removeHost: hosts.removeHost,
     settings,
     devices,
     voice,
     notifications,
+    jobs,
+    hooks: scheduling.hooks,
+    allowances: permissions.allowances,
     downloadsDir: downloads.dir,
     rehome,
   });
-  const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });
+  openToAgents(core, permissions, {
+    settings,
+    jobs,
+    hooks: scheduling.hooks,
+    memories,
+    templates: artifacts.library,
+    requestLog: scheduling.requestLog,
+    newChatDrafts: drafts.newChatDrafts,
+    hostFiles: hosts.hostFiles,
+    signInLabel,
+  });
 
   return {
     app,

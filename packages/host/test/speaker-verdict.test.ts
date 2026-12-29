@@ -112,7 +112,15 @@ function call(gate: SpeakerGate) {
   const { link, passed } = fakeVoiceAgentLink({
     startContext: () => 'User: my bank balance is private',
   });
-  link.waitingApprovals = () => [{ requestId: 'perm-1', request: 'use Bash: ls' }];
+  link.waitingApprovals = () => [
+    {
+      requestId: 'perm-1',
+      request: 'use Bash: ls',
+      question: 'May it',
+      whole: true,
+      agentToldAll: true,
+    },
+  ];
   const deps: CallDeps = {
     gate,
     logger: pino({ level: 'silent' }),
@@ -134,12 +142,16 @@ describe('every voice agent engine', () => {
     expect(session.instructions(context)).not.toContain('bank balance');
     expect(session.declareTools({ provider: 'gemini' }).map((t) => t.name)).toEqual(['end_call']);
     for (const tool of ['pass_to_agent', 'send_to_chat', 'chat_status', 'find_chats']) {
-      const out = await session.callTool(tool, { request: 'x', chat: 'x', message: 'x' });
+      const out = await session.callTool(
+        tool,
+        { request: 'x', chat: 'x', message: 'x' },
+        { spoken: true },
+      );
       expect(out.isError).toBe(true);
       expect(out.result).toContain('Refused');
     }
     expect(passed).toHaveLength(0);
-    session.answerPermission('no');
+    session.userSaid('no', { finished: true });
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
@@ -153,7 +165,7 @@ describe('every voice agent engine', () => {
       'check_status',
       'end_call',
     ]);
-    await session.callTool('pass_to_agent', { request: 'water the plants' });
+    await session.callTool('pass_to_agent', { request: 'water the plants' }, { spoken: true });
     expect(passed).toHaveLength(1);
     expect(link.passToAgent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -162,14 +174,14 @@ describe('every voice agent engine', () => {
         }),
       }),
     );
-    session.answerPermission('no');
+    session.userSaid('no', { finished: true });
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
   test('a trusted device acts for the owner', async () => {
     const { session, link } = call(sharedGate());
     expect(session.instructions(await session.readChat())).toContain('bank balance');
-    session.answerPermission('no');
+    session.userSaid('no', { finished: true });
     expect(link.answerApproval).toHaveBeenCalledWith('perm-1', false);
   });
 });
@@ -197,8 +209,18 @@ describe('a device answered by the chat’s agent directly', () => {
       sendAudio: (ev: AudioEvent) => events.push(ev),
       sendBinary: () => {},
       submitUserTurn: submit,
-      waitingApprovals: () => [{ requestId: 'perm-1', request: 'use Bash: ls' }],
-      answerApproval: resolve,
+      approvals: {
+        waitingApprovals: () => [
+          {
+            requestId: 'perm-1',
+            request: 'use Bash: ls',
+            question: 'May it',
+            whole: true,
+            agentToldAll: true,
+          },
+        ],
+        answerApproval: resolve,
+      },
     } as unknown as SessionDeps;
     const session = new VoiceSession(deviceInit, deps);
     session.onSessionStart();

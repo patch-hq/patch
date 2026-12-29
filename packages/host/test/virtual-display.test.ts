@@ -2,13 +2,12 @@
 // watch and drive the signed-in browser, so it must refuse a client without the host's cookie, and
 // must never hand the browser a display somebody else started.
 //
-// The first half runs a stand-in `Xvfb`/`xdpyinfo` from PATH, so it runs anywhere; the second runs
-// the real ones, on Linux.
+// The first half runs a stand-in `Xvfb` from PATH, so it runs anywhere; the second runs
+// the real one, on Linux.
 
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -49,7 +48,6 @@ describe('starting the virtual display', () => {
     mkdirSync(bin);
     mkdirSync(socketDir);
     vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
-    program('xdpyinfo', `echo "$* $XAUTHORITY" >> "${home}/probes"`);
   });
   afterEach(() => {
     up?.process.kill('SIGKILL');
@@ -71,7 +69,6 @@ describe('starting the virtual display', () => {
     expect(readFileSync(join(home, 'args'), 'utf8').trim()).toBe(
       `-displayfd 3 -auth ${auth} -screen 0 1280x800x24 -nolisten tcp`,
     );
-    expect(readFileSync(join(home, 'probes'), 'utf8').trim()).toBe(`-display :7 ${auth}`);
     expect(statSync(auth).mode & 0o777).toBe(0o600);
     expect(statSync(runDir).mode & 0o777).toBe(0o700);
   });
@@ -88,17 +85,11 @@ describe('starting the virtual display', () => {
     expect(second.equals(first)).toBe(false);
   });
 
-  it('fails when Xvfb exits before it is ready, though another server would answer', async () => {
+  it('fails when Xvfb exits before it is ready, with what it said', async () => {
     program('Xvfb', 'echo "Cannot establish any listening sockets" >&2; exit 1');
     await expect(start()).rejects.toThrow(
       /Xvfb exited \(1\) before it was ready: Cannot establish any listening sockets/,
     );
-    expect(existsSync(join(home, 'probes'))).toBe(false);
-  });
-
-  it('fails when Xvfb names a number and then exits, though that number still answers', async () => {
-    program('Xvfb', 'echo 7 >&3; exit 1');
-    await expect(start()).rejects.toThrow(/Xvfb exited \(1\) before it was ready/);
   });
 
   it('fails, and stops Xvfb, when it never becomes ready', async () => {
@@ -185,6 +176,22 @@ describe.skipIf(!realXvfb)('the agent browser on a headless Linux host', () => {
     const wrong = join(home, 'wrong.xauth');
     writeFileSync(wrong, xauthorityEntry(Buffer.alloc(16, 1)));
     expect(opens({ DISPLAY: env!['DISPLAY'], XAUTHORITY: wrong })).toBe(false);
+  });
+
+  it('names the package to install when Xvfb is missing', async () => {
+    vi.stubEnv('DISPLAY', undefined);
+    vi.stubEnv('PATH', home);
+    manager = new BrowserManager({
+      root: home,
+      runDir,
+      logger: pino({ level: 'silent' }),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      loadPlaywright: async () => ({ chromium: { executablePath: () => process.execPath } }) as any,
+    });
+    await expect(manager.open({ url: 'http://a.invalid/' })).rejects.toMatchObject({
+      code: 'browser_not_installed',
+      message: expect.stringContaining('apt install xvfb'),
+    });
   });
 
   it('opens one display for both profiles', async () => {

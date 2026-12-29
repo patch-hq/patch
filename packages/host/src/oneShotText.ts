@@ -41,7 +41,6 @@ export async function* oneShotRun(call: OneShotCall): AsyncGenerator<SdkEnvelope
       abortController,
       ...sdkCredential(call),
       model: call.model,
-      permissionMode: 'bypassPermissions',
     })) {
       if (env.type === 'error') throw new Error(env.errorMessage ?? call.errorFallback);
       yield env;

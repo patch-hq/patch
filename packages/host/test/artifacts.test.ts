@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
@@ -211,14 +211,14 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const sibling = await daemon.spawner.spawn({ folder, prompt: 'hi' });
       await new Promise((r) => setTimeout(r, 20));
       const refused = await publish(sibling, page);
-      expect(refused.statusCode).toBe(400);
-      expect(refused.json().message).toContain(folder);
+      expect(refused.statusCode).toBe(403);
+      expect(published).toHaveLength(2);
     } finally {
       await app.close();
     }
   });
 
-  it('rejects an unknown chat, an escaping path, a non-HTML file and a missing file', async () => {
+  it('rejects an unknown chat, a file outside its folder, a non-HTML file and a missing file', async () => {
     const { app, chatId, folder, events, published } = await setup();
     try {
       writeFileSync(join(folder, 'notes.md'), '# hi', 'utf8');
@@ -231,13 +231,14 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       });
       expect(unknown.statusCode).toBe(404);
 
+      writeFileSync(`${folder}-beside.html`, '<p>x</p>', 'utf8');
       const escaping = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
         headers: chatAuth(chatId),
-        payload: { path: '../escape.html' },
+        payload: { path: `../${basename(folder)}-beside.html` },
       });
-      expect(escaping.statusCode).toBe(400);
+      expect(escaping.statusCode).toBe(403);
 
       const absolute = await app.inject({
         method: 'POST',

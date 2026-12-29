@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { outbox } from '../delivery/outbox.js';
+import { outbox, sendRefusedAgain } from '../delivery/outbox.js';
+import { useChatStore } from '../chat/store.js';
 import type { ChatRow } from '../chat/row.js';
 import {
   phaseOf,
@@ -73,12 +74,20 @@ export function useLaneChanges(lane: string): ChangeView[] {
 /** The chat list with the person's changes still in the outbox applied. */
 export function useChatsWithChanges(rows: readonly ChatRow[]): ChatRow[] {
   const v = useOutboxVersion();
-  return useMemo(() => foldChats(rows, outbox.list()), [rows, v]);
+  // An hour running out is no change in the outbox: the queue's own expiry timer re-reads it.
+  const stats = useQueueStats();
+  return useMemo(() => foldChats(rows, outbox.list()), [rows, v, stats]);
 }
 
 /** Send an entry again under its own id; the link is asked to prove itself, since a send that gets no answer may be on a dead one. */
 export function sendAgain(lane: string, localId: string): void {
   linkSuspect.emit();
-  outbox.retry(lane, localId);
+  if (outbox.get(lane, localId)) outbox.retry(lane, localId);
+  else void sendRefusedAgain(lane, localId);
 }
-export const discardChange = (lane: string, localId: string): void => outbox.discard(lane, localId);
+
+/** Drop what was not sent: the outbox's entry, or the message the chat refused, which only the transcript holds. */
+export function discardChange(lane: string, localId: string): void {
+  outbox.discard(lane, localId);
+  useChatStore.getState().removeLocalMessage(lane, localId);
+}

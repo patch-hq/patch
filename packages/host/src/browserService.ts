@@ -1,9 +1,4 @@
-import {
-  BrowserManager,
-  type AppBrowserLink,
-  type PointerRequest,
-  type StorageState,
-} from './browser.js';
+import { BrowserManager, type AppBrowserLink, type PointerRequest } from './browser.js';
 import { BrowserHandoff } from './browserHandoff.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 
@@ -27,18 +22,6 @@ export interface BrowserServiceOptions {
 }
 
 type Shot = { data: string; mimeType: string; width: number; height: number };
-
-export type BrowserStateRequest =
-  | { action: 'get'; domain?: string }
-  | {
-      action: 'set';
-      cookies?: Array<Record<string, unknown>>;
-      origins?: StorageState['origins'];
-      localStorage?: Record<string, string>;
-    }
-  | { action: 'save'; path: string; domain?: string }
-  | { action: 'load'; path: string }
-  | { action: 'clear'; cookies?: boolean; localStorage?: boolean };
 
 /**
  * The agent browser (spec/02 § Browser): one real Chromium this host owns, the
@@ -136,24 +119,6 @@ export class BrowserService {
     await this.requireComputerUse(chatId);
     await this.manager.pressKeys(tabId, keys);
     return this.screenshotWithSize(tabId);
-  }
-
-  /** `patch_browser_state`. */
-  state(tabId: string, req: BrowserStateRequest): Promise<unknown> {
-    switch (req.action) {
-      case 'get':
-        return this.manager.stateGet(tabId, req.domain);
-      case 'set': {
-        const { action: _a, ...state } = req;
-        return this.manager.stateSet(tabId, state);
-      }
-      case 'save':
-        return this.manager.stateSave(tabId, req.path, req.domain);
-      case 'load':
-        return this.manager.stateLoad(tabId, req.path);
-      case 'clear':
-        return this.manager.stateClear(tabId, req).then(() => ({}));
-    }
   }
 
   /** `patch_browser_network`. */

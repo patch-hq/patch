@@ -9,6 +9,7 @@
 //   GET /v1/connect?channel=<id>&role=server|client      (WebSocket)
 //   GET /healthz
 //
+// An address that asks too often is answered 429, before any WebSocket is opened.
 // Close codes are the Node relay's: 4400 bad request, 4401 server not proven,
 // 4404 server offline, 4408 no hello in time, 4409 replaced, 4410 closed by the
 // server, 4429 channel full, 4503 server went away, 1009 message too large.
@@ -23,6 +24,7 @@ import {
   channelFor,
   countedAddress,
   fromBase64Url,
+  hiddenAddress,
   PAIR_SLOT_MAX_SERVERS,
   PAIR_SLOT_RE,
   type PairSlotClaim,
@@ -30,12 +32,8 @@ import {
 
 export interface Env {
   CHANNEL: DurableObjectNamespace<Channel>;
-  /** One object per pairing-code slot (spec/10 § Surface linking). */
+  /** One object per pairing-code slot (spec/10 § Surface linking), and one per address counted. */
   SLOTS: DurableObjectNamespace<PairSlots>;
-  /** Pairing-code lookups one slot answers a minute. */
-  SLOT_LOOKUPS_PER_MINUTE?: string;
-  /** Pairing-code slot claims one address may make a minute. */
-  SLOT_CLAIMS_PER_MINUTE?: string;
   /** Devices allowed on one channel at once. */
   MAX_CLIENTS_PER_CHANNEL?: string;
   /** Largest message the relay forwards. */
@@ -74,13 +72,47 @@ function refuse(code: number, reason: string): Response {
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
+/** The caller's address, as Cloudflare says it; absent when it does not. */
+const addressOf = (req: Request): string | undefined =>
+  req.headers.get('cf-connecting-ip') || undefined;
+
+/** What one address may ask in a minute; connects are counted apart for each role. */
+const PER_MINUTE = { connect: 120, lookup: 60, claim: 30 };
+
+/** Who is over a limit, and when their minute ends: refusing them again here calls no object. */
+const over = new Map<string, number>();
+const MAX_OVER = 10_000;
+
+/**
+ * One more request of this kind from an address: the refusal when it is over the limit,
+ * else null. Counted in an object of the address's own, under a name no slot has.
+ */
+async function refused(
+  env: Env,
+  kind: keyof typeof PER_MINUTE,
+  address: string,
+): Promise<Response | null> {
+  const key = `${kind}|${address}`;
+  if ((over.get(key) ?? 0) <= Date.now()) {
+    over.delete(key);
+    const until = await env.SLOTS.get(env.SLOTS.idFromName(key)).admit(PER_MINUTE[kind]);
+    if (until === null) return null;
+    if (over.size >= MAX_OVER) over.delete(over.keys().next().value as string);
+    over.set(key, until);
+  }
+  return Response.json({ error: 'slow down' }, { status: 429 });
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === '/healthz') {
       return Response.json({ ok: true, limits: limits(env) });
     }
+    const address = addressOf(req) ?? '';
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
+      const slower = await refused(env, 'claim', countedAddress(address, 48));
+      if (slower) return slower;
       // The stated length is checked before anything is read, so an oversized claim is never held.
       const stated = Number(req.headers.get('content-length') ?? NaN);
       if (!(stated <= 2048)) return Response.json({ error: 'too large' }, { status: 413 });
@@ -94,12 +126,6 @@ export default {
       }
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
-      // Counted by an object of the same class, named for the address: no slot is named `from:…`.
-      const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
-      const counted = await env.SLOTS.get(env.SLOTS.idFromName(`from:${from}`)).fetch(
-        new Request('https://slot/count'),
-      );
-      if (counted.status !== 204) return counted;
       return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
         new Request('https://slot/claim', { method: 'PUT', body: text }),
       );
@@ -108,6 +134,8 @@ export default {
     if (asked && req.method === 'GET') {
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return Response.json({ error: 'bad slot' }, { status: 400 });
+      const slower = await refused(env, 'lookup', countedAddress(address));
+      if (slower) return slower;
       return env.SLOTS.get(env.SLOTS.idFromName(slot)).fetch(new Request('https://slot/lookup'));
     }
     if (url.pathname !== '/v1/connect') return new Response('not found', { status: 404 });
@@ -119,17 +147,28 @@ export default {
     if (!CHANNEL_RE.test(channel) || (role !== 'server' && role !== 'client')) {
       return refuse(4400, 'bad request');
     }
+    const slower = await refused(env, 'connect', `${role}|${countedAddress(address)}`);
+    if (slower) return slower;
     return env.CHANNEL.get(env.CHANNEL.idFromName(channel)).fetch(req);
   },
 } satisfies ExportedHandler<Env>;
 
+/** A device to its server: a number, and what stands for its address when that is known. */
+interface Device {
+  cid: number;
+  from?: string;
+}
+
 /** What each socket carries across hibernation. */
 type Attachment =
   | { role: 'server'; state: 'pending'; nonce: string; deadline: number }
-  /** `nextCid` lives here so it outlasts hibernation, and goes when the server does, as in the Node relay. */
-  | { role: 'server'; state: 'ready'; nextCid: number }
+  /**
+   * `nextCid`, and the `key` that hides devices' addresses from the server, live here so
+   * they outlast hibernation, and go when the server does, as in the Node relay.
+   */
+  | { role: 'server'; state: 'ready'; nextCid: number; key: string }
   | { role: 'server'; state: 'replaced' }
-  | { role: 'client'; cid: number };
+  | ({ role: 'client' } & Device);
 
 const OPEN = 1;
 const enc = new TextEncoder();
@@ -179,11 +218,11 @@ export class Channel extends DurableObject<Env> {
   }
 
   /** Devices on the channel. A device's attachment is cleared as it leaves. */
-  private clients(): { ws: WebSocket; cid: number }[] {
-    const out: { ws: WebSocket; cid: number }[] = [];
+  private clients(): ({ ws: WebSocket } & Device)[] {
+    const out: ({ ws: WebSocket } & Device)[] = [];
     for (const ws of this.open('client')) {
       const a = this.attachment(ws);
-      if (a?.role === 'client') out.push({ ws, cid: a.cid });
+      if (a?.role === 'client') out.push({ ...a, ws });
     }
     return out;
   }
@@ -192,18 +231,19 @@ export class Channel extends DurableObject<Env> {
     return this.clients().find((c) => c.cid === cid)?.ws ?? null;
   }
 
-  /** The next device number on this server's connection, which only goes up. */
-  private nextCid(server: WebSocket): number {
+  /** A new device of this server's. Its number only goes up. */
+  private nextDevice(server: WebSocket, address: string | undefined): Device {
     const a = this.attachment(server);
     if (a?.role !== 'server' || a.state !== 'ready') throw new Error('no server holds the channel');
     server.serializeAttachment({ ...a, nextCid: a.nextCid + 1 } satisfies Attachment);
-    return a.nextCid;
+    const from = address && hiddenAddress(fromBase64Url(a.key), address);
+    return { cid: a.nextCid, ...(from && { from }) };
   }
 
   override async fetch(req: Request): Promise<Response> {
     const role = new URL(req.url).searchParams.get('role');
     if (role === 'server') return this.acceptServer();
-    return this.acceptClient();
+    return this.acceptClient(addressOf(req));
   }
 
   private async acceptServer(): Promise<Response> {
@@ -223,7 +263,7 @@ export class Channel extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  private acceptClient(): Response {
+  private acceptClient(address: string | undefined): Response {
     const server = this.server();
     if (!server) return refuse(4404, 'server offline');
     if (this.clients().length >= this.limits.maxClientsPerChannel) {
@@ -231,10 +271,10 @@ export class Channel extends DurableObject<Env> {
     }
     const pair = new WebSocketPair();
     const ws = pair[1];
-    const cid = this.nextCid(server);
+    const device = this.nextDevice(server, address);
     this.ctx.acceptWebSocket(ws, ['client']);
-    ws.serializeAttachment({ role: 'client', cid } satisfies Attachment);
-    server.send(JSON.stringify({ type: 'open', cid }));
+    ws.serializeAttachment({ role: 'client', ...device } satisfies Attachment);
+    server.send(JSON.stringify({ type: 'open', ...device }));
     ws.send(JSON.stringify({ type: 'ready' }));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -306,15 +346,20 @@ export class Channel extends DurableObject<Env> {
     const previous = this.server();
     const held = previous ? this.attachment(previous) : null;
     // Devices on a replaced connection stay, so their numbers are not handed out again.
-    const nextCid = held?.role === 'server' && held.state === 'ready' ? held.nextCid : 1;
-    ws.serializeAttachment({ role: 'server', state: 'ready', nextCid } satisfies Attachment);
+    const { nextCid, key } =
+      held?.role === 'server' && held.state === 'ready'
+        ? held
+        : { nextCid: 1, key: b64url(crypto.getRandomValues(new Uint8Array(32))) };
+    ws.serializeAttachment({ role: 'server', state: 'ready', nextCid, key } satisfies Attachment);
     if (previous) {
       previous.serializeAttachment({ role: 'server', state: 'replaced' } satisfies Attachment);
       closeQuietly(previous, 4409, 'replaced');
     }
     ws.send(JSON.stringify({ type: 'ready' }));
     // Devices that were on the replaced connection are still here: tell the new one.
-    for (const { cid } of this.clients()) ws.send(JSON.stringify({ type: 'open', cid }));
+    for (const { cid, from } of this.clients()) {
+      ws.send(JSON.stringify({ type: 'open', cid, from }));
+    }
   }
 
   private fromServer(ws: WebSocket, msg: string | ArrayBuffer): void {
@@ -379,31 +424,29 @@ export class Channel extends DurableObject<Env> {
 /**
  * The servers holding one pairing-code slot: channel → public key and expiry.
  * Only public facts live here (a claim is signed by the server's own key); the
- * secret half of a code and the pairing nonce never reach the relay. Lookups are
- * counted per slot, so guessing slots one at a time is slow.
+ * secret half of a code and the pairing nonce never reach the relay.
+ *
+ * Under an address's name instead of a slot's, how much it has asked this minute.
+ * Either way the alarm is set for when everything the object holds is over.
  */
 export class PairSlots extends DurableObject<Env> {
-  private windowStart = 0;
-  private count = 0;
-
-  /** One more request this minute: whether it is still within `max`. */
-  private counted(now: number, max: number): boolean {
-    if (now - this.windowStart >= 60_000) {
-      this.windowStart = now;
-      this.count = 0;
-    }
-    this.count += 1;
-    return this.count <= max;
+  /**
+   * One more request: null when it fits within `max` this minute, and is then counted, else when
+   * the minute ends. Stored, because an idle object's memory is gone within seconds.
+   */
+  async admit(max: number): Promise<number | null> {
+    const now = Date.now();
+    const { kv } = this.ctx.storage;
+    const held = kv.get<{ count: number; endsAt: number }>('minute');
+    const minute = held && held.endsAt > now ? held : { count: 0, endsAt: now + 60_000 };
+    if (minute.count >= max) return minute.endsAt;
+    kv.put('minute', { ...minute, count: minute.count + 1 });
+    if (minute.count === 0) await this.ctx.storage.setAlarm(minute.endsAt);
+    return null;
   }
 
   override async fetch(req: Request): Promise<Response> {
-    const now = Date.now();
-    if (new URL(req.url).pathname === '/count') {
-      return this.counted(now, Number(this.env.SLOT_CLAIMS_PER_MINUTE || 30))
-        ? new Response(null, { status: 204 })
-        : Response.json({ error: 'slow down' }, { status: 429 });
-    }
-    const held = await this.live(now);
+    const held = await this.live(Date.now());
     if (req.method === 'PUT') {
       const claim = (await req.json()) as PairSlotClaim;
       const channel = channelFor(fromBase64Url(claim.publicKey));
@@ -415,23 +458,15 @@ export class PairSlots extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(Math.max(...[...held.values()].map((v) => v.expiresAt)));
       return new Response(null, { status: 204 });
     }
-    if (!this.counted(now, Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60))) {
-      return Response.json({ error: 'slow down' }, { status: 429 });
-    }
     return Response.json(slotAnswer(held));
   }
 
   override async alarm(): Promise<void> {
-    await this.live(Date.now());
+    await this.ctx.storage.deleteAll();
   }
 
   private async live(now: number): Promise<Map<string, HeldSlot>> {
     const stored = (await this.ctx.storage.get<[string, HeldSlot][]>('held')) ?? [];
-    const held = new Map(stored.filter(([, v]) => v.expiresAt > now));
-    if (held.size !== stored.length) {
-      if (held.size === 0) await this.ctx.storage.deleteAll();
-      else await this.ctx.storage.put('held', [...held]);
-    }
-    return held;
+    return new Map(stored.filter(([, v]) => v.expiresAt > now));
   }
 }

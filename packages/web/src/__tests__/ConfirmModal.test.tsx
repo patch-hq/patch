@@ -127,6 +127,27 @@ describe('ConfirmModal + uiStore.confirm', () => {
     expect(useUiStore.getState().confirmDialog).toBeNull();
   });
 
+  it('starts on the confirm button, and Enter on the box confirms', async () => {
+    render(<ConfirmModal />);
+    let answer!: Promise<boolean>;
+    act(() => {
+      answer = useUiStore.getState().confirm({ message: 'go?', danger: true });
+    });
+    expect(screen.getByTestId('confirm-ok')).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId('confirm-modal'), { key: 'Enter' });
+    expect(await answer).toBe(true);
+  });
+
+  it('told to start on Cancel, it does, and Enter on the box confirms nothing', () => {
+    render(<ConfirmModal />);
+    act(() => {
+      void useUiStore.getState().confirm({ message: 'go?', startOn: 'cancel' });
+    });
+    expect(screen.getByTestId('confirm-cancel')).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId('confirm-modal'), { key: 'Enter' });
+    expect(screen.getByTestId('confirm-modal')).toBeInTheDocument();
+  });
+
   it('resolves false when Escape is pressed', async () => {
     render(<ConfirmModal />);
     let result: boolean | null = null;

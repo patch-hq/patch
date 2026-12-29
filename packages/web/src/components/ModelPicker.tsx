@@ -12,6 +12,7 @@
 
 import { useHostModels } from '@patch/client';
 import type { ReactNode, RefObject, JSX } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Popover } from './Popover.js';
 import { compactModelLabel } from '@patch/wire';
 import { ModelPopup } from './ModelPopup.js';
@@ -30,8 +31,11 @@ export interface ModelPickerProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   /** `data-testid` for the pill; the pop-up's ids are shared between callers. */
   testId: string;
-  /** `crumb` renders the pill as a header breadcrumb segment (spec/14 § Chat panel header). */
-  variant?: 'pill' | 'crumb';
+  /**
+   * `crumb` renders the pill as a header breadcrumb segment (spec/14 § Chat panel header);
+   * `field` as a form row's control, the same box and arrow as `Select`.
+   */
+  variant?: 'pill' | 'crumb' | 'field';
   disabled?: boolean;
   placeholder?: string;
   /** A line printed above the list, e.g. which turn a change will affect while a turn is running. */
@@ -46,6 +50,10 @@ export interface ModelPickerProps {
   active?: boolean;
   /** Read the model by its short name ("Opus 5.5") — the composer's row has no room for more (spec/14 § Composer). */
   compact?: boolean;
+  /** A first choice that stores no model; the pill reads its label while `selected` is null. */
+  lead?: { label: string; onPick: () => void };
+  /** Grey out models whose provider is out of credit (default); a job leaves them choosable. */
+  withholdSpent?: boolean;
 }
 
 export function ModelPicker({
@@ -66,20 +74,23 @@ export function ModelPicker({
   active = false,
   compact = false,
   lockedAccountId = null,
+  lead,
+  withholdSpent = true,
 }: ModelPickerProps): JSX.Element {
   const catalog = useHostModels(hostId);
   // The short name, with or without a catalogue (absent until an AI is
   // connected). An id with no short form shows as itself — surfaced, never blanked.
   const catalogueLabel =
     selected === null ? undefined : catalog.models.find((m) => m.id === selected)?.label;
-  const label = selected === null ? placeholder : compactModelLabel(selected, catalogueLabel);
+  const label =
+    selected === null ? (lead?.label ?? placeholder) : compactModelLabel(selected, catalogueLabel);
   const rawId = selected !== null && label === selected;
 
   return (
-    <div className={`model-picker ${variant === 'crumb' ? 'as-crumb' : ''}`} ref={anchorRef}>
+    <div className={`model-picker ${variant === 'pill' ? '' : `as-${variant}`}`} ref={anchorRef}>
       <button
         type="button"
-        className={`model-pill ${variant === 'crumb' ? 'as-crumb' : 'chip'} ${pending ? 'is-pending' : ''} ${active ? 'selected' : ''}`}
+        className={`model-pill ${variant === 'pill' ? 'chip' : `as-${variant}`} ${pending ? 'is-pending' : ''} ${active ? 'selected' : ''}`}
         data-testid={testId}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -91,9 +102,13 @@ export function ModelPicker({
         <span className={`model-pill-label ${triggerLabel || compact || !rawId ? '' : 'mono'}`}>
           {triggerLabel ?? label}
         </span>
-        <span className="model-pill-caret" aria-hidden>
-          ▾
-        </span>
+        {variant === 'field' ? (
+          <ChevronDown size={16} aria-hidden />
+        ) : (
+          <span className="model-pill-caret" aria-hidden>
+            ▾
+          </span>
+        )}
       </button>
       {open ? (
         <Popover
@@ -109,6 +124,8 @@ export function ModelPicker({
             lockedAccountId={lockedAccountId}
             note={note}
             onSelect={onSelect}
+            lead={lead}
+            withholdSpent={withholdSpent}
           />
         </Popover>
       ) : null}

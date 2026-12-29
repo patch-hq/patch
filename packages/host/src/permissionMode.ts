@@ -2,13 +2,14 @@
 // change, written once here so every surface words it identically (the same
 // arrangement compaction.ts has for a compression boundary).
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   isAnthropicApiKey,
+  newChatMode,
   resolvePermissionModeForModel,
   type ChatMessageEvent,
   type PermissionMode,
 } from '@patch/wire';
-import { harnessModesInclude } from './harnesses.js';
 import type { ChatPart } from './chat/context.js';
 import { setLiveRunPermissionMode } from './providers/claude/permissions.js';
 import type { SdkPermissionMode } from './chatState.js';
@@ -42,6 +43,10 @@ export class ChatPermissionMode {
   private readonly announcedDegrades = new Set<string>();
   /** Whether each branch's latest prompted turn was a restricted one; absent until asked or told. */
   private readonly restricted = new Map<string, boolean>();
+  /** Chats a restricted turn started, until anything else is sent to them. Not known after a restart. */
+  private readonly outsides = new Set<string>();
+  /** The call being answered, when a restricted turn of `chatId` started what made it. */
+  private readonly caller = new AsyncLocalStorage<{ chatId: string; answered: boolean }>();
 
   constructor(private readonly host: PermissionModeHost) {
     this.hostDefault = host.opts.permissionModeDefault ?? 'auto';
@@ -78,15 +83,42 @@ export class ChatPermissionMode {
 
   /**
    * Whether what the chat sends or schedules now is restricted. A call names its chat, not its
-   * branch, so any branch with a process counts beside the active one.
+   * branch, so any branch with a process counts beside the active one. A call from something a
+   * restricted turn started is restricted too, however long ago that turn was.
    */
   restrictedNow(chatId: string): boolean {
+    const caller = this.caller.getStore();
+    if (caller?.chatId === chatId && !caller.answered) return true;
     if (this.host.chatState.get(chatId)?.restricted === true) return true;
     const active = this.host.metaStore.read(chatId)?.activeBranchId;
     if (active === undefined) return false;
     return [active, ...this.host.sessionTurns.liveBranches(chatId)].some((branchId) =>
       this.inRestrictedTurn(chatId, branchId),
     );
+  }
+
+  startedByOutside(chatId: string): void {
+    this.outsides.add(chatId);
+  }
+
+  givenOtherWork(chatId: string): void {
+    this.outsides.delete(chatId);
+  }
+
+  /** Whether outside content's is the only work the chat has been given. */
+  onlyOutside(chatId: string): boolean {
+    return this.outsides.has(chatId);
+  }
+
+  /** Answers a call from something a restricted turn of `chatId` started: all it does is restricted. */
+  async forRestrictedCaller<T>(chatId: string, answer: () => Promise<T>): Promise<T> {
+    const caller = { chatId, answered: false };
+    try {
+      return await this.caller.run(caller, answer);
+    } finally {
+      // What the call set going, such as an agent's process, has a record of its own from here.
+      caller.answered = true;
+    }
   }
 
   /** The host-wide default currently in force. */
@@ -99,13 +131,9 @@ export class ChatPermissionMode {
     this.hostDefault = mode;
   }
 
-  /**
-   * The mode a new chat on `model` is stamped with: the host default, or Ask first where the model's
-   * provider cannot run it at all. A mode only some of that provider's models run stays as chosen and
-   * is degraded, out loud, when a turn runs (`forTurn`).
-   */
+  /** The mode a new chat on `model` is stamped with. */
   defaultFor(model: string | null | undefined): SdkPermissionMode {
-    return harnessModesInclude(model, this.hostDefault) ? this.hostDefault : 'default';
+    return newChatMode(this.hostDefault, model);
   }
 
   /** A person's choice. Re-picking the current mode changes nothing and marks nothing. */

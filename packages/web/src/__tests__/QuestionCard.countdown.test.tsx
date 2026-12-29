@@ -163,8 +163,8 @@ describe('the question card counts down to the host deadline', () => {
     const ring = screen.getByTestId('question-countdown');
     expect(ring).not.toHaveAttribute('tabindex');
     expect(ring.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    // The cursor still lands on the first option, not on the ring.
-    expect(document.activeElement).toBe(screen.getAllByTestId('question-option')[0]);
+    // Tab still lands on the first option, not on the ring.
+    expect(screen.getAllByTestId('question-option')[0]).toHaveAttribute('tabindex', '0');
   });
 
   it('shows remaining and total time as a hover tooltip', () => {

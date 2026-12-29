@@ -61,6 +61,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildInfo } from './version.mjs';
 import { isMain } from './lib/is-main.mjs';
+import { NODE_PIN } from './lib/shipped-node.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DAEMON = join(REPO_ROOT, 'packages', 'host');
@@ -228,8 +229,6 @@ export const HOST_APP_BUNDLE_ID = (() => {
   return m[1];
 })();
 
-const NODE_VERSION = readFileSync(join(REPO_ROOT, '.nvmrc'), 'utf8').trim();
-
 function die(msg) {
   process.stderr.write(`build:host: ${msg}\n`);
   process.exit(1);
@@ -251,7 +250,7 @@ function vendorRoot() {
   if (!dir) {
     die(
       'PATCH_BUILD_VENDOR is not set. It must point at a directory holding:\n' +
-        `  node/node-v<version>-<target>/bin/node   (pinned Node, .nvmrc says ${NODE_VERSION})\n` +
+        `  node/node-v${NODE_PIN}-<target>/bin/node\n` +
         '  onnxruntime-node/{package.json,dist/,<platform>-<arch>/}\n' +
         '  models/silero_vad.onnx\n' +
         '  models/smart_turn.onnx\n' +
@@ -262,26 +261,9 @@ function vendorRoot() {
 }
 
 function nodeBinaryFor(vendor, t) {
-  const candidates = [
-    join(vendor, 'node', `node-v${NODE_VERSION}-${t.node}`, 'bin', 'node'),
-    join(vendor, 'node', `node-v${NODE_VERSION}.0-${t.node}`, 'bin', 'node'),
-  ];
-  for (const c of candidates) if (existsSync(c)) return c;
-  // The pin in .nvmrc may be a major line; accept the one vendored build of it.
-  const dir = join(vendor, 'node');
-  const match = existsSync(dir)
-    ? execFileSync('ls', [dir], { encoding: 'utf8' })
-        .split('\n')
-        .filter((n) => n.startsWith(`node-v${NODE_VERSION}`) && n.endsWith(`-${t.node}`))
-    : [];
-  if (match.length === 1) {
-    const p = join(dir, match[0], 'bin', 'node');
-    if (existsSync(p)) return p;
-  }
-  die(
-    `no pinned Node runtime for ${t.target}: looked for ${candidates.join(', ')}. ` +
-      'Vendor the matching nodejs.org tarball.',
-  );
+  const node = join(vendor, 'node', `node-v${NODE_PIN}-${t.node}`, 'bin', 'node');
+  if (!existsSync(node)) die(`no pinned Node runtime for ${t.target} at ${node}`);
+  return node;
 }
 
 function sh(cmd, args, opts = {}) {
@@ -764,7 +746,7 @@ async function buildTarget(t, ctx) {
         gitSha: info.gitSha,
         builtAt: info.builtAt,
         target: t.target,
-        nodeVersion: NODE_VERSION,
+        nodeVersion: NODE_PIN,
       },
       null,
       2,
@@ -827,7 +809,7 @@ export async function buildHostArtifacts(opts = {}) {
     artifacts: artifacts.map(({ dir: _dir, ...rest }) => rest),
   };
   writeFileSync(join(outRoot, 'host-latest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  copyFileSync(join(DAEMON, 'installer', 'curl-install.sh'), join(outRoot, 'install.sh'));
+  copyFileSync(join(DAEMON, 'installer', 'curl-install.sh'), join(outRoot, 'install-host.sh'));
   return { outRoot, manifest, artifacts };
 }
 

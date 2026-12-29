@@ -23,7 +23,10 @@ import { isMain } from './lib/is-main.mjs';
 const MOBILE = 'apps/mobile';
 export const RECORD = join(MOBILE, 'native-fingerprint.json');
 
-/** The committed Android project (minus its unit tests) and the native config plugins. */
+/** The JVM tests, which no APK carries: the committed ones and the source they are copied from. */
+const TESTS = [`${MOBILE}/android/app/src/test/`, `${MOBILE}/plugins/native-test/`];
+
+/** The committed Android project and the native config plugins, without the tests. */
 function nativeFiles() {
   const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', `${MOBILE}/android`, `${MOBILE}/plugins`], {
     encoding: 'utf8',
@@ -31,7 +34,7 @@ function nativeFiles() {
   return out
     .split('\n')
     .filter(Boolean)
-    .filter((f) => !f.startsWith(`${MOBILE}/android/app/src/test/`))
+    .filter((f) => !TESTS.some((dir) => f.startsWith(dir)))
     .filter((f) => existsSync(f))
     .sort();
 }

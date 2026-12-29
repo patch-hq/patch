@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchApiRequestEvent, type WireEvent } from '@patch/wire';
 import { agentCaller, hostCaller, type InternalCallers } from './caller/caller.js';
-import type { HostLink } from './host-link.js';
+import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 
 const BRIDGE_SURFACE_ID = 'api-rpc-bridge';
@@ -42,6 +42,8 @@ export function attachApiRpcBridge(opts: AttachApiBridgeOptions): () => void {
     if (!parsed.success)
       return reply(400, { error: 'invalid_input', message: parsed.error.message });
     const req = parsed.data;
+    if (req.chatId === undefined && !saysWhoAsks(link, fromHostId))
+      return reply(403, { error: 'host_too_old', message: CANNOT_SAY_WHO_ASKS });
     void (async () => {
       try {
         const account = registry.getAccount();
@@ -50,13 +52,22 @@ export function attachApiRpcBridge(opts: AttachApiBridgeOptions): () => void {
         const caller =
           req.chatId === undefined
             ? hostCaller(account.accountId, fromHostId)
-            : agentCaller(account.accountId, fromHostId, req.chatId);
+            : agentCaller(account.accountId, {
+                hostId: fromHostId,
+                chatId: req.chatId,
+                approvalId: req.approvalId,
+                restricted: req.restricted,
+              });
         const res = await internalCallers.as(caller, (authorization) =>
           app.inject({
             method: req.method,
             url: req.path,
-            headers: { authorization },
-            ...(req.body !== undefined ? { payload: req.body as object } : {}),
+            // JSON whatever it holds, so the server reads the one body it judges.
+            headers: {
+              authorization,
+              ...(req.body !== undefined ? { 'content-type': 'application/json' } : {}),
+            },
+            ...(req.body !== undefined ? { payload: JSON.stringify(req.body) } : {}),
           }),
         );
         let body: unknown = res.body;

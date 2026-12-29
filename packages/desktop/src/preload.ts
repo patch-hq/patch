@@ -36,12 +36,15 @@ interface NotifyActionsPayload {
   questionText?: string;
   options?: string[];
   quickReplies?: string[];
+  restrictedReplies?: string[];
 }
 
 interface NotifyPayload {
   title: string;
   body: string;
   chatId?: string;
+  /** `kind: 'ask'`: the decision card the click opens in the chat. */
+  cardId?: string;
   /** `kind: 'host-health'`: the host the click opens in Settings → Hosts. */
   hostId?: string;
   priority?: 'silent' | 'normal' | 'urgent';
@@ -56,7 +59,7 @@ interface NotificationSendPayload {
   requestId: string;
   chatId: string;
   intent:
-    | { kind: 'reply'; text: string }
+    | { kind: 'reply'; text: string; restricted?: true }
     | { kind: 'permission'; requestId: string; decision: 'approve' | 'deny' }
     | { kind: 'question_answer'; requestId: string; questionText: string; answer: string }
     | { kind: 'ignore' };
@@ -72,13 +75,38 @@ const deviceIdentity = ipcRenderer.sendSync('patch:device-identity') as
 // The server this window's data comes from, when the page itself is served from this app's own
 // screens (spec/05 § Desktop web bundle): empty when the page is on the server's own address.
 const serverOrigin = ipcRenderer.sendSync('patch:server-origin') as string;
+const serverAddress = ipcRenderer.sendSync('patch:server-address') as string;
 
 const shellVersion = ipcRenderer.sendSync('patch:shell-version') as string;
+
+// The sign-in, for a page served from this app's own screens: main keeps the credential and the
+// device key, and the page's storage holds neither (spec/10 § On the desktop).
+function signIn() {
+  const ask = (): string | null => ipcRenderer.sendSync('patch:credential') as string | null;
+  let credential = ask();
+  ipcRenderer.on('patch:credential:changed', () => (credential = ask()));
+  return {
+    credential: () => credential,
+    save(next: string | null): void {
+      credential = next;
+      ipcRenderer.send('patch:credential:save', next);
+    },
+    // Another window saved one, or signed out.
+    onChange(cb: () => void): () => void {
+      const handler = (): void => cb();
+      ipcRenderer.on('patch:credential:changed', handler);
+      return () => ipcRenderer.removeListener('patch:credential:changed', handler);
+    },
+    devicePublicKey: ipcRenderer.sendSync('patch:device-key') as string,
+    sign: (message: string) =>
+      ipcRenderer.sendSync('patch:device-key:sign', message) as string | null,
+  };
+}
 
 contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
   shellVersion,
-  ...(serverOrigin ? { serverOrigin } : {}),
+  ...(serverOrigin ? { serverOrigin, serverAddress, signIn: signIn() } : {}),
   // The server refused this page's screens as too old: fetch the server's, run them and reload.
   // Resolves 'applied' (the window is reloading) or 'current' (there is nothing newer to run).
   async updateWebBundle(): Promise<'applied' | 'current'> {
@@ -163,11 +191,6 @@ contextBridge.exposeInMainWorld('patch', {
     const handler = (_: unknown, off: boolean): void => cb(off);
     ipcRenderer.on('patch:notifications-off:changed', handler);
     return () => ipcRenderer.removeListener('patch:notifications-off:changed', handler);
-  },
-  // The page signed in afresh: main remembers the credential so a relaunch
-  // hands the page this one, not the one it was first given.
-  syncCredential(credential: string): void {
-    ipcRenderer.send('patch:credential', credential);
   },
   notify(payload: NotifyPayload): void {
     ipcRenderer.send('patch:notify', payload);

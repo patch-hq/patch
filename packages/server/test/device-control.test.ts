@@ -14,7 +14,7 @@ import {
   mintVoiceToken,
   verifyVoiceToken,
 } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { COMMAND_CHAT_PROTOCOL, type WireEvent } from '@patch/wire';
 import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -44,6 +44,10 @@ class Log {
     }
   }
 }
+
+/** A device's first audio frame, carrying the token its `session_start` gave it. */
+const audioStart = ({ voiceToken }: { voiceToken: string }): string =>
+  JSON.stringify({ type: 'audio.session_start', role: 'voice-device-conv', token: voiceToken });
 
 describe('voice device control on the server', () => {
   let dir: string;
@@ -174,12 +178,14 @@ describe('voice device control on the server', () => {
     const claims = await verifyVoiceToken({ publicKey: user.publicKey, token: start1.voiceToken });
     expect(claims.surfaceId).toBe('dev-kitchen');
     expect(claims.chatId).toBe('thread_manager');
+    // Without it, a device that declares itself a phone is an app call, where whoever speaks is the owner.
+    expect(claims.shared).toBe(true);
 
     const audio = new WebSocket(`${url}/audio/${start1.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
-    audio.send('{"type":"audio.session_start"}');
+    audio.send(audioStart(start1));
     await log.waitFor(() => upstreamGot().length > 0);
-    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(upstreamGot()[0]).toBe(audioStart(start1));
     audio.close();
     ws.close();
   });
@@ -299,8 +305,7 @@ describe('voice device control on the server', () => {
     expect(bad.status).toBe(422);
     expect(((await bad.json()) as { output: string }).output).toContain('unknown command');
 
-    // A screen (whose token otherwise reaches the account's API) cannot drive a
-    // device's microphone; an answer nobody asked for is refused.
+    // A screen cannot drive a device's microphone; an answer nobody asked for is refused.
     registry.upsertSurface({
       surfaceId: 'srf-screen',
       surfaceKind: 'screen',
@@ -345,9 +350,18 @@ describe('voice device control on the server', () => {
       surfaceKind: 'web',
       label: 'browser',
     });
-    const { log } = connect(web);
-    await log.waitFor(() => log.closeCode !== null);
-    expect(log.closeCode).toBe(4401);
+    // The server's record says what a credential is for, whatever the credential does.
+    const saysDevice = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-web',
+      surfaceKind: 'voice-device',
+      label: 'browser',
+    });
+    for (const credential of [web, saysDevice]) {
+      const { log } = connect(credential);
+      await log.waitFor(() => log.closeCode !== null);
+      expect(log.closeCode).toBe(4401);
+    }
   });
 
   it('refuses a revoked device', async () => {
@@ -497,6 +511,14 @@ describe('voice device control on the server', () => {
     }
   });
 
+  it('moves no bedtime for a computer too old to ask the person before a chat does', async () => {
+    await start({ managerChat: true });
+    hostLink.protocol = COMMAND_CHAT_PROTOCOL - 1;
+    const ask = { action: 'tv_limits', bedtimeStart: '23:30' };
+    expect((await screensAsk(ask)).message).toMatch(/Update Patch on it/);
+    expect((await screensAsk({ action: 'list' })).message).not.toMatch(/Update Patch on it/);
+  });
+
   it('a screen is told what it shows and every timer; a page shown by the host reaches it and its dismissal removes it', async () => {
     await start({ managerChat: true });
     const kitchen = await addScreen('Kitchen');
@@ -593,6 +615,21 @@ describe('voice device control on the server', () => {
           (f.timers as Array<{ state: string }>).some((t) => t.state === 'ringing'),
       ),
     );
+    // Another speaker was not told of it, so it cannot stop it: the screen, which shows it, can.
+    const other = connect(await deviceJwt('dev-other'));
+    await new Promise<void>((r) => other.ws.once('open', () => r()));
+    hello(other.ws, 'dev-other');
+    await other.log.waitFor(() => other.log.frames.some((f) => f.type === 'timers'));
+    const lastTimers = (l: Log) =>
+      l.frames.filter((f) => f.type === 'timers').at(-1)!.timers as Array<{ id: string }>;
+    expect(lastTimers(other.log)).toEqual([]);
+    const stop = JSON.stringify({ type: 'timer_stopped', timerId: lastTimers(screen.log)[0]!.id });
+    other.ws.send(stop);
+    await other.log.waitFor(() => other.log.frames.some((f) => f.type === 'error'));
+    expect(lastTimers(screen.log)).toHaveLength(1);
+    screen.ws.send(stop);
+    await screen.log.waitFor(() => lastTimers(screen.log).length === 0);
+    other.ws.close();
     screen.ws.send(JSON.stringify({ type: 'wake_detected' }));
     await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'error'));
     expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);
@@ -700,13 +737,12 @@ describe('voice device control on the server', () => {
   });
 
   it('entering the PIN on the TV is told to the server, which tells the TV the night', async () => {
-    await start({ managerChat: true, timezone: 'Europe/London' });
+    await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => MIDNIGHT });
     const tv = await addTv('Lounge');
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
-    tv.ws.send(JSON.stringify({ type: 'tv_unlocked', night: '2026-12-01' }));
+    tv.ws.send(JSON.stringify({ type: 'tv_unlocked', night: TOMORROW }));
     await tv.log.waitFor(
-      () =>
-        tv.log.frames.filter((f) => f.type === 'tv_config').at(-1)?.unlockedNight === '2026-12-01',
+      () => tv.log.frames.filter((f) => f.type === 'tv_config').at(-1)?.unlockedNight === TOMORROW,
     );
     tv.ws.close();
   });
@@ -791,6 +827,7 @@ describe('voice device control on the server', () => {
     await log.waitFor(() => log.frames.some((f) => f.type === 'session_start'));
     const st = log.frames.find((f) => f.type === 'session_start') as {
       sessionId: string;
+      voiceToken: string;
       chatId: string;
       conversational: boolean;
     };
@@ -798,9 +835,9 @@ describe('voice device control on the server', () => {
     expect(st.conversational).toBe(false);
     const audio = new WebSocket(`${url}/audio/${st.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
-    audio.send('{"type":"audio.session_start"}');
+    audio.send(audioStart(st));
     await log.waitFor(() => upstreamGot().length >= 2);
-    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(upstreamGot()[0]).toBe(audioStart(st));
     expect(JSON.parse(upstreamGot()[1] as string)).toEqual({
       type: 'audio.speak',
       sessionId: st.sessionId,
@@ -878,7 +915,7 @@ describe('voice device control on the server', () => {
 });
 
 describe('voice device control keepalive', () => {
-  it('drops a device that stops answering pings so it can reconnect', async () => {
+  it('drops a device that stops answering pings, and one whose credential has run out', async () => {
     const { default: Fastify } = await import('fastify');
     const { default: websocketPlugin } = await import('@fastify/websocket');
     const { registerDeviceControlRoute } = await import('../src/device-control.js');
@@ -895,7 +932,7 @@ describe('voice device control keepalive', () => {
       chatState: { open: async () => undefined } as never,
       mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),
       isHostOnline: () => true,
-      recordSessionHost: () => undefined,
+      recordSession: () => undefined,
       keepalive: { pingIntervalMs: 20, silenceTimeoutMs: 100 },
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
@@ -906,7 +943,7 @@ describe('voice device control keepalive', () => {
       label: 'kitchen',
       issuedAt: 1,
     });
-    const jwt = await mintSurfaceCredential({
+    let jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'dev-silent',
       surfaceKind: 'voice-device',
@@ -930,6 +967,19 @@ describe('voice device control keepalive', () => {
       await new Promise((r) => setTimeout(r, 400));
       expect(live.ws.readyState).toBe(WebSocket.OPEN);
       live.ws.close();
+
+      // Nor does it outlive a credential that runs out while it is connected.
+      registry.upsertSurface({ surfaceId: 'tv', surfaceKind: 'tv', label: 'TV', issuedAt: 1 });
+      jwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'tv',
+        surfaceKind: 'tv',
+        label: 'TV',
+        expiresAt: Math.floor(Date.now() / 1000) + 2,
+      });
+      const expiring = connectTo(true);
+      await expiring.log.waitFor(() => expiring.log.closeCode !== null);
+      expect(expiring.log.closeReason).toBe('credential expired');
     } finally {
       await app.close();
       rmSync(dir, { recursive: true, force: true });

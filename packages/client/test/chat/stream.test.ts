@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addStep,
   CHAT_WINDOW,
   CHAT_WINDOW_SLACK,
   followChats,
@@ -9,6 +10,7 @@ import {
   FOLLOW_SYNC_MS,
   STORE_BATCH_MS,
   useChatStore,
+  useDeckStore,
   type ChatFollow,
   type ChatStreamSurface,
   type RowInput,
@@ -59,7 +61,12 @@ describe('the chat stream', () => {
     store()._reset();
     store().hydrate([row('c1'), row('c2')]);
     h = harness();
-    surface = { observe: vi.fn(), answered: vi.fn(), committed: vi.fn() };
+    surface = {
+      observe: vi.fn(),
+      answered: vi.fn(),
+      committed: vi.fn(),
+      composerHasWords: vi.fn(() => false),
+    };
     registerChatStream(h.conn, surface);
   });
   afterEach(() => vi.useRealTimers());
@@ -75,9 +82,42 @@ describe('the chat stream', () => {
     expect(device.transcripts.get('c1')?.events).toHaveLength(2);
   });
 
-  it('works without a surface', () => {
+  describe('the cards a chat.state names', () => {
+    const state = (lastUpdated: number, ...open: string[]) =>
+      ({
+        type: 'chat.state',
+        chatId: 'c1',
+        permissionMode: 'default',
+        lastUpdated,
+        lastActivityAt: lastUpdated,
+        decisions: open.map((id) => ({ id, kind: 'yesno', title: id, createdAt: 1 })),
+      }) as never;
+
+    it('moves the deck on from a card that left, folding the dock when the composer has words', () => {
+      const socket = h.greeted();
+      surface.composerHasWords.mockImplementation((chatId: string) => chatId === 'c1');
+      socket.receive(state(2, 'a', 'b'));
+      vi.advanceTimersByTime(STORE_BATCH_MS);
+      useDeckStore.getState().openCard('c1', 'a');
+      socket.receive(state(3, 'b'));
+      vi.advanceTimersByTime(STORE_BATCH_MS);
+      expect(useDeckStore.getState().decks['c1']).toMatchObject({ open: false, currentId: 'b' });
+    });
+
+    it('leaves the dock open when the card that left is replaced and the composer is empty', () => {
+      const socket = h.greeted();
+      socket.receive(state(2, 'a', 'b'));
+      vi.advanceTimersByTime(STORE_BATCH_MS);
+      useDeckStore.getState().openCard('c1', 'a');
+      socket.receive(state(3, 'b'));
+      vi.advanceTimersByTime(STORE_BATCH_MS);
+      expect(useDeckStore.getState().decks['c1']).toMatchObject({ open: true, currentId: 'b' });
+    });
+  });
+
+  it('works with only what a surface must give', () => {
     const bare = harness();
-    registerChatStream(bare.conn);
+    registerChatStream(bare.conn, { composerHasWords: () => false });
     const socket = bare.greeted();
     socket.receive(message('c1', 1));
     socket.receive({
@@ -155,6 +195,38 @@ describe('the chat stream', () => {
     expect(surface.answered.mock.calls[1]![1]).toBe('approve');
     expect(store().chats['c1']!.pendingPermissions).toEqual([]);
   });
+
+  it.each([
+    ['expired', { by: 'expiry' }],
+    ['withdrawn', { withdrawn: true }],
+    [undefined, {}],
+  ] as const)(
+    'keeps that a request nobody answered was %s, on the card and on the device',
+    async (ended, how) => {
+      const socket = h.greeted();
+      await openChat(h.conn, 'c1');
+      socket.receive({
+        type: 'chat.permission_request',
+        chatId: 'c1',
+        seq: 3,
+        requestId: 'gone',
+        request: { tool: 'Bash', args: {} },
+      });
+      socket.receive({
+        type: 'chat.permission_response',
+        chatId: 'c1',
+        requestId: 'gone',
+        approve: false,
+        ...how,
+      });
+      const card = () => store().timelines['c1']?.find((e) => e.requestId === 'gone');
+      expect(card()).toMatchObject({ permissionResolved: 'deny' });
+      expect(card()?.permissionEnded).toBe(ended);
+      expect(addStep([{ decision: 'deny' }], { decision: 'deny', ended })).toEqual(
+        ended === undefined ? null : [{ decision: 'deny' }, { decision: 'deny', ended }],
+      );
+    },
+  );
 
   it('moves a question to the deadline the host reset', () => {
     const socket = h.greeted();
@@ -317,7 +389,7 @@ describe('opening a chat', () => {
     store()._reset();
     store().hydrate([row('c1')]);
     h = harness();
-    registerChatStream(h.conn);
+    registerChatStream(h.conn, { composerHasWords: () => false });
   });
 
   it('asks the server and paints nothing when the device holds nothing', async () => {

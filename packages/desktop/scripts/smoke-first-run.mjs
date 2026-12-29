@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Run a packaged Patch app — the Linux AppImage, or Patch.app/Contents/MacOS/Patch —
 // and check what a new user sees, over the Chrome DevTools protocol
-// (Playwright's connectOverCDP: the packaged binary itself, not an Electron
-// Playwright launches).
+// (Playwright's connectOverCDP). The app as shipped refuses that, so <app binary>
+// is a copy that allows it (scripts/inspectable-copy.cjs).
 //
 //   node scripts/smoke-first-run.mjs <app binary> [electron args…]
 //       the first-run window opens and offers "Set up Patch" and "Add to my Patch"
@@ -21,7 +21,7 @@
 // with the app's own output.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -51,7 +51,7 @@ const port = await freePort();
 const env = { ...process.env };
 if (process.env.PATCH_SMOKE_HOME) env.XDG_CONFIG_HOME = process.env.PATCH_SMOKE_HOME;
 let output = '';
-const app = spawn(image, [`--remote-debugging-port=${port}`, ...appArgs], {
+const app = spawn(image, ['--inspect=0', `--remote-debugging-port=${port}`, ...appArgs], {
   env,
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -143,19 +143,13 @@ if (firstRun) {
   // The server the page talks to, as the page itself is told.
   const origin = await main.evaluate(() => window.patch.serverOrigin);
   if (!origin) fail('the page was not told which server it talks to');
-  // Electron's userData for this app: ~/.config/@patch/desktop on Linux,
-  // ~/Library/Application Support/@patch/desktop on a Mac.
-  const configHome =
-    process.platform === 'darwin'
-      ? join(homedir(), 'Library', 'Application Support')
-      : (env.XDG_CONFIG_HOME ?? join(homedir(), '.config'));
-  const { credential } = JSON.parse(
-    readFileSync(join(configHome, '@patch', 'desktop', 'connection.json'), 'utf8'),
-  );
-  // Signed in on the fixed origin: the page holds the credential the first run saved.
-  const held = await main.evaluate(() => window.localStorage.getItem('patch.credential.v1'));
-  if (held !== credential)
-    fail('the page under patch://app is not signed in with the saved credential');
+  // Signed in, by the credential the shell keeps for the page; page storage, a readable folder
+  // on disk, holds neither it nor the device key.
+  const credential = await main.evaluate(() => window.patch.signIn.credential());
+  if (!credential) fail('the page under patch://app is not signed in');
+  const stored = await main.evaluate(() => JSON.stringify(window.localStorage));
+  if (stored.includes(credential) || /devicePrivateKey/.test(stored))
+    fail('the sign-in is in page storage');
   const hosts = await until('this computer online as a host', 180_000, async () => {
     const r = await fetch(`${origin}/api/hosts`, {
       headers: { authorization: `Bearer ${credential}` },
