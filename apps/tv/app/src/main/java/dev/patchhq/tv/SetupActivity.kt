@@ -27,7 +27,7 @@ class SetupActivity : Activity() {
             SetupStep.Unchanged -> done()
             is SetupStep.Confirm ->
                 if (TvService.lockShown) refuse("Enter the PIN before changing this TV's server.")
-                else confirm(step) { apply(prefs, server, token) }
+                else confirm(step) { apply(prefs, step.server, token) }
             is SetupStep.Refuse -> refuse(step.why)
         }
     }
