@@ -46,6 +46,7 @@ class MainApplication : Application(), ReactApplication {
     // @generated end xml-fonts-init
     PatchCrashModule.install(this)
     PatchLog.init(this)
+    ActiveActivity.install(this)
     DefaultNewArchitectureEntryPoint.releaseLevel = try {
       ReleaseLevel.valueOf(BuildConfig.REACT_NATIVE_RELEASE_LEVEL.uppercase())
     } catch (e: IllegalArgumentException) {

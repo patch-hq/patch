@@ -138,8 +138,7 @@ class PatchDeviceCheckModule(private val ctx: ReactApplicationContext) :
     if (state != "ready") throw Failure("check_$state", detail ?: "the key is $state")
     val signature = Signature.getInstance(SIGNATURE).apply { initSign(privateKey(alias)) }
     val publicKey = publicKeyOf(alias)
-    val current = ctx.currentActivity ?: throw Failure("check_no_activity", "Patch is not on screen")
-    val activity = current as? FragmentActivity ?: throw Failure("check_no_activity", "${current.javaClass.name} cannot show the check")
+    val activity = ActiveActivity.current() ?: throw Failure("check_no_activity", "Patch is not on screen")
     UiThreadUtil.runOnUiThread {
       val callback =
         object : BiometricPrompt.AuthenticationCallback() {
