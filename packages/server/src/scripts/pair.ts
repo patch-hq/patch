@@ -51,7 +51,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return;
   }
-  if ('hostsRemoved' in out) {
+  if ('signedOut' in out && 'hostsRemoved' in out) {
     process.stdout.write(
       `Devices signed out: ${out.signedOut}. Computers removed: ${out.hostsRemoved}.\n\n`,
     );
