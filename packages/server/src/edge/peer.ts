@@ -19,7 +19,10 @@ export interface Peer {
   address: string;
   /** `direct`: the remote itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
   kind: 'direct' | 'proxy' | 'relay';
-  /** A direct remote on the server's own machine. A proxy there that adds no forwarding header reads the same. */
+  /**
+   * A direct remote on the server's own machine. A proxy there reads the same only if it adds no forwarding
+   * header and also hides the name it was asked for.
+   */
   here?: true;
   /** Through the relay: the tunnel's own id for the device (`signedIn`), new each time it connects. */
   device?: string;
@@ -64,6 +67,12 @@ function sameSecret(given: string, secret: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Whether a request names this machine as itself, or by the address it reached: a proxy passes on the name it was asked for. */
+function asksForThisMachine(host: string | undefined, own: string | undefined): boolean {
+  const name = (host ?? 'localhost').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return name === 'localhost' || name === own?.replace(/^::ffff:/i, '') || isLoopbackAddress(name);
+}
+
 /** The address the trusted header names: its last entry, which is the hop the proxy itself wrote. */
 function forwardedAddress(headers: IncomingHttpHeaders, header: string): string | undefined {
   const raw = headers[header];
@@ -97,7 +106,8 @@ export function peerOf(
     };
   }
   const local = remote ?? 'unix';
-  if (!FORWARDING_HEADERS.some((h) => headers[h] !== undefined)) {
+  const forwarded = FORWARDING_HEADERS.some((h) => headers[h] !== undefined);
+  if (!forwarded && asksForThisMachine(headers.host, own)) {
     return { address: local, kind: 'direct', here: true };
   }
   const named = trustedProxy === 'none' ? undefined : forwardedAddress(headers, trustedProxy);

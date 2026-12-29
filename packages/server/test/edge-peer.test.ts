@@ -76,6 +76,15 @@ describe('peerOf', () => {
     expect(peerOf('203.0.113.5', {}, 'none', '203.0.113.6').here).toBeUndefined();
     expect(peerOf('203.0.113.5', FORGED, 'none', '203.0.113.5').here).toBeUndefined();
   });
+
+  it('a proxy on this machine that adds no forwarding header is told by the name it was asked for', () => {
+    const local = (host: string, own?: string) => peerOf('127.0.0.1', { host }, 'none', own);
+    for (const host of ['localhost:3970', '127.0.0.1:3970', '[::1]:3970', '127.0.0.1']) {
+      expect(local(host).here, host).toBe(true);
+    }
+    expect(local('203.0.113.5:3970', '::ffff:203.0.113.5').here).toBe(true);
+    expect(local('patch.example.com')).toEqual({ address: '127.0.0.1', kind: 'proxy' });
+  });
 });
 
 describe('a relayed caller and the account’s networks', () => {

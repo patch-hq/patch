@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchApiRequestEvent, type WireEvent } from '@patch/wire';
 import { agentCaller, hostCaller, type InternalCallers } from './caller/caller.js';
-import type { HostLink } from './host-link.js';
+import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 
 const BRIDGE_SURFACE_ID = 'api-rpc-bridge';
@@ -42,6 +42,8 @@ export function attachApiRpcBridge(opts: AttachApiBridgeOptions): () => void {
     if (!parsed.success)
       return reply(400, { error: 'invalid_input', message: parsed.error.message });
     const req = parsed.data;
+    if (req.chatId === undefined && !saysWhoAsks(link, fromHostId))
+      return reply(403, { error: 'host_too_old', message: CANNOT_SAY_WHO_ASKS });
     void (async () => {
       try {
         const account = registry.getAccount();

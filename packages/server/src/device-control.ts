@@ -167,8 +167,8 @@ export interface DeviceControlHandle {
   syncScreens(): void;
   /** Send a frame to one connected device; false when it is not connected. */
   sendTo(deviceId: string, frame: DeviceControlOutbound): boolean;
-  /** Close a device's connection (after its token is revoked). */
-  disconnect(deviceId: string): void;
+  /** Close a device's connection: its token is revoked, unless `reason` says it may connect again. */
+  disconnect(deviceId: string, reason?: string): void;
   /**
    * Ask every connected voice device to check for new firmware now (the diag
    * `update-check`). Resolves with how many took it; each that did not is logged.
@@ -267,6 +267,8 @@ export function registerDeviceControlRoute(
     label: string;
     accountId: string;
     kind: DeviceSurfaceKind;
+    /** Unix seconds; never, for a credential with no `exp`. */
+    expiresAt: number;
   }> => {
     const account = deps.registry.getAccount();
     if (!account) throw new DeviceRefused('no account');
@@ -287,6 +289,7 @@ export function registerDeviceControlRoute(
       label: claims.label,
       accountId: account.accountId,
       kind: claims.surface_kind,
+      expiresAt: claims.exp ?? Infinity,
     };
   };
 
@@ -347,6 +350,7 @@ export function registerDeviceControlRoute(
     const held: Buffer[] = [];
     let ready: ((data: Buffer) => void) | null = null;
     let lastAlive = now();
+    let expiresAt = Infinity;
     const { pingIntervalMs, silenceTimeoutMs } = deps.keepalive ?? {
       pingIntervalMs: DEVICE_PING_INTERVAL_MS,
       silenceTimeoutMs: DEVICE_SILENCE_TIMEOUT_MS,
@@ -358,6 +362,10 @@ export function registerDeviceControlRoute(
           'device-control: device silent; dropping',
         );
         socket.terminate();
+        return;
+      }
+      if (now() >= expiresAt * 1000) {
+        socket.close(CLOSE_UNAUTHORISED, AUTH_CLOSE_REASONS.expired);
         return;
       }
       socket.ping();
@@ -381,7 +389,8 @@ export function registerDeviceControlRoute(
     void Promise.resolve()
       .then(() => authenticate(shownBy(req)))
       .then(
-        ({ deviceId, label, accountId, kind }) => {
+        ({ deviceId, label, accountId, kind, expiresAt: until }) => {
+          expiresAt = until;
           allowFrames(socket, 'device');
           signedIn(req.peer);
           let helloed = false;
@@ -689,9 +698,8 @@ export function registerDeviceControlRoute(
       send(e.socket, frame);
       return true;
     },
-    disconnect: (deviceId: string): void => {
-      const entry = live.get(deviceId);
-      if (entry) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
+    disconnect: (deviceId, reason = 'revoked'): void => {
+      live.get(deviceId)?.socket.close(CLOSE_UNAUTHORISED, reason);
     },
     checkFirmware: async (): Promise<number> => {
       const ids = [...live.values()]

@@ -76,14 +76,16 @@ export async function renewSurfaceCredential(
   if (opts.refused({ ...claims, surface_pubkey: surfacePubkey })) {
     return { ok: false, reason: 'revoked' };
   }
+  // Dated by the proof, so the same request sent again gets the same credential and no longer a life.
+  const issuedAt = Math.max(claims.iat, Math.min(opts.at, opts.now));
   const credential = await mintSurfaceCredential({
     userPrivateKey: opts.userPrivateKey,
     surfaceId: claims.surface_id,
     surfaceKind: claims.surface_kind,
     label: claims.label,
     surfacePubkey: claims.surface_pubkey,
-    now: opts.now,
-    expiresAt: opts.now + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
+    now: issuedAt,
+    expiresAt: issuedAt + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
   });
   return { ok: true, credential, surfaceId: claims.surface_id, surfacePubkey };
 }
@@ -136,6 +138,13 @@ export const provesConnection = (
   challenge: string,
   signature: string,
 ): boolean => signedBy(publicKey, connectionProofMessage(credential, challenge), signature);
+
+/** The proof (`<at>.<signature>`) that a call made now with `credential` is from the holder of `privateKey`. */
+export function signRequest(credential: string, privateKey: string): string {
+  const at = Math.floor(Date.now() / 1000);
+  const message = new TextEncoder().encode(requestProofMessage(credential, at));
+  return `${at}.${bytesToBase64Url(ed.sign(message, privateKeyBytes(privateKey)))}`;
+}
 
 /** Whether `proof` (`<at>.<signature>`) shows that a call with `credential` is from `publicKey`'s device. */
 export function provesRequest(

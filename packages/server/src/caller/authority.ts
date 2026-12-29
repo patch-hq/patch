@@ -115,12 +115,12 @@ const LOCAL_ONLY = {
  * Puts the caller on every request and refuses the ones the route table does
  * not admit. Registered before any route, so it sees each one registered: the
  * server does not become ready while a route has no entry in the table.
- * Without `localAdmin`, the local-admin secret, every `'local'` route is shut.
+ * `localAdmin` reads the local-admin secret; without it, every `'local'` route is shut.
  */
 export function registerCallerAuthority(
   app: FastifyInstance,
   registry: Registry,
-  localAdmin?: string,
+  localAdmin?: () => string,
 ): InternalCallers {
   const internal = new InternalCallers();
   const seen = new Set<string>();
@@ -197,8 +197,8 @@ export function registerCallerAuthority(
     if (caller.kind === 'agent') return;
     if (allowed === 'local') {
       // Both, always: a proxy here that adds no forwarding header passes for a program on this machine.
-      const secret = localAdmin && sameSecret(localAdmin, req.headers[LOCAL_ADMIN_HEADER]);
-      if (secret && req.peer.here) return;
+      const shown = req.headers[LOCAL_ADMIN_HEADER];
+      if (req.peer.here && localAdmin && sameSecret(localAdmin(), shown)) return;
       req.log.warn({ route, peer: req.peer }, 'local-admin request refused');
       return reply.code(401).send(LOCAL_ONLY);
     }

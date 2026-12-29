@@ -6,7 +6,8 @@
 //
 // It pairs the account's first app; after that a new device is approved from an
 // app that is signed in. `--recover` is for a person who can use none of theirs:
-// it takes every device and computer off the account, then pairs one app.
+// it takes every device and computer off the account, then pairs one app. It asks
+// for the machine's administrator (`administrator.ts`), through sudo unless run by root.
 //
 // Run through the launcher (`<home>/current/patch-server pair`), which loads
 // server.env first, so PORT, PATCH_PUBLIC_URL and the data directory are the
@@ -36,7 +37,7 @@ async function main(): Promise<void> {
   const recover = args.includes('--recover');
   if (recover) {
     process.stderr.write(
-      'Taking every device and computer off this account, then pairing one app. Each one has to be added again; chats, jobs and settings stay.\n\n',
+      'Taking every device and computer off this account and changing its keys, then pairing one app. Each one has to be added again; chats, jobs and settings stay. This needs the administrator of this machine, so it may ask for your password.\n\n',
     );
   }
   const out = await (recover ? recoverPairing : pairNewSurface)({

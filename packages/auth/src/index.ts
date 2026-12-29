@@ -58,6 +58,7 @@ export {
   renewSurfaceCredential,
   RENEWAL_PROOF_WINDOW_SECONDS,
   signHostProof,
+  signRequest,
   type BindDeviceKeyOptions,
   type BindDeviceKeyResult,
   type DeviceKeyRefusal,

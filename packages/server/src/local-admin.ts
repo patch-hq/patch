@@ -14,10 +14,16 @@ import { LOCAL_ADMIN_TOKEN, openServerSecrets } from './server-secrets.js';
 
 export const LOCAL_ADMIN_HEADER = 'x-patch-local-admin';
 
+const newToken = (): string => randomBytes(32).toString('hex');
+
 /** The server's local-admin secret, made the first time it is asked for. */
 export function localAdminToken(secrets: SealedStore): string {
-  return secrets.getOrCreate(LOCAL_ADMIN_TOKEN, () => randomBytes(32).toString('hex'));
+  return secrets.getOrCreate(LOCAL_ADMIN_TOKEN, newToken);
 }
+
+/** Make the secret anew, so one read earlier opens nothing. */
+export const replaceLocalAdminToken = (secrets: SealedStore): void =>
+  secrets.set(LOCAL_ADMIN_TOKEN, newToken());
 
 /**
  * The secret of the server on `dataDir`, for another process of the same user

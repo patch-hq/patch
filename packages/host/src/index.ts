@@ -148,7 +148,7 @@ async function startHost(
     hostId: selfHostId,
     hostName: config.hostName,
     patchHome: config.patchHome,
-    daemonKey: credential.current,
+    authHeaders: credential.headers,
     endpoint,
     logger,
     home: join(homedir(), '.patch-server'),

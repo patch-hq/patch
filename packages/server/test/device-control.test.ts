@@ -899,7 +899,7 @@ describe('voice device control on the server', () => {
 });
 
 describe('voice device control keepalive', () => {
-  it('drops a device that stops answering pings so it can reconnect', async () => {
+  it('drops a device that stops answering pings, and one whose credential has run out', async () => {
     const { default: Fastify } = await import('fastify');
     const { default: websocketPlugin } = await import('@fastify/websocket');
     const { registerDeviceControlRoute } = await import('../src/device-control.js');
@@ -927,7 +927,7 @@ describe('voice device control keepalive', () => {
       label: 'kitchen',
       issuedAt: 1,
     });
-    const jwt = await mintSurfaceCredential({
+    let jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'dev-silent',
       surfaceKind: 'voice-device',
@@ -951,6 +951,19 @@ describe('voice device control keepalive', () => {
       await new Promise((r) => setTimeout(r, 400));
       expect(live.ws.readyState).toBe(WebSocket.OPEN);
       live.ws.close();
+
+      // Nor does it outlive a credential that runs out while it is connected.
+      registry.upsertSurface({ surfaceId: 'tv', surfaceKind: 'tv', label: 'TV', issuedAt: 1 });
+      jwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'tv',
+        surfaceKind: 'tv',
+        label: 'TV',
+        expiresAt: Math.floor(Date.now() / 1000) + 2,
+      });
+      const expiring = connectTo(true);
+      await expiring.log.waitFor(() => expiring.log.closeCode !== null);
+      expect(expiring.log.closeReason).toBe('credential expired');
     } finally {
       await app.close();
       rmSync(dir, { recursive: true, force: true });

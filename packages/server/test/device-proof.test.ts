@@ -1,7 +1,9 @@
 // A person's app is the one that holds the device key, not whoever holds its credential
 // (spec/10 § Proof of the device key).
 
+import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as ed from '@noble/ed25519';
 import { mintSurfaceCredential } from '@patch/auth';
@@ -100,6 +102,15 @@ describe('a credential whose app proves its device key', () => {
     expect((await makeDevice()).statusCode).toBe(403);
   });
 
+  it('ends the connections opened before it, so that a copy’s is asked for the key', async () => {
+    const copy = await connect({ protocol: 30 });
+    const closed = new Promise((resolve) => copy.onClose((code) => resolve(code)));
+    const own = await connect(proves(phone));
+    expect(await closed).toBe(4401);
+    // The one that proved it stays.
+    expect(await refused(own)).toBe(false);
+  });
+
   it.each([
     ['says nothing', {}],
     ['signs with a key of its own', proves(thief)],
@@ -159,6 +170,12 @@ describe('a credential whose app proves its device key', () => {
       issuedAt: nowSec(),
     });
     expect(Registry.load(rig.dataDir).mustProveKey('srf-phone')).toBe(false);
+  });
+
+  it('is not written while the server is stopped to be copied: the copy would not match', () => {
+    const file = join(rig.dataDir, PROVING_SURFACES_FILE);
+    Registry.load(rig.dataDir).freeze().recordProvenKey('srf-phone', phone.publicKey);
+    expect(existsSync(file)).toBe(false);
   });
 });
 

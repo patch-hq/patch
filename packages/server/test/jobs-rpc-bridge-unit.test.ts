@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import type { JobGateTestResult } from '@patch/wire/jobs';
 import { attachJobsRpcBridge, type AttachOptions } from '../src/jobs/rpc-bridge.js';
 import { JobStore } from '../src/jobs/store.js';
@@ -96,6 +96,22 @@ describe('attachJobsRpcBridge — every op branch', () => {
     answerCheck?.(answer);
     await settle();
     expect(findResponse(link, 'r-t').result).toEqual(answer);
+  });
+
+  it('does nothing for a host too old to say whether its person or an agent asks', async () => {
+    const trigger = { type: 'cron', expression: '0 9 * * *' } as const;
+    const action = { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' } as const;
+    const job = jobs.create({ name: 'mine', trigger, action });
+    link.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
+    const body = { name: 'new', trigger, action };
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-c', op: 'create', body });
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-d', op: 'delete', jobId: job.id });
+    await link.emit({ type: 'patch.jobs.run.request', requestId: 'r-r', op: 'run', jobId: job.id });
+    for (const id of ['r-c', 'r-d', 'r-r']) {
+      expect(findResponse(link, id).error?.message).toMatch(/Update Patch on it/);
+    }
+    expect(jobs.list().map((j) => j.name)).toEqual(['mine']);
+    expect(dispatched).toEqual([]);
   });
 
   it('op=testGate refuses a body that is not a check', async () => {
