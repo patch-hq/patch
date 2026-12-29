@@ -3,7 +3,7 @@
 
 import { existsSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realClaudeConfigDir } from './claudeUserConfig.js';
 
@@ -78,6 +78,21 @@ export function real(path: string, links = MAX_LINKS): string {
   return link === undefined ? join(parent, basename(path)) : real(resolve(parent, link), links - 1);
 }
 
+/**
+ * Every place `path` may open from `base`. A `..` after a link is the folder above where the link leads, to
+ * the disk; to a shell's `cd`, or a tool that tidies a path first, it only undoes the link's name.
+ */
+function places(base: string, path: string): string[] {
+  const tidied = real(resolve(base, path));
+  const names = path.split(sep === '/' ? '/' : /[\\/]/);
+  if (!names.includes('..')) return [tidied];
+  const from = isAbsolute(path) ? parse(path).root : real(base);
+  const followed = names
+    .filter((name) => name !== '' && name !== '.')
+    .reduce((at, name) => (name === '..' ? dirname(at) : real(resolve(at, name))), from);
+  return [tidied, followed];
+}
+
 /** Where `path` is under `folder`, with `/` between names; undefined when it is outside. '' is the folder. */
 function under(folder: string, path: string): string | undefined {
   // Case is ignored: macOS and Windows open `LOCAL.KEY` as `local.key`.
@@ -124,10 +139,11 @@ class Guard {
     const named = resolve(base, target);
     // A link in there may lead out of it, as a skill kept elsewhere does.
     if (this.shut && under(resolve(this.given.patchHome), named) && this.closed(named)) return true;
-    const at = real(named);
-    const rel = under(this.home, at);
-    if (rel === undefined) return false;
-    return KEY_PATH.test(rel) || ((rel !== '' || this.shut) && this.closed(at));
+    return places(base, target).some((at) => {
+      const rel = under(this.home, at);
+      if (rel === undefined) return false;
+      return KEY_PATH.test(rel) || ((rel !== '' || this.shut) && this.closed(at));
+    });
   }
 
   private closed(at: string): boolean {
@@ -137,10 +153,11 @@ class Guard {
 
   /** Whether reading everything under `path` reads a key file. `above`: also when the Patch home is somewhere below it. */
   folder(path: string, base = this.given.cwd, above = true): boolean {
-    const at = real(resolve(base, this.expand(path)));
-    const rel = under(this.home, at);
-    if (rel === undefined) return above && under(at, this.home) !== undefined;
-    return rel === '' || KEYED_FOLDER.test(rel) || this.closed(at);
+    return places(base, this.expand(path)).some((at) => {
+      const rel = under(this.home, at);
+      if (rel === undefined) return above && under(at, this.home) !== undefined;
+      return rel === '' || KEYED_FOLDER.test(rel) || this.closed(at);
+    });
   }
 
   /** The key files there are, for a wildcard to be held against. */
@@ -159,7 +176,7 @@ class Guard {
   private wildcard(word: string, base: string): boolean {
     const plain = /^[^*?[]*/.exec(word)![0];
     const fixed = plain.slice(0, plain.lastIndexOf('/') + 1);
-    const dir = real(resolve(base, fixed));
+    const dirs = places(base, fixed);
     const rest = word
       .slice(fixed.length)
       .split(/(\*\*|\*|\?|\[[^\]]*\])/)
@@ -171,15 +188,19 @@ class Guard {
       })
       .join('');
     const pattern = new RegExp(`^${rest}$`, 'i');
-    const hits = this.keyFiles().some((file) => {
-      const rel = under(dir, file);
-      return rel !== undefined && pattern.test(rel);
-    });
+    const hits = this.keyFiles().some((file) =>
+      dirs.some((dir) => {
+        const rel = under(dir, file);
+        return rel !== undefined && pattern.test(rel);
+      }),
+    );
     return hits || this.path(fixed, base);
   }
 
   glob(pattern: string, base: string): boolean {
-    return this.wildcard(this.expand(pattern), resolve(this.given.cwd, this.expand(base)));
+    return places(this.given.cwd, this.expand(base)).some((from) =>
+      this.wildcard(this.expand(pattern), from),
+    );
   }
 
   /** Whether a shell command names a key file: outright, by a wildcard, from inside its folder, or by reading the whole folder. */
@@ -201,7 +222,8 @@ class Guard {
     if ((mentioned || inHome) && KEY_NAME.test(text)) return true;
     // `/other/.patch` is another folder's, and is judged below as the path it is.
     const own = name === undefined ? homes : `${homes}|(?<![\\w.-]/?)${name}`;
-    if (after(own).some((rest) => rest.startsWith('/') && this.closed(join(this.home, rest)))) {
+    const inside = after(own).filter((rest) => rest.startsWith('/'));
+    if (inside.some((r) => this.closed(join(this.home, r)) || this.path(`.${r}`, this.home))) {
       return true;
     }
     let base = this.given.cwd;

@@ -888,6 +888,38 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
     }
   });
 
+  it('tells of a restricted command for as long as it runs, across a restart of the host', async () => {
+    const running = new Set<string>();
+    const outsideWork = (cwd: string) => {
+      running.add(cwd);
+      return () => void running.delete(cwd);
+    };
+    const depsA = makeDeps({ outsideWork });
+    const schedulerA = mkScheduler(depsA);
+    const opts = { command: 'sleep 30', description: 'waits', timeoutSec: 600, cwd: depsA.home };
+    schedulerA.stop('c-out', schedulerA.start({ ...opts, chatId: 'c-out' }).taskId);
+    expect(running.size).toBe(0);
+    const rec = schedulerA.start({ ...opts, chatId: 'c-out', restricted: true });
+    expect(running.size).toBe(1);
+    schedulerA.dispose();
+    running.clear();
+    const schedulerB = mkScheduler(
+      makeDeps({
+        home: depsA.home,
+        dirForChat: depsA.dirForChat,
+        allChatIds: () => ['c-out'],
+        outsideWork,
+      }),
+    );
+    try {
+      await flushUntil(() => running.size === 1);
+      schedulerB.stop('c-out', rec.taskId);
+      expect(running.size).toBe(0);
+    } finally {
+      schedulerB.dispose();
+    }
+  });
+
   it.each([
     ['its chat’s', false, 'mac'],
     ['a restricted turn’s', true, 'restricted'],

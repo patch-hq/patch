@@ -1513,7 +1513,10 @@ installation), and two parts of it belong to the account, not to one host:
     (`~/.patch/chats/<id>/claude/memory/<branch>/`), which its Claude process is
     told to use. It is filled with the account's and its project's memories
     before the process starts and removed when the process ends. After a turn the
-    host sends only the files whose hash changed (`host.memory_up`). The last
+    host sends only the files whose hash changed (`host.memory_up`), and of those
+    only the ones a tool call of that process named before they changed: another
+    agent on the host, a restricted Codex turn included, can write into the
+    folder, and what it leaves is logged, not sent, and goes with the folder. The last
     write to reach the server wins; a new file whose name collides is kept as
     `name-2.md`.
   - A restricted process (`08-triggers-and-jobs.md` § Outside content) runs under

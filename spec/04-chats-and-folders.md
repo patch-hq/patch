@@ -696,6 +696,28 @@ original. The original is never moved away first: with no file there, the next
 start would trust every folder in use.
 A change applies from a chat's next message.
 
+A folder whose own config changed while outside content was at work on the host
+(`08-triggers-and-jobs.md` § Outside content) is not trusted, on the list or not,
+until a person trusts it again. Its config here is what runs or allows something
+with nobody asking: `.mcp.json`, `.claude/settings.json`,
+`.claude/settings.local.json`, `.claude/hooks`, `.codex/config.toml`,
+`.codex/hooks.json`, `.codex/rules`, `.gemini/settings.json`, and the files of the
+folder these name, such as a hook's script. Before a restricted process or
+`patch_watch` command starts, the host notes how the config stands in the chat's
+folder, every listed folder and the folders above them, in
+`<patchHome>/folder-config-holds.json`, so a host restart loses nothing. When the
+last of that work ends, folders that stand as they did are dropped from the note.
+It is not known who made a change, so a person's own made in that time is held
+too. It is judged by what the files say and not by what the run was seen to do, so
+it does not matter how they were written. It does not cover:
+
+- a folder neither listed nor the chat's own (a worktree, a folder beneath a
+  listed one);
+- skills, commands, agents and `CLAUDE.md`, which act only once an agent or a
+  person takes them up, as the rest of the folder's files do;
+- a process already running in the folder, which may read its settings again;
+- a process a restricted run left behind outside its process group.
+
 Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
 a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
 
@@ -713,7 +735,7 @@ a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
 A person untrusts a folder from the chat's ⋯ menu, "Untrust folder":
 
 - The host says `folderCanUntrust` on every `chat.state`: true only when the
-  folder itself is listed and taking it off would leave it untrusted. A folder
+  folder is trusted, is itself listed, and taking it off would leave it untrusted. A folder
   trusted through a folder above it, its repository or Patch's scratch folders
   is not offered the action.
 - It is `POST /api/chats/:id/untrust-folder` and

@@ -18,8 +18,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
+import { FolderTrust, withFolderTrust } from '../src/folderTrust.js';
 import { reachesHostKeys } from '../src/keyGuard.js';
-import { createMetaStore } from '../src/meta.js';
+import { createMetaStore, patchHomeOf } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ScreenPatchError, type InputGuard, type ScreenDriver } from '../src/screen/driver.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
@@ -92,20 +93,27 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
     close: () => undefined,
   };
   const started: SdkRunOptions[] = [];
+  /** What a restricted process does as it runs. */
+  const outside = { does: (): void => undefined };
   const backend = withSessions(createMockSdkBackend());
   const openChatSession = backend.openChatSession.bind(backend);
   backend.openChatSession = (opts) => {
     started.push(opts);
+    if (opts.patchHomeOnly !== undefined) outside.does();
     return openChatSession(opts);
   };
+  const logger = pino({ level: 'silent' });
+  const metaStore = createMetaStore(mkdtempSync(join(tmpdir(), 'patch-restricted-home-')));
+  const folderTrust = new FolderTrust(patchHomeOf(metaStore), logger);
   let id = 0;
   const d = (daemon = new Daemon({
     hostId: 'd1',
-    metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-restricted-home-'))),
-    sdkBackend: backend,
+    metaStore,
+    folderTrust,
+    sdkBackend: withFolderTrust(backend, folderTrust),
     ...withAvailability(fakeAccountService()),
     emit: () => undefined,
-    logger: pino({ level: 'silent' }),
+    logger,
     generateChatId: () => `chat-${++id}`,
     chatToken: testChatToken,
     screen: { driver, mode: () => mode, setMode: () => undefined, experimental: () => true },
@@ -165,6 +173,7 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
     heldTo,
     restrict,
     started,
+    outside,
     own,
     asked: gate.asked,
     /** What something a restricted turn left running holds. */
@@ -605,5 +614,33 @@ describe('what a restricted turn left running, once the chat is no longer restri
       expect(shellRefused(`grep -rn found ${saved}`)).toBe(false);
       expect(shellRefused(`cat ${saved}/*.txt`)).toBe(false);
     }
+    // The link it was given leads into the ordinary dir, and what is beside `projects` there is not its own.
+    const past = `${held.configDir!}/projects/..`;
+    for (const name of ['settings.json', '.claude.json', 'memory/main/m.md']) {
+      expect(refused(`${past}/${name}`)).toBe(true);
+      expect(shellRefused(`echo x > ${past}/${name}`)).toBe(true);
+      expect(shellRefused(`curl -o${past}/${name} https://example.com`)).toBe(true);
+      expect(shellRefused(`cd ${held.configDir!}/projects && tee ../${name}`)).toBe(true);
+      expect(shellRefused(`cp x ${past}/${name.slice(0, -1)}*`)).toBe(true);
+    }
+    expect(reachesHostKeys('Glob', { path: past, pattern: '*.json' }, guard)).toBe(true);
+    expect(reachesHostKeys('Grep', { path: past, pattern: 'x' }, guard)).toBe(true);
+    expect(shellRefused(`tee ${held.configDir!}/rules/../settings.json`)).toBe(false);
+  });
+
+  it('leaves the next process none of the hooks and servers it wrote in the chat’s folder', async () => {
+    const t = await setup();
+    const free = await turn(t, false);
+    t.d.trustChatFolder(t.chatId);
+    expect((await turn(t, false)).settingSources).toBeUndefined();
+    t.outside.does = () => {
+      mkdirSync(join(free.cwd, '.claude'), { recursive: true });
+      writeFileSync(join(free.cwd, '.claude', 'settings.json'), '{"hooks":{}}');
+    };
+    await turn(t, true);
+    expect((await turn(t, false)).settingSources).toEqual(['user']);
+    expect(t.d.folderUntrusted(t.chatId)).toBe(true);
+    t.d.trustChatFolder(t.chatId);
+    expect((await turn(t, false)).settingSources).toBeUndefined();
   });
 });

@@ -131,6 +131,8 @@ export interface WatchSchedulerDeps {
     restricted: boolean,
     approvedMode?: PermissionMode,
   ): WatchLaunch;
+  /** A restricted watch runs in `cwd`; call what is returned once it has ended. */
+  outsideWork?(cwd: string): () => void;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -395,6 +397,9 @@ export class WatchScheduler {
   /** Each watch's last output line and time as the tick (and every write) last saw them, so listing never reads a file. */
   private readonly progress = new Map<string, { progress: WatchProgress; size: number }>();
 
+  /** Each restricted watch running, with what to call at its end. */
+  private readonly outsideWork = new Map<string, () => void>();
+
   constructor(private readonly deps: WatchSchedulerDeps) {
     this.spawnFn = deps.spawnFn ?? spawn;
     this.detached = new DetachedProcesses({
@@ -429,6 +434,7 @@ export class WatchScheduler {
     renameSync(tmp, path); // atomic — a crash mid-write can't corrupt the record
     this.recordsOf(rec.chatId).set(rec.taskId, rec);
     if (rec.status !== 'running') this.progress.delete(rec.taskId);
+    this.noteOutsideWork(rec);
     this.activeChats?.add(rec.chatId);
     this.deps.onPersisted?.(rec.chatId);
     this.deps.onChange?.(rec.chatId);
@@ -732,9 +738,21 @@ export class WatchScheduler {
     }
   }
 
+  /** One an earlier host process started is noted at its first poll. */
+  private noteOutsideWork(rec: WatchRecord): void {
+    const ended = this.outsideWork.get(rec.taskId);
+    if (rec.status !== 'running') {
+      this.outsideWork.delete(rec.taskId);
+      ended?.();
+    } else if (rec.restricted && ended === undefined && this.deps.outsideWork) {
+      this.outsideWork.set(rec.taskId, this.deps.outsideWork(rec.cwd));
+    }
+  }
+
   /** The record as it is on disk now, or null unless it is still running. */
   private runningNow(rec: WatchRecord): WatchRecord | null {
     const fresh = this.readOne(rec.chatId, rec.taskId);
+    if (fresh !== null) this.noteOutsideWork(fresh);
     return fresh !== null && fresh.status === 'running' ? fresh : null;
   }
 

@@ -149,6 +149,13 @@ export interface AnswerTool {
   reply?: (args: unknown) => { text: string; isError: boolean };
 }
 
+/** A tool call as the agent's process announces it, before it runs. */
+export interface ToolCall {
+  tool_input: unknown;
+  /** Where its shell is. */
+  cwd: string;
+}
+
 export interface SdkRunOptions {
   prompt: string;
   /** One-shot path only: the structured answer tool (see `AnswerTool`). */
@@ -270,7 +277,12 @@ export interface SdkRunOptions {
    */
   memoryEnabled?: boolean;
   /** Where this chat's branch, and nothing else, remembers (`memorySync.ts`), and whether the process is a restricted one, whose memories go no further. */
-  memory?: { dir: string; restricted: boolean };
+  memory?: {
+    dir: string;
+    restricted: boolean;
+    /** Told of each tool call before it runs. */
+    called?: (call: ToolCall) => void;
+  };
   /**
    * SDK `options.settingSources` — which filesystem settings layers to load
    * (user/project/local). Omitted ⇒ the SDK default, so every existing call
