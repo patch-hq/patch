@@ -18,6 +18,12 @@ const fs = require('node:fs'), path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const args = process.argv.slice(2), file = process.env.FAKE_GH;
+// Files are uploaded side by side: one call at a time has the state.
+const lock = file + '.lock', wait = new Int32Array(new SharedArrayBuffer(4));
+for (;;) {
+  try { fs.mkdirSync(lock); break; } catch (e) { if (e.code !== 'EEXIST') throw e; Atomics.wait(wait, 0, 0, 5); }
+}
+process.on('exit', () => fs.rmdirSync(lock));
 const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const line = args.join(' ');
 const breaks = state.failures.findIndex(([when]) => line.includes(when));
@@ -35,22 +41,20 @@ const sealed = (release) => {
   process.stderr.write('a published release cannot be changed\\n');
   process.exit(1);
 };
-if (args[1] === 'upload') {
-  const release = state.releases.find((r) => r.tag_name === args[2]);
+const upload = /^https:\\/\\/uploads\\.github\\.com\\/repos\\/o\\/r\\/releases\\/(\\d+)\\/assets\\?name=(.+)$/.exec(args[3]);
+if (upload) {
+  const release = state.releases.find((r) => String(r.id) === upload[1]), name = decodeURIComponent(upload[2]);
   sealed(release);
-  const files = args.slice(3, args.indexOf('--repo'));
-  state.uploads.push(files.map((f) => path.basename(f)));
-  for (const from of files) {
-    const name = path.basename(from), text = fs.readFileSync(from, 'utf8');
-    release.assets = release.assets.filter((a) => a.name !== name);
-    // An upload that stops half way leaves the files before it.
-    if (failure && from === files.at(-1)) {
-      if (failure === 'stalls') release.assets.push({ id: state.next++, name, size: 0, digest: null });
-      done();
-    }
-    const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
-    release.assets.push({ id: state.next++, name, size: text.length, digest, text });
+  const text = fs.readFileSync(args[args.indexOf('--input') + 1], 'utf8');
+  state.uploads.push(name);
+  if (failure === 'stalls') release.assets.push({ id: state.next++, name, size: 0, digest: null });
+  else if (release.assets.some((a) => a.name === name)) {
+    process.stderr.write('HTTP 422 already_exists\\n');
+    process.exit(1);
   }
+  if (failure) done();
+  const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+  release.assets.push({ id: state.next++, name, size: text.length, digest, text });
   done();
 }
 if (failure && !lost) done();
@@ -152,7 +156,11 @@ test('what is staged is a draft, and publishing uploads only what is missing or 
   ]);
   assert.equal(runs[1].status, 0, runs[1].stderr);
   assert.deepEqual(holds, signed);
-  assert.deepEqual(state.uploads[1].sort(), ['Patch.apk', 'desktop-latest.json', 'release.json']);
+  assert.deepEqual(state.uploads.slice(3).sort(), [
+    'Patch.apk',
+    'desktop-latest.json',
+    'release.json',
+  ]);
   assert.deepEqual(
     [release.draft, release.prerelease, release.name, release.body],
     [false, true, 'Patch 1.1.9', 'Development build 1.1.9 of 01234567.'],
@@ -226,7 +234,7 @@ test('the list of every release with its files, megabytes of it, is never asked 
 
 test('either step picks up where GitHub interrupted it', () => {
   for (const failure of [
-    ['release upload', 'HTTP 502'],
+    ['uploads.github.com', 'HTTP 502'],
     ['graphql', 'HTTP 502'],
     ['-X POST', 'HTTP 502'],
     ['-X POST', 'HTTP 502', 'lost'],
@@ -249,17 +257,19 @@ test('either step picks up where GitHub interrupted it', () => {
   }
 });
 
-test('an upload that hangs is stopped, and the next has longer for the files still missing', () => {
-  const { runs, state, holds } = run([['stage', early]], {
-    failures: Array(2).fill(['release upload', 'stalls']),
+test('an upload that hangs is stopped alone, and has longer the next time', () => {
+  const { runs, state, holds } = run([['stage', { ...early, 'a+c.txt': 'odd name' }]], {
+    failures: Array(2).fill(['Patch.dmg', 'stalls']),
   });
   assert.equal(runs[0].status, 0, runs[0].stderr);
-  assert.deepEqual(holds, early);
-  assert.deepEqual(
-    state.uploads.map((files) => files.length),
-    [3, 1, 1],
+  assert.deepEqual(holds, { ...early, 'a+c.txt': 'odd name' });
+  const others = state.uploads.filter((name) => name !== 'Patch.dmg');
+  assert.equal(new Set(others).size, others.length);
+  assert.equal(state.uploads.length - others.length, 3);
+  assert.match(
+    runs[0].stderr,
+    /Patch\.dmg was not uploaded in 60 seconds[^]*Patch\.dmg was not uploaded in 120 seconds/,
   );
-  assert.match(runs[0].stderr, /not done in 120 seconds[^]*not done in 240 seconds/);
 });
 
 test('a release that cannot be completed stays a draft', () => {
