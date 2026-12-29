@@ -50,7 +50,7 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, gives way
-   to any release about to publish, and publishes the newest release again with that app
+   to a release about to publish, and publishes the newest release again with that app
    in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
    being signed and checked. Its publishing job can also
@@ -92,6 +92,16 @@ it: nothing falls back to GitHub's. A release has Mac jobs to run side by side
 give the label two runners. A pull request can edit its own copy of a
 workflow to ask for that label, so the runner itself must refuse any job whose
 ref is not `main` before its first step (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).
+
+The image those VMs start from may hold a pnpm store, which saves each job most of its
+install: `pnpm fetch --ignore-scripts` in a checkout of `main`. Only download into it. The
+signing jobs start from the same image, so no package's code may ever have run there.
+pnpm checks each package against the lockfile and downloads what the store lacks, so an old
+image is only slower.
+
+GitHub keeps 10 GB of caches for the repository and drops the least recently used. The
+Android build's three (libraries, compiled Java and Kotlin, compiled C++) are most of it, so
+they are saved when native code or a library changes, never with every release.
 
 ## Channels
 
