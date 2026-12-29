@@ -918,7 +918,8 @@ describe('voice device control keepalive', () => {
   it('drops a device that stops answering pings, and one whose credential has run out', async () => {
     const { default: Fastify } = await import('fastify');
     const { default: websocketPlugin } = await import('@fastify/websocket');
-    const { registerDeviceControlRoute } = await import('../src/device-control.js');
+    const { createDeviceAsks, registerDeviceControlRoute } =
+      await import('../src/device-control.js');
     const dir = mkdtempSync(join(tmpdir(), 'patch-device-keepalive-'));
     const user = generateUserKeypair();
     const registry = Registry.load(dir);
@@ -928,7 +929,11 @@ describe('voice device control keepalive', () => {
     await app.register(websocketPlugin);
     registerDeviceControlRoute(app, {
       logger: { info: () => undefined, warn: () => undefined } as never,
-      asks: { frame: () => false, gone: () => undefined },
+      asks: createDeviceAsks({
+        send: () => false,
+        idGenerator: () => 'r',
+        logger: { warn: () => undefined },
+      }),
       registry,
       chatState: { open: async () => undefined } as never,
       mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),

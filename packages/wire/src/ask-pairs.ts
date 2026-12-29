@@ -1,5 +1,6 @@
 // The frame a peer answers each of the server's requests with, matched by `requestId`: hosts first, then
-// devices on the device control socket.
+// devices on the device control socket. An answer may be a run of frames of one type (`diag_result`): the
+// asker streams them and the one it marks final is the answer.
 
 import type { DeviceControlInbound, DeviceControlOutbound } from './device-control.js';
 import type { WireEvent } from './events.js';
@@ -49,6 +50,7 @@ export type AnswerTo<Q extends { type: AskRequestType }> = Extract<
 
 export const DEVICE_ANSWER_TO = {
   tv_command: 'tv_result',
+  diag: 'diag_result',
 } as const;
 
 /** Every frame the server and a device exchange on the control socket. */
