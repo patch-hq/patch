@@ -10,13 +10,20 @@ import {
   prSlices,
 } from './ci-plan.mjs';
 
-const SIZES = { '@patch/server': 340, '@patch/web': 420, '@patch/host': 500, '@patch/mobile': 380 };
-const NONE = { '@patch/server': [], '@patch/web': [], '@patch/host': [], '@patch/mobile': [] };
+const SIZES = {
+  '@patch/server': 340,
+  '@patch/web': 420,
+  '@patch/host': 500,
+  '@patch/mobile': 380,
+  '@patch/client': 160,
+};
+const NONE = Object.fromEntries(Object.keys(SIZES).map((suite) => [suite, []]));
 const ALL = {
   '@patch/server': 'all',
   '@patch/web': 'all',
   '@patch/host': 'all',
   '@patch/mobile': 'all',
+  '@patch/client': 'all',
 };
 const files = (n) => Array.from({ length: n }, (_, i) => `test/${i}.test.ts`);
 const names = (slices) => slices.map((x) => x.name);

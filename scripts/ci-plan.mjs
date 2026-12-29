@@ -127,6 +127,7 @@ const SUITE_SECONDS = {
   '@patch/web': 452,
   '@patch/host': 349,
   '@patch/mobile': 300,
+  '@patch/client': 120,
 };
 const REST_SECONDS = 120;
 const SLICE_SECONDS = 420;
@@ -150,7 +151,7 @@ export function prSlices(affected, sizes, rest) {
   if (files.length === 0) return [...unitSlices([...whole, ...rest]), CHECKS];
 
   // The small packages ride with a suite that is on the shared runner, or else with the files.
-  const shared = whole.includes('@patch/mobile');
+  const shared = whole.some((suite) => !(suite in OWN_RUNNERS));
   const extra = shared || rest.length === 0 ? 0 : REST_SECONDS;
   const total = files.reduce((sum, f) => sum + f.seconds, extra);
   const n = Math.ceil(total / SLICE_SECONDS);
