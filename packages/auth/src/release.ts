@@ -19,6 +19,12 @@ ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatByte
 export const RELEASE_PUBLIC_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPXqZj6Mp10QzST600xNrZ+BvJtkQkVKrQsgnvy68b2';
 
+/**
+ * The key a stable release is signed with as well, held only where stable releases are made
+ * (release/patch-stable.pub, deploy.md § The stable key); null until the project has one.
+ */
+export const STABLE_PUBLIC_KEY: string | null = null;
+
 export const RELEASE_MANIFEST = 'release.json';
 export const RELEASE_SIGNATURE = 'release.json.sig';
 export const RELEASE_NAMESPACE = 'patch-release';
@@ -93,14 +99,17 @@ function ed25519Key(sshPublicKey: string): Uint8Array {
   return raw;
 }
 
-/** True when `signature` (an armored SSHSIG) is `publicKey`'s signature over `message`. */
-function sshSignatureVerifies(message: Uint8Array, signature: string, publicKey: string): boolean {
+/** True when one of the armored SSHSIGs in `signatures` is `publicKey`'s over `message`. */
+function sshSignatureVerifies(message: Uint8Array, signatures: string, publicKey: string): boolean {
+  const armored = signatures.matchAll(
+    /-----BEGIN SSH SIGNATURE-----([\s\S]+?)-----END SSH SIGNATURE-----/g,
+  );
+  return [...armored].some(([, body]) => oneSignatureVerifies(message, body!, publicKey));
+}
+
+function oneSignatureVerifies(message: Uint8Array, body: string, publicKey: string): boolean {
   try {
-    const armor = /-----BEGIN SSH SIGNATURE-----([\s\S]+?)-----END SSH SIGNATURE-----/.exec(
-      signature,
-    );
-    if (!armor) return false;
-    const r = new SshReader(bytesOf(armor[1]!.replace(/\s+/g, '')));
+    const r = new SshReader(bytesOf(body.replace(/\s+/g, '')));
     if (textOf(r.take(6)) !== 'SSHSIG' || r.uint32() !== 1) return false;
     r.string(); // the signer's own copy of its key: never trusted, the pinned key is used
     const namespace = r.string();
@@ -146,6 +155,22 @@ export function verifyRelease(
   return m;
 }
 
+/**
+ * Whether a verified release is a stable one: its manifest says so, and once the project has a
+ * stable key, that key signed it too. The release key alone signs every development build.
+ */
+export function isStableRelease(
+  release: ReleaseManifest,
+  manifest: Uint8Array,
+  signature: string,
+  stableKey: string | null = STABLE_PUBLIC_KEY,
+): boolean {
+  return (
+    release.channel === 'stable' &&
+    (stableKey === null || sshSignatureVerifies(manifest, signature, stableKey))
+  );
+}
+
 /** The one comparison of a download's digest with the digest this project signed for it. */
 function checkDigest(what: string, want: string, got: string, source: string): void {
   if (want !== got) {
@@ -173,7 +198,10 @@ export function checkPinned(pin: { url: string; sha256: string }, sha256Hex: str
  * Refuse a release that is not newer than what is running: an older release still carries a
  * valid signature, so the signed version is what stops it being served again.
  */
-export function checkReleaseIsNewer(manifest: ReleaseManifest, running: string): void {
+export function checkReleaseIsNewer(
+  manifest: Pick<ReleaseManifest, 'version'>,
+  running: string,
+): void {
   const cmp = compareVersions(manifest.version, running);
   if (cmp === null) {
     throw new ReleaseRefused(

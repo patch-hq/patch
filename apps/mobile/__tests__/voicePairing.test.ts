@@ -16,7 +16,7 @@ vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 
 import { pairWithCode } from '../src/lib/pairing';
 import { helloFrame } from '../src/lib/hello';
-import { loadCredential } from '../src/lib/credential';
+import { loadCredential, saveCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';
 import { credentialFor } from './helpers/accountCredential';
 
@@ -58,6 +58,18 @@ describe('pairing', () => {
     const hello = helloFrame(CREDENTIAL) as unknown as { clientType: string; deviceId: string };
     expect(hello.clientType).toBe('surface-mobile');
     expect(hello.deviceId).toBe('voice:android-app-scoped-id');
+  });
+
+  it('shows the new server nothing of the credential it had, and keeps it when the code fails', async () => {
+    saveCredential('old.server.credential');
+    let during: string | null = 'not asked';
+    pairComplete.mockImplementation(async () => {
+      during = loadCredential();
+      throw new Error('expired');
+    });
+    await expect(pairWithCode(code)).rejects.toThrow('expired');
+    expect(during).toBeNull();
+    expect(loadCredential()).toBe('old.server.credential');
   });
 
   it('says when its connection could not be set up after pairing', async () => {

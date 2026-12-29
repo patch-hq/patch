@@ -38,6 +38,7 @@ import {
   usePageSource,
   type PageSource,
 } from '../lib/servedFile';
+import { heldTo } from '../lib/heldWebView';
 import { useUiStore } from '../stores/uiStore';
 import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
 import { Spinner } from './ui/Spinner';
@@ -215,7 +216,7 @@ function Loading(): React.ReactElement {
   );
 }
 
-/** The scheme and host of a URL: what react-native-webview matches `originWhitelist` against. */
+/** The scheme and host of a URL. */
 const ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i;
 
 /** The page area: spinner while fetching or loading, a message if either fails. */
@@ -264,8 +265,7 @@ function ArtifactBody({
       onMessage={onMessage}
       testID="artifact-viewer-webview"
       source={source}
-      // Only the page itself loads in here: a link to anywhere else goes to the OS.
-      originWhitelist={uri === null ? [] : [ORIGIN.exec(uri)![0]]}
+      {...heldTo(uri === null ? null : `${ORIGIN.exec(uri)![0]}/`)}
       // Nothing that may read files may run script (an SVG can carry one).
       allowFileAccess={isCopy}
       javaScriptEnabled={!isCopy}

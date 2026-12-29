@@ -16,6 +16,7 @@ import { clearRoute, getRoute, routeOf, setRoute } from '../config';
 import { clientType } from './appVariant';
 import { bootstrap, teardown } from './bootstrap';
 import { pairCredential } from './accountData';
+import { saveCredential, takeCredential } from './credential';
 import { deviceIdentity } from './deviceIdentity';
 import { getOrCreateDeviceKeypair } from './deviceKey';
 import { pointUpdatesAtServer } from './updateSource';
@@ -35,15 +36,16 @@ export function pairingIdentity(): {
 /**
  * Pair with the code `raw` and start the app on the new credential. Throws a
  * sentence when `raw` is not a Patch code or the server refuses it; the route
- * the phone had is put back then.
+ * and credential the phone had are put back then.
  */
 export async function pairWithCode(raw: string): Promise<void> {
   const code = parsePairingUri(raw);
   const { publicKey: devicePublicKey } = getOrCreateDeviceKeypair();
   const identity = pairingIdentity();
-  // Aim at the server the code names for the pairing call itself, and put the
-  // old aim back if it does not work out.
+  // Aim at the server the code names for the pairing call itself, with the credential
+  // of the one before out of its reach, and put both back if it does not work out.
   const before = getRoute();
+  const held = takeCredential();
   setRoute(routeOf(code));
   try {
     const res = await api.pairComplete({ nonce: code.nonce, devicePublicKey, ...identity });
@@ -53,6 +55,7 @@ export async function pairWithCode(raw: string): Promise<void> {
   } catch (e) {
     if (before) setRoute(before);
     else clearRoute();
+    if (held) saveCredential(held);
     throw e;
   }
   teardown();

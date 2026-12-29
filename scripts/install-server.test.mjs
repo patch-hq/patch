@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { RELEASE_TEMPLATE, writeInstallChannel } from './build-server.mjs';
 import {
   TOOLS_WITHOUT_SSH_KEYGEN,
+  embeddedKey,
   pathOf,
   throwawaySigner,
   trusting,
@@ -44,7 +45,10 @@ const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest(
  * A signed release under `root`: the server tarball, and a Node build that is this
  * machine's own Node, pinned by `nodeSha256` (its real digest unless one is given).
  */
-async function fakeRelease(root, { release = '0.1.1', nodeSha256, stable = false } = {}) {
+async function fakeRelease(
+  root,
+  { release = '0.1.1', nodeSha256, stable = false, stableKey } = {},
+) {
   const signer = throwawaySigner(root);
   const assets = join(root, 'assets');
   const dir = join(root, 'build', `patch-server-${release}`);
@@ -104,7 +108,11 @@ async function fakeRelease(root, { release = '0.1.1', nodeSha256, stable = false
     thirdParty: { 'node-linux-x64': pin, 'node-linux-arm64': pin },
   });
   if (stable) signer.promote(assets);
-  return { assets, url: `file://${tarball}`, script: trusting(SCRIPT, root, signer.publicKey) };
+  return {
+    assets,
+    url: `file://${tarball}`,
+    script: trusting(SCRIPT, root, signer.publicKey, stableKey ?? signer.stablePublicKey),
+  };
 }
 
 const run = (args, env = {}, script = SCRIPT) =>
@@ -291,11 +299,16 @@ test(
   },
 );
 
-for (const [what, stable, refusal] of [
-  ['a development build', false, /0\.1\.1, is not signed as stable; nothing was installed/],
+for (const [what, made, refusal] of [
+  ['a development build', {}, /0\.1\.1, is not signed as stable; nothing was installed/],
+  [
+    'a release called stable that the stable key did not sign',
+    { stable: true, stableKey: embeddedKey(SCRIPT) },
+    /0\.1\.1, is not signed as stable; nothing was installed/,
+  ],
   [
     'a stable release older than any the script installs',
-    true,
+    { stable: true },
     /0\.1\.1 is older than the oldest this script installs, \d+\.\d+\.\d+; nothing was installed/,
   ],
 ]) {
@@ -304,7 +317,7 @@ for (const [what, stable, refusal] of [
     { skip: NOT_LINUX },
     async () => {
       const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
-      const release = await fakeRelease(root, { stable });
+      const release = await fakeRelease(root, made);
       const script = readFileSync(release.script, 'utf8');
       writeFileSync(
         release.script,

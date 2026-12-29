@@ -175,7 +175,14 @@ test('the job that checks the Mac app adds its block map to what is published, a
   // By the id `sign` was given: another job can replace an artifact's name, never its id.
   assert.match(macJobs.sign, /\n      app: \$\{\{ steps\.app\.outputs\.artifact-id \}\}\n/);
   assert.match(macJobs.publish, /artifact-ids: \$\{\{ needs\.sign\.outputs\.app \}\}\n/);
-  assert.match(macJobs.publish, /name: mac-app-blockmap\n          path: blockmap\n/);
+  assert.match(
+    macJobs.verify,
+    /\n      blockmap: \$\{\{ steps\.blockmap\.outputs\.artifact-id \}\}\n/,
+  );
+  assert.match(
+    macJobs.publish,
+    /artifact-ids: \$\{\{ needs\.verify\.outputs\.blockmap \}\}\n +merge-multiple: true\n +path: blockmap\n/,
+  );
   const script = /name: Add the block map\n        run: \|\n([\s\S]*?)\n      - /.exec(
     macJobs.publish,
   )[1];
@@ -554,6 +561,15 @@ test('a build is signed as stable only once checked, by a job that installs noth
     'node scripts/promote.mjs',
     'gh release create',
   ]);
+});
+
+const workflowFiles = readdirSync(new URL('../.github/workflows/', import.meta.url));
+
+test('the stable key is read by the promotion alone', () => {
+  const readers = workflowFiles.filter((file) =>
+    read(`.github/workflows/${file}`).includes('PATCH_STABLE_SIGNING_KEY'),
+  );
+  assert.deepEqual(readers, ['promote.yml']);
 });
 
 test('the sign job installs nothing and runs one script', () => {

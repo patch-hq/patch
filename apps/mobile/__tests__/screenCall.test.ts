@@ -139,10 +139,21 @@ describe('a call on a screen', () => {
     expect(deps.stop).not.toHaveBeenCalled();
   });
 
-  it('hands the page the key in a script for the page’s own frame', () => {
-    expect(new ScreenCallHolder(deps, KEY).keyScript).toBe(
-      'window.patchScreenCallKey = "key-of-this-display"; window.patchScreenFoot = true; true;',
+  it('hands the key to the display page, and to no other page in the main frame', () => {
+    const script = new ScreenCallHolder(deps, KEY).keyScript(
+      'https://patch.example/app/screen.html',
     );
+    const given = (origin: string, pathname: string): object => {
+      const window = {};
+      new Function('window', 'location', script)(window, { origin, pathname });
+      return window;
+    };
+    expect(given('https://patch.example', '/app/screen.html')).toEqual({
+      patchScreenCallKey: KEY,
+      patchScreenFoot: true,
+    });
+    expect(given('https://evil.example', '/app/screen.html')).toEqual({});
+    expect(given('https://patch.example', '/api/chats/c1/artifact/a1')).toEqual({});
   });
 
   it('says so when the page sends something it cannot read', () => {

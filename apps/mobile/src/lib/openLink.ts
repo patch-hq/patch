@@ -27,11 +27,12 @@ export function openLink(href: string): void {
 }
 
 /**
- * Open the link a push's own text names (spec/09 § `### push`), routed like any
- * other. A web page was chosen by whoever sent the push, as were the words that
- * let it through, so the person sees the whole link and says yes first.
+ * Open a link nobody is known to have tapped: the one a push's own text names
+ * (spec/09 § `### push`), or an address a page goes to. It is routed like any
+ * other, but whoever wrote the push or the page chose it, so the person sees a
+ * web address whole and says yes first.
  */
-export function openPushLink(url: string): void {
+export function openUntappedLink(url: string): void {
   if (routeLink(url).kind !== 'browser') {
     openLink(url);
     return;

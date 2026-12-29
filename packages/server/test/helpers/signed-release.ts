@@ -13,6 +13,8 @@ export type ReleaseFiles = Record<string, string | Buffer>;
 export interface ReleaseSigner {
   /** What `publicKey` options take so these releases verify. */
   publicKey: string;
+  /** The key promoted releases carry a signature of too. */
+  stablePublicKey: string;
   /**
    * `files` plus the release.json, signatures and host manifest fields signing adds:
    * a development build's, or with `stable` a promoted one's.
@@ -30,18 +32,22 @@ const sshString = (b: Buffer | string) => {
 /** A signer whose keys live under `root`, a folder the test owns and removes. */
 export function releaseSigner(root: string): ReleaseSigner {
   const release = generateKeyPairSync('ed25519');
+  const stable = generateKeyPairSync('ed25519');
   const artifact = generateKeyPairSync('ed25519');
   const raw = (key: typeof release.publicKey) =>
     key.export({ format: 'der', type: 'spki' }).subarray(-32);
-  const publicKey = `ssh-ed25519 ${Buffer.concat([sshString('ssh-ed25519'), sshString(raw(release.publicKey))]).toString('base64')}`;
+  const ssh = (key: typeof release.publicKey) =>
+    `ssh-ed25519 ${Buffer.concat([sshString('ssh-ed25519'), sshString(raw(key))]).toString('base64')}`;
 
   mkdirSync(join(root, 'release'), { recursive: true });
-  writeFileSync(join(root, 'release', 'patch-release.pub'), `${publicKey}\n`);
   writeFileSync(join(root, 'release', 'third-party.json'), '{}\n');
-  writeFileSync(
-    join(root, 'release.key'),
-    release.privateKey.export({ format: 'pem', type: 'pkcs8' }),
-  );
+  for (const [name, pair] of Object.entries({ release, stable })) {
+    writeFileSync(join(root, 'release', `patch-${name}.pub`), `${ssh(pair.publicKey)}\n`);
+    writeFileSync(
+      join(root, `${name}.key`),
+      pair.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+    );
+  }
   writeFileSync(
     join(root, 'artifact.key'),
     artifact.privateKey
@@ -63,7 +69,8 @@ export function releaseSigner(root: string): ReleaseSigner {
   );
 
   return {
-    publicKey,
+    publicKey: ssh(release.publicKey),
+    stablePublicKey: ssh(stable.publicKey),
     async sign(files, version, stable) {
       const dir = mkdtempSync(join(root, 'assets-'));
       try {
@@ -73,6 +80,7 @@ export function releaseSigner(root: string): ReleaseSigner {
           version,
           gitSha: 'abc1234',
           releaseKeyPath: join(root, 'release.key'),
+          stableKeyPath: join(root, 'stable.key'),
           artifactKeyPath: join(root, 'artifact.key'),
           updateKeyPath: join(root, 'update.key'),
           repoRoot: root,

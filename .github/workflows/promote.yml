@@ -1,7 +1,7 @@
 # Marks a development build stable: its files published again as v<version>, with
 # release.json signed as stable (deploy.md § Channels, spec/11 § Release verification).
-# The `stable` environment holds the release key, admits only main, and asks its
-# reviewer before each run.
+# The `stable` environment holds the release key and, alone, the stable key; it admits only
+# main, and asks its reviewer before each run.
 
 name: promote
 run-name: promote ${{ inputs.version }}
@@ -44,14 +44,17 @@ jobs:
       - name: Sign it as stable
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
+          STABLE_KEY: ${{ secrets.PATCH_STABLE_SIGNING_KEY }}
         run: |
           umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$RELEASE_KEY" > "$key"
-          unset RELEASE_KEY
-          PATCH_RELEASE_SIGNING_KEY="$key" node scripts/sign-release.mjs assets --stable
-      - name: Verify the signature and every file against the committed key
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$keys/release"
+          printf '%s\n' "$STABLE_KEY" > "$keys/stable"
+          unset RELEASE_KEY STABLE_KEY
+          PATCH_RELEASE_SIGNING_KEY="$keys/release" PATCH_STABLE_SIGNING_KEY="$keys/stable" \
+            node scripts/sign-release.mjs assets --stable
+      - name: Verify the signatures and every file against the committed keys
         run: bash scripts/check-release.sh assets "$VERSION"
       - name: Add the website's downloads
         run: node scripts/promote.mjs assets "$VERSION"

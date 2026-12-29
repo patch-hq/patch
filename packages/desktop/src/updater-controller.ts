@@ -20,7 +20,9 @@ import {
   conciseReason,
   createCheckRunner,
   diagnoseUpdater,
+  APP_DESCRIPTION,
   downloadVerifiedUpdate,
+  fetchReleaseFile,
   emptyPersisted,
   fetchRelease,
   initialUpdaterState,
@@ -377,6 +379,7 @@ export function startUpdater(deps: UpdaterDeps): void {
       handedOver = info.version;
       downloadVerifiedUpdate({
         release: () => fetchRelease(origin, verifier, fetch),
+        description: () => fetchReleaseFile(origin, APP_DESCRIPTION, fetch),
         verifier,
         running: app.getVersion(),
         download: async () => {

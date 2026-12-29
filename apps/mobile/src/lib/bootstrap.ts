@@ -147,9 +147,12 @@ async function bootstrapVoiceApp(): Promise<void> {
   // (voiceCall.ts startCall), so the store is loaded here rather than by a Settings screen.
   try {
     await loadPreferences();
-    // The account's Voice-only app address, once its settings are in: the chats below
-    // are listed from there, as is everything after.
-    reaimAtVoiceAddress();
+    // The account's Voice-only app address, once its settings are in. It asks, so it is not waited for.
+    void reaimAtVoiceAddress().then(
+      (moved) => (moved ? refreshRoster() : undefined),
+      (e: Error) =>
+        useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e }),
+    );
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
   }

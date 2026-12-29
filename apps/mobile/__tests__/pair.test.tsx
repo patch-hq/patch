@@ -57,7 +57,7 @@ function renderScanner(): ReturnType<typeof renderRN> {
   return r;
 }
 
-const CREDENTIAL = credentialFor('A');
+let CREDENTIAL: string;
 const NONCE_URL = 'patch-pair://patch.example.dev?nonce=abc123';
 
 beforeEach(() => {
@@ -68,6 +68,7 @@ beforeEach(() => {
   teardownMock.mockClear();
   pairCompleteMock.mockReset();
   clearCredential();
+  CREDENTIAL = credentialFor('A');
 });
 
 describe('Pair — welcome screen', () => {
@@ -290,6 +291,7 @@ describe('Pair — scan handling', () => {
 describe('Pair — where the code says the server is', () => {
   beforeEach(async () => {
     (await import('./stubs/mmkv')).__clearAllMmkv();
+    CREDENTIAL = credentialFor('A');
     __setCameraPermission({ granted: true });
   });
 
