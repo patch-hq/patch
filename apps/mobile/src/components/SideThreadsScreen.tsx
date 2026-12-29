@@ -10,7 +10,16 @@
 // while its branch is `running`, and reads it again on every `chat.branches`.
 
 import React from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 import { ChevronLeft, GitFork } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
@@ -36,6 +45,7 @@ import { useSideThreadsStore } from '../stores/sideThreadsStore';
 import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/sideThreadActions';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
+import { useFollowEnd } from '../lib/followEnd';
 import { SensitiveCard } from './chat/SensitiveCard';
 import { DeliveryLine } from './chat/timeline/MessageFooter';
 import { TurnErrorRow } from './chat/timeline/TurnErrorRow';
@@ -359,6 +369,28 @@ function ThreadPane({
   );
   const [text, setText] = React.useState('');
 
+  // The transcript stays at its newest message unless the reader has dragged away from it. Another thread
+  // opens there, and what was just sent is always brought into view.
+  const scroller = React.useRef<ScrollViewInstance>(null);
+  const atEnd = React.useRef(true);
+  const follow = useFollowEnd(scroller);
+  const followIfAtEnd = (): void => {
+    if (atEnd.current) follow();
+  };
+  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+  };
+  const justSent = unsent.at(-1)?.localId;
+  const toEnd = React.useCallback(() => {
+    atEnd.current = true;
+    follow();
+  }, [follow]);
+  React.useEffect(toEnd, [toEnd, branchId]);
+  React.useEffect(() => {
+    if (justSent !== undefined) toEnd();
+  }, [toEnd, justSent]);
+
   const quoted =
     branch.forkFromSeq === null
       ? null
@@ -382,7 +414,19 @@ function ThreadPane({
           {offQuoteLabel(quoted)}
         </Text>
       ) : null}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md }}>
+      <ScrollView
+        testID="side-threads-transcript"
+        ref={scroller}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: space.md }}
+        onContentSizeChange={followIfAtEnd}
+        onLayout={followIfAtEnd}
+        onScrollBeginDrag={() => {
+          atEnd.current = false;
+        }}
+        onScrollEndDrag={settle}
+        onMomentumScrollEnd={settle}
+      >
         {read.value === undefined ? (
           <NotLoaded
             view={read.view}
