@@ -22,18 +22,9 @@
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 import { getDesktopBridge } from './desktopBridge.js';
 
-const BUNDLE_RE = /assets\/index-[A-Za-z0-9_-]+\.js/;
-
-/** The content hash of the bundle THIS document booted from, or null in dev. */
+/** The build THIS document came from, as the build itself wrote it into the page (vite.config.ts), or null in dev. */
 export function runningBundle(): string | null {
-  const scripts = Array.from(
-    document.querySelectorAll('script[type="module"][src]'),
-  ) as HTMLScriptElement[];
-  for (const s of scripts) {
-    const m = BUNDLE_RE.exec(s.src);
-    if (m) return m[0];
-  }
-  return null;
+  return document.querySelector<HTMLMetaElement>('meta[name="patch-bundle"]')?.content ?? null;
 }
 
 /**
