@@ -15,6 +15,7 @@ import {
   parsePageMessage,
   type PageCommand,
 } from '../../lib/editorPage';
+import { heldTo } from '../../lib/heldWebView';
 import { useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -119,7 +120,7 @@ export const FileEditor = React.forwardRef<
       ref={web}
       testID="file-editor"
       source={{ html: EDITOR_PAGE }}
-      originWhitelist={['*']}
+      {...heldTo(null)}
       onMessage={onMessage}
       keyboardDisplayRequiresUserAction={false}
       hideKeyboardAccessoryView

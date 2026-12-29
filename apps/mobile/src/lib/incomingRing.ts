@@ -4,7 +4,7 @@
 //
 // - A ring the host's records show for this phone (voiceStore `incomingCall`) is
 //   handed to the native ringer, which rings once per call. Nothing else rings: a
-//   call push only wakes the link the records come over (callWake.ts). When the
+//   call push only wakes the link the records come over (ringWake.ts). When the
 //   records stop showing it (answered elsewhere, declined, rung out) the native
 //   ring is stopped. A call answered on its own never rings: it is answered here,
 //   when the record says to and this phone's own copy of the account's setting

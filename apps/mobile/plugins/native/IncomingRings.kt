@@ -53,33 +53,21 @@ class RingBook(private val keep: Int = 50) {
 }
 
 /**
- * What an Expo push carries on Android. A push with a notification has its title,
- * its body text as `message`, and its data as JSON in `body`; a data-only push may
- * carry its data that way or flat, so both are read.
+ * The data an Expo push carries on Android: as JSON in `body`, or, in a data-only push,
+ * that way or flat, so both are read.
  */
-class PushData private constructor(private val title: String?, private val message: String?, private val body: JSONObject) {
+class PushData private constructor(private val body: JSONObject) {
   companion object {
     fun of(raw: Map<String, String>): PushData? {
       val wrapped = raw["body"]?.let { runCatching { JSONObject(it) }.getOrNull() }
       val body = wrapped ?: raw.takeIf { it.containsKey("kind") }?.let { JSONObject(it) } ?: return null
-      return PushData(raw["title"], raw["message"], body)
+      return PushData(body)
     }
   }
 
   private fun field(name: String): String? = body.optString(name, "").takeIf { it.isNotEmpty() }
 
   val kind: String? get() = field("kind")
-  val callId: String? get() = field("callId")
   val timerId: String? get() = field("timerId")
-
-  /** A timer going off (spec/16 § Timers and alarms); null without its timer. */
-  fun timerRing(): TimerRing? {
-    val timerId = field("timerId") ?: return null
-    return TimerRing(
-      timerId = timerId,
-      title = field("title") ?: title ?: "Timer",
-      body = field("body") ?: message ?: "Time is up",
-    )
-  }
   val autoAnswer: Boolean get() = field("autoAnswer") == "true"
 }

@@ -38,8 +38,8 @@ export function expoExtra<T = unknown>(key: string): T | undefined {
 }
 
 /**
- * Open this phone's connection to its server, whether the app is on screen or a call push
- * woke it in the background (callWake.ts). True when this call is what opened it.
+ * Open this phone's connection to its server, whether the app is on screen or a ring's push
+ * woke it in the background (ringWake.ts). True when this call is what opened it.
  */
 export function openLink(): boolean {
   if (_linked || !loadCredential() || getRoute() === null) return false;

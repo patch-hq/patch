@@ -182,7 +182,7 @@ describe('Pad screen', () => {
     expect(loads('https://evil.example/api/padx/p1/sig/')).toBe(false);
   });
 
-  it('gives the bridge to a Pad page alone, whatever page came to be on top', async () => {
+  it('gives the bridge to this Pad’s editor alone, whatever page came to be on top', async () => {
     const wv = get(await mount(<PadScreen />), 'pad-webview');
     const listens = (href: string): boolean => {
       const addEventListener = vi.fn();
@@ -193,6 +193,9 @@ describe('Pad screen', () => {
       return addEventListener.mock.calls.length > 0;
     };
     expect(listens(`${TEST_SERVER_URL}/api/padx/p1/sig/`)).toBe(true);
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p1/renewed/#s2`)).toBe(true);
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p1/sig/f/index.html`)).toBe(false);
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p2/sig/`)).toBe(false);
     expect(listens(`${TEST_SERVER_URL}/api/chats/c1/artifact/a1`)).toBe(false);
     expect(listens('https://evil.example/api/padx/p1/sig/')).toBe(false);
   });

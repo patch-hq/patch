@@ -304,6 +304,7 @@ export * from './notification-display.js';
 export * from './line.js';
 export * from './permission-mode.js';
 export * from './turn-states.js';
+export * from './timer-ring.js';
 export * from './error-copy.js';
 export * from './audio-errors.js';
 export * from './toast-conditions.js';

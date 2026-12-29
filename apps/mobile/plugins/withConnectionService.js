@@ -82,7 +82,7 @@ const withManifestNodes = (config) =>
     }
 
     // An agent's call rings natively (spec/15 § Incoming call): the push receiver (ahead
-    // of Expo's own, which sits at priority -1), the task that wakes JS to confirm the call, and
+    // of Expo's own, which sits at priority -1), the task that wakes JS to ask the server, and
     // the ringing screen shown over the lock screen.
     if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.PatchMessagingService`)) {
       app.service.push({
@@ -92,9 +92,9 @@ const withManifestNodes = (config) =>
         ],
       });
     }
-    if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.CallWakeTaskService`)) {
+    if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.RingWakeTaskService`)) {
       app.service.push({
-        $: { 'android:name': `${PKG}.CallWakeTaskService`, 'android:exported': 'false' },
+        $: { 'android:name': `${PKG}.RingWakeTaskService`, 'android:exported': 'false' },
       });
     }
     app.activity = app.activity || [];
@@ -189,7 +189,7 @@ const CALL_KT = [
   'RingNotification.kt',
   'TimerRingNotification.kt',
   'IncomingCallActivity.kt',
-  'CallWakeTaskService.kt',
+  'RingWakeTaskService.kt',
   'PatchMessagingService.kt',
   'PlaybackLeadIn.kt',
 ].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')]);
@@ -198,7 +198,6 @@ const CALL_TESTS_KT = [
   'CallFramesTest.kt',
   'CallNotificationTextTest.kt',
   'IncomingRingsTest.kt',
-  'TimerRingBookTest.kt',
   'PlaybackLeadInTest.kt',
 ].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')]);
 const VOICE_TTS_KT = fs.readFileSync(

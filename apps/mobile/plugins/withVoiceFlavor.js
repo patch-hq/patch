@@ -53,7 +53,7 @@ const VOICE_MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/
     <receiver android:name="dev.patchhq.app.UnreadWidgetProvider" tools:node="remove"/>
     <!-- The incoming-call ringing: Patch Voice never rings (spec/07 § Voice-only app). -->
     <service android:name="dev.patchhq.app.PatchMessagingService" tools:node="remove"/>
-    <service android:name="dev.patchhq.app.CallWakeTaskService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.RingWakeTaskService" tools:node="remove"/>
     <activity android:name="dev.patchhq.app.IncomingCallActivity" tools:node="remove"/>
     <activity android:name=".MainActivity">
       <meta-data android:name="android.app.shortcuts" tools:node="remove"/>
