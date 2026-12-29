@@ -284,6 +284,7 @@ describe('write', () => {
     );
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('conflict');
+    expect(res.error?.message).toContain('changed on disk since it was opened');
     expect(readFileSync(file, 'utf8')).toBe('v2 from the agent');
     expect(changed).not.toHaveBeenCalled();
   });
@@ -539,6 +540,8 @@ describe('asked by an agent', () => {
   type Named = Parameters<typeof ask>[0];
   const comesTo = (req: Named) => ask({ ...req, forAgent: 'resolve' }, { patchHome, home: root });
   const run = (req: Named) => ask({ ...req, forAgent: 'run' }, { patchHome });
+  const noLongerLeads = (path: string) =>
+    `Not run: ${path} no longer leads to the file the person approved. Do not retry blind. Check where it leads now, and ask again if you still need it.`;
   const everyOp: Named[] = (
     ['list', 'read', 'raw', 'head', 'status', 'tail', 'write', 'create', 'mkdir', 'delete'] as const
   ).map((op) => ({ op, tailBytes: 9, content: 'x', baseVersion: contentVersion('private') }));
@@ -570,14 +573,22 @@ describe('asked by an agent', () => {
     // As when a link took the file's place after a person allowed it.
     for (const asked of everyOp) {
       const res = await run({ ...asked, path: at('repo', 'up', 'secret.txt') });
-      expect(res, asked.op).toMatchObject({ ok: false, error: { code: 'conflict' } });
+      expect(res, asked.op).toMatchObject({
+        ok: false,
+        error: { code: 'conflict', message: noLongerLeads(at('repo', 'up', 'secret.txt')) },
+      });
       expect(res, asked.op).not.toHaveProperty('content');
     }
     for (const [path, to] of [
       [at('repo', 'up', 'secret.txt'), at('moved')],
       [at('secret.txt'), at('repo', 'up', 'moved')],
     ]) {
-      expect(await run({ op: 'rename', path, to })).toMatchObject({ error: { code: 'conflict' } });
+      expect(await run({ op: 'rename', path, to })).toMatchObject({
+        error: {
+          code: 'conflict',
+          message: expect.stringContaining('no longer leads to the file'),
+        },
+      });
     }
     expect(readFileSync(at('secret.txt'), 'utf8')).toBe('private');
     expect(await run({ op: 'read', path: at('secret.txt') })).toMatchObject({ content: 'private' });

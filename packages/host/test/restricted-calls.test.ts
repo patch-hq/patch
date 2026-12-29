@@ -277,7 +277,13 @@ describe('the screen, under a restricted turn', () => {
 });
 
 describe('the screen, under an ordinary turn', () => {
-  const sensitive: SensitiveCard = { area: 'other-chats', title: 'Delete a chat', details: [] };
+  const sensitive: SensitiveCard = {
+    actionId: 'chat.change',
+    area: 'other-chats',
+    title: 'Change another chat',
+    details: [],
+    canAlways: false,
+  };
 
   it('reads but sends no input while a sensitive card waits, in this chat or another', async () => {
     const t = await setup();
