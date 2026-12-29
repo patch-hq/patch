@@ -8,7 +8,7 @@ import { parsePairingUri } from '@patch/wire';
 import {
   VoiceOnlyAppSection,
   lastUsed,
-  voiceAppSetupLink,
+  voiceAppPairingCode,
   VOICE_APK_PATH,
 } from '../src/components/settings/VoiceOnlyAppSection';
 import {
@@ -22,10 +22,15 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { parseVoicePairLink } from '../src/lib/voiceLink';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { mockClientApi } from './testUtils/mockClientApi';
+
+const handToVoiceApp = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/voiceHandover', async (orig) => ({
+  ...(await orig<object>()),
+  handToVoiceApp,
+}));
 
 mockClientApi({
   settings: vi.fn(),
@@ -53,18 +58,19 @@ beforeEach(() => {
     expiresAt: 1,
     uri: 'patch-pair://server.example?nonce=n0nce',
   });
+  handToVoiceApp.mockReset().mockResolvedValue(undefined);
   __resetLinkingOpenedUrls();
   setRoute({ kind: 'direct', url: 'https://server.example' });
 });
 
-describe('the pairing link', () => {
+describe('the pairing code', () => {
   const issued = { nonce: 'n1', uri: 'patch-pair://server.example?nonce=n1' };
   it("carries the server's own code when the account sets no address", () => {
-    const code = parseVoicePairLink(voiceAppSetupLink(issued, ''))!;
+    const code = voiceAppPairingCode(issued, '');
     expect(parsePairingUri(code)).toMatchObject({ nonce: 'n1', server: 'https://server.example' });
   });
   it('carries the Voice-only app address when there is one', () => {
-    const code = parseVoicePairLink(voiceAppSetupLink(issued, ' https://voice.example '))!;
+    const code = voiceAppPairingCode(issued, ' https://voice.example ');
     expect(parsePairingUri(code)).toMatchObject({ nonce: 'n1', server: 'https://voice.example' });
   });
   it('says when it was last used', () => {
@@ -105,23 +111,24 @@ describe('VoiceOnlyAppSection', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ voiceAppAddress: 'https://voice.example' });
   });
 
-  it('Set up on this phone opens Patch Voice with a pairing link', async () => {
+  it('Set up on this phone hands the code to Patch Voice and to no link', async () => {
     seedSettings();
     const r = renderRN(<VoiceOnlyAppSection />);
     await actAsync(async () => {
       findHost(r.root, byTestId('voice-app-setup')).props.onPress();
       await flush();
     });
-    const [url] = __getLinkingOpenedUrls();
-    expect(url).toMatch(/^patch-voice:\/\/pair\?code=/);
+    expect(handToVoiceApp).toHaveBeenCalledWith('patch-pair://server.example?nonce=n0nce');
+    expect(__getLinkingOpenedUrls()).toEqual([]);
     expect(queryHost(r.root, byTestId('voice-app-missing'))).toBeNull();
   });
 
   it('says Patch Voice is not installed, and offers the APK', async () => {
     seedSettings();
-    const spy = vi
-      .spyOn(Linking, 'openURL')
-      .mockRejectedValueOnce(new Error('Unable to open URL: patch-voice://'));
+    const spy = vi.spyOn(Linking, 'openURL');
+    handToVoiceApp.mockRejectedValueOnce(
+      Object.assign(new Error('Patch Voice is not installed'), { code: 'voice_app_missing' }),
+    );
     const r = renderRN(<VoiceOnlyAppSection />);
     await actAsync(async () => {
       findHost(r.root, byTestId('voice-app-setup')).props.onPress();

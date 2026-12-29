@@ -34,7 +34,7 @@ import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { noteCallStart } from './callWords';
-import { onVoicePaired } from './pairLink';
+import { startPairHandover } from './pairHandover';
 import { voiceRouteRedirect } from './routes';
 
 // Before anything makes a request: a device paired through a relay reaches its
@@ -86,13 +86,12 @@ export function VoiceRootLayout(): React.ReactElement {
     const stopOta = startOtaUpdatePolling();
     const stopApk = startPublishedApkPolling();
     const stopCalls = trackCallStarts();
-    // A pairing link has paired this app (app/+native-intent.tsx): land on Chats.
-    const stopPaired = onVoicePaired(() => router.replace('/voice'));
+    const stopHandover = startPairHandover(() => router.replace('/voice'));
     return () => {
       stopOta();
       stopApk();
       stopCalls();
-      stopPaired();
+      stopHandover();
     };
   }, [router]);
 

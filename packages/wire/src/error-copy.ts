@@ -139,7 +139,7 @@ const TITLES = {
   serverTooOld: 'Server out of date',
   notSignedIn: 'Not signed in',
   signedOut: 'Signed out',
-  pairingLinkRefused: 'Pairing link refused',
+  pairingFailed: 'Pairing failed',
   notAllowed: 'Not allowed',
   accountDisconnected: 'Account disconnected',
   noAccountKey: 'No account key',
