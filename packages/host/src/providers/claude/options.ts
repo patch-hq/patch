@@ -3,6 +3,7 @@ import { PROMPT_CATALOGUE } from '@patch/wire';
 import { prompts } from '../../promptStore.js';
 import { resolveClaudeExecutable } from '../../claudeExecutable.js';
 import { setFolderTrustInChatConfig, spawnClaudeInGroup } from '../../claudeSpawn.js';
+import { linkUserConfigIntoChatDir } from '../../claudeUserConfig.js';
 import { loadsProject } from '../../folderTrust.js';
 import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor, supervisorHooks } from '../../mcpSupervisor.js';
@@ -175,6 +176,8 @@ export function hostOpts(
   // How claude ended, however it was spawned: a cut stream is reported with it,
   // since "killed by SIGKILL" and "exited 1" point at different causes.
   const spawnClaudeCodeProcess = (spawnOpts: SpawnOptions): SpawnedProcess => {
+    // A restricted process was given a copy as its folder was made.
+    if (opts.patchHomeOnly === undefined) linkUserConfigIntoChatDir(spawnOpts.env);
     setFolderTrustInChatConfig(spawnOpts.env, spawnOpts.cwd, loadsProject(opts.settingSources));
     const proc = spawnRaw(spawnOpts);
     if (onExit) proc.once('exit', (code, signal) => onExit({ code, signal }));

@@ -487,7 +487,12 @@ to themselves, the tool results Claude Code saves beside the chat's transcripts,
 and its chat's folder where that is in there. The transcripts are refused it, to
 read as to write: Claude Code itself writes them, and the chat's next ordinary
 turn takes what they hold for what was said, so a line added there would speak as
-the person. It holds for as long as the agent's process runs, since an
+the person. Nor may it name the user's own Claude config (`~/.claude` and
+`~/.claude.json`), by its path or through a link, to read or to write: every later
+session loads it, and the run works on a copy (`02-host.md` § Claude Code settings).
+A shell call does not say whether it reads or writes, so a skill that names its own
+files under `~/.claude` is refused there, and one that goes by the folder it was
+loaded from works. All this holds for as long as the agent's process runs, since an
 unrestricted turn has another.
 
 Where it is asked:
@@ -506,9 +511,9 @@ Where it is asked:
 - A file a chat shows or publishes: by the host, of the real path, as it opens it.
 
 **What this does not stop.** It reads the call, not what the call does. A shell
-that sets out to reach a key, or a restricted one a transcript, still can: a path
-assembled at run time (from variables, encoded text or a program's own string
-handling), a wildcard that matches a link on the way, a script written to disk and
+that sets out to reach a key, or a restricted one a transcript or the user's Claude
+config, still can: a path assembled at run time (from variables, encoded text or a
+program's own string handling), a wildcard that matches a link on the way, a script written to disk and
 then run, a program that walks the home folder, an MCP server that opens
 files by some other name, or the memory and environment of the user's other
 processes. A turn also holds the credential it runs on and its chat's own token.

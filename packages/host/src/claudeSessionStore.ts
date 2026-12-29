@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } fr
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
+import { copyUserConfigInto } from './claudeUserConfig.js';
 import { encodeFolder } from './history.js';
 
 /** `~/.patch/chats/<chatId>/claude` — the chat's own `CLAUDE_CONFIG_DIR`. */
@@ -31,13 +32,14 @@ export const restrictedClaudeConfig = {
   dir: (chatDir: string, branchDir: string): string =>
     join(chatDir, 'claude-restricted', branchDir),
   /** Nothing an earlier restricted process left is in it. Only the chat's transcripts are shared. */
-  make(chatDir: string, branchDir: string): void {
+  async make(chatDir: string, branchDir: string): Promise<void> {
     const dir = this.dir(chatDir, branchDir);
     const transcripts = join(chatClaudeDir(chatDir), 'projects');
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
     mkdirSync(dir, { recursive: true });
     mkdirSync(transcripts, { recursive: true });
     symlinkSync(transcripts, join(dir, 'projects'));
+    await copyUserConfigInto(dir);
   },
   /**
    * What of the chat's own dir the process may name. Beside the transcripts, only the tool results Claude

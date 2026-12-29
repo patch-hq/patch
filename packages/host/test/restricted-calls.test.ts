@@ -545,7 +545,7 @@ describe('what a restricted turn left running, once the chat is no longer restri
     const t = await setup();
     const free = await turn(t, false);
     const held = await turn(t, true);
-    const planted = ['settings.json', 'session-env', 'rules', 'loop.md'];
+    const planted = ['settings.local.json', 'session-env', 'rules', 'loop.md'];
     for (const name of planted) mkdirSync(join(held.configDir!, name));
     writeFileSync(join(held.configDir!, 'projects', 'said.jsonl'), 'said');
     for (const next of [await turn(t, false), await turn(t, true)]) {
@@ -554,6 +554,26 @@ describe('what a restricted turn left running, once the chat is no longer restri
       expect(next.memory?.restricted).toBe(next.configDir === held.configDir);
     }
     expect(held.memory!.dir).not.toBe(free.memory!.dir);
+  });
+
+  it('is given a copy of the user’s own settings and skills, made afresh for each process', async () => {
+    const real = mkdtempSync(join(tmpdir(), 'patch-restricted-claude-'));
+    mkdirSync(join(real, 'skills', 's'), { recursive: true });
+    writeFileSync(join(real, 'settings.json'), '{}');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', real);
+    try {
+      const t = await setup();
+      const first = await turn(t, true);
+      const settings = join(first.configDir!, 'settings.json');
+      expect(existsSync(join(first.configDir!, 'skills', 's'))).toBe(true);
+      writeFileSync(settings, 'planted');
+      expect(readFileSync(join(real, 'settings.json'), 'utf8')).toBe('{}');
+      await turn(t, false);
+      expect((await turn(t, true)).configDir).toBe(first.configDir);
+      expect(readFileSync(settings, 'utf8')).toBe('{}');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('may name its own folder and the saved tool results, and nothing another process loads', async () => {

@@ -32,7 +32,6 @@ import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
-import { linkUserConfigIntoChatDir } from './claudeSpawn.js';
 import { isDetachingDurableTurns } from './liveTurns.js';
 import { SessionRunner, type SessionRunnerHandlers } from './providers/sessionRunner.js';
 import { RUNNER_IN, RUNNER_OUT, type RunnerExit } from './turnRunner.js';
@@ -121,7 +120,6 @@ export class ClaudeRunner {
 
   /** The SDK's `spawnClaudeCodeProcess`. */
   spawn = (opts: SpawnOptions): SpawnedProcess => {
-    linkUserConfigIntoChatDir(opts.env);
     const proc = new RunnerProcess(this);
     if (this.req.attach) this.runner.attach(proc.handlers());
     else

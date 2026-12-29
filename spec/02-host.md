@@ -1519,8 +1519,14 @@ installation), and two parts of it belong to the account, not to one host:
     (`~/.patch/chats/<id>/claude-restricted/<branch>/`), made afresh each time one
     starts. Its memory folder is in there and is never reported from, and no other
     process loads the settings, scripts and `.claude.json` it can change there.
-    The two share only the chat's transcripts, through a link to
-    `claude/projects`, so each still reads what the other was told.
+    An ordinary process is given the user's own settings, skills, agents, commands,
+    plugins and `CLAUDE.md` as links; a restricted one is given a copy, so what it
+    writes to them goes with its folder. The copy shares the disk's blocks where the
+    disk can, follows a link that leads out of what is copied, notes each installed
+    plugin at its copied place, and leaves out the marketplaces and the sign-in file
+    (the process is handed the account's credential). The two share only the chat's
+    transcripts, through a link to `claude/projects`, so each still reads what the
+    other was told.
   - Every project's `~/.claude/projects/<project>/memory/` is given the memories
     too, for Claude Code run outside Patch. Nothing is reported from there, since
     a file does not say who wrote it: a memory made outside Patch stays on its
@@ -1892,7 +1898,7 @@ A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Sett
 
 By default a fresh host adds nothing beyond `patch` itself — Settings → MCP seeds a host with the `playwright` + `chrome-devtools` pair `disabled`, so nothing but `patch` reaches a chat until a user turns one on.
 
-Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeSpawn.ts`) holds only its transcript, trust and links to the user's skills and settings, so it never carried the user's `mcpServers`.
+Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeUserConfig.ts`) holds only its transcript, trust and links to the user's skills and settings (copies, for a restricted process), so it never carried the user's `mcpServers`.
 
 The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`. None of these servers goes on an agent's command line, which anyone on the machine can read and where an address or argument can hold a key: for a Claude chat they are in a private file for as long as its process runs; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
 

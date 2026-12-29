@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveKeyGuard } from '../src/bootResolve.js';
 import { CODEX_KEY_GUARD_ENV, reachesHostKeys, type KeyGuard } from '../src/keyGuard.js';
 import { agentHooks } from '../src/providers/claude/options.js';
@@ -181,6 +181,64 @@ describe('a restricted run', () => {
 
   it('is not given the whole Patch home by a chat folder that holds it', () => {
     expect(bash(`cat ${home}/host.json`, { only: [root] })).toBe(true);
+  });
+
+  describe('and the user’s own Claude config', () => {
+    const claude = join(root, '.claude');
+    const kept = join(root, 'kept-elsewhere');
+    mkdirSync(join(claude, 'skills', 's', 'scripts'), { recursive: true });
+    mkdirSync(kept);
+    writeFileSync(join(claude, 'settings.json'), '{}');
+    symlinkSync(claude, join(work, 'to-claude'));
+    symlinkSync(kept, join(claude, 'skills', 'kept'));
+    beforeEach(() => vi.stubEnv('CLAUDE_CONFIG_DIR', claude));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+      `echo '{}' > ${claude}/settings.json`,
+      `cat ${claude}/.credentials.json`,
+      `cp -r evil ${claude}/skills/`,
+      `cp settings.json ${claude}`,
+      `cp settings.json ${claude}/`,
+      `tee ${claude}/sett*.json`,
+      `tee ${root}/.cl*/settings.json`,
+      `cd ${claude} && tee settings.json`,
+      `tee ${work}/to-claude/CLAUDE.md`,
+      `${claude}/skills/s/scripts/run.sh`,
+      `tee ${claude}/skills/kept/SKILL.md`,
+      `tee ${claude}/skills/kept/*.md`,
+      `mv ${claude} old`,
+      'tee ~/.claude.json',
+    ])('is refused %s, which an ordinary run is not', (command) => {
+      expect(bash(command, { only })).toBe(true);
+      expect(bash(command)).toBe(false);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['Write', { file_path: join(claude, 'settings.json'), content: '{}' }],
+      ['Edit', { file_path: join(work, 'to-claude', 'settings.json') }],
+      ['Read', { file_path: join(claude, 'skills', 's', 'SKILL.md') }],
+      ['Glob', { pattern: '**/*.md', path: claude }],
+      ['Grep', { pattern: 'x', path: join(claude, 'skills') }],
+    ])('is refused %s %j', (tool, input) => {
+      expect(reachesHostKeys(tool, input, at({ only }))).toBe(true);
+    });
+
+    it.each([
+      'cat .claude/settings.json',
+      `cat ${work}/.claude/skills/s/SKILL.md`,
+      `${home}/chats/c1/claude/skills/s/scripts/run.sh`,
+      'ls *',
+    ])('is let through %s', (command) => {
+      expect(bash(command, { only })).toBe(false);
+    });
+
+    it('may name its chat’s own folder where that is in there', () => {
+      const cwd = join(claude, 'skills', 's');
+      const given = { only: [...only, cwd], cwd };
+      expect(bash('cat SKILL.md && ./scripts/run.sh', given)).toBe(false);
+      expect(bash('tee ../other/SKILL.md', given)).toBe(true);
+    });
   });
 
   it('is held to them by the hook, and an ordinary run is not', async () => {

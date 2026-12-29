@@ -208,7 +208,7 @@ export async function readySession(
   }
   const { restrictedConfig } = traits;
   if (process.restricted && restrictedConfig !== undefined) {
-    if (!process.running) restrictedConfig.make(chatDir, process.dirName);
+    if (!process.running) await restrictedConfig.make(chatDir, process.dirName);
     return { configDir: restrictedConfig.dir(chatDir, process.dirName) };
   }
   const configDir = traits.configDir(chatDir);
