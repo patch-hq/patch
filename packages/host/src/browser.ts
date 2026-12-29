@@ -51,6 +51,7 @@ import {
   textScript,
 } from './browserScripts.js';
 import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
+import { startPublicProxy } from './publicProxy.js';
 import { addressToUrl, goTo } from './browserAddress.js';
 import { Sites, type SomeState } from './browserSites.js';
 import {
@@ -288,15 +289,13 @@ export interface StorageState {
   origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
 }
 
-/** A storage state file written by `stateSave`, or Playwright's own. */
-export function readStateFile(path: string): SomeState {
+/** What a storage state file holds, `stateSave`'s or Playwright's own. An error says nothing of what is in it. */
+export function parseState(bytes: Buffer, path: string): SomeState {
   try {
-    const { cookies, origins } = JSON.parse(readFileSync(path, 'utf8')) as SomeState;
+    const { cookies, origins } = JSON.parse(bytes.toString('utf8')) as SomeState;
     return { ...(cookies ? { cookies } : {}), ...(origins ? { origins } : {}) };
-  } catch (err) {
-    throw new Error(
-      `could not read a storage state from ${path}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  } catch {
+    throw new Error(`${path} is not a saved browser state`);
   }
 }
 
@@ -337,6 +336,8 @@ interface Tab extends HeldTab {
   profile: BrowserProfile;
   /** Set only for a 'logged-out' tab: its own throwaway context, closed with it. */
   ephemeralContext?: BrowserContext;
+  /** Its context reaches the public internet and nothing else (`publicProxy.ts`). */
+  publicOnly: boolean;
   /** The chat that opened this tab, for a future "Browsing <site>" status row. */
   ownerChatId?: string;
   openerTabId?: string;
@@ -616,7 +617,8 @@ export class BrowserManager {
   /** The Patch app's browser, while connected (`appBrowser`). */
   private appConnection: Browser | null = null;
   private appConnecting: Promise<Browser> | null = null;
-  /** A throwaway context's route in the app: a context's own proxy, not a launch option. */
+  /** The way out of every public-only context, up from the first one on. */
+  private publicProxy: ReturnType<typeof startPublicProxy> | null = null;
 
   /** Tabs the user has taken over: the agent's tools refuse them until the hand-off ends. */
   private readonly handoffTabs = new Set<string>();
@@ -1221,7 +1223,7 @@ export class BrowserManager {
         throw new TabNotFoundError(tab.tabId);
       }
       const browser = await this.getEphemeralBrowser();
-      const context = await this.newThrowawayContext(browser);
+      const context = await this.newThrowawayContext(browser, tab.publicOnly);
       tab.ephemeralContext = context;
       page = await context.newPage();
     } else {
@@ -1272,8 +1274,13 @@ export class BrowserManager {
     }
   }
 
-  private async newThrowawayContext(browser: Browser): Promise<BrowserContext> {
-    const context = await browser.newContext();
+  private async newThrowawayContext(
+    browser: Browser,
+    publicOnly: boolean,
+  ): Promise<BrowserContext> {
+    if (publicOnly) this.publicProxy ??= startPublicProxy();
+    const proxy = publicOnly ? { proxy: { server: (await this.publicProxy!).address } } : {};
+    const context = await browser.newContext(proxy);
     await context.addInitScript(PATCH_WEBDRIVER_INIT_SCRIPT);
     await this.installSigning(context);
     return context;
@@ -1288,11 +1295,13 @@ export class BrowserManager {
     ownerChatId?: string | undefined;
     openerTabId?: string | undefined;
     ephemeralContext?: BrowserContext | undefined;
+    publicOnly?: boolean | undefined;
   }): Tab {
     return {
       tabId: init.tabId,
       page: init.page,
       profile: init.profile,
+      publicOnly: init.publicOnly === true,
       ...(init.ephemeralContext ? { ephemeralContext: init.ephemeralContext } : {}),
       ...(init.ownerChatId ? { ownerChatId: init.ownerChatId } : {}),
       ...(init.openerTabId ? { openerTabId: init.openerTabId } : {}),
@@ -1448,6 +1457,7 @@ export class BrowserManager {
       tabId,
       page: popup,
       profile: opener.profile,
+      publicOnly: opener.publicOnly,
       ownerChatId: opener.ownerChatId,
       openerTabId: opener.tabId,
     });
@@ -1523,8 +1533,11 @@ export class BrowserManager {
     url: string;
     profile?: BrowserProfile;
     chatId?: string;
+    /** A throwaway tab that reaches the public internet and nothing else. */
+    publicOnly?: boolean;
   }): Promise<OpenResult> {
     const profile = opts.profile ?? 'logged-in';
+    const publicOnly = profile === 'logged-out' && opts.publicOnly === true;
     let page: Page;
     let ephemeralContext: BrowserContext | undefined;
     if (profile === 'logged-in') {
@@ -1532,7 +1545,7 @@ export class BrowserManager {
       page = await context.newPage();
     } else {
       const browser = await this.getEphemeralBrowser();
-      ephemeralContext = await this.newThrowawayContext(browser);
+      ephemeralContext = await this.newThrowawayContext(browser, publicOnly);
       page = await ephemeralContext.newPage();
     }
     const tabId = randomUUID();
@@ -1542,6 +1555,7 @@ export class BrowserManager {
       profile,
       ownerChatId: opts.chatId,
       ephemeralContext,
+      publicOnly,
     });
     this.attachPage(tab, page);
     let loading = false;
@@ -1582,17 +1596,19 @@ export class BrowserManager {
 
   private readonly hold = new TabHold();
 
-  /** Where a tab with sign-ins is, without reopening one that was lost. Undefined for a throwaway tab, or none. */
-  signedInPlace(tabId: string): string | undefined {
+  /**
+   * Where a tab is that reaches what is the user's, their sign-ins or this host's own network, without
+   * reopening one that was lost. Undefined for a public-only tab, or none.
+   */
+  usersPlace(tabId: string): string | undefined {
     const tab = this.tabsById.get(tabId);
-    if (tab) return tab.profile === 'logged-in' ? tab.place : undefined;
+    if (tab) return tab.publicOnly ? undefined : tab.place;
     const saved = this.readPersistedTab(tabId);
     return saved && placeOf(saved.url);
   }
 
-  /** Whether the tab is open and has no sign-ins. */
-  isThrowaway(tabId: string): boolean {
-    return this.tabsById.get(tabId)?.profile === 'logged-out';
+  isPublicOnly(tabId: string): boolean {
+    return this.tabsById.get(tabId)?.publicOnly === true;
   }
 
   /** Runs a call on the tab, held to `place`. */
@@ -1981,14 +1997,21 @@ export class BrowserManager {
 
   // ---- State ---------------------------------------------------------------------
 
-  /** The address `tabId` is at, and the sites `chatId`'s own tabs are on in the same profile. */
-  async sitesFrom(tabId: string, chatId: string): Promise<{ page: string; own: Sites }> {
+  /** The address `tabId` is at, whether it has the user's sign-ins, and the sites `chatId`'s own tabs are on in the same profile. */
+  async sitesFrom(
+    tabId: string,
+    chatId: string,
+  ): Promise<{ page: string; signedIn: boolean; own: Sites }> {
     const tab = await this.tabFor(tabId);
     const context = tab.page.context();
     const own = this.tabsOf(chatId).filter(
       (t) => !t.page.isClosed() && t.page.context() === context,
     );
-    return { page: tab.page.url(), own: new Sites(own.map((t) => t.page.url())) };
+    return {
+      page: tab.page.url(),
+      signedIn: tab.profile === 'logged-in',
+      own: new Sites(own.map((t) => t.page.url())),
+    };
   }
 
   /** Cookies and localStorage of the tab's browser context (the whole profile, not just this tab), or `sites`' part of it. */
@@ -3105,6 +3128,7 @@ export class BrowserManager {
       await this.ephemeralBrowser.close().catch(() => undefined);
       this.ephemeralBrowser = null;
     }
+    (await this.publicProxy?.catch(() => undefined))?.server.close();
     const display = await this.virtualDisplay?.catch(() => undefined);
     this.virtualDisplay = null;
     display?.process.kill();

@@ -61,6 +61,23 @@ export const DISALLOWED_PATCH_TOOLS = [
   'patch_view_patch',
   'patch_view_read',
   'patch_experimental_list',
+  // Reading what a screen, a TV or a timer shows is not reaching anyone.
+  'patch_show_on_screen',
+  'patch_update_screen',
+  'patch_remove_from_screen',
+  'patch_show_card',
+  'patch_dismiss_card',
+  'patch_tv_open',
+  'patch_tv_control',
+  'patch_tv_show',
+  'patch_tv_limits',
+  'patch_phone',
+  'patch_set_timer',
+  'patch_update_timer',
+  'patch_cancel_timer',
+  'patch_browser_handoff',
+  'view_file',
+  'link_file',
   // A subagent's final reply IS its report: the host hands it to the parent.
   // Offering a way to "send it to the parent" (refused: there is no side
   // branch, and the parent is not addressable) let the child swap the report

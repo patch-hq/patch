@@ -151,12 +151,12 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
   };
 
-  /** Where a restricted run's call would use the signed-in browser: a site, blank, or undefined when it does not. */
-  const signedInUse = (req: FastifyRequest, how: Use, body: Target): string | undefined => {
+  /** Where a restricted run's call would use more than the public internet: a site, blank, or undefined when it does not. */
+  const usersUse = (req: FastifyRequest, how: Use, body: Target): string | undefined => {
     if (how === 'nothing' || !isRestricted(req)) return undefined;
-    const at = body.tabId === undefined ? undefined : manager().signedInPlace(body.tabId);
-    const signedIn = body.tabId === undefined ? body.profile !== 'logged-out' : at !== undefined;
-    return signedIn && how === 'goes' ? placeOf(body.url ?? '') : at;
+    const at = body.tabId === undefined ? undefined : manager().usersPlace(body.tabId);
+    const reaches = body.tabId === undefined ? body.profile !== 'logged-out' : at !== undefined;
+    return reaches && how === 'goes' ? placeOf(body.url ?? '') : at;
   };
 
   /**
@@ -182,7 +182,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         const tab = tabUses(req, entry, body as object);
         const target = body as Target;
         const use = how(body);
-        const place = signedInUse(req, use, target);
+        const place = usersUse(req, use, target);
         const files = sends(body, req);
         const sent = files.map(toShow);
         const call = () => run(body, req, reply, files);
@@ -223,6 +223,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         url,
         ...(profile ? { profile: profile as BrowserProfile } : {}),
         chatId: callerChat(req),
+        publicOnly: isRestricted(req),
       }),
     () => 'goes',
   );
@@ -311,7 +312,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     ).filter(
       (d) =>
         b.tabId !== undefined ||
-        (isShown(req, d.tabId) && (!isRestricted(req) || manager().isThrowaway(d.tabId))),
+        (isShown(req, d.tabId) && (!isRestricted(req) || manager().isPublicOnly(d.tabId))),
     ),
   }));
   kit.route(
@@ -344,7 +345,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       tabs: (await manager().tabs())
         .filter((t) => isShown(req, t.tabId))
         .map((t) =>
-          t.profile === 'logged-in' && isRestricted(req)
+          isRestricted(req) && !manager().isPublicOnly(t.tabId)
             ? { ...t, title: '', url: placeOf(t.url) }
             : t,
         ),

@@ -1,6 +1,6 @@
 // What `patch_browser_state` gives a chat of the one browser profile every chat signs in through
-// (spec/02 § State): its own open sites freely, any other once a person has said yes. The browser is a
-// fake; the real one is in browser-agent.test.ts.
+// (spec/02 § State): it may change its own open sites freely; taking a sign-in out, or any other site, needs
+// a person's yes. The browser is a fake; the real one is in browser-agent.test.ts.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -179,8 +179,8 @@ const MINE = 'https://app.mine.example';
 const browserUse = (rest: object) => ({ action: 'computer.browser', ...rest });
 
 describe("a chat's own open sites", () => {
-  it('are read, and the answer says what was left out and how to ask for it', async () => {
-    const t = await setup();
+  it('are read once a person says yes, and the answer says what was left out', async () => {
+    const t = await setup({ answer: 'approve' });
     const got = await t.state({ action: 'get' });
     expect(got.status).toBe(200);
     expect(names(got.body.state)).toEqual(['own', 'shared']);
@@ -189,13 +189,21 @@ describe("a chat's own open sites", () => {
     const byName = await t.state({ action: 'get', sites: ['app.mine.example'] });
     expect(names(byName.body.state)).toEqual(['own', 'shared']);
     expect(byName.body.covers).toBeUndefined();
-    expect(t.asked()).toEqual([]);
+    expect(t.asked()).toEqual(Array(2).fill(browserUse({ op: 'get', sites: [MINE] })));
   });
 
-  it('are saved, set and cleared, and nothing else is', async () => {
+  it('give no sign-in away, to the chat or to a file, on a no', async () => {
     const t = await setup();
-    expect((await t.state({ action: 'save', path: t.file })).status).toBe(200);
-    expect(names(JSON.parse(readFileSync(t.file, 'utf8')))).toEqual(['own', 'shared']);
+    for (const body of [{ action: 'get' }, { action: 'save', path: t.file }]) {
+      const res = await t.state(body);
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain('secret');
+    }
+    expect(existsSync(t.file)).toBe(false);
+  });
+
+  it('are set and cleared with nothing asked, and nothing else is', async () => {
+    const t = await setup();
     const set = await t.state({
       action: 'set',
       cookies: [cookie('a', '.mine.example'), { name: 'b', value: 'v', url: `${MINE}/` }],
@@ -292,6 +300,31 @@ describe('any other site', () => {
       expect((await t.state(body)).status).toBe(400);
     }
     expect(t.asked()).toEqual([]);
+  });
+});
+
+describe('a file to load', () => {
+  it('is asked about when it lies outside the chat’s folders', async () => {
+    const t = await setup();
+    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'patch-browser-elsewhere-')));
+    try {
+      const file = join(elsewhere, 'state.json');
+      writeFileSync(file, JSON.stringify({ cookies: [cookie('own', 'app.mine.example')] }));
+      expect((await t.state({ action: 'load', path: file })).status).toBe(403);
+      expect(t.asked()).toEqual([{ action: 'computer.files', op: 'read', path: file }]);
+      expect(t.added).toEqual([]);
+    } finally {
+      rmSync(elsewhere, { recursive: true });
+    }
+  });
+
+  it('is not quoted when it is something else', async () => {
+    const t = await setup();
+    writeFileSync(t.file, 'API_KEY=hunter2');
+    const res = await t.state({ action: 'load', path: t.file });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(res.body)).toContain('is not a saved browser state');
+    expect(JSON.stringify(res.body)).not.toMatch(/API|hunter2/);
   });
 });
 

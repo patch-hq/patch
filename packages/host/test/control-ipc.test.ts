@@ -1720,24 +1720,6 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     }
   });
 
-  it('accepts an explicit voicePrefix', async () => {
-    const { daemon, jobs, folder, sdk } = setup();
-    sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'S' }]);
-    const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/send-to',
-        headers: chatAuth('mgr'),
-        payload: { chatId, message: 'hi', voicePrefix: '[voice] ' },
-      });
-      expect(res.statusCode).toBe(200);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('rate-limits the 61st call from the same caller (429 envelope)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
@@ -2238,7 +2220,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
     }
   });
 
-  it('rate-limits per callerChatId (falls back to "anonymous" when absent)', async () => {
+  it('rate-limits per calling chat', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
@@ -2249,13 +2231,13 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
       const ok = await app.inject({
         method: 'POST',
         url: `/internal/stop/${chatId}`,
-        headers: AUTH,
+        headers: chatAuth(chatId),
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: `/internal/stop/${chatId}`,
-        headers: AUTH,
+        headers: chatAuth(chatId),
       });
       expect(limited.statusCode).toBe(429);
     } finally {

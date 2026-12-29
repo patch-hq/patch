@@ -44,6 +44,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   const beneath = join(folder, 'pkg');
   const outside = join(root, 'other');
   for (const dir of [beneath, outside]) mkdirSync(dir, { recursive: true });
+  for (const dir of [folder, outside]) writeFileSync(join(dir, 'clip.wav'), 'a clip');
   let id = 0;
   const d = new Daemon({
     hostId: 'd1',
@@ -143,8 +144,8 @@ const HERE_OR_THROUGH_THE_SERVER: Array<[method: 'POST', url: string, body?: obj
   ['POST', '/chats/T/disable', { disabled: true }],
 ];
 
-const CLIP = join(mkdtempSync(join(tmpdir(), 'patch-reach-clip-')), 'clip.wav');
-writeFileSync(CLIP, 'a clip');
+/** An audio file in the calling chat's own folder. */
+const CLIP = 'CLIP';
 
 /** Every route that acts on a chat this host has, and what it needs for one outside the caller's lineage. */
 const NAMING_A_CHAT: Array<
@@ -181,9 +182,15 @@ const RAN: Record<string, unknown[]> = {
 };
 const ran = (url: string) => RAN[url] ?? [200, undefined];
 
-const naming = (target: string, url: string, body?: object) => ({
+const naming = (target: string, url: string, body?: object, folder = '') => ({
   url: url.replace('/T', `/${target}`),
-  body: body && (JSON.parse(JSON.stringify(body).replace('"T"', `"${target}"`)) as object),
+  body:
+    body &&
+    (JSON.parse(
+      JSON.stringify(body)
+        .replace('"T"', `"${target}"`)
+        .replace(`"${CLIP}"`, JSON.stringify(join(folder, 'clip.wav'))),
+    ) as object),
 });
 
 describe('a route that names a chat', () => {
@@ -250,7 +257,7 @@ describe('a route that names a chat', () => {
     '%s %s is asked about by the server alone, and runs once with its leave',
     async (method, url, body) => {
       const no = await setup('deny');
-      const refused = naming(no.stranger, url, body).body;
+      const refused = naming(no.stranger, url, body, no.folder).body;
       const denied = await no.call(chatAuth(no.me), method, url, refused);
       expect([denied.statusCode, denied.json().error]).toEqual([403, 'approval_denied']);
       expect([no.ran(), no.rang]).toEqual([0, []]);
@@ -258,7 +265,7 @@ describe('a route that names a chat', () => {
       daemon?.shutdown();
 
       const yes = await setup('approve');
-      const allowed = naming(yes.stranger, url, body).body;
+      const allowed = naming(yes.stranger, url, body, yes.folder).body;
       expect((await yes.call(chatAuth(yes.me), method, url, allowed)).statusCode).toBe(200);
       expect(yes.ran()).toBe(1);
       // No open call took the words, so what was allowed is rung with.
@@ -268,6 +275,24 @@ describe('a route that names a chat', () => {
       expect([...no.asked(), ...yes.asked()]).toEqual([]);
     },
   );
+
+  it('plays a file from outside the chat’s folders only once a person allows it', async () => {
+    const t = await setup('deny');
+    const source = join(t.outside, 'clip.wav');
+    const res = await t.call(chatAuth(t.me), 'POST', '/internal/play_call_audio', { source });
+    expect(res.statusCode).toBe(403);
+    expect(t.asked()).toEqual([['computer.files']]);
+  });
+
+  it('plays nothing from this computer’s own network', async () => {
+    const t = await setup();
+    for (const source of ['http://127.0.0.1:1/a.wav', 'https://127.0.0.1:1/a.wav']) {
+      const res = await t.call(chatAuth(t.me), 'POST', '/internal/play_call_audio', { source });
+      expect([res.statusCode, res.json().error]).toEqual([400, 'audio_unreadable']);
+      expect(res.json().message).toMatch(/private network|not an https address/);
+    }
+    expect(t.ran()).toBe(0);
+  });
 
   it('archives and snoozes through the server, which judges the chat that asks', async () => {
     const t = await setup();

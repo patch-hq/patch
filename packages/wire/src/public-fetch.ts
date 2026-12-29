@@ -1,6 +1,6 @@
-// Requests to an address someone else named: a caller, or a document fetched for one. They go to the public
-// internet over https and nowhere else, so nobody can use this server to reach its own machine, its network or a
-// cloud metadata service.
+// Requests to an address someone else named: a caller, an agent, or a document fetched for one. They go to the
+// public internet and nowhere else, so nobody can use a server or a host to reach its own machine, its network or
+// a cloud metadata service.
 
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
@@ -36,12 +36,13 @@ export function isPrivateAddress(ip: string): boolean {
 
 const MAX_REDIRECTS = 5;
 
-async function mustBePublic(url: URL): Promise<void> {
-  if (url.protocol !== 'https:') throw new Error(`${url.origin} is not an https address`);
+/** The address `url`'s host has, or an error when any it has is not on the public internet. */
+export async function publicAddressOf(url: URL): Promise<string> {
   const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ''), { all: true });
   if (addresses.some(({ address }) => isPrivateAddress(address))) {
-    throw new Error(`${url.origin} is on a private network, which this server does not fetch from`);
+    throw new Error(`${url.origin} is on a private network, which nothing is fetched from`);
   }
+  return addresses[0]!.address;
 }
 
 /**
@@ -52,7 +53,8 @@ async function mustBePublic(url: URL): Promise<void> {
 export async function publicFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   let url = new URL(input);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await mustBePublic(url);
+    if (url.protocol !== 'https:') throw new Error(`${url.origin} is not an https address`);
+    await publicAddressOf(url);
     const res = await fetch(url, { ...init, redirect: 'manual' });
     const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (to === null) return res;

@@ -1,38 +1,30 @@
-import { readFile, stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { publicFetch } from '@patch/wire/public-fetch';
+import type { SizeLimit } from '../chatFiles.js';
 import { decodeWithFfmpeg } from './ffmpegDecode.js';
 import { CLIP_SAMPLE_RATE } from './callClips.js';
 
-export const MAX_CLIP_BYTES = 50 * 1024 * 1024;
-export const MAX_CLIP_SECONDS = 120;
+export const CLIP_FILE: SizeLimit = { label: 'audio', max: 50 * 1024 * 1024 };
+const MAX_CLIP_SECONDS = 120;
 
-export class ClipSourceError extends Error {}
+export const isClipUrl = (source: string): boolean => /^https?:\/\//i.test(source);
 
-async function readSource(source: string): Promise<Buffer> {
-  if (/^https?:\/\//i.test(source)) {
-    const res = await fetch(source, { signal: AbortSignal.timeout(30_000) });
-    if (!res.ok) throw new ClipSourceError(`${source} answered ${res.status}`);
-    const declared = Number(res.headers.get('content-length'));
-    if (declared > MAX_CLIP_BYTES) throw new ClipSourceError(`${source} is larger than 50 MB`);
-    const body = Buffer.from(await res.arrayBuffer());
-    if (body.length > MAX_CLIP_BYTES) throw new ClipSourceError(`${source} is larger than 50 MB`);
-    return body;
-  }
-  if (!isAbsolute(source)) {
-    throw new ClipSourceError('source must be an absolute file path or an http(s) URL');
-  }
-  const info = await stat(source).catch(() => undefined);
-  if (info === undefined || !info.isFile()) throw new ClipSourceError(`no file at ${source}`);
-  if (info.size > MAX_CLIP_BYTES) throw new ClipSourceError(`${source} is larger than 50 MB`);
-  return readFile(source);
+/** What is at an address an agent named, which is only ever one on the public internet. */
+export async function fetchClip(url: string): Promise<Buffer> {
+  const res = await publicFetch(url, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+  const declared = Number(res.headers.get('content-length'));
+  if (declared > CLIP_FILE.max) throw new Error(`${url} is larger than 50 MB`);
+  const body = Buffer.from(await res.arrayBuffer());
+  if (body.length > CLIP_FILE.max) throw new Error(`${url} is larger than 50 MB`);
+  return body;
 }
 
-/** An audio file on this host or at a URL, as the 24 kHz mono PCM a call plays. */
-export async function loadClip(source: string): Promise<Int16Array> {
-  const pcm = await decodeWithFfmpeg(await readSource(source), CLIP_SAMPLE_RATE);
-  if (pcm.length === 0) throw new ClipSourceError(`${source} holds no audio`);
+/** An audio file's bytes, as the 24 kHz mono PCM a call plays. */
+export async function decodeClip(bytes: Buffer): Promise<Int16Array> {
+  const pcm = await decodeWithFfmpeg(bytes, CLIP_SAMPLE_RATE);
+  if (pcm.length === 0) throw new Error('it holds no audio');
   if (pcm.length > MAX_CLIP_SECONDS * CLIP_SAMPLE_RATE) {
-    throw new ClipSourceError(`${source} is longer than ${MAX_CLIP_SECONDS} seconds`);
+    throw new Error(`it is longer than ${MAX_CLIP_SECONDS} seconds`);
   }
   return pcm;
 }

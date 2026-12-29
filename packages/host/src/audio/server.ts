@@ -145,7 +145,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           'this call runs straight between the surface and OpenAI, so the host cannot put audio into it',
         );
       }
-      return (await target.io.clips.play(pcm24)) ? 'played' : 'cut_off';
+      const heard = await target.session.playClip(() => target.io.clips.play(pcm24));
+      return heard ? 'played' : 'cut_off';
     },
     openCallIdsOn: (chatId) => table.appCallsOn(chatId).map((a) => a.id),
     async endOpenCall(chatId, goodbye) {

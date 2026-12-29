@@ -208,7 +208,7 @@ A run started by webhook text (a webhook job, a chat watch or a subscription: a 
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its own attachments and folders (`10-auth.md` § The authority of a turn, with what that cannot see).
-- It asks a person before it uses the signed-in browser on a site, once for the turn, and `patch_browser_state` asks every time, for its own open sites too (`02-host.md` § Browser).
+- It asks a person before it uses the signed-in browser on a site, once for the turn, and `patch_browser_state` asks every time, for its own open sites too (`02-host.md` § Browser). A signed-out tab it opens is free, and reaches the public internet only.
 - It asks a person about every use of the computer's screen, mouse and keyboard, one call at a time, whatever that computer's screen mode (`02-host.md` § Screen control).
 - A tool a person switched on that reaches what is around them (wall screens and TVs, timers, the phone) is free in an ordinary turn. A restricted turn asks about each call, reads included, as it would for the same request over REST.
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
