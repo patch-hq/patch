@@ -88,6 +88,15 @@ describe('a card shows everything the request does', () => {
     expect(canAlways).toBe(true);
   });
 
+  it('naming the Manager as the chat to continue is asked for as moving it', async () => {
+    const { says } = await cardOf('POST', '/api/chats', {
+      ...START,
+      continuedFrom: 'thread_manager',
+    });
+    expect(says).toContain('Move it to this computer and folder, and send it this prompt');
+    expect(says).not.toContain('Carry it on in the new chat');
+  });
+
   it('a hidden chat, and one with a wider mode than its own, are asked for as that', async () => {
     const says = async (body: object) =>
       (await cardOf('POST', '/api/chats', { ...START, ...body })).says;

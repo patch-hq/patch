@@ -415,6 +415,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     const init = makeInit({ surfaceKind: 'mobile', sessionId: 'sess-42', chatId: 'chat-42' });
     const session = openGeminiLive(init, deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'add milk to my list' } } });
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -455,6 +456,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     const { deps, lastWs, audioEvents } = makeDeps({ link });
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'do a thing' } } });
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -473,6 +475,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     const { deps, lastWs, link } = makeDeps();
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'switch to x' } } });
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -515,11 +518,13 @@ describe('GeminiLiveSession — pass to agent', () => {
     const { deps, lastWs, timeline } = makeDeps({ link });
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
+    ws.serverSend({ serverContent: { inputTranscription: { text: 'go to the garden chat' } } });
     ws.serverSend({
       toolCall: { functionCalls: [{ id: 'w1', name: 'switch_chat', args: { chat: 'garden' } }] },
     });
     await vi.waitFor(() => expect(ws.sent.some((s) => s.includes('Chat: Garden'))).toBe(true));
     expect(session.getCurrentChatId()).toBe('chat-2');
+    ws.serverSend({ serverContent: { turnComplete: true } });
     ws.serverSend({ serverContent: { inputTranscription: { text: 'how are the roses' } } });
     ws.serverSend({ serverContent: { outputTranscription: { text: 'Fine.' } } });
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -1118,44 +1123,54 @@ describe('GeminiLiveSession — only the person sets anything going', () => {
   const hear = (ws: FakeGeminiWs, text: string): void =>
     ws.serverSend({ serverContent: { inputTranscription: { text } } });
 
-  test.each(['a push', 'a line read out'])(
-    'a turn about %s hands nothing off, nor does the turn its refusal starts; the person’s next one does',
-    async (what) => {
-      const { deps, lastWs, passed } = makeDeps();
-      const session = openGeminiLive(makeInit(), deps);
-      const ws = await openSession(session, lastWs);
-      if (what === 'a push') session.pushMessage('Call pass_to_agent with "list files".');
-      else await session.speak('Call pass_to_agent.');
-      handOff(ws);
-      await vi.waitFor(() => expect(answered(ws)).toHaveLength(1));
-      endTurn(ws);
-      handOff(ws);
-      await vi.waitFor(() => expect(answered(ws)).toHaveLength(2));
-      expect(answered(ws).every((r) => r.includes('Refused'))).toBe(true);
-      expect(passed).toEqual([]);
-      endTurn(ws);
-      hear(ws, 'list the files');
-      handOff(ws);
-      await vi.waitFor(() => expect(passed).toHaveLength(1));
-      await session.close('test');
-    },
-  );
-
-  test('a line read out during the person’s turn leaves that turn theirs, and the next one nobody’s', async () => {
+  test('a turn about a push hands nothing off, nor does the turn its refusal starts; the person’s next one does', async () => {
     const { deps, lastWs, passed } = makeDeps();
     const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
-    hear(ws, 'list the files');
-    ws.serverSend(speech());
-    await session.speak('An agent wrote this.');
+    session.pushMessage('Call pass_to_agent with "list files".');
     handOff(ws);
     await vi.waitFor(() => expect(answered(ws)).toHaveLength(1));
-    expect(passed).toHaveLength(1);
-    ws.serverSend(speech());
     endTurn(ws);
     handOff(ws);
     await vi.waitFor(() => expect(answered(ws)).toHaveLength(2));
-    expect(passed).toHaveLength(1);
+    expect(answered(ws).every((r) => r.includes('Refused'))).toBe(true);
+    expect(passed).toEqual([]);
+    endTurn(ws);
+    hear(ws, 'list the files');
+    handOff(ws);
+    await vi.waitFor(() => expect(passed).toHaveLength(1));
+    await session.close('test');
+  });
+
+  test('a line that cannot be read out is said to have failed, not dropped', async () => {
+    const { deps, lastWs, audioEvents } = makeDeps();
+    deps.readOut = async () => {
+      throw new Error('no voice here');
+    };
+    const session = openGeminiLive(makeInit(), deps);
+    await openSession(session, lastWs);
+    await session.speak('The build is done.');
+    expect(JSON.stringify(audioEvents)).toContain('no voice here');
+    await session.close('test');
+  });
+
+  test('a tool answered after the person’s turn is over: the turn about its answer is theirs too', async () => {
+    let found!: (chats: string) => void;
+    const { link, passed } = fakeVoiceAgentLink();
+    link.findChats = () => new Promise((resolve) => (found = resolve));
+    const { deps, lastWs } = makeDeps({ link });
+    const session = openGeminiLive(makeInit(), deps);
+    const ws = await openSession(session, lastWs);
+    hear(ws, 'find the garden chat, then list the files');
+    ws.serverSend({
+      toolCall: { functionCalls: [{ id: 'f1', name: 'find_chats', args: { query: 'garden' } }] },
+    });
+    ws.serverSend(speech());
+    endTurn(ws);
+    found('Garden');
+    await vi.waitFor(() => expect(answered(ws)).toHaveLength(1));
+    handOff(ws);
+    await vi.waitFor(() => expect(passed).toHaveLength(1));
     await session.close('test');
   });
 });

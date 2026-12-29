@@ -11,6 +11,7 @@
 
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from 'pino';
+import { oneLine } from '@patch/wire';
 import type { HostLink } from '../host-link.js';
 import type { Roster } from '../roster.js';
 import type { PatchOp } from './jsonpatch.js';
@@ -80,10 +81,10 @@ export function marksMessage(
   const lines = sent.map(({ itemId, mark }) => {
     const bits = [mark.verdict ?? (mark.note ? 'no verdict' : 'cleared')];
     if (mark.note) bits.push(`note: ${mark.note}`);
-    return `- ${itemId} "${itemTitle(v, itemId)}": ${bits.join(' — ')}`;
+    return `- ${oneLine(itemId)} "${oneLine(itemTitle(v, itemId))}": ${bits.join(' — ')}`;
   });
   return [
-    `[View] "${v.title}" (view ${v.id}, rev ${v.rev}) — the user marked ${sent.length} item${sent.length === 1 ? '' : 's'}:`,
+    `[View] "${oneLine(v.title)}"(view ${v.id}, rev ${v.rev}) — the user marked ${sent.length} item${sent.length === 1 ? '' : 's'}:`,
     ...lines,
     `Act on them, then change the view with patch_view_patch (or patch_view_set) so it shows where things stand.`,
   ].join('\n');

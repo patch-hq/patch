@@ -168,12 +168,23 @@ describe('minting the client secret', () => {
 describe('tools, pushes, transcript and cost', () => {
   const state = (s: VoiceCall, st: 'listening' | 'transcribing' | 'speaking'): void =>
     s.onDirectFrame({ type: 'audio.state', sessionId: 'sess-1', state: st });
+  const words = (s: VoiceCall, text: string): void =>
+    s.onDirectFrame({
+      type: 'audio.direct_transcript',
+      sessionId: 'sess-1',
+      role: 'user',
+      itemId: 'u1',
+      text,
+      final: true,
+    });
 
   test('a tool call from the surface runs on the host and its answer goes back', async () => {
     const { deps, events, passed } = setup();
     const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     state(s, 'listening');
+    state(s, 'transcribing');
+    words(s, 'book the dentist');
     s.onDirectFrame({
       type: 'audio.direct_tool_call',
       sessionId: 'sess-1',
@@ -259,6 +270,7 @@ describe('tools, pushes, transcript and cost', () => {
       state(s, 'listening');
       state(s, 'transcribing');
       handOff(s, 'c3');
+      words(s, 'delete it all');
       await vi.waitFor(() => expect(passed).toHaveLength(1));
       await s.close('test');
     },
@@ -272,6 +284,7 @@ describe('tools, pushes, transcript and cost', () => {
     state(s, 'transcribing');
     await s.speak('Goodbye');
     expect(events.some((e) => e.type === 'audio.direct_say')).toBe(false);
+    words(s, 'delete it all');
     handOff(s, 'c1');
     await vi.waitFor(() => expect(passed).toHaveLength(1));
     state(s, 'speaking');

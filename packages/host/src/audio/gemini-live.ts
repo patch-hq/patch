@@ -323,7 +323,6 @@ class GeminiLiveAdapter implements EngineAdapter {
   speakAbout(text: string): void {
     this.relaying = true;
     this.relayHadOutput = false;
-    this.host.whose.given();
     this.sendFrame(userTurn(text), 'push sent as a message', { chars: text.length });
   }
 
@@ -426,8 +425,8 @@ class GeminiLiveAdapter implements EngineAdapter {
     }
     if (sc.inputTranscription) this.inputFinished = sc.inputTranscription.finished === true;
     if (sc.interrupted) {
-      // Gemini's own activity detection heard the user speak over its reply.
-      this.host.whose.heard();
+      // Gemini heard a sound over its reply, which may not be speech. Words already in are still to be answered.
+      if (this.turnHadInput) this.host.whose.heard();
       this.host.bargeIn();
       this.droppingReply = false;
       this.turnHadAudioOut = false;
@@ -621,21 +620,6 @@ class GeminiLiveAdapter implements EngineAdapter {
 
   async injectTranscript(text: string): Promise<void> {
     if (this.host.live) this.sendFrame(userTurn(text), 'transcript injected');
-  }
-
-  /**
-   * Gemini Live has no raw "say exactly this" primitive short of its separate TTS-only
-   * models, so the live model is told to read the text out: audibly close, not
-   * byte-identical prosody.
-   */
-  async speak(text: string): Promise<void> {
-    if (this.host.live) {
-      this.host.whose.given();
-      this.sendFrame(
-        userTurn(`Say exactly the following out loud, verbatim, and nothing else: ${text}`),
-        'speak',
-      );
-    }
   }
 
   engineCosting(): EngineCosting {

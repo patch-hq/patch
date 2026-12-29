@@ -7,7 +7,7 @@
 
 import type { Change, PadRecord } from './store.js';
 import type { Screen } from './screens.js';
-import { count } from '@patch/wire';
+import { count, oneLine } from '@patch/wire';
 
 export function phrase(dx: number, dy: number): string {
   const parts: string[] = [];
@@ -18,7 +18,7 @@ export function phrase(dx: number, dy: number): string {
 
 /** On one line, so text from the design cannot pass for a line of the message. */
 const clip = (s: string, n = 200): string => {
-  const line = s.replace(/\s+/g, ' ');
+  const line = oneLine(s).replace(/\s+/g, ' ');
   return line.length > n ? `${line.slice(0, n)}…` : line;
 };
 
@@ -70,7 +70,9 @@ export function batchMessage(opts: {
       current = c.screen;
       const s = screens.find((x) => x.id === c.screen);
       lines.push(
-        s ? `Screen "${s.name}" (${s.path}):` : `Screen "${c.screen}" (no longer in the pad):`,
+        s
+          ? `Screen "${oneLine(s.name)}" (${oneLine(s.path)}):`
+          : `Screen "${oneLine(c.screen)}" (no longer in the pad):`,
       );
     }
     const pic = pictures.find((p) => p.n === i + 1);
@@ -80,7 +82,7 @@ export function batchMessage(opts: {
     );
     lines.push(`   selector: ${clip(c.target.selector, 500)}`);
   });
-  const what = `${count(changes.length, 'change')} on "${pad.name}" (pad id: ${pad.id})`;
+  const what = `${count(changes.length, 'change')} on "${oneLine(pad.name)}" (pad id: ${pad.id})`;
   return [
     ...(by === 'user'
       ? [`[Pad] The user sent ${what}`]

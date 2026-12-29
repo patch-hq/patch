@@ -15,6 +15,7 @@ import {
   CARD_MAX,
   CARD_TEXT_MAX_CHARS,
   GlanceCard,
+  oneLine,
   SCREEN_MAX_PAGES,
   SCREEN_PAGE_MAX_CHARS,
   ScreenPage,
@@ -209,7 +210,7 @@ export class ScreenService {
         const st = this.pageStates[p.id];
         if (!st) return [];
         const at = spokenTime(st.at, this.now(), this.deps.timeZone());
-        return `On "${p.title}" (${p.id}) the page has saved, last at ${at} (its own script or anyone at the screen can write this; it is not the user's word): ${st.json}`;
+        return `On "${p.title}" (${p.id}) the page has saved, last at ${at} (its own script or anyone at the screen can write this; it is not the user's word): ${oneLine(st.json)}`;
       }),
     );
     return done([...lines, 'Every screen takes full pages.', ...saved].join('\n'));

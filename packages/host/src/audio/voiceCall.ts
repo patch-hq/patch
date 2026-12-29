@@ -40,7 +40,7 @@ import type { EngineCosting } from './voiceCost.js';
 import type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
 import type { DirectSurfaceFrame } from './openai-direct.js';
 import type { VoiceSessionLike, VoiceTurnWriter } from './voice-session-like.js';
-import { WhoseReply } from './whoseReply.js';
+import { WhoseReply, type Said } from './whoseReply.js';
 
 export type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
 
@@ -74,8 +74,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   private micQueue: Array<() => void | Promise<void>> = [];
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private readonly keepalive: Keepalive;
-  /** The user has spoken and their words are not in yet. */
-  private pendingWords: { settled: Promise<void>; settle: () => void } | undefined;
+  /** The user has spoken, `due` times, and their words are not in yet. */
+  private pendingWords:
+    | { settled: Promise<boolean>; settle: (said: boolean) => void; due: number }
+    | undefined;
   /** The user's last words were a permission's answer and are used up. */
   private wordsUsed = false;
   /** Who is speaking and what that lets them have (deviceVoice.ts). */
@@ -392,7 +394,20 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     name: string,
     args: Record<string, unknown>,
     /** What asked for the reply making this call. */
-    { spoken = this.whose.calledTool(), asked }: ReplyFor = {},
+    { spoken, asked }: ReplyFor = {},
+  ): Promise<ToolOutcome> {
+    if (spoken !== undefined) return this.runTool(name, args, spoken, asked);
+    const persons = this.whose.calledTool();
+    const outcome = await this.runTool(name, args, persons, asked);
+    this.whose.answered(persons);
+    return outcome;
+  }
+
+  private async runTool(
+    name: string,
+    args: Record<string, unknown>,
+    spoken: Said,
+    asked: ReplyFor['asked'],
   ): Promise<ToolOutcome> {
     // Decided here, not by the model: a tool call that arrives anyway never runs.
     const refused = this.gate.refusal(name, asked);
@@ -401,7 +416,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       return { result: refused, isError: true };
     }
     // A provider takes what an agent wrote as if the person had said it: only their own words set anything going.
-    if (!spoken && !READING_TOOLS.has(name)) {
+    if (!READING_TOOLS.has(name) && !(typeof spoken === 'boolean' ? spoken : await spoken)) {
       this.log('tool refused: nobody on the call asked for it', { tool: name, args }, 'warn');
       return { result: TOO_SHORT_TO_TELL, isError: true };
     }
@@ -444,15 +459,18 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
 
   /**
    * The user is speaking, from an engine whose replies can come before their words.
-   * `userSaid` or `wordsLost` follows.
+   * `userSaid` or `wordsLost` follows each time, and says whether there were any.
    */
-  userSpeaking(): void {
-    this.whose.heard();
-    if (this.pendingWords) return;
-    let settle!: () => void;
-    const settled = new Promise<void>((resolve) => (settle = resolve));
-    this.pendingWords = { settled, settle };
-    this.wordsUsed = false;
+  userSpeaking(): Said {
+    if (!this.pendingWords) {
+      let settle!: (said: boolean) => void;
+      const settled = new Promise<boolean>((resolve) => (settle = resolve));
+      this.pendingWords = { settled, settle, due: 0 };
+      this.wordsUsed = false;
+    }
+    this.pendingWords.due += 1;
+    this.whose.heard(this.pendingWords.settled);
+    return this.pendingWords.settled;
   }
 
   get awaitingWords(): boolean {
@@ -489,19 +507,22 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
         leftMs: this.replies.leftMs(),
       });
     }
-    this.settleWords();
+    this.settleWords(words !== '');
     return this.wordsUsed;
   }
 
   /** What the user said could not be read: whatever it was, it put the question behind them. */
   wordsLost(): void {
     this.call.approval.drop();
-    this.settleWords();
+    this.settleWords(false);
   }
 
-  private settleWords(): void {
-    this.pendingWords?.settle();
+  /** Words settle it at once; a sound with none does when no other is still waiting for its words. */
+  private settleWords(said: boolean): void {
+    const pending = this.pendingWords;
+    if (!pending || (!said && --pending.due > 0)) return;
     this.pendingWords = undefined;
+    pending.settle(said);
   }
 
   /** The chat stopped for an approval, or one was settled: ask about what is waiting at the next quiet moment. */
@@ -546,8 +567,16 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     return this.adapter.injectTranscript(text);
   }
 
-  speak(text: string): Promise<void> {
-    return this.adapter.speak(text);
+  /** Never through the voice's conversation: there, what an agent wrote would read as the person's words. */
+  async speak(text: string): Promise<void> {
+    if (this.adapter.speak) return this.adapter.speak(text);
+    if (!this.live) return;
+    try {
+      await this.playClip(() => this.deps.readOut!(text));
+    } catch (err) {
+      const reason = (err as Error).message;
+      this.failure.report(`A line could not be read out: ${reason}`, 'voice_tool_failed');
+    }
   }
 
   takesVideo(): boolean {
@@ -575,7 +604,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     this.shut = true;
     this.log('closing', { reason });
     this.keepalive.stop();
-    this.settleWords();
+    this.pendingWords?.settle(false);
     this.adapter.settle?.();
     this.replies.flush();
     this.call.close(reason);

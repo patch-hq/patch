@@ -18,6 +18,7 @@ import type { CallCarry } from './voiceAgentCall.js';
 import type { EngineCosting } from './voiceCost.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import type { VoiceTimeline } from './voice-session-like.js';
+import type { Said } from './whoseReply.js';
 
 /** What every engine is given, whatever its provider. */
 export interface CallDeps {
@@ -27,6 +28,8 @@ export interface CallDeps {
   sendAudio: (ev: AudioEvent) => void;
   /** Reply audio to the surface as 24 kHz PCM. Absent when the surface runs the provider session itself. */
   sendBinary?: (pcm: Int16Array) => void;
+  /** Say `text` into the call in the host's own voice, for an engine with no `speak`; false when it was cut off. */
+  readOut?: (text: string) => Promise<boolean>;
   /** Where this session's spoken exchanges are written into the chat. */
   timeline: VoiceTimeline;
   /** The voice agent's tools the host answers, and the chat's start context. */
@@ -63,7 +66,7 @@ export interface CallDeps {
 /** What asked for a reply, which its tool calls are judged by. */
 export interface ReplyFor {
   /** Whether it is the person's (`WhoseReply`), from an engine that knows which reply it is; the call's own reading otherwise. */
-  spoken?: boolean;
+  spoken?: Said;
   /** Who said them, from an engine that asks for its replies. */
   asked?: SpeakerStamp | undefined;
 }
@@ -99,7 +102,8 @@ export interface EngineAdapter {
   reloadTools(): string | null;
   /** The shared gate heard the user speak over the reply (hands-free). */
   interruptReply(): void;
-  speak(text: string): Promise<void>;
+  /** Read `text` out and keep it out of the voice's conversation. Absent where the provider has no way to. */
+  speak?(text: string): Promise<void>;
   injectTranscript(text: string): Promise<void>;
   /** The call is closing: settle what is held before the replies are made final. */
   settle?(): void;
