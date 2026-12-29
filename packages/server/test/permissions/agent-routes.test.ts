@@ -358,4 +358,19 @@ describe('every route, asked for by an agent', () => {
     const own = await rig.app.inject({ url: '/api/settings/shared', headers: web });
     expect(own.body).toContain('secret-in-env');
   });
+
+  // Last: these run for real, the other chat's deletion among them.
+  it('breaks no route when it is allowed without a card', async () => {
+    await setMode('always');
+    // The rig's move service is a stub.
+    const keys = asked.map(([key]) => key).filter((key) => !key.includes('/server-move'));
+    const answers = await Promise.allSettled(keys.map((key) => ask(key)));
+    const broken = answers.flatMap((a, i) =>
+      a.status === 'fulfilled' && a.value.status === 500 ? [[keys[i], a.value.body]] : [],
+    );
+    expect(broken).toEqual([]);
+    // The rest wait for a computer that is only pretended here.
+    const answered = answers.filter((a) => a.status === 'fulfilled').length;
+    expect(answered).toBeGreaterThan(keys.length * 0.9);
+  }, 120_000);
 });

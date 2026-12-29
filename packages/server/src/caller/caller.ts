@@ -58,10 +58,7 @@ export interface PublicCaller extends Held {
 }
 export interface SurfaceCaller extends Signed {
   kind: 'surface';
-  /** A screen calls as the device it is, but an agent's request it approved runs as this. */
   surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind> | 'screen';
-  /** The chat whose agent this one request is really from, once it has been allowed (`permissions/`). */
-  onBehalfOf?: string;
 }
 export interface DeviceCaller extends Signed {
   kind: 'device';
@@ -75,11 +72,22 @@ export interface HostCaller extends Known {
 export interface AgentCaller extends Known, Asker {
   kind: 'agent';
 }
+/**
+ * A chat's agent for the one request it has been allowed (`permissions/`), with the scopes of whoever approved it.
+ * It is no surface: it has no record, push token or socket, and is never taken for the app that approved it.
+ */
+export interface AllowedAgentCaller extends Known {
+  kind: 'allowed-agent';
+  hostId: string;
+  chatId: string;
+}
 /** Whoever showed a credential. */
-export type KnownCaller = SurfaceCaller | DeviceCaller | HostCaller | AgentCaller;
+export type KnownCaller = AuthedCaller | HostCaller | AgentCaller;
 export type Caller = PublicCaller | KnownCaller;
-/** A person's app or a piece of hardware: the callers that hold a surface credential. */
-export type AuthedCaller = SurfaceCaller | DeviceCaller;
+/** The callers that hold a surface credential: a person's app or a piece of hardware. */
+export type SignedCaller = SurfaceCaller | DeviceCaller;
+/** Who a route open to surfaces is called by: one of them, or an agent allowed to. */
+export type AuthedCaller = SignedCaller | AllowedAgentCaller;
 
 /**
  * A screen is a tablet anyone in the house may touch, so it has the account's API and is not taken as a person.
@@ -134,15 +142,11 @@ export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boole
 
 /** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
 export const hasPersonsWord = (caller: AuthedCaller): boolean =>
-  isPersonsApp(caller) || onBehalfOf(caller) !== undefined;
+  caller.kind === 'allowed-agent' || isPersonsApp(caller);
 
 /** Whether a person asked for this themselves, rather than allowing an agent to. */
 export const isPerson = (caller: AuthedCaller): boolean =>
-  isPersonsApp(caller) && onBehalfOf(caller) === undefined;
-
-/** The chat whose agent this is really from, when it runs as a person. */
-export const onBehalfOf = (caller: AuthedCaller): string | undefined =>
-  caller.kind === 'surface' ? caller.onBehalfOf : undefined;
+  caller.kind !== 'allowed-agent' && isPersonsApp(caller);
 
 /** The app a person drives with this surface id, while it is signed in: who an approval counts from. */
 export function personsApp(
@@ -165,21 +169,19 @@ export function personsApp(
 }
 
 /**
- * Who an agent's request runs as, once allowed: the person who approved it, or, where nobody had to be asked,
- * a stand-in that is no person. The verdict let it in, so it holds the account's scopes for this one request.
+ * An agent's request once allowed. It holds the scopes of the person who approved it, or, where nobody had to be
+ * asked, the account's: the verdict let it in.
  */
-export const allowedAgent = (agent: AgentCaller, approver?: SurfaceCaller): SurfaceCaller => ({
-  ...(approver ?? {
-    kind: 'surface',
-    accountId: agent.accountId,
-    surfaceId: agent.hostId,
-    surfaceKind: 'terminal',
-    label: 'agent',
-    issuedAt: 0,
-    scopes: SURFACE_SCOPES.terminal,
-    expiresAt: null,
-  }),
-  onBehalfOf: agent.chatId,
+export const allowedAgent = (
+  { accountId, hostId, chatId }: AgentCaller,
+  approver?: SurfaceCaller,
+): AllowedAgentCaller => ({
+  kind: 'allowed-agent',
+  accountId,
+  hostId,
+  chatId,
+  scopes: approver?.scopes ?? SURFACE_SCOPES.terminal,
+  expiresAt: null,
 });
 
 const INTERNAL_SCHEME = 'Internal ';
@@ -197,7 +199,7 @@ export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
 
 /** Whether a chat's agent asked for this, one a person allowed included. */
 export const isAgents = (caller: KnownCaller): boolean =>
-  caller.kind === 'agent' || (caller.kind === 'surface' && caller.onBehalfOf !== undefined);
+  caller.kind === 'agent' || caller.kind === 'allowed-agent';
 
 /** Whether the answer goes to a host or an agent, one a person allowed included: it is never handed a stored secret. */
 export const readsForAgent = (caller: KnownCaller): boolean =>
@@ -205,7 +207,7 @@ export const readsForAgent = (caller: KnownCaller): boolean =>
 
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */
 export function senderOf(caller: KnownCaller): string {
-  return isHostSide(caller) ? caller.hostId : caller.surfaceId;
+  return 'hostId' in caller ? caller.hostId : caller.surfaceId;
 }
 
 /**

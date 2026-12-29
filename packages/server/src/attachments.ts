@@ -91,6 +91,7 @@ import type { HostLink } from './host-link.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 import type { MediaLinks } from './media-links.js';
 import { serveContent } from './http/content.js';
 
@@ -403,7 +404,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // to the agent otherwise.
       const dataBase64 = (modelBytes ?? bytes).toString('base64');
       deps.logger.info({ chatId, id }, 'attachment: sent to host');
-      const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
+      const result = await awaitHostStore(senderOf(auth), (requestId) => ({
         type: 'patch.attachment.store_request',
         requestId,
         chatId,
@@ -499,7 +500,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         held.filter((a) => a.id !== id),
       );
       deleteStoredFile(join(deps.attachmentsDir, chatId), id);
-      requestHostDelete(auth.surfaceId, chatId, id, ref.name);
+      requestHostDelete(senderOf(auth), chatId, id, ref.name);
       return reply.code(200).send({ ok: true });
     }),
   );
@@ -680,7 +681,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
             return reply.code(500).send({ error: 'internal' });
           }
           const dataBase64 = (modelBytes ?? bytes).toString('base64');
-          const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
+          const result = await awaitHostStore(senderOf(auth), (requestId) => ({
             type: 'patch.attachment.store_request',
             requestId,
             chatId,

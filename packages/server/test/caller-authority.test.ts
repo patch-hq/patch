@@ -18,7 +18,7 @@ import {
 } from '../src/caller/authority.js';
 import { SURFACE_SCOPES, type Scope } from '../src/caller/caller.js';
 import { ROUTES } from '../src/caller/routes.js';
-import { authed, called, hostAuthed } from '../src/http/authed.js';
+import { authed, called, hostAuthed, surfaceAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
 
@@ -63,6 +63,20 @@ describe('the route table', () => {
       'admits a host to GET /api/hosts, whose handler takes none',
     );
     await expect(start(called(() => ({})))).resolves.toBeUndefined();
+  });
+
+  it('refuses to start a server whose table opens to agents what a surface does as itself', async () => {
+    const start = async (method: 'post' | 'get', path: string) => {
+      const app = Fastify();
+      registerCallerAuthority(app, rig.registry);
+      app[method](
+        path,
+        surfaceAuthed(rig.registry, () => ({})),
+      );
+      await app.ready();
+    };
+    await expect(start('get', '/api/reports')).rejects.toThrow('opens GET /api/reports to agents');
+    await expect(start('post', '/api/voice/token')).resolves.toBeUndefined();
   });
 
   it('refuses to start a server whose table admits a host without saying what an agent may do', async () => {

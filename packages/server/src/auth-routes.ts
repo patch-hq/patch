@@ -53,14 +53,15 @@ import { SettingsError, type SharedSettingsService } from './shared-settings/ind
 import { replyForbidden } from './caller/authority.js';
 import {
   hasPersonsWord,
-  isHostSide,
+  isAgents,
   isPerson,
   isPersonsApp,
   isVoiceOnly,
   readsForAgent,
+  senderOf,
   type AuthedCaller,
 } from './caller/caller.js';
-import { authed, called } from './http/authed.js';
+import { authed, called, surfaceAuthed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
 function isValidEd25519PublicKey(s: string): boolean {
@@ -808,7 +809,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/device-key',
     { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const parsed = DeviceKeyBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -1160,7 +1161,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const approved = signInStore.approve(id, now());
       if (!approved) return reply.code(404).send({ error: 'no such pending sign-in request' });
       deps.logger.info(
-        { approvedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) },
+        { approvedBy: senderOf(auth), ...SIGNIN_LOG_FIELDS(id) },
         'sign-in approved',
       );
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'approved' });
@@ -1176,7 +1177,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!signInStore.deny(id, now())) {
         return reply.code(404).send({ error: 'no such pending sign-in request' });
       }
-      deps.logger.info({ deniedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
+      deps.logger.info({ deniedBy: senderOf(auth), ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'denied' });
       return reply.code(200).send({ ok: true });
     }),
@@ -1191,7 +1192,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       // Ending someone else's credential takes its own scope; without it a caller signs itself out and nothing else.
-      const self = parsed.data.id === auth.surfaceId && parsed.data.kind !== 'host';
+      const self =
+        !isAgents(auth) && parsed.data.id === senderOf(auth) && parsed.data.kind !== 'host';
       if (!self && !auth.scopes.includes('revoke')) {
         return replyForbidden(req, reply);
       }
@@ -1213,7 +1215,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const revokeHost = () =>
         deps.registry.getDaemonKey(id)
           ? {
-              terminated: deps.registry.isRegisteredHost(id) && deps.removeHost(id, auth.surfaceId),
+              terminated: deps.registry.isRegisteredHost(id) && deps.removeHost(id, senderOf(auth)),
             }
           : undefined;
       const ended = isSurface ? signOut(id) : revokeHost();
@@ -1221,7 +1223,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(404).send({ error: `no surface or host with id=${id}` });
       }
       deps.logger.info(
-        { revokedBy: auth.surfaceId, target: id, ...ended },
+        { revokedBy: senderOf(auth), target: id, ...ended },
         'surface/daemon revoked',
       );
       return reply.code(200).send({ ok: true });
@@ -1233,8 +1235,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/me',
     called(async (req, reply, auth) => {
       const account = deps.registry.getAccount();
-      // A host is told the account and which host it is; it is not a surface.
-      if (isHostSide(auth)) return reply.code(200).send({ account, host: { hostId: auth.hostId } });
+      // A host or an agent is told the account and which host it is; it is not a surface.
+      if ('hostId' in auth) return reply.code(200).send({ account, host: { hostId: auth.hostId } });
       // The caller authenticated, so its record exists.
       const surface = deps.registry.getSurface(auth.surfaceId);
       if (!surface) throw new Error(`authenticated surface ${auth.surfaceId} has no record`);
@@ -1302,7 +1304,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
             ...(isDeviceSurfaceKind(s.surfaceKind) && deps.deviceFirmware?.(s.surfaceId)
               ? { fwVersion: deps.deviceFirmware(s.surfaceId) }
               : {}),
-            isCurrent: s.surfaceId === auth.surfaceId,
+            isCurrent: s.surfaceId === senderOf(auth),
             // Absent: the device has never reported (spec/05 § Speech engines).
             ...(() => {
               const r = deps.speechEngines?.get(s.surfaceId);

@@ -44,7 +44,8 @@ import {
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
-import { authed } from '../http/authed.js';
+import { authed, surfaceAuthed } from '../http/authed.js';
+import { senderOf } from '../caller/caller.js';
 import { askAnyHost, hostAsker, type NoAnswer } from './ask-host.js';
 import type { SurfaceCalls } from './surface-calls.js';
 
@@ -277,7 +278,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
 
-      const result = await transcribe(auth.surfaceId, surfaceKind, format, audio);
+      const result = await transcribe(senderOf(auth), surfaceKind, format, audio);
       if (!result.ok) return reply.code(result.status).send(result.body);
 
       // The surface may have had text already typed into the composer the note was
@@ -293,8 +294,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       // the two legitimate attachers of `source` (the voice-device
       // hook, and this route); it goes straight to the host link (not the surface
       // ingress path, which strips `source`). The host prepends `[voice • <kind>]`.
-      if (!inOwnCall(reply, 'turn', auth.surfaceId, chatId)) return reply;
-      deps.hostLink.send(auth.surfaceId, {
+      if (!inOwnCall(reply, 'turn', senderOf(auth), chatId)) return reply;
+      deps.hostLink.send(senderOf(auth), {
         type: 'chat.input',
         chatId,
         message: text,
@@ -329,7 +330,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (audio.byteLength > MAX_CLIP_BYTES) {
         return reply.code(413).send({ error: 'audio clip too large' });
       }
-      const result = await askAnyHost(askTurn, deps.hostLink, auth.surfaceId, (requestId) => ({
+      const result = await askAnyHost(askTurn, deps.hostLink, senderOf(auth), (requestId) => ({
         type: 'patch.voice.turn_check_request',
         requestId,
         audioBase64: audio.toString('base64'),
@@ -377,7 +378,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       }
 
       const result = await transcribe(
-        auth.surfaceId,
+        senderOf(auth),
         surfaceKind,
         format,
         audio,
@@ -476,7 +477,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   app.post(
     '/api/voice/direct/transcribe',
     { bodyLimit: MAX_CLIP_BYTES },
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = TranscribeBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const chat = await deps.roster.get(body.data.chatId);
@@ -526,7 +527,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
 
   app.post(
     '/api/voice/direct/flux',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = FluxOpenBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const { chatId, ...params } = body.data;
@@ -634,7 +635,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   app.post(
     '/api/voice/direct/flux/audio',
     { bodyLimit: MAX_CLIP_BYTES },
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = FluxAudioBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const owner = fluxOwners.get(body.data.sessionId);
@@ -797,7 +798,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
 
   app.post(
     '/api/voice/direct/speak',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = SpeakBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const chat = await deps.roster.get(body.data.chatId);
@@ -833,7 +834,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   const StartBody = z.object({ chatId: z.string().min(1), callId: z.string().min(1) }).strict();
   app.post(
     '/api/voice/direct/start',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = StartBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       if (!(await deps.roster.get(body.data.chatId))) {
@@ -864,7 +865,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     .strict();
   app.post(
     '/api/voice/direct/reading',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = ReadingBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       if (!(await deps.roster.get(body.data.chatId))) {
@@ -899,7 +900,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     .strict();
   app.post(
     '/api/voice/direct/timing',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = TimingBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       if (!(await deps.roster.get(body.data.chatId))) {
@@ -934,7 +935,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     .strict();
   app.post(
     '/api/voice/direct/end',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = EndBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const { chatId, callId, startedAt, usage } = body.data;
@@ -971,7 +972,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   const TurnBody = z.object({ chatId: z.string().min(1), text: z.string().min(1) }).strict();
   app.post(
     '/api/voice/direct/turn',
-    authed(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed(deps.registry, async (req, reply, auth) => {
       const body = TurnBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const { chatId } = body.data;
