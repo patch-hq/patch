@@ -224,7 +224,7 @@ export function registerChatsCommands(program: Command): void {
     .command('send-to <id> [message]')
     .description('Deliver a user-turn into a chat')
     .option('--message <message>', 'Message body (alternative to positional)')
-    .option('--confirm-archived', 'The user agreed to wake the target chat although it is archived')
+    .option('--confirm-archived', 'Wake the target chat although it was archived on purpose')
     .option('--json', 'JSON output')
     .action(
       async (
