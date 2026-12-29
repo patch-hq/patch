@@ -1423,13 +1423,17 @@ does Take over in the chat or on the phone.
 - An action in progress stops at once, releasing any button or key it holds,
   and fails `user_was_driving`. With none in progress, the chat's next call
   fails with it. So the agent is told once, straight away.
-- Every later call waits until the person hands back. The first one after that
-  goes ahead if it only reads (`_look`, `_screenshot`); one that acts fails
-  `user_was_driving`, because the refs and coordinates it was chosen from may be
-  out of date. A call that waits 10 minutes fails `user_driving`, telling the
-  agent to say it is waiting and end its turn.
-- Hand back is always the person's own choice, from the banner, the chat or the
-  phone; nothing hands back on a timer.
+- Every later call fails `user_driving` at once, telling the agent it is waiting
+  for a hand back. The first one after the hand back goes ahead if it only reads
+  (`_look`, `_screenshot`); one that acts fails `user_was_driving`, because the
+  refs and coordinates it was chosen from may be out of date.
+- The person hands back from the banner, the chat or the phone. A hold that began
+  with input at the computer also ends by itself, as if handed back, once nobody
+  has used the mouse or keyboard for 2 minutes. One that began with Take over
+  lasts until Hand back.
+- Input while a Mac is locked is not a take over: nobody can use the desktop from
+  the lock screen, and an agent's own tool may be what types the password. The
+  first input after unlocking is.
 - The agent gets control only once the mouse and keyboard have been still for 1
   second: at the start of a session, after a permission wait and after Hand
   back. So the click that approved the card, allowed the permission or pressed
@@ -1469,7 +1473,7 @@ the computer work the same there.
 
 Telling a person from the agent. On macOS the helper listens to the input stream
 and reads which process each event came from: any event it did not post itself
-is a person's. Linux reports only when input last happened, so its driver
+is a person's, unless the screen is locked. Linux reports only when input last happened, so its driver
 compares that with its own last event before each post and at the start of each
 call.
 

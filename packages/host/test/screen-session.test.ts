@@ -14,13 +14,8 @@ import {
   ScreenStoppedError,
   ScreenUserDrivingError,
 } from '../src/screen/errors.js';
-import { ScreenService } from '../src/screen/service.js';
-import {
-  QUEUE_WAIT_MS,
-  SESSION_IDLE_MS,
-  USER_DRIVING_WAIT_MS,
-  type Clock,
-} from '../src/screen/session.js';
+import { IDLE_FOR_MS, ScreenService } from '../src/screen/service.js';
+import { QUEUE_WAIT_MS, SESSION_IDLE_MS, type Clock } from '../src/screen/session.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -287,7 +282,7 @@ describe('a person takes over', () => {
     expect(h.calls).toEqual(['key 1']);
   });
 
-  it('mid-action: the agent is told once, and the next call waits instead of being told again', async () => {
+  it('mid-action: the agent is told once, and calls fail user_driving until the hand back', async () => {
     const h = harness();
     const gap = pauseBetweenKeys(h);
     const first = h.svc.keys('c1', ['a', 'b']);
@@ -295,24 +290,20 @@ describe('a person takes over', () => {
     h.person('input');
     gap.resume();
     await expect(first).rejects.toBeInstanceOf(ScreenUserDrivingError);
-    let settled = false;
-    const next = h.svc.look('c1', {}).finally(() => (settled = true));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(settled).toBe(false);
-    const still = await handBack(h);
-    still();
-    await expect(next).resolves.toMatchObject({ app: 'Finder' });
+    await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenStillDrivingError);
+    (await handBack(h))();
+    await expect(h.svc.look('c1', {})).resolves.toMatchObject({ app: 'Finder' });
   });
 
-  it('between actions: the next call fails with user_was_driving at once, then calls wait', async () => {
+  it('between actions: the next call fails user_was_driving, and later ones user_driving', async () => {
     const h = harness();
     await h.svc.look('c1', {});
     h.person('input');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
-    let settled = false;
-    void h.svc.look('c1', {}).finally(() => (settled = true));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(settled).toBe(false);
+    await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenStillDrivingError);
+    await expect(h.svc.keys('c1', ['a'])).rejects.toBeInstanceOf(ScreenStillDrivingError);
+    expect(h.view()).toMatchObject({ driver: 'user' });
+    expect(h.calls).toEqual([]);
   });
 
   it('Take over in the chat is the same as using the mouse', async () => {
@@ -331,20 +322,6 @@ describe('a person takes over', () => {
     h.person('input');
     still();
     await expect(first).rejects.toBeInstanceOf(ScreenUserDrivingError);
-    expect(h.view()).toMatchObject({ driver: 'user' });
-  });
-
-  it('a call that waits 10 minutes for the person fails user_driving', async () => {
-    const h = harness();
-    await h.svc.look('c1', {});
-    h.person('input');
-    await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
-    const waiting = h.svc.look('c1', {});
-    const failed = expect(waiting).rejects.toBeInstanceOf(ScreenStillDrivingError);
-    await new Promise((r) => setTimeout(r, 10));
-    h.clock.advance(USER_DRIVING_WAIT_MS);
-    await failed;
-    // The session itself carries on: it is the person's, and nothing hands back on a timer.
     expect(h.view()).toMatchObject({ driver: 'user' });
   });
 
@@ -377,15 +354,14 @@ describe('a person takes over', () => {
     // Told straight away, and no card: the person has control.
     await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     expect(asked).toEqual(['c1']);
-    // The next call waits for the hand back, still with no card.
-    const waiting = svc.look('c1', {});
-    await new Promise((r) => setTimeout(r, 20));
+    // Calls until the hand back fail, still with no card.
+    await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenStillDrivingError);
     expect(asked).toEqual(['c1']);
     const still = h.holdAgentBanner();
     svc.session.drive('c1', 'hand-back');
     still();
     // Then the approval is asked for again.
-    await expect(waiting).resolves.toMatchObject({ app: 'Finder' });
+    await expect(svc.look('c1', {})).resolves.toMatchObject({ app: 'Finder' });
     expect(asked).toEqual(['c1', 'c1']);
   });
 });
@@ -432,7 +408,7 @@ describe('Hand back', () => {
   it('after a long take over keeps the session, so the first acting call is still told', async () => {
     const h = harness();
     await h.svc.look('c1', {});
-    h.person('input');
+    h.svc.session.drive('c1', 'take-over');
     await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
     h.clock.advance(SESSION_IDLE_MS * 3);
     h.person('hand-back');
@@ -450,13 +426,9 @@ describe('Hand back', () => {
     still();
     await vi.waitFor(() => expect(h.shows.at(-1)).toEqual({ driver: 'user', title: 'Chat c1' }));
     expect(h.view()).toMatchObject({ driver: 'user' });
-    let settled = false;
-    void h.svc.look('c1', {}).finally(() => (settled = true));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(settled).toBe(false);
-    // Another Hand back is how they give it up for good.
+    await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenStillDrivingError);
     (await handBack(h))();
-    await vi.waitFor(() => expect(settled).toBe(true));
+    await expect(h.svc.look('c1', {})).resolves.toMatchObject({ app: 'Finder' });
     expect(h.view()).toMatchObject({ driver: 'agent' });
   });
 
@@ -476,9 +448,56 @@ describe('Hand back', () => {
     expect(h.shows).toHaveLength(before);
   });
 
-  it('does not end a session the person holds, however long it sits', async () => {
+  it('is never made for a person who pressed Take over, however long it sits', async () => {
+    const h = harness();
+    await h.svc.look('c1', {});
+    h.svc.session.drive('c1', 'take-over');
+    h.clock.advance(IDLE_FOR_MS * 10);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(h.view()).toMatchObject({ driver: 'user' });
+  });
+
+  it('happens by itself 2 minutes after input took over, and the agent must look first', async () => {
     const h = await takenOver();
-    h.clock.advance(SESSION_IDLE_MS * 10);
+    h.clock.advance(IDLE_FOR_MS - 1);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(h.view()).toMatchObject({ driver: 'user' });
+    h.clock.advance(1);
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+    await expect(h.svc.keys('c1', ['a'])).rejects.toBeInstanceOf(ScreenUserDrivingError);
+    await expect(h.svc.keys('c1', ['a'])).resolves.toEqual({});
+  });
+
+  it('by itself counts from the last input, not the first', async () => {
+    const h = await takenOver();
+    h.clock.advance(IDLE_FOR_MS / 2);
+    const last = h.clock.now();
+    h.driver.personLastSeenAt = async () => last;
+    h.clock.advance(IDLE_FOR_MS / 2);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(h.view()).toMatchObject({ driver: 'user' });
+    h.clock.advance(IDLE_FOR_MS / 2);
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+  });
+
+  it('by itself is tried again after one that failed', async () => {
+    const h = await takenOver();
+    h.failShows(new Error('the helper died'));
+    h.clock.advance(IDLE_FOR_MS);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(h.view()).toMatchObject({ driver: 'user' });
+    h.failShows(undefined);
+    h.clock.advance(IDLE_FOR_MS);
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+  });
+
+  it('leaves no release behind to end a later Take over', async () => {
+    const h = await takenOver();
+    (await handBack(h))();
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+    h.svc.session.drive('c1', 'take-over');
+    h.clock.advance(IDLE_FOR_MS * 2);
+    await new Promise((r) => setTimeout(r, 5));
     expect(h.view()).toMatchObject({ driver: 'user' });
   });
 

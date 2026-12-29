@@ -99,7 +99,7 @@ final class Session {
     private func personInput(at epoch: Double) {
         lock.lock()
         defer { lock.unlock() }
-        guard control != nil else { return }
+        guard control != nil, !screenLocked() else { return }
         personAt = epoch
         if control!.personInput(at: Session.now()) { emit("input") }
         changed()
@@ -152,6 +152,13 @@ final class Session {
         settle()
         onMain { Banner.shared.hide() }
     }
+}
+
+/// Nobody can use the apps the agent is in from the lock screen, so a password typed there, by a
+/// person or a program, takes nothing over. The first input after unlocking does.
+func screenLocked() -> Bool {
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
 }
 
 /// Runs AppKit work on the main thread and waits for it.

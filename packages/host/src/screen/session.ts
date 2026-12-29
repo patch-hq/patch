@@ -15,13 +15,12 @@ import {
   ScreenStoppedError,
   ScreenUserDrivingError,
 } from './errors.js';
+import { IDLE_FOR_MS } from './gate.js';
 
 /** The agent has had control and no call has run for this long: the session ends. */
 export const SESSION_IDLE_MS = 2 * 60_000;
 /** Another chat's call waits this long for the session to end before failing `screen_busy`. */
 export const QUEUE_WAIT_MS = 10 * 60_000;
-/** A call waits this long for a person to hand back before failing `user_driving`. */
-export const USER_DRIVING_WAIT_MS = 10 * 60_000;
 
 export interface Clock {
   now(): number;
@@ -39,7 +38,7 @@ export const realClock: Clock = {
 };
 
 export interface SessionDeps {
-  driver: Pick<ScreenDriver, 'showSession' | 'onPerson'>;
+  driver: Pick<ScreenDriver, 'showSession' | 'onPerson' | 'personLastSeenAt'>;
   logger: Logger;
   clock: Clock;
   /** The chat's name, for the banner and for `screen_busy`. */
@@ -109,6 +108,8 @@ interface Holder {
   stale: boolean;
   lastFinished: number;
   cancelIdle?: () => void;
+  /** Set while a hold that input began is due to end. */
+  cancelRelease?: () => void;
 }
 
 const view = (h: Holder): ScreenSessionView => ({
@@ -333,7 +334,6 @@ export class ScreenSession {
     reads: boolean,
     admit: Admit,
   ): Promise<void> {
-    const until = this.deps.clock.now() + USER_DRIVING_WAIT_MS;
     for (;;) {
       call.signal.throwIfAborted();
       if (h.toTell) {
@@ -341,10 +341,8 @@ export class ScreenSession {
         throw new ScreenUserDrivingError();
       }
       if (h.driver === 'user') {
-        await this.waitFor(call.signal, () => h.driver !== 'user' || h.toTell, {
-          ms: Math.max(0, until - this.deps.clock.now()),
-          fail: () => new ScreenStillDrivingError(),
-        });
+        if (!h.arming) throw new ScreenStillDrivingError();
+        await abortable(call.signal, h.arming.done);
         continue;
       }
       if (h.stale) {
@@ -389,6 +387,7 @@ export class ScreenSession {
         this.draw(h, 'user');
       } else {
         h.driver = 'agent';
+        h.cancelRelease?.();
         h.stale = handBack;
         // The idle time is the agent's own: however long the person drove does not count.
         h.lastFinished = this.deps.clock.now();
@@ -402,12 +401,32 @@ export class ScreenSession {
 
   private handBack(h: Holder): void {
     if (h.driver !== 'user' || h.arming) return;
-    this.arm(h, true).catch((err: unknown) =>
-      this.deps.logger.error(
-        { err: message(err), chatId: h.chatId },
-        'could not hand the screen back: the person keeps control',
-      ),
+    this.arm(h, true).catch((err: unknown) => this.keepHold(h, err));
+  }
+
+  private keepHold(h: Holder, err: unknown): void {
+    this.deps.logger.error(
+      { err: message(err), chatId: h.chatId },
+      'could not hand the screen back: the person keeps control',
     );
+    this.scheduleRelease(h, this.deps.clock.now());
+  }
+
+  /** A hold that input began ends once nobody has used the computer for 2 minutes. */
+  private scheduleRelease(h: Holder, lastInput: number): void {
+    h.cancelRelease?.();
+    if (this.current !== h || h.driver !== 'user') return;
+    const left = lastInput + IDLE_FOR_MS - this.deps.clock.now();
+    h.cancelRelease = this.deps.clock.after(left, () => {
+      this.releaseIfStill(h, lastInput).catch((err: unknown) => this.keepHold(h, err));
+    });
+  }
+
+  private async releaseIfStill(h: Holder, lastInput: number): Promise<void> {
+    const seen = Math.max(lastInput, (await this.deps.driver.personLastSeenAt()) ?? lastInput);
+    if (this.current !== h) return;
+    if (this.deps.clock.now() - seen < IDLE_FOR_MS) this.scheduleRelease(h, seen);
+    else this.handBack(h);
   }
 
   private takeOver(h: Holder): void {
@@ -430,7 +449,10 @@ export class ScreenSession {
     if (action === 'stop') this.stop(h.chatId);
     else if (action === 'hand-back') this.handBack(h);
     // While a call waits on a system permission, giving it takes the mouse: not a take over.
-    else if (!h.waitingFor) this.takeOver(h);
+    else if (!h.waitingFor) {
+      this.takeOver(h);
+      this.scheduleRelease(h, this.deps.clock.now());
+    }
   }
 
   /** What a call is waiting for the person at the computer to allow; the banner is down meanwhile. */
@@ -477,6 +499,7 @@ export class ScreenSession {
   private end(h: Holder): void {
     if (this.current !== h) return;
     h.cancelIdle?.();
+    h.cancelRelease?.();
     this.current = undefined;
     if (h.shown || h.arming) {
       h.arming = undefined;
