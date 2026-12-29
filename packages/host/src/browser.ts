@@ -607,7 +607,7 @@ const LAUNCH_OPTIONS = {
   args: ['--disable-blink-features=AutomationControlled', '--disable-gpu'],
 };
 /** WebRTC sends straight from the computer unless its browser is held to the proxy. */
-const PROXIED_WEBRTC = '--force-webrtc-ip-handling-policy=disable_non_proxied_udp';
+const PROXIED_WEBRTC = '--webrtc-ip-handling-policy=disable_non_proxied_udp';
 
 export class BrowserManager {
   private readonly tabsById = new Map<string, Tab>();
