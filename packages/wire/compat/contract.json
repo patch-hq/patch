@@ -703,6 +703,7 @@
     "chat.effort_request:chatId": {"kind":"string"},
     "chat.effort_request:effort": {"kind":"enum","values":["low","medium","high","xhigh","max"],"nullable":true},
     "chat.error:": {"kind":"event"},
+    "chat.error:branchId": {"kind":"string","optional":true},
     "chat.error:causeSeq": {"kind":"number","optional":true},
     "chat.error:chatId": {"kind":"string"},
     "chat.error:error": {"kind":"object"},
