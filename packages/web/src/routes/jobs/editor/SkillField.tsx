@@ -5,6 +5,7 @@ import { api } from '../../../api/rest.js';
 import { resolveSkillEditTarget, usePushWait } from '@patch/client';
 import { errorCopy, STEP_LABEL } from '@patch/wire';
 import { openFile } from '../../../files/openFile.js';
+import { useAskAgain } from '../../../lib/useQueryView.js';
 import { Select } from '../../../components/Select.js';
 import { Row } from './Field.js';
 
@@ -25,14 +26,15 @@ export function SkillField({
   folder,
   hostId,
 }: SkillFieldProps): JSX.Element {
+  const queryKey = ['skills', folder, hostId];
+  const askAgain = useAskAgain();
   const {
     data: skillsData,
     error,
     isLoading,
     errorUpdateCount,
-    refetch,
   } = useQuery({
-    queryKey: ['skills', folder, hostId],
+    queryKey,
     queryFn: () => api.skills(folder, hostId),
     enabled: folder.trim().length > 0 && hostId.trim().length > 0,
   });
@@ -84,7 +86,7 @@ export function SkillField({
             type="button"
             className="set-link"
             disabled={retrying}
-            onClick={() => void refetch()}
+            onClick={() => askAgain(queryKey)}
           >
             {retrying ? 'Retrying…' : STEP_LABEL.retry}
           </button>
