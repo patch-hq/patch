@@ -57,6 +57,7 @@ const make = async (): Promise<Made> => {
   });
   await person('PATCH', '/api/settings', {
     ...claude(hooksOf('first')),
+    agentsCanCall: true,
     agentCallAutoAnswer: false,
     voiceAppAddress: 'https://first.example',
   });
@@ -150,6 +151,20 @@ const ASKS: [string, (m: Made) => Asked | Promise<Asked>][] = [
       rest('PATCH', '/api/settings/shared', { questionExpiry: true, agentCallAutoAnswer: true }),
   ],
   [
+    'agent calls turned on with auto-answer on',
+    async () => {
+      await person('PATCH', '/api/settings', { agentsCanCall: false, agentCallAutoAnswer: true });
+      return rest('PATCH', '/api/settings', { agentsCanCall: true });
+    },
+  ],
+  [
+    'agent calls and auto-answer turned on together',
+    async () => {
+      await person('PATCH', '/api/settings', { agentsCanCall: false, agentCallAutoAnswer: false });
+      return rest('PATCH', '/api/settings', { agentsCanCall: true, agentCallAutoAnswer: true });
+    },
+  ],
+  [
     'a new address for Patch Voice',
     () => rest('PATCH', '/api/settings', { voiceAppAddress: 'https://second.example' }),
   ],
@@ -195,7 +210,15 @@ const RUNS_UNASKED: [string, (m: Made) => Asked][] = [
       }),
   ],
   ['hooks taken out of them', () => rest('PATCH', '/api/settings', claude({}))],
-  ['auto-answer turned off', () => rest('PATCH', '/api/settings', { agentCallAutoAnswer: false })],
+  ['agent calls turned off', () => rest('PATCH', '/api/settings', { agentsCanCall: false })],
+  [
+    'auto-answer turned on with agent calls off',
+    () => rest('PATCH', '/api/settings', { agentCallAutoAnswer: true }),
+  ],
+  [
+    'auto-answer turned off as agent calls are turned on',
+    () => rest('PATCH', '/api/settings', { agentsCanCall: true, agentCallAutoAnswer: false }),
+  ],
   [
     'the address Patch Voice already has',
     () => rest('PATCH', '/api/settings', { voiceAppAddress: 'https://first.example' }),
