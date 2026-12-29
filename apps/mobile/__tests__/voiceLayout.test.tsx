@@ -139,7 +139,7 @@ describe('VoiceRootLayout', () => {
     handed = CODE;
     renderRN(<VoiceRootLayout />);
     await actAsync(flush);
-    expect(spies.pairWithCode).toHaveBeenCalledExactlyOnceWith(CODE);
+    expect(spies.pairWithCode.mock.calls).toEqual([[CODE]]);
     expect(routerMock.replace).toHaveBeenCalledWith('/voice');
   });
 
