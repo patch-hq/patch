@@ -20,7 +20,7 @@ if [ "$host" != dist/host ]; then
 fi
 # The host's own installer, which build-host.mjs puts beside its builds
 # and the app's server hands to `curl …/api/daemon/install.sh | sh`.
-cp packages/host/installer/curl-install.sh dist/host/install.sh
+cp packages/host/installer/curl-install.sh dist/host/install-host.sh
 pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
 pnpm --filter @patch/desktop dist
 
