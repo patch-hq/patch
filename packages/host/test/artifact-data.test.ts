@@ -86,7 +86,9 @@ describe('ArtifactDataFollower', () => {
     write('{"n":');
     const bodies = () => serverApi.mock.calls.map(([c]) => (c as { body: object }).body);
     await vi.waitFor(() =>
-      expect(bodies().at(-1)).toEqual({ broken: expect.stringMatching(/not valid JSON/) }),
+      expect(bodies().at(-1)).toEqual({
+        broken: expect.stringMatching(/\.json is not valid JSON$/),
+      }),
     );
     await new Promise((r) => setTimeout(r, 150));
     expect(bodies()).toHaveLength(2);

@@ -31,8 +31,9 @@ export function readArtifactData(
   let data: unknown;
   try {
     data = JSON.parse(text);
-  } catch (err) {
-    throw new ArtifactInputError(`${path} is not valid JSON: ${(err as Error).message}`);
+  } catch {
+    // The parser's own words quote the file, and a chat is told these as Patch's.
+    throw new ArtifactInputError(`${path} is not valid JSON`);
   }
   if (typeof data !== 'object' || data === null) {
     throw new ArtifactInputError(`${path} must hold a JSON object or list`);
