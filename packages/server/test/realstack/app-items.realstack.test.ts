@@ -1,0 +1,94 @@
+// App items end to end (spec/01 § App items): a real server and host, an app
+// that is only an HTTP server and a key, and a chat whose agent posts back.
+
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { AppItemView } from '@patch/wire';
+import { RealStack, until } from './harness.js';
+
+const stack = new RealStack({ name: 'appitems' });
+const told: string[] = [];
+const app = createServer((req, res) => {
+  let body = '';
+  req.on('data', (d: Buffer) => (body += d.toString()));
+  req.on('end', () => {
+    told.push(...(JSON.parse(body) as { items: string[] }).items);
+    res.writeHead(204).end();
+  });
+});
+let key = '';
+
+const call = async (method: string, path: string, body?: object): Promise<AppItemView> => {
+  const r = await fetch(`${stack.serverHttp}/api/app/items/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  expect(r.status).toBe(200);
+  return (await r.json()) as AppItemView;
+};
+const active = (id: string, is: boolean): Promise<unknown> =>
+  until(`${id} to be ${is ? 'active' : 'inactive'}`, 30_000, async () => {
+    return (await call('GET', id)).active === is;
+  });
+
+beforeAll(async () => {
+  await stack.start();
+  await stack.setSetting({ timezone: 'Europe/London' });
+  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+  const updateUrl = `http://127.0.0.1:${(app.address() as AddressInfo).port}/`;
+  const made = await stack.api<{ key: string }>('POST', '/api/apps', { name: 'To do', updateUrl });
+  key = made.body.key;
+}, 180_000);
+afterAll(async () => {
+  app.close();
+  await stack.stop();
+});
+
+it('a message reaches the agent, its post reaches the app, and activity follows the chat', async () => {
+  const chatId = await stack.spawnChat();
+  await call('PUT', 't1', { chatId, title: 'Bus game' });
+  expect((await call('GET', 't1')).active).toBe(false);
+
+  await call('POST', 't1/messages', { message: '[hold:work] Build it', byUser: true });
+  await active('t1', true);
+  const got = await until('the agent to read it', 30_000, () =>
+    stack.received().find((r) => r.text.includes('Build it')),
+  );
+  expect(got.text).toContain('About "Bus game" in To do (item ');
+  expect(got.text).not.toContain('An automatic message');
+
+  const post = { about: 'The bus game', happened: 'It is built.', needs: 'Try it.' };
+  const refused = await stack.hostControl(chatId, 'POST', '/internal/app-post', {
+    about: 'x',
+    happened: 'y',
+  });
+  expect(refused.status).toBe(400);
+  expect((await stack.hostControl(chatId, 'POST', '/internal/app-post', post)).status).toBe(200);
+  expect((await call('GET', 't1')).posts).toMatchObject([post]);
+
+  told.length = 0;
+  stack.release('work');
+  await active('t1', false);
+  await until('the app to be told', 30_000, () => told.includes('t1'));
+
+  await call('POST', 't1/messages', { message: 'A comment came in' });
+  const auto = await until('the agent to read it', 30_000, () =>
+    stack.received().find((r) => r.text.includes('A comment came in')),
+  );
+  expect(auto.text).toContain('An automatic message');
+
+  // Asleep until something wakes it is active, and still is after a server restart.
+  const slept = await stack.hostControl(chatId, 'POST', '/internal/wake', {
+    in: '1h',
+    message: 'look again',
+  });
+  expect(slept).toMatchObject({ status: 200, body: { ok: true } });
+  await active('t1', true);
+  told.length = 0;
+  await stack.restartServerHard();
+  await active('t1', true);
+  expect((await call('GET', 't1')).posts).toHaveLength(1);
+  await until('the app to be told after the restart', 30_000, () => told.includes('t1'));
+}, 180_000);
