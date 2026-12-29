@@ -35,7 +35,12 @@ import { encodeBase64, encodePcm16Wav } from './pcmWav';
 import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 import { pushVoiceError } from './voiceErrors';
-import { clearTranscribing, sendLandedDraft, showTranscribing } from './dictatedSend';
+import {
+  clearTranscribing,
+  sendLandedDraft,
+  showTranscribing,
+  updateTranscribing,
+} from './dictatedSend';
 import {
   startDictation,
   transcribeReading,
@@ -113,6 +118,13 @@ function current(id: number): DictationSession | null {
 
 function patch(id: number, change: Partial<DictationSession>): void {
   store.setState((st) => (st.session?.id === id ? { session: { ...st.session, ...change } } : st));
+}
+
+/** Live words show where the dictation is: in the input, or in its row once Send is pressed. */
+function hear(id: number, partial: string): void {
+  patch(id, { partial });
+  const s = current(id);
+  if (s && s.row !== null) updateTranscribing(s.target.key, s.row, partial);
 }
 
 type Ending =
@@ -338,7 +350,7 @@ function takeUp(meta: RecordingMeta<DictationTarget>): number {
       reading: null,
       startedAt: meta.startedAt,
       sendAfter: meta.sendAfter,
-      row: meta.sendAfter && !meta.target.draft ? showTranscribing(meta.target.key) : null,
+      row: meta.sendAfter && !meta.target.draft ? showTranscribing(meta.target.key, '') : null,
       editor: false,
       handle: null,
       recording: { id: meta.id, log: null, ...(meta.note ? { note: meta.note } : {}) },
@@ -519,7 +531,7 @@ function start(o: StartOptions): void {
   });
   const handle = (o.factory ?? startDictation)(
     o.chatId,
-    (partial) => patch(id, { partial }),
+    (partial) => hear(id, partial),
     (failure) => void settle(id, { kind: 'engine-error', failure }),
     // A preview or tidy-up failure is optional: logged, never shown, and the
     // recording carries on (spec/07 § Dictation into the composer).
@@ -602,7 +614,8 @@ function requestSend(key?: string): void {
     if (held && held.row === undefined) held.sendWhenRead?.();
     return;
   }
-  const row = s.row ?? (s.editor || s.target.draft ? null : showTranscribing(s.target.key));
+  const row =
+    s.row ?? (s.editor || s.target.draft ? null : showTranscribing(s.target.key, s.partial));
   patch(s.id, { sendAfter: true, row });
   if (s.recording) void keepFact(s.recording, { sendAfter: true });
   if (s.phase === 'listening') void stop();

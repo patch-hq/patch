@@ -59,7 +59,7 @@ if (upload) {
 }
 if (failure && !lost) done();
 if (args[1] === 'graphql') {
-  const nodes = state.releases.map((r) => ({ databaseId: r.id, name: r.name, isDraft: r.draft }));
+  const nodes = state.releases.map((r) => ({ databaseId: r.id, name: r.name, isDraft: r.draft, createdAt: r.created_at }));
   const input = JSON.stringify({ data: { repository: { releases: { nodes } } } });
   done(execFileSync('jq', ['-r', args[args.indexOf('--jq') + 1]], { input }));
 }
@@ -78,7 +78,7 @@ if (args.includes('DELETE') && first === 'assets') {
   for (const r of state.releases) r.assets = r.assets.filter((a) => String(a.id) !== second);
 } else if (args.includes('DELETE')) state.releases = state.releases.filter((r) => r !== release);
 else if (args.includes('POST')) {
-  answer = { id: state.next++, assets: [], ...fields };
+  answer = { id: state.next++, assets: [], created_at: new Date().toISOString().slice(0, 19) + 'Z', ...fields };
   state.releases.unshift(answer);
 } else if (args.includes('PATCH')) answer = Object.assign(release, fields);
 else {
@@ -94,6 +94,7 @@ const published = {
   tag_name: 'dev-1.1.8',
   name: 'Patch 1.1.8',
   draft: false,
+  created_at: '2026-12-01T00:00:00Z',
   assets: [],
 };
 
@@ -218,6 +219,33 @@ test('a Mac app that lands later is a release of its own, and the one already ou
     /^Development build 1\.1\.9 of 01234567, with the Mac app .* 1\.1\.8\.$/,
   );
   assert.deepEqual(state.releases.slice(1), [out, beside]);
+});
+
+test('staging a Mac app leaves the draft of another that can still be on its way', () => {
+  const created_at = `${new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 19)}Z`;
+  const draft = { ...published, draft: true, name: 'Staged 1.1.7-mac', tag_name: 'dev-1.1.7-mac' };
+  const { runs, state } = run([['stage', early]], {
+    version: '1.1.8-mac',
+    releases: [
+      { ...draft, id: 3, created_at },
+      { ...draft, id: 4, name: 'Staged 1.1.6-mac' },
+    ],
+  });
+  assert.equal(runs[0].status, 0, runs[0].stderr);
+  assert.deepEqual(state.releases.map((r) => r.id).slice(1), [3]);
+});
+
+test('what is left to upload when publishing has less time before it is tried again', () => {
+  const { runs, holds } = run(
+    [
+      ['stage', early],
+      ['publish', signed],
+    ],
+    { failures: [['Patch.apk', 'stalls']] },
+  );
+  assert.equal(runs[1].status, 0, runs[1].stderr);
+  assert.deepEqual(holds, signed);
+  assert.match(runs[1].stderr, /Patch\.apk was not uploaded in 30 seconds/);
 });
 
 test('the list of every release with its files, megabytes of it, is never asked for', () => {

@@ -251,6 +251,8 @@ const ALL_STEPS = [
   { id: 'mock', label: 'mock leakage', argv: ['node', 'scripts/mock-check.mjs', '--quiet'] },
   // Patch is a public product: no one person's hosts or ids in what a stranger runs.
   { id: 'personal', label: 'personal strings', argv: ['node', 'scripts/personal-check.mjs'] },
+  // One owner of "the server asks a host and waits": no new hand-written pending map.
+  { id: 'host-asks', label: 'host asks', argv: ['node', 'scripts/host-asks-check.mjs'] },
   // Guards what this very gate — and the deploy around it — decides to run and
   // ship. 5ms, and a wrong answer here is a deploy that reports success without
   // shipping the change. Deliberately NOT skippable.

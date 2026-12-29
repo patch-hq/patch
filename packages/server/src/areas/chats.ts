@@ -54,6 +54,7 @@ export function buildChatsArea(
     logger: log.child({ component: 'chat-routes' }),
     registry,
     hostLink,
+    hostAsks: core.hostAsks,
     modelCatalogues: core.modelCatalogues,
     roster: core.store.roster,
     chatState: core.chatState,

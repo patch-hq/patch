@@ -14,6 +14,7 @@ export type ChatMenuItemId =
   | 'threads'
   | 'read-all'
   | 'zen'
+  | 'copy-link'
   | 'copy-id'
   | 'disable'
   | 'clear-context'
@@ -75,6 +76,7 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
       when: s.readAll !== undefined,
     },
     { id: 'zen', label: 'Zen mode', section: 'open', when: true },
+    { id: 'copy-link', label: 'Copy link', section: 'info', when: true },
     { id: 'copy-id', label: 'Copy chat ID', section: 'info', when: true },
     {
       id: 'disable',

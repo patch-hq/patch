@@ -204,7 +204,7 @@ export function Composer({
       />
       <AttachmentStrip att={att} disabled={send.resolving} />
       <SlashMenu menu={slash} />
-      {dictModeOn || micState !== 'idle' ? (
+      {dictation.lineOn ? (
         <DictationWave
           busy={micState === 'transcribing' || (dictModeOn && dictation.dictPending > 0)}
           listening={micState === 'recording' || dictModeOn}

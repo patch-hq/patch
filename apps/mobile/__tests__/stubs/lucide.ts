@@ -130,6 +130,7 @@ export const Info = icon('Info');
 export const Globe = icon('Globe');
 export const FolderInput = icon('FolderInput');
 export const ListTodo = icon('ListTodo');
+export const ListX = icon('ListX');
 export const CircleX = icon('CircleX');
 export const CornerDownLeft = icon('CornerDownLeft');
 export const CornerDownRight = icon('CornerDownRight');

@@ -26,8 +26,10 @@ interface Props {
   selectedLabel: string;
   options: OptionPickerOption[];
   onSelect: (id: string) => void;
-  /** Shown in the open list instead of any options, when there are none. */
-  emptyText: string;
+  /** Shown in the open list instead of any options; left out where there is always one. */
+  emptyText?: string;
+  /** A line under the options: what is still loading, or that there are no others. */
+  note?: string | undefined;
   disabled?: boolean;
   /** A long list: a search field above it, filtering by label, with this placeholder. */
   searchPlaceholder?: string;
@@ -101,6 +103,7 @@ function OptionList({
   selectedId,
   options,
   emptyText,
+  note,
   searchPlaceholder,
   onPick,
 }: Props & { onPick: (id: string) => void }): React.ReactElement {
@@ -143,6 +146,7 @@ function OptionList({
           })}
         </ScrollView>
       )}
+      {note === undefined ? null : <PopoverNote testID={`${testID}-note`}>{note}</PopoverNote>}
     </>
   );
 }

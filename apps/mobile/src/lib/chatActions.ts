@@ -1,6 +1,6 @@
 // The chat-detail ⋯ menu (spec/15 § Chat detail), in three plain groups:
 // Talk (Call, Read aloud), Open (Open a file, Find in chat, New chat, Tools, Threads) and This
-// chat (goal, tasks, wake, the special-thread switches, Snooze, Archive, Move,
+// chat (goal, tasks, wake, Copy link, the special-thread switches, Snooze, Archive, Move,
 // Delete). The shared chat menu from @patch/wire decides what applies to a
 // given chat; the phone carries a short subset of it. Pin, Hide and Show stay
 // on the Chats tab's long-press sheet, Copy chat ID stays on desktop, and the
@@ -54,6 +54,7 @@ const ON_PHONE: ReadonlySet<ChatMenuItemId> = new Set([
   'wake',
   'tasks',
   'threads',
+  'copy-link',
   'disable',
   'clear-context',
   'snooze',
