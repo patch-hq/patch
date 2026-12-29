@@ -32,6 +32,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
   const registry = Registry.load(dataDir);
   registry.bootstrapAccount({ keypair: user });
   const hostLink = new InProcessHostLink();
+  hostLink.takesInput = true;
   const diag = { PATCH_DEV_DIAG: '1', PATCH_JOBS_DIAG: '1' };
   const before = Object.fromEntries(Object.keys(diag).map((k) => [k, process.env[k]]));
   Object.assign(process.env, diag);

@@ -1,5 +1,4 @@
 import { rm } from 'node:fs/promises';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   cutoffMs,
   sweepAgentWorktrees,
@@ -23,7 +22,7 @@ export type ChatCleanupHost = ChatPart<
   | 'turnControl'
 >;
 
-/** Takes chats off the host: the ones Claude Code has lost, and the ones idle past the retention period. */
+/** Takes off the host what is no longer needed: chats Claude Code has lost, when asked, and idle worktrees. */
 export class ChatCleanup {
   constructor(private readonly host: ChatCleanupHost) {}
 
@@ -106,39 +105,23 @@ export class ChatCleanup {
   }
 
   /**
-   * Startup cleanup (`cleanupPeriodDays`): delete the logs of chats idle since before `cutoff`, then
-   * sweep idle, clean, pushed worktrees of any location (shorter cutoff). Pinned chats, the special
-   * threads and anything running (a turn, a watch, a delegate) stay.
+   * Startup cleanup: sweep the idle, clean, pushed worktrees of any location that chats left behind. No chat is
+   * removed. The folder of a chat used since the cutoff, or holding work, stays.
    */
-  async cleanupOldData(
-    cutoff: number,
-  ): Promise<{ chats: string[]; worktrees: WorktreeSweepResult }> {
-    const { host } = this;
-    const special = new Set<string>(Object.values(SPECIAL_THREAD_IDS));
-    const chats: string[] = [];
-    // Where each chat that stays works: the worktree sweep keeps the folder of a recent chat, and of an old one kept for its work.
-    const remaining: Array<{ folder: string; lastUpdated: number; keptForWork: boolean }> = [];
-    await this.eachChat(async (state) => {
-      const old = !special.has(state.chatId) && !state.pinned && state.lastUpdated <= cutoff;
-      if (old && !this.inUse(state.chatId)) {
-        await this.remove(state.chatId);
-        chats.push(state.chatId);
-        return;
-      }
-      remaining.push({ folder: state.folder, lastUpdated: state.lastUpdated, keptForWork: old });
+  async sweepWorktrees(periodDays: number): Promise<WorktreeSweepResult> {
+    const cutoff = cutoffMs(Date.now(), Math.min(periodDays, WORKTREE_IDLE_DAYS));
+    const folders = new Set<string>();
+    const working = new Set<string>();
+    await this.eachChat((state) => {
+      folders.add(state.folder);
+      if (working.has(state.folder)) return;
+      if (state.lastUpdated > cutoff || this.inUse(state.chatId)) working.add(state.folder);
     });
-    if (chats.length > 0) host.logger.info({ count: chats.length }, 'cleanup: removed old chats');
-    // Worktrees go on their own, shorter idle cutoff (never longer than the chat one).
-    const wtCutoff = Math.max(cutoff, cutoffMs(Date.now(), WORKTREE_IDLE_DAYS));
-    const worktrees = await sweepAgentWorktrees({
-      folders: remaining.map((s) => s.folder),
-      inUse: () => [
-        ...remaining.filter((s) => s.keptForWork || s.lastUpdated > wtCutoff).map((s) => s.folder),
-        ...this.busyFolders(),
-      ],
-      cutoff: wtCutoff,
-      logger: host.logger,
+    return sweepAgentWorktrees({
+      folders,
+      inUse: () => [...working, ...this.busyFolders()],
+      cutoff,
+      logger: this.host.logger,
     });
-    return { chats, worktrees };
   }
 }

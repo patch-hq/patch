@@ -302,13 +302,13 @@ everything it owed the server is on disk. A stop request is not that mark: a
 crash and a host killed part-way through stopping both leave one. No record, an
 unreadable record or a first boot also offer the tails again.
 
-Start-up clean-up (idle chats past the retention period, then idle worktrees)
+Start-up clean-up (idle worktrees; chats are never removed for their age)
 runs once per process, not on each snapshot. It walks the chats in short slices
 that give the event loop back, and it never loads a chat to ask about it. A chat
 that is loaded is asked directly whether it is in use. One that is not loaded
 is asked what the live list's full scan asks (an owed message or turn, a snooze
-or wake, a watch), because a chat can be missing from the list; it is removed
-only when that answer is no. The worktree sweep asks which folders are in use at
+or wake, a watch), because a chat can be missing from the list; its folder is
+swept only when that answer is no. The worktree sweep asks which folders are in use at
 each removal, not once at the start of the walk.
 
 ### Session history
@@ -319,7 +319,7 @@ What a provider keeps, and how it is measured and removed, is that provider's ow
 
 The host reports the bytes held, split by the chat's status (active, archived, errored; deleted chats are not counted), and a count of chats whose size could not be read. It clears by scope: archived chats, archived and errored chats, or every chat that is not in use. A chat that is running or owes work (the test the chat clean-up uses) is never cleared; it is skipped and reported, as is a chat whose clearing failed, each with its reason and the failure logged. A clear returns the bytes freed, the chats cleared and those skipped. Both walk the chats in short slices and never load a chat to ask about it.
 
-`archivedSessionHistoryDays` (Settings → Chats → Cleanup, 0 for Forever, otherwise 1 to 3650; Forever by default) clears the provider data of a chat that has been archived that long. It runs in the start-up clean-up, after the old-chat clean-up and whether or not that is on; a chat with no archive time is left alone. Settings → Chats → Cleanup also shows "Session history stored", one row for each online host with its sizes and a Clear… button: a dialog names what chats stay readable but cannot be continued with the provider's full memory and that it cannot be undone, offers the three scopes each with its size, and then reports the bytes freed, the chats cleared and any left. The server relays the sizes and the clear to the host the row names (`GET /api/hosts/:hostId/session-history`, `POST /api/hosts/:hostId/session-history/clear` with a `scope`); an unregistered host is refused, an offline or too-old one is refused naming it, and a clear by an agent asks the person first (`computer.session-history`).
+`archivedSessionHistoryDays` (Settings → Chats → Cleanup, 0 for Forever, otherwise 1 to 3650; Forever by default) clears the provider data of a chat that has been archived that long. It runs in the start-up clean-up, whether or not the worktree sweep is on; a chat with no archive time is left alone. Settings → Chats → Cleanup also shows "Session history stored", one row for each online host with its sizes and a Clear… button: a dialog names what chats stay readable but cannot be continued with the provider's full memory and that it cannot be undone, offers the three scopes each with its size, and then reports the bytes freed, the chats cleared and any left. The server relays the sizes and the clear to the host the row names (`GET /api/hosts/:hostId/session-history`, `POST /api/hosts/:hostId/session-history/clear` with a `scope`); an unregistered host is refused, an offline or too-old one is refused naming it, and a clear by an agent asks the person first (`computer.session-history`).
 
 ### Migrations
 

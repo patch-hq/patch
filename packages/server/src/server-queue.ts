@@ -27,6 +27,7 @@ import {
   type ChatSideRequestEvent,
   type ChatUnqueueRequestEvent,
   type ChatEditQueuedRequestEvent,
+  type ChatErrorEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
@@ -53,6 +54,11 @@ export class InputNotSaved extends Error {
     super('the queue file could not be written');
   }
 }
+
+/**
+ * What became of a message just sent: its host took it, it waits here for the host, or the host refused it.
+ */
+export type SendOutcome = 'taken' | 'waiting' | { refused: ChatErrorEvent['error'] };
 
 /** How many recently delivered ids are kept per chat, to tell a late control from an unknown one. */
 const DELIVERED_KEPT = 100;
@@ -104,6 +110,8 @@ export class ServerQueue {
   private queues = new Map<string, QueueItem[]>();
   private requests = new Map<string, QueuedRequest[]>();
   private seqs = new Map<string, number>();
+  /** Who waits to hear what became of a message, by chat and then localId. */
+  private readonly listening = new Map<string, Map<string, Array<(o: SendOutcome) => void>>>();
   /** Ids that left the queue because the host took them, per chat (memory only). */
   private delivered = new Map<string, string[]>();
   /**
@@ -240,6 +248,52 @@ export class ServerQueue {
     return true;
   }
 
+  /**
+   * Sends a message through `send` and resolves once it is known what became of it: its host answered, or it waits
+   * here for one that is away or busy with what is ahead of it. Null when `send` did not take it.
+   */
+  async outcomeOf(
+    { chatId, localId }: Pick<ChatInputEvent, 'chatId' | 'localId'>,
+    send: () => boolean,
+  ): Promise<SendOutcome | null> {
+    // Before it is sent: a host in this process answers inside the send.
+    const heard = new Promise<SendOutcome>((resolve) => {
+      const chat = this.listening.get(chatId) ?? new Map<string, Array<(o: SendOutcome) => void>>();
+      chat.set(localId, [...(chat.get(localId) ?? []), resolve]);
+      this.listening.set(chatId, chat);
+    });
+    let sent = false;
+    try {
+      sent = send();
+    } finally {
+      if (!sent || !this.inFlight(chatId, localId)) this.tell(chatId, localId, 'waiting');
+    }
+    return sent ? heard : null;
+  }
+
+  /** With its host now: one this queue does not hold went straight to it. */
+  private inFlight(chatId: string, localId: string): boolean {
+    const item = this.queues.get(chatId)?.find((i) => i.localId === localId);
+    if (item) return item.sent === true;
+    const hostId = this.deps.chats.get(chatId)?.hostId;
+    return hostId !== undefined && this.deps.isOnline(hostId);
+  }
+
+  private tell(chatId: string, localId: string, outcome: SendOutcome): void {
+    const chat = this.listening.get(chatId);
+    const waiting = chat?.get(localId);
+    if (!chat || !waiting) return;
+    chat.delete(localId);
+    if (chat.size === 0) this.listening.delete(chatId);
+    for (const resolve of waiting) resolve(outcome);
+  }
+
+  /** The host will not answer for what it was handed for this chat: it waits here, or is gone from here. */
+  private unanswered(chatId: string): void {
+    for (const localId of [...(this.listening.get(chatId)?.keys() ?? [])])
+      this.tell(chatId, localId, 'waiting');
+  }
+
   /** An edit's fork or a side thread: held here only while its host is away; otherwise it goes straight on. */
   private holdRequest(surfaceId: string, event: HeldRequest, hostId: string | undefined): boolean {
     if (hostId === undefined || this.deps.isOnline(hostId)) return false;
@@ -268,6 +322,9 @@ export class ServerQueue {
         }
         this.refresh(chatId);
       }
+      for (const chatId of [...this.listening.keys()]) {
+        if (this.deps.chats.get(chatId)?.hostId === event.hostId) this.unanswered(chatId);
+      }
       this.expireHeld(event.hostId);
       return event;
     }
@@ -286,10 +343,10 @@ export class ServerQueue {
       (event.type === 'chat.input_ack' && typeof event.forSurfaceId !== 'string') ||
       (event.type === 'chat.error' && event.rejectedLocalId !== undefined)
     ) {
-      this.landed(
-        event.chatId,
-        event.type === 'chat.error' ? event.rejectedLocalId! : event.localId,
-      );
+      const refused = event.type === 'chat.error';
+      const localId = refused ? event.rejectedLocalId! : event.localId;
+      this.landed(event.chatId, localId);
+      this.tell(event.chatId, localId, refused ? { refused: event.error } : 'taken');
     }
     return event;
   }
@@ -341,6 +398,7 @@ export class ServerQueue {
       for (const item of items) {
         delete item.sent;
       }
+      this.unanswered(chatId);
       this.save();
     }
     this.hostFactsChanged(chatId, hostId);
@@ -388,6 +446,7 @@ export class ServerQueue {
     if (item) {
       delete item.sent;
       item.event = event;
+      this.tell(chatId, event.localId, 'waiting');
     } else {
       const queueSeq = (this.seqs.get(chatId) ?? 0) + 1;
       this.seqs.set(chatId, queueSeq);
@@ -534,6 +593,7 @@ export class ServerQueue {
     for (const [chatId, items] of [...this.queues]) {
       if (this.deps.chats.get(chatId)?.hostId !== hostId) continue;
       this.queues.delete(chatId);
+      this.unanswered(chatId);
       for (const item of items) {
         this.deps.inject({
           type: 'chat.dequeued',
@@ -687,6 +747,11 @@ export class ServerQueue {
     return true;
   }
 
+  /** The words of a message in flight to its host. */
+  sentText(chatId: string, localId: string): string | undefined {
+    return this.queues.get(chatId)?.find((i) => i.localId === localId)?.event.message;
+  }
+
   /** The messages a person wrote for the chat that have not gone in, in order. */
   held(chatId: string): readonly ChatInputEvent[] {
     return (this.queues.get(chatId) ?? []).map((i) => i.event);
@@ -698,6 +763,7 @@ export class ServerQueue {
     const items = this.queues.get(chatId);
     if (!items) return;
     this.queues.delete(chatId);
+    this.unanswered(chatId);
     this.save();
     for (const item of items) {
       this.deps.inject({

@@ -17,6 +17,7 @@
 // an error naming the problem, returned to the CALLING host so the tool call
 // resolves inside the turn rather than hanging.
 
+import type { LostChats } from './lost-chats.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import {
@@ -69,6 +70,7 @@ export interface CrossHostBridgeDeps {
   experimentalScreens?: () => boolean;
   permissions: Permissions;
   refuseAway: RefuseAway;
+  lostChats: Pick<LostChats, 'entry'>;
 }
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
@@ -85,6 +87,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     experimentalScreens,
     permissions,
     refuseAway,
+    lostChats,
   } = deps;
 
   const sentMessages = new SentMessages();
@@ -96,6 +99,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     permissions,
     refuseAway,
     sentMessages,
+    lostChats,
   });
 
   /** Why an agent may not read this now, as its answer says it. The host's own person reads any chat. */

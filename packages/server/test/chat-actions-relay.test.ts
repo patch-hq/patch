@@ -17,6 +17,7 @@ import { registerChatActionRelay } from '../src/chat-actions-relay.js';
 import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
+import { LostChats } from '../src/lost-chats.js';
 import { SentMessages } from '../src/sent-messages.js';
 import { permissionsRig } from './helpers/permissions-rig.js';
 
@@ -49,9 +50,11 @@ function harness(
   };
   const online = new Set(opts.online ?? ['host-a', 'host-b']);
   const sent: Sent[] = [];
+  const injected: WireEvent[] = [];
   let handler: ((e: WireEvent, from: string | null) => void | Promise<void>) | undefined;
   const hostLink = {
     sendTo: (hostId: string, _surface: string, event: WireEvent) => sent.push({ hostId, event }),
+    injectHostEvent: (event: WireEvent) => injected.push(event),
     isOnline: (id: string) => online.has(id),
     protocolOf: () => opts.protocol ?? SENSITIVE_ACTIONS_PROTOCOL,
     onEvent: (h: typeof handler) => {
@@ -81,10 +84,15 @@ function harness(
     permissions: rig.permissions,
     refuseAway: makeRefuseAway(registry, { hostAwayKind: () => 'offline' }),
     sentMessages: new SentMessages(),
+    lostChats: new LostChats({
+      records: { nextSeq: async () => 7 },
+      hostName: () => 'Studio Mac',
+    }),
   });
   return {
     ...rig,
     sent,
+    injected,
     dispose,
     feed: async (event: WireEvent, from: string | null = 'host-a'): Promise<void> =>
       handler?.(event, from),
@@ -160,6 +168,32 @@ describe('patch.send_to', () => {
     h.sent.length = 0;
     await h.feed(sendResponse({ queued: true }), 'host-b');
     expect(h.sent).toEqual([{ hostId: 'host-a', event: sendResponse({ queued: true }) }]);
+    h.dispose();
+  });
+
+  it('a chat its host no longer has refuses the sender, and the chat keeps the words', async () => {
+    const h = harness();
+    await h.feed(sendFrame());
+    h.sent.length = 0;
+    const error = { code: 'chat_not_found', message: 'no such chat' };
+    await h.feed(sendResponse({ ok: false, queued: undefined, error }), 'host-b');
+    expect(h.sent).toMatchObject([
+      {
+        hostId: 'host-a',
+        event: {
+          ok: false,
+          error: { code: 'chat_not_found', message: expect.stringContaining('Studio Mac') },
+        },
+      },
+    ]);
+    await vi.waitFor(() => expect(h.injected).toHaveLength(1));
+    expect(h.injected[0]).toMatchObject({
+      type: 'chat.error',
+      chatId: 'chat-remote',
+      seq: 7,
+      rejectedLocalId: 'L1',
+      error: { message: expect.stringContaining('“do the thing”') },
+    });
     h.dispose();
   });
 
