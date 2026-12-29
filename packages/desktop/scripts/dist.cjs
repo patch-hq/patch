@@ -8,7 +8,9 @@
 // pinned 0.0.0 could never compare as older than anything, so the updater was
 // dead-on-arrival even where it was otherwise configured.
 //
-// Usage: node scripts/dist.cjs [--dir]     (--dir = unpacked, no dmg/zip)
+// Usage: node scripts/dist.cjs [--dir | --dmg-only]
+//   --dir        unpacked, no dmg/zip
+//   --dmg-only   the disk image alone, for mac-sign.mjs, which makes the zip and the feed
 
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -31,6 +33,8 @@ if (PLATFORM !== 'darwin' && PLATFORM !== 'linux') {
   process.exit(64);
 }
 
+const DMG_ONLY = process.argv.includes('--dmg-only');
+
 async function main() {
   // Refuse an unsupported Electron before spending the build on it.
   await assertSupportedElectron();
@@ -46,7 +50,7 @@ async function main() {
   }
 
   const args = [
-    PLATFORM === 'darwin' ? '--mac' : '--linux',
+    ...(PLATFORM === 'darwin' ? ['--mac', ...(DMG_ONLY ? ['dmg', '--arm64'] : [])] : ['--linux']),
     '--config',
     'electron-builder.yml',
     `-c.extraMetadata.version=${version}`,
@@ -90,7 +94,7 @@ async function main() {
   // electron-updater reads this against the Darwin version (macOS 13 is Darwin 22):
   // without it a Mac on macOS 12 would replace its working app with one that cannot start.
   const feed = path.join(release, 'latest-mac.yml');
-  if (PLATFORM === 'darwin' && !process.argv.includes('--dir')) {
+  if (PLATFORM === 'darwin' && !process.argv.includes('--dir') && !DMG_ONLY) {
     if (!readFileSync(feed, 'utf8').includes('minimumSystemVersion:')) {
       appendFileSync(feed, "minimumSystemVersion: '22.0.0'\n");
     }
