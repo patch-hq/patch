@@ -374,6 +374,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
    * changes, it is drawn once, as it then is.
    */
   const thumbs = new DrawingQueue();
+  app.addHook('onClose', () => thumbs.close());
   const awaitingThumbs = new Set<string>();
   function refreshThumbs(id: string): void {
     if (awaitingThumbs.has(id)) return;
