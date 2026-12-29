@@ -207,7 +207,7 @@ export const askInterface: Subject = ({ method, url, body }) =>
   need(
     'account.interface',
     { method, path: url, body: wordsOf(body) },
-    { shows: 'all', ...(method === 'GET' ? {} : { tells: true }) },
+    { shows: 'all', showsQuery: 'all', ...(method === 'GET' ? {} : { tells: true }) },
   );
 
 const templateNow = ({ templateId, name, owner, updatedAt }: Template) => ({

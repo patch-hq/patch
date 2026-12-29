@@ -45,9 +45,15 @@ describe('every route, asked for by an agent', () => {
       .replace(/:hostId/g, 'host-away')
       .replace(/:\w+/g, 'thing-1')
       .replace(/\*$/, 'thing-1');
-  const ask = (key: string, body = {}) => {
+  const ask = (key: string, body = {}, query = '') => {
     const [method, route] = key.split(' ') as [string, string];
-    return rig.bridge('host-a', method, pathOf(route), method === 'GET' ? undefined : body, AGENT);
+    return rig.bridge(
+      'host-a',
+      method,
+      pathOf(route) + query,
+      method === 'GET' ? undefined : body,
+      AGENT,
+    );
   };
   // Ten may wait in one chat.
   const cancel = async (approvalId: string) => {
@@ -104,6 +110,36 @@ describe('every route, asked for by an agent', () => {
     }
     expect(cards).toBeGreaterThan(80);
   }, 120_000);
+
+  it('names on the card whatever a query holds that its subject does not know', async () => {
+    await setMode('ask');
+    const fields = { hostId: 'host-a', dir: '/work', path: '/work/a', url: 'https://a.b' };
+    const query = `?${new URLSearchParams({ ...fields, unheardOf: 'yes' }).toString()}`;
+    const unnamed: string[] = [];
+    let cards = 0;
+    for (const [key] of asked) {
+      const res = await ask(key, { message: 'hello', path: '/work/a', name: 'n' }, query);
+      if ((res.body as { error?: string } | null)?.error !== 'approval_required') continue;
+      const { approvalId, card } = ApprovalRequired.parse(res.body);
+      if (!JSON.stringify(card).includes('unheardOf')) unnamed.push(key);
+      cards++;
+      await cancel(approvalId);
+    }
+    // One approval of these is good for every search and page, and their cards say so.
+    expect(unnamed).toEqual(['GET /api/chats', 'GET /api/activity', 'GET /api/jobs']);
+    expect(cards).toBeGreaterThan(asked.length / 2);
+  }, 120_000);
+
+  it('asks no more of a read for its query, which picks a part of what is read', async () => {
+    await setMode('ask');
+    const read = (chatId: string) =>
+      rig.bridge('host-a', 'GET', `/api/chats/${chatId}/history?limit=5`, undefined, AGENT);
+    expect((await read(AGENT)).status).toBe(200);
+    const { approvalId, card } = ApprovalRequired.parse((await read(OTHER)).body);
+    expect(card).toMatchObject({ area: 'other-chats', canAlways: true });
+    expect(card.details).toContainEqual({ label: 'Which part', value: 'limit: 5', kind: 'quote' });
+    await cancel(approvalId);
+  });
 
   it('raises no card when sensitive actions are off', async () => {
     await setMode('off');

@@ -47,6 +47,8 @@ export interface Asker {
 export interface Request {
   asker: Asker;
   uses: Uses;
+  /** Which part of what the uses name is read, as sent: shown on the card, and nothing to the verdict. */
+  part?: string;
   /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. One that lasts is for its subject alone. */
   runs: unknown;
   /**
@@ -170,6 +172,7 @@ export class Permissions {
       {
         askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
         everyTime: restricted,
+        part: request.part,
       },
       {
         chat: (id) => {

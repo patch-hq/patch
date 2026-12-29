@@ -93,7 +93,7 @@ export const changeKey =
     return need(
       'account.keys',
       { key: known ?? url, change: [change, says].filter(Boolean).join(': ') },
-      { shows: 'all' },
+      { shows: 'all', showsQuery: known === req.query['url'] ? ['url'] : [] },
     );
   };
 

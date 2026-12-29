@@ -3,7 +3,7 @@
 import { allowedAgent, type AgentJudge } from '../caller/caller.js';
 import { routeOf } from '../logging.js';
 import { invalidUse, type Permissions, type Uses } from './permit.js';
-import { agentRequest, meaningOf, unshown, use, type Lookups } from './stance.js';
+import { agentRequest, meaningOf, unshown, unshownQuery, use, type Lookups } from './stance.js';
 
 export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
   return async (req, agent, { scopes, agent: stance }) => {
@@ -22,9 +22,12 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
 
     const { lineage } = wants;
     const rest = unshown(request.body, wants.shows);
+    const asks = unshownQuery(request.query, wants.showsQuery);
+    // A read is of what its uses name, and its query only picks a part of that. Anything else may do more by it.
+    const reads = req.method === 'GET';
     const [first, ...more] = [
       ...wants.uses,
-      ...(rest === undefined
+      ...(rest === undefined && (reads || asks === undefined)
         ? []
         : [use('account.interface', { method: req.method, path: req.url, body: rest })]),
     ];
@@ -44,6 +47,7 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     const permission = await permissions.permit({
       asker: agent,
       uses,
+      ...(reads && asks !== undefined ? { part: asks } : {}),
       runs: {
         route: `${req.method} ${routeOf(req)}`,
         params: request.params,

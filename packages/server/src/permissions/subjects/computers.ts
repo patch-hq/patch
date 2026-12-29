@@ -17,12 +17,12 @@ const pickFolder =
     const dir = textField(query, 'dir');
     if (dir === undefined) {
       const path = op === 'read' ? 'Its project folders' : undefined;
-      return need('computer.files', { computer, op, path });
+      return need('computer.files', { computer, op, path }, { showsQuery: ['hostId'] });
     }
     const at = await look.file({ from, hostId: computer, op: 'list', path: dir });
     if ('refusal' in at) return at;
     return {
-      ...need('computer.files', { computer, op, path: at.path }),
+      ...need('computer.files', { computer, op, path: at.path }, { showsQuery: ['hostId', 'dir'] }),
       query: { ...query, dir: at.path },
     };
   };
@@ -67,7 +67,7 @@ export const readFile =
     const at = await look.file({ from, hostId: computer, op, path: textField(query, 'path') });
     if ('refusal' in at) return at;
     return {
-      ...need('computer.files', { computer, op: 'read', path: at.path }),
+      ...need('computer.files', { computer, op: 'read', path: at.path }, { showsQuery: ['path'] }),
       query: { ...query, path: at.path },
     };
   };

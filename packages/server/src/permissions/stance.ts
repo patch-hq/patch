@@ -62,6 +62,8 @@ export type Need = Pick<Request, 'lineage'> & {
   tells?: true;
   /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
   shows?: readonly string[] | 'all';
+  /** The same for the query. */
+  showsQuery?: readonly string[] | 'all';
   /** The handler shows an agent only what it is shown unasked, which is what one on a host too old to ask gets. */
   narrows?: true;
   /** What the handler is given instead, when the request names what it acts on indirectly. */
@@ -98,7 +100,7 @@ export const parentsOnly =
 export const need = (
   action: ActionId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'lineage' | 'tells' | 'narrows'> = {},
+  how: Pick<Need, 'shows' | 'showsQuery' | 'lineage' | 'tells' | 'narrows'> = {},
 ): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */
@@ -142,6 +144,10 @@ export const meaningOf = (body: unknown): unknown => omit(body, PLUMBING);
 /** What a body holds that the card does not already show. */
 export const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
   shows === 'all' ? undefined : wordsOf(omit(meaningOf(body), shows));
+
+/** What a query holds that the card does not already show. */
+export const unshownQuery = (query: unknown, shows: Need['showsQuery'] = []): string | undefined =>
+  shows === 'all' ? undefined : wordsOf(omit(query, shows));
 
 /** The body with the values of these fields left out of sight, wherever they are: a secret is hashed, never shown or kept. */
 export function without(body: unknown, secrets: readonly string[]): unknown {
