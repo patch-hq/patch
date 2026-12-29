@@ -1,3 +1,5 @@
+import type { DictationTarget } from './dictationSession';
+import { holdPadWords } from './padWords';
 import { getComposerDraft, setComposerDraft, useNewChatDraftStore } from '@patch/client';
 // Where a dictation's words go once the composer that heard them has gone
 // (spec/07 § Dictation into the composer — When the input is off screen).
@@ -13,6 +15,8 @@ export type WordPlace = 'caret' | 'end';
 
 export interface WordSink {
   take(words: string, where: WordPlace): void;
+  /** The dictation ended and brought no words. */
+  none?(): void;
   /** Send what is in the box, for a send pressed mid-dictation. */
   submit?(): void;
 }
@@ -37,10 +41,9 @@ export function appendWords(text: string, words: string): string {
   return text.trim().length > 0 ? `${text.trimEnd()} ${words}` : words;
 }
 
-/** Land `words` for the composer keyed `key`: on screen if one is up, else into its draft. */
+/** Land `words` in the input dictated into: on screen if it is up, else where it takes them from when it is. */
 export function landDictatedWords(
-  key: string,
-  isDraft: boolean,
+  { key, draft, padId }: Pick<DictationTarget, 'key' | 'draft' | 'padId'>,
   words: string,
   where: WordPlace = 'caret',
 ): void {
@@ -49,7 +52,8 @@ export function landDictatedWords(
     sink.take(words, where);
     return;
   }
-  if (isDraft) {
+  if (padId !== undefined) holdPadWords(padId, words);
+  else if (draft) {
     const drafts = useNewChatDraftStore.getState();
     const cur = drafts.get(key);
     if (!cur) throw new Error(`dictated words have no draft to land in: new-chat draft ${key}`);

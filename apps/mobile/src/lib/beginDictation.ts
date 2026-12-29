@@ -18,7 +18,7 @@ function loadedSettings(): Settings | null {
 }
 
 /** Run `go` with the account settings: at once when loaded, else once they have loaded (or say why they cannot). */
-export function withSettings(go: (settings: Settings) => void): void {
+export function withSettings(go: (settings: Settings) => void, unavailable?: () => void): void {
   const settings = loadedSettings();
   if (settings !== null) {
     go(settings);
@@ -32,6 +32,7 @@ export function withSettings(go: (settings: Settings) => void): void {
       if (loaded === null) {
         const why = usePreferencesStore.getState().error ?? 'unknown error';
         useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: why });
+        unavailable?.();
         return;
       }
       go(loaded);
@@ -48,13 +49,17 @@ export function beginDictation({
   editor,
   inputRef,
   factory,
+  refused,
 }: {
   target: DictationTarget;
   /** The chat the host binds the live words to (a draft has none of its own). */
   chatId: string;
   editor: boolean;
-  inputRef: React.RefObject<TextInputInstance | null>;
+  /** The native input the words are for; a Pad's is in its page. */
+  inputRef?: React.RefObject<TextInputInstance | null>;
   factory?: typeof startDictation;
+  /** The dictation will not start, and the reason has been shown. */
+  refused?: () => void;
 }): void {
   // The engine is loaded at launch; a press that beats it waits for it.
   withSettings((settings) => {
@@ -66,15 +71,19 @@ export function beginDictation({
       });
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: e as Error });
+      refused?.();
       return;
     }
     // A backend this chat's host has no key for is refused at the press, not after the user has spoken
     // (the host refuses it too). The phone's recogniser needs no key.
-    if (picked.engine !== 'phone' && !ensureDictationReady(chatId)) return;
+    if (picked.engine !== 'phone' && !ensureDictationReady(chatId)) {
+      refused?.();
+      return;
+    }
     // Dictating is talking, not typing: put the keyboard away so the listening strip and the live words have
     // the room. The input is not locked — tapping it brings the keyboard back.
     Keyboard.dismiss();
-    inputRef.current?.blur();
+    inputRef?.current?.blur();
     dictationSession.start({ target, chatId, ...picked, editor, factory });
-  });
+  }, refused);
 }
