@@ -137,7 +137,8 @@ interface LinkedEntry extends SessionStoreEntry {
 /**
  * Where to reopen a conversation so that it no longer ends in messages refused unanswered: the last
  * message before them, or null when nothing came before. Undefined when it does not end in them:
- * whatever was really said after one stays.
+ * whatever was really said after one stays. Undefined too when what came before is missing from the file, as
+ * starting over would lose the rest of the conversation.
  */
 export function pointBefore(
   entries: readonly SessionStoreEntry[],
@@ -159,9 +160,12 @@ export function pointBefore(
     else if (isMessage(at) && at.isMeta !== true) break;
   }
   if (first === undefined) return undefined;
-  let before = above(first);
-  while (before !== undefined && !isMessage(before)) before = above(before);
-  return before?.uuid ?? null;
+  for (let at = first; ; ) {
+    if (at.parentUuid == null) return null;
+    const before = above(at);
+    if (before === undefined || isMessage(before)) return before?.uuid;
+    at = before;
+  }
 }
 
 /**
