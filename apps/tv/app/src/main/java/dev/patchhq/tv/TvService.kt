@@ -25,6 +25,7 @@ import kotlin.concurrent.thread
 class TvService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
+    private lateinit var credential: Credential
     private lateinit var controller: Controller
     private lateinit var power: PowerManager
     private lateinit var overlay: LockOverlay
@@ -40,6 +41,7 @@ class TvService : Service() {
         super.onCreate()
         instance = this
         prefs = Prefs(this)
+        credential = Credential(prefs)
         controller = Controller(this)
         power = getSystemService(Context.POWER_SERVICE) as PowerManager
         overlay = LockOverlay(this, ::pinMatches, ::unlocked)
@@ -76,18 +78,18 @@ class TvService : Service() {
         super.onDestroy()
     }
 
-    /** Connect with what is set up; an existing connection to the same server and token is left alone. */
+    /** Connect with what is set up; an existing connection to the same server as the same TV is left alone. */
     private fun connect() {
         val server = prefs.server
-        val token = prefs.token
-        if (server == null || token == null) {
+        val deviceId = prefs.deviceId()
+        if (server == null || deviceId == null) {
             say("Not set up: run the Patch TV setup steps.")
             return
         }
-        if (connectedWith == server to token && connection != null) return
+        if (connectedWith == server to deviceId && connection != null) return
         connection?.stop()
-        connectedWith = server to token
-        connection = Connection(server, token, Prefs.deviceIdOf(token), ::onFrame, ::onState).also { it.start() }
+        connectedWith = server to deviceId
+        connection = Connection(server, credential, deviceId, ::onFrame, ::onState).also { it.start() }
     }
 
     private fun onState(isOnline: Boolean, text: String) {
@@ -238,11 +240,14 @@ class TvService : Service() {
         if (overlay.isShown) overlay.bringBack()
     }
 
-    // --- updates -------------------------------------------------------------
+    // --- updates, and the token's upkeep ---------------------------------------
 
     private val updateCheck = object : Runnable {
         override fun run() {
-            thread { SelfUpdater.check(this@TvService, prefs) }
+            thread {
+                prefs.server?.let(credential::keep)
+                SelfUpdater.check(this@TvService, prefs)
+            }
             main.postDelayed(this, 6 * 3600_000L)
         }
     }

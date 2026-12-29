@@ -16,16 +16,17 @@ sealed interface SetupStep {
     data class Refuse(val why: String) : SetupStep
 }
 
-fun setupStep(currentServer: String?, currentToken: String?, server: String, token: String): SetupStep {
+/** [device] is the TV the token is for: the token itself is replaced as it is renewed. */
+fun setupStep(currentServer: String?, currentDevice: String?, server: String, device: String): SetupStep {
     // The origin is what is shown: it drops the path and any `user@` written to look like another host.
     val origin = try {
         originOf(server).also { require(opensAsWritten(URI(it).host)) { "$it opens another address" } }
     } catch (e: Exception) {
         return SetupStep.Refuse("$server is not a server address.")
     }
-    if (currentServer == origin && currentToken == token) return SetupStep.Unchanged
+    if (currentServer == origin && currentDevice == device) return SetupStep.Unchanged
     val plain = origin.startsWith("http://")
-    // The token never expires, so it is not sent unencrypted across the internet.
+    // The token is not sent unencrypted across the internet.
     if (plain && !isPrivateHost(URI(origin).host)) {
         return SetupStep.Refuse("$origin is not encrypted and not on your own network. Use its https address.")
     }
