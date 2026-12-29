@@ -9,7 +9,13 @@ import type { AddressInfo } from 'node:net';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Fastify from 'fastify';
 import { mintSurfaceCredential } from '@patch/auth';
-import { NEEDS_PERSON_ERROR, VOICE_APP_FORBIDDEN, needsPerson, type WireEvent } from '@patch/wire';
+import {
+  NEEDS_PERSON_ERROR,
+  needsPerson,
+  SENSITIVE_ACTIONS_PROTOCOL,
+  VOICE_APP_FORBIDDEN,
+  type WireEvent,
+} from '@patch/wire';
 import {
   accessOf,
   registerCallerAuthority,
@@ -226,6 +232,7 @@ describe('each kind of caller', () => {
       ['POST', '/api/devices', 'POST /api/devices'],
       ['POST', '/api/server-move', 'POST /api/server-move'],
       ['POST', '/api/server-move/confirm', 'POST /api/server-move/confirm'],
+      ['POST', '/api/server-move/cancel', 'POST /api/server-move/cancel'],
       // What the person pressed, answered or said is theirs to say, as is what reaches an issue.
       ['POST', '/api/pads/p1/send', 'POST /api/pads/:id/send'],
       ['POST', '/api/views/v1/marks', 'POST /api/views/:id/marks'],
@@ -434,7 +441,21 @@ describe('a host through its link', () => {
     const agent = await rig.bridge('host-a', 'GET', path, undefined, 'some-chat');
     expect(agent.status).toBe(403);
     expect(agent.body).toMatchObject({ error: 'never_for_agents' });
-    expect((await rig.bridge('host-a', 'GET', path)).status).not.toBe(403);
+    // Nor does the host's own link open it: the call itself has to be signed (`server-move/e2e.test.ts`).
+    const own = await rig.bridge('host-a', 'GET', path);
+    expect(own.body).toMatchObject({ error: 'needs_host_proof' });
+  });
+
+  it('is not told apart from its agents by a host too old to say who asks, so neither is heard', async () => {
+    const ask = () => rig.bridge('host-a', 'GET', '/api/hosts');
+    expect((await ask()).status).toBe(200);
+    const { protocol } = rig.hostLink;
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
+    try {
+      expect(await ask()).toMatchObject({ status: 403, body: { error: 'host_too_old' } });
+    } finally {
+      rig.hostLink.protocol = protocol;
+    }
   });
 
   it("does not reach the local administrator's routes, nor does an agent on it", async () => {

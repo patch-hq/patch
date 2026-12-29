@@ -9,10 +9,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
-import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patch/auth';
+import {
+  generateUserKeypair,
+  mintDaemonKey,
+  mintSurfaceCredential,
+  signRequest,
+} from '@patch/auth';
 import { addBridgeKeyToFetch, bridgeHeaders } from '@patch/wire/bridge-key';
 import { WireTestClient } from '@patch/wire/test-client';
-import type { ServerMoveRecord, WireEvent } from '@patch/wire';
+import { DEVICE_PROOF_HEADER, type ServerMoveRecord, type WireEvent } from '@patch/wire';
 import { createServerLink, type ServerLink } from '../../../host/src/serverLink.js';
 import { Outbox } from '../../../host/src/outbox.js';
 import { InboxCursor } from '../../../host/src/inboxCursor.js';
@@ -319,6 +324,10 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
         hostId: h.id,
         label: h.id,
       });
+      const authHeaders = () => ({
+        authorization: `Bearer ${daemonKey}`,
+        [DEVICE_PROOF_HEADER]: signRequest(daemonKey, user.privateKey),
+      });
       const home = join(root, 'hosts', h.id);
       mkdirSync(home, { recursive: true });
       // As a host does at boot, before anything holds on to `fetch`.
@@ -339,7 +348,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
           hostId: h.id,
           hostName: name,
           patchHome: home,
-          daemonKey: () => daemonKey,
+          authHeaders,
           endpoint,
           logger: silent,
           home: join(root, 'new'),
@@ -354,7 +363,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
           hostId: h.id,
           hostName: name,
           patchHome: home,
-          daemonKey: () => daemonKey,
+          authHeaders,
           endpoint,
           logger: silent,
           home: join(root, 'unused'),

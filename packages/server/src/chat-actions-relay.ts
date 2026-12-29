@@ -12,7 +12,6 @@ import type { Logger } from 'pino';
 import {
   DISABLED_TOOLS_PROTOCOL,
   HOST_CALLER_ID,
-  SENSITIVE_ACTIONS_PROTOCOL,
   type ApprovalRequired,
   type ChatErrorCode,
   type PatchSendToEvent,
@@ -24,7 +23,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
-import type { HostLink } from './host-link.js';
+import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from './host-link.js';
 import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
 import { wordsFor } from './permissions/answer.js';
 import type { Asker, Permissions, Request, Uses } from './permissions/permit.js';
@@ -145,7 +144,10 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     runs: Request['runs'],
     lineage?: Request['lineage'],
   ): Promise<Refusal | undefined> => {
-    if (event.sourceChatId === HOST_CALLER_ID) return undefined;
+    if (event.sourceChatId === HOST_CALLER_ID)
+      return saysWhoAsks(hostLink, fromHostId)
+        ? undefined
+        : { code: 'capability_unsupported', message: CANNOT_SAY_WHO_ASKS };
     const asker = askerOf(event, fromHostId);
     const permission = await permissions.permit({
       asker,
@@ -354,9 +356,6 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     const sender = await chatState.open(event.sourceChatId);
     const byAgent = event.sourceChatId !== HOST_CALLER_ID;
     const restricted = byAgent && permissions.isRestricted(askerOf(event, fromHostId));
-    // A host that can ask has: it alone knows the folder and mode a start comes to. For an older one's agent,
-    // work on another computer is all the server can tell needs asking about.
-    const asked = (hostLink.protocolOf(fromHostId) ?? 0) >= SENSITIVE_ACTIONS_PROTOCOL;
     const refusal =
       (byAgent && sender?.hostId !== fromHostId
         ? notAllowed(permissions.refusal('never_for_agents'))
@@ -366,7 +365,8 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       ((event.disabledTools?.length ?? 0) > 0 && !keepsToolsOff(event.hostId)
         ? keepsNoTools(event.hostId)
         : undefined) ??
-      (asked || event.hostId === fromHostId
+      // A host that can ask has: it alone knows the folder and mode a start comes to.
+      (saysWhoAsks(hostLink, fromHostId)
         ? undefined
         : await denied(event, fromHostId, startElsewhere(event), {}));
     if (refusal) {

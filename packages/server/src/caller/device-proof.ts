@@ -71,6 +71,19 @@ export function requestUnproved(
   return false;
 }
 
+/** Whether a host's call is signed with the key it was added with: its credential alone may be a copy. */
+export function hostProves(
+  registry: Pick<Registry, 'getDaemonKey'>,
+  hostId: string,
+  req: Pick<FastifyRequest, 'headers'>,
+): boolean {
+  const key = registry.getDaemonKey(hostId)?.publicKey;
+  const credential = (req.headers.authorization ?? '').slice('Bearer '.length).trim();
+  const proof = proofOf(req);
+  const nowSec = Math.floor(Date.now() / 1000);
+  return key !== undefined && proof !== undefined && provesRequest(key, credential, proof, nowSec);
+}
+
 /** The proof a call or a socket's opening request carries in its headers. */
 export const proofOf = (req: Pick<FastifyRequest, 'headers'>): string | undefined =>
   [req.headers[DEVICE_PROOF_HEADER]].flat()[0];

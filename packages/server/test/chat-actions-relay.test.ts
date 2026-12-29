@@ -7,6 +7,7 @@ import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import {
+  HOST_CALLER_ID,
   SENSITIVE_ACTIONS_PROTOCOL,
   SPECIAL_THREAD_IDS,
   type SensitiveActionsMode,
@@ -52,7 +53,7 @@ function harness(
   const hostLink = {
     sendTo: (hostId: string, _surface: string, event: WireEvent) => sent.push({ hostId, event }),
     isOnline: (id: string) => online.has(id),
-    protocolOf: () => opts.protocol ?? 21,
+    protocolOf: () => opts.protocol ?? SENSITIVE_ACTIONS_PROTOCOL,
     onEvent: (h: typeof handler) => {
       handler = h;
       return () => {
@@ -71,7 +72,7 @@ function harness(
     hostLabel: (id: string) => (id === 'host-b' ? 'Studio Mac' : id),
   } as unknown as Registry;
   const rig = permissionsRig((id) => chatState.open(id), opts.mode ?? 'always');
-  rig.state.protocol = opts.protocol ?? 21;
+  rig.state.protocol = opts.protocol ?? SENSITIVE_ACTIONS_PROTOCOL;
   const dispose = registerChatActionRelay({
     logger: pino({ level: 'silent' }),
     hostLink,
@@ -705,11 +706,19 @@ describe('what an agent may do to another chat', () => {
     await asks.feed(start);
     expect(asks.sent).toMatchObject([{ hostId: 'host-b', event: start }]);
     asks.dispose();
-    const older = harness({ chats, mode: 'ask' });
+    const older = harness({ chats, mode: 'ask', protocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
+    const refusal = {
+      hostId: 'host-a',
+      event: { ok: false, sensitive: { error: 'host_too_old' } },
+    };
     await older.feed(start);
-    expect(older.sent).toMatchObject([
-      { hostId: 'host-a', event: { ok: false, sensitive: { error: 'host_too_old' } } },
-    ]);
+    // On its own computer too, where it is no less an agent's.
+    await older.feed(spawnFrame({ sourceChatId: 'me', hostId: 'host-a' }));
+    expect(older.sent).toMatchObject([refusal, refusal]);
+    // And what it says its own person asks for may be an agent's.
+    older.sent.length = 0;
+    await older.feed(stopFrame({ sourceChatId: HOST_CALLER_ID, targetChatId: 'child' }));
+    expect(older.sent).toMatchObject([{ hostId: 'host-a', event: { ok: false } }]);
     older.dispose();
   });
 
@@ -773,24 +782,15 @@ describe('what an agent may do to another chat', () => {
     h.dispose();
   });
 
-  it('a chat starts a chat on its own computer, and not on another', async () => {
-    const h = off();
-    const own = spawnFrame({ sourceChatId: 'me', hostId: 'host-a' });
-    await h.feed(own);
-    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: own }]);
-    h.sent.length = 0;
+  it('a chat on a computer too old to ask starts nothing when Off, its own computer included', async () => {
+    const h = harness({ chats, mode: 'off', protocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
+    await h.feed(spawnFrame({ sourceChatId: 'me', hostId: 'host-a' }));
     await h.feed(spawnFrame({ sourceChatId: 'me' }));
-    expect(h.sent).toMatchObject([
-      {
-        hostId: 'host-a',
-        event: {
-          type: 'patch.spawn.response',
-          ok: false,
-          error: { code: 'forbidden' },
-          sensitive: { error: 'sensitive_off' },
-        },
-      },
-    ]);
+    const refusal = {
+      hostId: 'host-a',
+      event: { type: 'patch.spawn.response', ok: false, sensitive: { error: 'sensitive_off' } },
+    };
+    expect(h.sent).toMatchObject([refusal, refusal]);
     h.dispose();
   });
 

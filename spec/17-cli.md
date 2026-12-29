@@ -220,7 +220,7 @@ What each may do is `10-auth.md` § Callers:
 - With a surface credential of its own (`patch auth bootstrap`, or a sign-in approved from an app), those too. The credential is a file, so it is not an app a person drives: it cannot answer a sensitive action, change Sensitive actions or remove an Always allowed area, or let in another app once the account has had one. `patch auth pair` is then refused, saying to sign in on the new device and approve it from an app.
 - As a chat, what that chat's agent may do.
 
-`patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it takes every device and computer off the account, then pairs one app (`10-auth.md` § Local credentials).
+`patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it takes every device and computer off the account and changes the account's keys, then pairs one app. It needs the machine's administrator, so it may ask for a password (`10-auth.md` § Local credentials).
 
 The credential is kept with the address of the server that issued it (`credential.server`), and goes to no other: a command aimed elsewhere, by `--server`, `PATCH_SERVER_URL` or the config, is refused until `patch auth login` there. One kept without that address, from an older CLI or because the record is gone, goes to the configured server and no other. Signing in over plain `http://` to another machine prints a warning.
 

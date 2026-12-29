@@ -80,11 +80,9 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const registry = opts.registry ?? Registry.load(serverDir, secrets);
 
   // Before any route is registered: it admits or refuses every request, and checks each route is in its table.
-  const internalCallers = registerCallerAuthority(
-    app,
-    registry,
-    opts.dataDir ? localAdminToken(secrets) : undefined,
-  );
+  const localAdmin = opts.dataDir ? () => localAdminToken(secrets) : undefined;
+  localAdmin?.(); // made as the server starts: the commands on this machine only read it
+  const internalCallers = registerCallerAuthority(app, registry, localAdmin);
   registerChatIdCheck(app);
 
   // A data folder still in the old flat layout is moved over before anything opens a file.

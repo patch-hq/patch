@@ -1,8 +1,12 @@
 // Who may let another app in: a person on an app. What an agent can read on disk, a terminal's credential or
 // one issued for the server's own machine, lets no other in. The machine's own pairs the first app (spec/10 § Surface linking).
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { generateUserKeypair, signHostRegistration } from '@patch/auth';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { generateUserKeypair, mintSurfaceCredential, signHostRegistration } from '@patch/auth';
+import { askAdministrator } from '../../src/administrator.js';
 import { personsApp } from '../../src/caller/caller.js';
 import { RELAY_MARKER } from '../../src/edge/index.js';
 import { LOCAL_ADMIN_HEADER } from '../../src/local-admin.js';
@@ -10,6 +14,13 @@ import { LOCAL_ADMIN_TOKEN, openServerSecrets } from '../../src/server-secrets.j
 import { callerRig } from '../helpers/caller-rig.js';
 
 type Headers = { authorization: string };
+
+/** This test's user stands in for root, and a folder of its own for the one only root writes to. */
+const administrator = {
+  dir: mkdtempSync(join(tmpdir(), 'patch-administrator-')),
+  uid: process.getuid!(),
+};
+afterAll(() => rmSync(administrator.dir, { recursive: true, force: true }));
 
 describe('letting another app in', () => {
   let rig: Awaited<ReturnType<typeof callerRig>>;
@@ -48,7 +59,7 @@ describe('letting another app in', () => {
   });
 
   it("the local administrator's routes take the secret and this machine, neither alone", async () => {
-    rig = await callerRig();
+    rig = await callerRig({ administrator });
     await rig.surface('mobile');
     const elsewhere: { headers?: Record<string, string>; remoteAddress?: string }[] = [
       { headers: { 'x-forwarded-for': '192.0.2.1' } },
@@ -71,11 +82,12 @@ describe('letting another app in', () => {
       expect((await ask({ [LOCAL_ADMIN_HEADER]: 'f'.repeat(64) })).statusCode, url).toBe(401);
     }
     expect(rig.registry.isSurfaceRevoked('srf-mobile')).toBe(false);
-    expect((await post(secret(), '/api/auth/local/recover')).statusCode).toBe(200);
+    const code = askAdministrator(administrator);
+    expect((await post(secret(), '/api/auth/local/recover', { code })).statusCode).toBe(200);
   });
 
-  it('recovery, for whoever holds the local secret, leaves nothing that opened the account before it', async () => {
-    rig = await callerRig();
+  it('recovery, which the machine’s administrator vouches for, leaves nothing that opened the account before it', async () => {
+    rig = await callerRig({ administrator });
     const phone = await rig.surface('mobile');
     const terminal = await rig.surface('terminal');
     const held = [phone, terminal, await local(), await rig.host('host-a')];
@@ -96,13 +108,21 @@ describe('letting another app in', () => {
 
     const me = async (headers: Headers) =>
       (await rig.app.inject({ url: '/api/auth/me', headers })).statusCode;
-    const recover = (headers: Record<string, string>) => post(headers, '/api/auth/local/recover');
+    const recover = (headers: Record<string, string>, code: string) =>
+      post(headers, '/api/auth/local/recover', { code });
+    const code1 = askAdministrator(administrator);
     for (const headers of [{ [LOCAL_ADMIN_HEADER]: 'wrong' }, terminal]) {
-      expect((await recover(headers)).statusCode).toBe(401);
+      expect((await recover(headers, code1)).statusCode).toBe(401);
     }
+    // The secret alone, which an agent run by the server's user can read, recovers nothing.
+    const held1 = secret();
+    expect((await recover(held1, 'a'.repeat(64))).json()).toMatchObject({
+      error: 'needs_administrator',
+    });
     for (const headers of held) expect(await me(headers)).toBe(200);
 
-    const done = await recover(secret());
+    const signedWith = rig.registry.getAccountPrivateKey();
+    const done = await recover(held1, code1);
     expect(done.statusCode, done.body).toBe(200);
     expect(done.json()).toMatchObject({ signedOut: 7, hostsRemoved: 1 });
     for (const headers of held) expect(await me(headers)).toBe(401);
@@ -126,9 +146,23 @@ describe('letting another app in', () => {
     const signedIn = await post({}, `/api/auth/signin/${id}/redeem`, { secret: askedWith, code });
     expect(signedIn.json()).not.toHaveProperty('credential');
     // Only the window recovery opened pairs anything.
-    expect((await redeem(done.json().nonce)).statusCode).toBe(200);
+    const paired = await redeem(done.json().nonce);
+    expect(paired.statusCode).toBe(200);
+    expect(await me({ authorization: `Bearer ${paired.json().credential}` })).toBe(200);
     // One window, for one app: the machine still pairs no other.
     expect((await pairHere()).statusCode).toBe(403);
+    // Whoever kept the keys makes nothing with them, for the new app or a computer added again.
+    expect((await post(held1, '/api/auth/local/pair')).statusCode).toBe(401);
+    expect(rig.registry.getAccountPrivateKey()).not.toBe(signedWith);
+    const { surfaceId } = paired.json();
+    const minted = await mintSurfaceCredential({
+      userPrivateKey: signedWith!,
+      surfaceId,
+      surfaceKind: 'mobile',
+      label: 'copy',
+    });
+    expect(await me({ authorization: `Bearer ${minted}` })).toBe(401);
+    expect(await me(await rig.host('host-a'))).toBe(401);
   });
 
   it('a sign-in is approved from an app, not from a terminal or a local credential', async () => {

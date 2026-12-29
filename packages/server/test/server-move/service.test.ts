@@ -10,6 +10,7 @@ const KEY = Buffer.alloc(32, 7).toString('base64');
 let dir: string;
 let data: string;
 let ids = 0;
+let clock = 1000;
 const sent: Array<{ hostId: string; event: WireEvent }> = [];
 const published: Array<ServerMoveRecord | null> = [];
 const calls: string[] = [];
@@ -67,7 +68,7 @@ function make(
       release: () => calls.push('release'),
     },
     newId: () => `move-${++ids}`,
-    now: () => 1000,
+    now: () => clock,
   });
   svc.attach(hosts);
   return svc;
@@ -85,6 +86,7 @@ beforeEach(() => {
   published.length = 0;
   calls.length = 0;
   ids = 0;
+  clock = 1000;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -230,6 +232,19 @@ describe('freezing', () => {
     expect(() => svc.freeze('move-9', 'target')).toThrow(MoveRefused);
     expect(readMarker(data)).toBeNull();
   });
+
+  it('refuses the target itself once it has taken over an hour to get ready, and a new move may start', async () => {
+    const svc = make();
+    await svc.start({ targetHostId: 'target' });
+    clock += 61 * 60 * 1000;
+    expect(() => svc.freeze('move-1', 'target')).toThrow(/not under way/);
+    expect(readMarker(data)).toBeNull();
+    expect(svc.record()).toMatchObject({
+      state: 'failed',
+      reason: expect.stringContaining('within an hour'),
+    });
+    expect((await svc.start({ targetHostId: 'target' })).moveId).toBe('move-2');
+  });
 });
 
 /** The server as a restart finds it: frozen, with the manifest ready. */
@@ -370,6 +385,13 @@ describe('ending a move before the hand-over', () => {
     svc.abort('move-1', 'target', 'the disk is full');
     expect(svc.record()).toMatchObject({ state: 'failed', reason: 'the disk is full' });
     expect(svc.record()?.steps.find((s) => s.status === 'failed')?.step).toBe('copy');
+  });
+
+  it('says, when it ends after the keys were given, that the target has them', async () => {
+    const { svc } = await frozen();
+    svc.keys('move-1', 'target');
+    svc.abort('move-1', 'target', 'Stopped.');
+    expect(svc.record()?.reason).toMatch(/^Stopped\. Host target already had .* keys.*--recover/);
   });
 
   it('is too late once the data has been handed over', async () => {

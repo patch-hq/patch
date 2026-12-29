@@ -2,7 +2,7 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import { isInboxEvent, type WireEvent } from '@patch/wire';
+import { isInboxEvent, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import type { HostInbox } from '../../src/host-inbox.js';
 import {
   fanOut,
@@ -50,10 +50,12 @@ export class InProcessHostLink implements HostLink {
   }
 
   /** Test helper: the protocol this link's hosts said in their hello. */
-  protocol = 20;
+  protocol = SENSITIVE_ACTIONS_PROTOCOL;
+  /** Hosts a frame has come from: linked, whether or not the test said so. */
+  private readonly heardFrom = new Set<string | null>();
 
   protocolOf(hostId: string): number | undefined {
-    return this.isOnline(hostId) ? this.protocol : undefined;
+    return this.isOnline(hostId) || this.heardFrom.has(hostId) ? this.protocol : undefined;
   }
 
   /** Test helper: become a different host. */
@@ -147,6 +149,7 @@ export class InProcessHostLink implements HostLink {
 
   emit(event: WireEvent, fromHostId?: string): Promise<void> {
     const from = fromHostId ?? this.attachedHostId;
+    this.heardFrom.add(from);
     const misdirected = from === null ? null : whyNotFromHost(event, from);
     if (misdirected !== null) throw new Error(`the real link refuses this frame: ${misdirected}`);
     const done = this.frames.then(async () => {

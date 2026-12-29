@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { generateUserKeypair } from '@patch/auth';
+import { generateUserKeypair, loadUserIdentity } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import { removePlainSecrets, sealPlainSecrets, type PlainSecret } from '../src/sealed-migrate.js';
 import { SEALED_FILE, openSealedStore, sealedKeyName } from '../src/sealed-store.js';
@@ -128,6 +128,23 @@ describe('a folder from before the sealed store', () => {
     registry.setProjectFolders(user.publicKey, ['/work'], 1);
     oldBuildStarts();
     expect(Registry.load(dir).getAccountPrivateKey()).toBe(user.privateKey);
+  });
+
+  it('takes a new signing key, in both places, and stays the same account', () => {
+    oldFolder();
+    Registry.load(dir).replaceAccountKey();
+    const again = Registry.load(dir);
+    const key = again.getAccountPrivateKey()!;
+    expect(key).not.toBe(user.privateKey);
+    expect(readFileSync(join(dir, 'registry.json'), 'utf8')).toContain(key);
+    expect(again.getAccount()).toMatchObject({
+      accountId: user.publicKey,
+      userPublicKey: loadUserIdentity(key).publicKey,
+    });
+    // With no plain copy to keep in step, none is made.
+    removePlainServerSecrets(dir, openServerSecrets(dir));
+    Registry.load(dir).replaceAccountKey();
+    expect(readFileSync(join(dir, 'registry.json'), 'utf8')).not.toContain('userPrivateKey');
   });
 
   it('opens the same again and again', () => {

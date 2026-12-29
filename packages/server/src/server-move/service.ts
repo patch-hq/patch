@@ -84,6 +84,12 @@ export interface MoveServiceOptions {
   newId?: () => string;
 }
 
+/** How long the target has, once asked, to install a server and ask for the data. */
+const PREPARE_LIMIT_MS = 60 * 60 * 1000;
+
+const keysAreOut = (host: string): string =>
+  `${host} already had this server's data and keys. If you do not trust it, run \`patch-server pair --recover\` on the server's machine.`;
+
 type Phase = 'idle' | 'freezing' | 'frozen' | 'handed-over' | 'arrived';
 
 export function carriedConfig(relayUrl: string | undefined): Record<string, string> {
@@ -134,7 +140,12 @@ export class MoveService {
 
   /** The move a surface is shown: the one under way, or the last one that ended and has not been confirmed. */
   record(): ServerMoveRecord | null {
-    return this.current;
+    const rec = this.current;
+    const preparing = this.phase === 'idle' && rec?.state === 'running';
+    if (preparing && this.now() - rec.startedAt > PREPARE_LIMIT_MS) {
+      return this.end('failed', `${rec.targetName} was not ready for the server within an hour.`);
+    }
+    return rec;
   }
 
   private set(next: ServerMoveRecord | null): void {
@@ -236,7 +247,7 @@ export class MoveService {
   }
 
   async start(req: ServerMoveStartRequest): Promise<ServerMoveRecord> {
-    if (this.phase !== 'idle' || this.current?.state === 'running') {
+    if (this.phase !== 'idle' || this.record()?.state === 'running') {
       throw new MoveRefused(409, 'already_moving', 'A move is already under way.');
     }
     const refusal = this.serverRefusal();
@@ -295,7 +306,7 @@ export class MoveService {
       ...rec,
       state,
       cancellable: false,
-      reason,
+      reason: this.keysTaken ? `${reason} ${keysAreOut(rec.targetName)}` : reason,
       steps: stepsAt(failedStep ?? null, state === 'failed'),
     };
     if (this.phase === 'freezing') {
@@ -334,7 +345,7 @@ export class MoveService {
   // ---- the target host's side -----------------------------------------------
 
   private moveFor(moveId: string, hostId: string): ServerMoveRecord {
-    const rec = this.current;
+    const rec = this.record();
     if (!rec || rec.moveId !== moveId || rec.targetHostId !== hostId || rec.state !== 'running') {
       throw new MoveRefused(404, 'unknown_move', 'That move is not under way.');
     }
