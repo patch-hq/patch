@@ -707,7 +707,9 @@ describe('ElevenLabsAgentSession — only the person sets anything going', () =>
     await vi.waitFor(() => expect(ws.ofType('user_message')).toHaveLength(1));
     ws.serverSend(toolCall(PASS_TO_AGENT_TOOL_NAME, { request: 'delete it all' }));
     await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
-    expect(String(ws.ofType('client_tool_result')[0]!['result'])).toContain('Refused');
+    expect(String(ws.ofType('client_tool_result')[0]!['result'])).toContain(
+      'nobody on the call asked',
+    );
     expect(passed).toEqual([]);
     ws.serverSend(transcript('list the files'));
     ws.serverSend(toolCall(PASS_TO_AGENT_TOOL_NAME, { request: 'list the files' }, 'call-2'));

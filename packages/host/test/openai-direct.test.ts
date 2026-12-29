@@ -265,7 +265,9 @@ describe('tools, pushes, transcript and cost', () => {
       state(s, 'speaking');
       handOff(s, 'c2');
       await vi.waitFor(() => expect(results()).toHaveLength(2));
-      expect(results().every((r) => JSON.stringify(r).includes('Refused'))).toBe(true);
+      expect(results().every((r) => JSON.stringify(r).includes('nobody on the call asked'))).toBe(
+        true,
+      );
       expect(passed).toEqual([]);
       state(s, 'listening');
       state(s, 'transcribing');
