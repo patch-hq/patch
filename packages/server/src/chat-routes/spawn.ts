@@ -20,6 +20,7 @@ import { senderOf } from '../caller/caller.js';
 import { authed } from '../http/authed.js';
 import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
 import { draftRefused } from '../held-refusal.js';
+import { askingSource } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const SpawnBody = z
@@ -207,6 +208,8 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         toolsOff = [...new Set([...toolsOff, ...off])];
       }
 
+      const source = await askingSource(deps, auth);
+
       const model = parsed.data.model ?? (await availableDefault(hostId));
       const chatId = parsed.data.chatId ?? deps.idGenerator();
       const frame: ChatSpawnRequestEvent = {
@@ -214,6 +217,7 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         hostId,
         folder,
         chatId,
+        ...(source !== undefined ? { source } : {}),
         ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.parentChatId !== undefined

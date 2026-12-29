@@ -94,7 +94,7 @@ export interface HostLogRelayDeps extends HostLogDeps {
 
 /**
  * Answers `patch.host_log.request`: the host is named, or found as the owner of a chat.
- * A person at a host reads any host's log, and an agent its own; for another's it has to be allowed.
+ * A person at a host reads any host's log, and an agent its own in an ordinary turn; for any other it has to be allowed.
  */
 export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
   async function answer(
@@ -118,10 +118,11 @@ export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
     }
     const lines = request.lines ?? HOST_LOG_DEFAULT_LINES;
     const { sourceChatId: chatId, approvalId, restricted } = request;
-    if (hostId !== from && chatId !== HOST_CALLER_ID) {
+    if (chatId !== HOST_CALLER_ID) {
       const permission = await deps.permissions.permit({
         asker: { hostId: from, chatId, approvalId, restricted },
         uses: [readsLogOf(hostId)],
+        freeInOrdinary: hostId === from,
         runs: { op: request.type, hostId, lines },
       });
       if (!permission.ok) {

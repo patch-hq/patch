@@ -145,10 +145,17 @@ describe('every route, asked for by an agent', () => {
   describe('and every operation of the webhook tool', () => {
     type Op = keyof typeof Bodies;
     let n = 0;
-    const answer = async (op: Op, body: object) => {
+    const answer = async (op: Op, body: object, asking: { restricted?: true } = {}) => {
       const requestId = `w${++n}`;
       await rig.hostLink.emit(
-        { type: 'patch.webhooks.request', requestId, chatId: AGENT, op, body } as WireEvent,
+        {
+          type: 'patch.webhooks.request',
+          requestId,
+          chatId: AGENT,
+          op,
+          body,
+          ...asking,
+        } as WireEvent,
         'host-a',
       );
       return vi.waitFor(() => {
@@ -237,6 +244,28 @@ describe('every route, asked for by an agent', () => {
       }
       const unasked = Object.keys(CALLS).filter((op) => !asks.includes(op));
       expect(unasked).toEqual(['list', 'groups', 'subscriptions', 'unsubscribe']);
+    });
+
+    it('gives no address away unasked to a turn outside content started', async () => {
+      const reads = [
+        ['list', {}],
+        ['groups', {}],
+        ['get', { webhook: 'Phone' }],
+      ] as const;
+      for (const [op, body] of reads) {
+        const ordinary = await answer(op, body);
+        expect(ordinary.ok, op).toBe(true);
+        const outside = await answer(op, body, { restricted: true });
+        // The card, which only the host is sent, says which webhook it is.
+        expect([outside.ok, outside.result], op).toEqual([false, undefined]);
+        expect(outside.error?.message, op).not.toContain(webhook);
+        await cancel(ApprovalRequired.parse(outside.sensitive).approvalId);
+      }
+      const own = await answer('subscriptions', {}, { restricted: true });
+      expect(own.result).toMatchObject({
+        subscriptions: [{ id: subscription, webhook: { name: 'Phone' } }],
+      });
+      expect(JSON.stringify(own)).not.toContain(webhook);
     });
 
     /** Each plain value in it, however deep. */

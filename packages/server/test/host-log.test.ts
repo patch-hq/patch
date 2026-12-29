@@ -16,8 +16,8 @@ type Request = Parameters<HostFilesClient['request']>[2];
 const refusal = { error: 'sensitive_off', message: 'Not allowed.' } as const;
 
 function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {}) {
-  const permit = vi.fn<Permissions['permit']>(async () =>
-    opts.allowed ? { ok: true } : { ok: false, refusal },
+  const permit = vi.fn<Permissions['permit']>(async ({ freeInOrdinary, asker }) =>
+    opts.allowed || (freeInOrdinary && !asker.restricted) ? { ok: true } : { ok: false, refusal },
   );
   const hosts = [
     { hostId: 'host-a', hostName: 'Mac' },
@@ -111,7 +111,17 @@ describe('patch.host_log.request', () => {
     const answer = await w.ask({ chatId: 'c1', lines: 1 });
     expect(answer).toMatchObject({ ok: true, result: { hostId: 'host-a', lines: ['c'] } });
     expect(w.asked.every((a) => a.hostId === 'host-a')).toBe(true);
-    expect(w.permit).not.toHaveBeenCalled();
+  });
+
+  it('reads its own log to a turn outside content started only once that is allowed', async () => {
+    for (const request of [{ chatId: 'c1' }, { host: 'host-a' }]) {
+      const w = world();
+      expect(await w.ask({ ...request, restricted: true })).toMatchObject({
+        ok: false,
+        sensitive: refusal,
+      });
+      expect(w.asked).toEqual([]);
+    }
   });
 
   it('takes the asking host by name or id prefix', async () => {
@@ -137,6 +147,7 @@ describe('patch.host_log.request', () => {
           subject: { computer: 'host-b', what: 'Reads its log' },
         },
       ],
+      freeInOrdinary: false,
       runs: { op: 'patch.host_log.request', hostId: 'host-b', lines: 200 },
     });
   });

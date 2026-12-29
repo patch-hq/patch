@@ -129,6 +129,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],
     isDirectCall: () => false,
+    isRestricted: () => false,
     sessionById: (sessionId) => server?.sessionById(sessionId),
     lookup: createChatLookup({
       listChats: async () => [],

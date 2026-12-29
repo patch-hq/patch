@@ -32,6 +32,17 @@ const REQUESTS: Record<string, Request> = {
     description: 'Run the web tests',
     agentWords: true,
   },
+  watch: {
+    tool: 'Bash',
+    args: {
+      command: 'pnpm serve --port 4000',
+      description: 'Serve the shop',
+      timeoutSec: 5400,
+      wakeOnMatch: '^(ERROR|GUARD):',
+      rerunOnReboot: true,
+    },
+    description: 'Watch in the background',
+  },
   'long-mcp': {
     tool: 'mcp__crm__import_customers',
     args: {

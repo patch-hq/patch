@@ -1,9 +1,16 @@
 // What a restricted turn reaches through this host's tools (spec/08 § Outside content): the screen, what a person
 // has around them, and the calls of whatever it left running.
 
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import { patchToolId, type ScreenMode, type SensitiveCard } from '@patch/wire';
@@ -11,9 +18,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
+import { reachesHostKeys } from '../src/keyGuard.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import type { ScreenDriver } from '../src/screen/driver.js';
+import { ScreenPatchError, type InputGuard, type ScreenDriver } from '../src/screen/driver.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
@@ -35,7 +43,13 @@ interface Setup {
 async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
   const did: string[] = [];
   const typing = { before: (): void => undefined };
-  const input = (what: string) => async () => void did.push(what);
+  /** Whether input would reach the Patch app: as the call is judged, and as it is sent. */
+  const patch = { judged: false, sent: false };
+  const send = (what: string, guard: Pick<InputGuard, 'patch'>): void => {
+    if (patch.sent && !guard.patch) throw new ScreenPatchError();
+    did.push(what);
+  };
+  const input = (what: string, guard: InputGuard) => async () => send(what, guard);
   const driver: ScreenDriver = {
     probe: async () => ({
       reach: 'full',
@@ -47,8 +61,9 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
       elements: [{ ref: 'r1', role: 'button', name: 'Send', depth: 0 }],
       truncated: false,
     }),
-    act: async (ref) => {
-      did.push(`act ${ref}`);
+    reachesPatch: async () => patch.judged,
+    act: async (ref, _action, _value, guard) => {
+      send(`act ${ref}`, guard);
       return { ref, role: 'button', depth: 0 };
     },
     screenshot: async () => ({
@@ -58,14 +73,14 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
       screenWidth: 800,
       screenHeight: 500,
     }),
-    pointer: async (req, guard) => guard.input(input(req.action)),
+    pointer: async (req, guard) => guard.input(input(req.action, guard)),
     keys: async (keys, guard) => {
-      for (const key of keys) await guard.input(input(key));
+      for (const key of keys) await guard.input(input(key, guard));
     },
     type: async (text, guard) => {
       for (const char of text) {
         typing.before();
-        await guard.input(input(char));
+        await guard.input(input(char, guard));
       }
     },
     personLastSeenAt: async () => 0,
@@ -145,6 +160,7 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
     call,
     did,
     typing,
+    patch,
     sent,
     heldTo,
     restrict,
@@ -324,6 +340,108 @@ describe('the screen, under an ordinary turn', () => {
   });
 });
 
+describe('the TV’s bedtime', () => {
+  const change = { action: 'tv_limits', bedtimeStart: '21:00' };
+
+  it('is read unasked in an ordinary turn, and changed once a person allows it', async () => {
+    const t = await setup();
+    expect((await t.call('/internal/screens', { action: 'tv_limits' })).status).toBe(200);
+    expect(t.asked).toEqual([]);
+    for (const body of [change, { action: 'tv_limits', bedtimeEnd: '07:00' }]) {
+      expect((await t.call('/internal/screens', body)).status).toBe(200);
+    }
+    expect(t.asked.map(({ uses }) => uses.map((u) => u.action))).toEqual([
+      ['account.interface'],
+      ['account.interface'],
+    ]);
+    expect(JSON.stringify(t.asked[0]!.uses)).toContain('21:00');
+  });
+
+  it('stays as it is when the person says no', async () => {
+    const t = await setup({ person: 'deny' });
+    expect((await t.call('/internal/screens', change)).status).toBe(403);
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe('the screen, where the Patch app would have the input', () => {
+  const AIMED = [
+    ['act', { ref: 'r1', action: 'press' }, 'Press the control "r1", which it has not read'],
+    ['mouse', { action: 'click', x: 1, y: 2 }, 'Click at 1, 2 in its last picture of the screen'],
+    ['keys', { keys: ['enter'] }, 'Press "enter"'],
+    ['type', { text: 'a' }, 'Type "a"'],
+  ] as const;
+  const asks = (change: string) => [
+    { action: 'computer.screen', subject: { computer: 'd1', change, patch: true } },
+  ];
+
+  it.each([false, true])('asks about every call (restricted: %s)', async (restricted) => {
+    const t = await setup();
+    t.restrict(restricted);
+    await t.call('/internal/screen/screenshot', {});
+    t.asked.length = 0;
+    Object.assign(t.patch, { judged: true, sent: true });
+    for (const [path, body, change] of AIMED) {
+      for (let i = 0; i < 2; i++) {
+        expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+      }
+      expect(t.asked.splice(0).map((a) => a.uses)).toEqual([asks(change), asks(change)]);
+    }
+    expect(t.did).toHaveLength(8);
+    // What was allowed was those calls: nothing is left open for the next.
+    expect(t.d.screen.session.active()).toBeUndefined();
+  });
+
+  it('sends nothing when the person says no', async () => {
+    const t = await setup({ person: 'deny' });
+    await t.call('/internal/screen/screenshot', {});
+    t.patch.judged = true;
+    for (const [path, body] of AIMED) {
+      expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(403);
+    }
+    expect(t.did).toEqual([]);
+  });
+
+  it('sends nothing when what was another app is Patch by then, and says so', async () => {
+    const t = await setup();
+    await t.call('/internal/screen/screenshot', {});
+    for (const [restricted, asked] of [
+      [false, 0],
+      [true, AIMED.length],
+    ] as const) {
+      t.restrict(restricted);
+      t.patch.sent = true;
+      for (const [path, body] of AIMED) {
+        const res = await t.call(`/internal/screen/${path}`, body);
+        expect([path, res.status, res.body.error]).toEqual([path, 403, 'approval_not_given']);
+      }
+      expect(t.asked.splice(0)).toHaveLength(asked);
+      expect(t.did).toEqual([]);
+    }
+  });
+
+  it('is refused unasked while the computer is Disabled', async () => {
+    const t = await setup({ mode: 'disabled' });
+    t.patch.judged = true;
+    const { status, body } = await t.call('/internal/screen/type', TYPE);
+    expect([status, body.error]).toEqual([403, 'screen_disabled']);
+    expect(t.asked).toEqual([]);
+  });
+
+  it('asks nothing to look, and nothing about any other app', async () => {
+    const t = await setup({ person: 'deny' });
+    for (const [path, body] of READS) {
+      Object.assign(t.patch, { judged: true, sent: true });
+      expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+    }
+    Object.assign(t.patch, { judged: false, sent: false });
+    for (const [path, body] of INPUTS) {
+      expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+    }
+    expect(t.asked).toEqual([]);
+  });
+});
+
 const TOOLS = [
   ['/internal/screens', { action: 'list' }, 'screens list'],
   ['/internal/timers', { action: 'list' }, 'timers list'],
@@ -401,20 +519,59 @@ describe('what a restricted turn left running, once the chat is no longer restri
     }, 10_000);
   });
 
+  /** One more turn, and what its agent process was started with. */
+  const turn = async (t: Awaited<ReturnType<typeof setup>>, restricted: boolean) => {
+    const n = t.started.length;
+    await t.d.intake.sendInput({
+      chatId: t.chatId,
+      message: 'go',
+      localId: `m${n}`,
+      ...(restricted ? { restricted: true, origin: 'machine' as const } : {}),
+    });
+    await vi.waitFor(() => {
+      expect(t.started).toHaveLength(n + 1);
+      expect(t.d.sessionTurns.isWorking(t.chatId)).toBe(false);
+    }, 3000);
+    return t.started[n]!;
+  };
+
   it('is an agent process of its own, with a token of its own', async () => {
     const t = await setup();
-    for (const [n, restricted] of [false, true, false].entries()) {
-      await t.d.intake.sendInput({
-        chatId: t.chatId,
-        message: 'go',
-        localId: `m${n}`,
-        ...(restricted ? { restricted: true, origin: 'machine' as const } : {}),
-      });
-      await vi.waitFor(() => {
-        expect(t.started).toHaveLength(n + 1);
-        expect(t.d.sessionTurns.isWorking(t.chatId)).toBe(false);
-      }, 3000);
-    }
+    for (const restricted of [false, true, false]) await turn(t, restricted);
     expect(t.started.map((o) => o.chatToken)).toEqual([t.own, t.left, t.own]);
+  });
+
+  it('leaves its settings, scripts and memories to no other process, and shares the transcripts', async () => {
+    const t = await setup();
+    const free = await turn(t, false);
+    const held = await turn(t, true);
+    const planted = ['settings.json', 'session-env', 'rules', 'loop.md'];
+    for (const name of planted) mkdirSync(join(held.configDir!, name));
+    writeFileSync(join(held.configDir!, 'projects', 'said.jsonl'), 'said');
+    for (const next of [await turn(t, false), await turn(t, true)]) {
+      for (const name of planted) expect(existsSync(join(next.configDir!, name))).toBe(false);
+      expect(readFileSync(join(next.configDir!, 'projects', 'said.jsonl'), 'utf8')).toBe('said');
+      expect(next.memory?.restricted).toBe(next.configDir === held.configDir);
+    }
+    expect(held.memory!.dir).not.toBe(free.memory!.dir);
+  });
+
+  it('may name its own folder and the transcripts, and nothing another process loads', async () => {
+    const t = await setup();
+    const free = await turn(t, false);
+    const held = await turn(t, true);
+    const patchHome = dirname(dirname(dirname(free.configDir!)));
+    const refused = (path: string): boolean =>
+      reachesHostKeys(
+        'Write',
+        { file_path: path },
+        { patchHome, cwd: held.cwd, only: held.patchHomeOnly },
+      );
+    expect(free.patchHomeOnly).toBeUndefined();
+    for (const name of ['.config.json', 'rules/r.md', 'memory/another-branch/m.md']) {
+      expect(refused(join(free.configDir!, name))).toBe(true);
+      expect(refused(join(held.configDir!, name))).toBe(false);
+    }
+    expect(refused(join(held.configDir!, 'projects', 'p', 's.jsonl'))).toBe(false);
   });
 });

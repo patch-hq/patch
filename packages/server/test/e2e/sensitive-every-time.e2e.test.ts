@@ -1,5 +1,6 @@
 // What asks every time, by every way an agent has to it, whatever was always allowed: giving a listener full
-// access, opening a webhook to whoever posts first, and making every computer run a command.
+// access, opening a webhook to whoever posts first, making every computer run a command, letting a phone answer
+// by itself, and moving where Patch Voice connects.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { until } from './harness.js';
@@ -54,7 +55,12 @@ const make = async (): Promise<Made> => {
     script,
     enabled: false,
   });
-  await person('PATCH', '/api/settings', claude(hooksOf('first')));
+  await person('PATCH', '/api/settings', {
+    ...claude(hooksOf('first')),
+    agentsCanCall: true,
+    agentCallAutoAnswer: false,
+    voiceAppAddress: 'https://first.example',
+  });
   return { job: job['id'] as string, address: address.id, hook: hook['id'] as string };
 };
 
@@ -138,6 +144,38 @@ const ASKS: [string, (m: Made) => Asked | Promise<Asked>][] = [
     'the same by the other settings address',
     () => rest('PATCH', '/api/settings/shared', claude(hooksOf('second'))),
   ],
+  ['auto-answer turned on', () => rest('PATCH', '/api/settings', { agentCallAutoAnswer: true })],
+  [
+    'auto-answer turned on among ordinary settings',
+    () =>
+      rest('PATCH', '/api/settings/shared', { questionExpiry: true, agentCallAutoAnswer: true }),
+  ],
+  [
+    'agent calls turned on with auto-answer on',
+    async () => {
+      await person('PATCH', '/api/settings', { agentsCanCall: false, agentCallAutoAnswer: true });
+      return rest('PATCH', '/api/settings', { agentsCanCall: true });
+    },
+  ],
+  [
+    'agent calls and auto-answer turned on together',
+    async () => {
+      await person('PATCH', '/api/settings', { agentsCanCall: false, agentCallAutoAnswer: false });
+      return rest('PATCH', '/api/settings', { agentsCanCall: true, agentCallAutoAnswer: true });
+    },
+  ],
+  [
+    'a new address for Patch Voice',
+    () => rest('PATCH', '/api/settings', { voiceAppAddress: 'https://second.example' }),
+  ],
+  [
+    'a new address among ordinary settings',
+    () =>
+      rest('PATCH', '/api/settings/shared', {
+        voiceAppAddress: 'https://second.example',
+        questionExpiry: true,
+      }),
+  ],
 ];
 
 const RUNS_UNASKED: [string, (m: Made) => Asked][] = [
@@ -172,6 +210,23 @@ const RUNS_UNASKED: [string, (m: Made) => Asked][] = [
       }),
   ],
   ['hooks taken out of them', () => rest('PATCH', '/api/settings', claude({}))],
+  ['agent calls turned off', () => rest('PATCH', '/api/settings', { agentsCanCall: false })],
+  [
+    'auto-answer turned on with agent calls off',
+    () => rest('PATCH', '/api/settings', { agentCallAutoAnswer: true }),
+  ],
+  [
+    'auto-answer turned off as agent calls are turned on',
+    () => rest('PATCH', '/api/settings', { agentsCanCall: true, agentCallAutoAnswer: false }),
+  ],
+  [
+    'the address Patch Voice already has',
+    () => rest('PATCH', '/api/settings', { voiceAppAddress: 'https://first.example' }),
+  ],
+  [
+    'the address of Patch Voice cleared',
+    () => rest('PATCH', '/api/settings', { voiceAppAddress: '' }),
+  ],
 ];
 
 const expectCard = async (asked: Asked): Promise<void> => {
@@ -224,6 +279,37 @@ it('one approval is for one change, and always is refused', async () => {
   await expectCard(enable());
 });
 
+it('under Ask, a mixed settings write is one card with every new value, and it is not made until approved', async () => {
+  await make();
+  await w.app.settings({ sensitiveActions: 'ask', questionExpiry: false });
+  const settings = async () => (await w.app.rest('GET', '/api/settings/shared')).body['settings'];
+  const wanted = {
+    questionExpiry: true,
+    agentCallAutoAnswer: true,
+    voiceAppAddress: 'https://second.example',
+  };
+  const asked = rest('PATCH', '/api/settings', wanted);
+  const card = await w.app.card();
+  expect(card.request.sensitive.canAlways).toBe(false);
+  const lines = card.request.sensitive.details.map((d) => `${d.label}: ${d.value}`);
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      'questionExpiry: true',
+      'agentCallAutoAnswer: true',
+      'voiceAppAddress: https://second.example',
+    ]),
+  );
+  expect(lines.filter((l) => l.startsWith('Also: '))).toHaveLength(2);
+  expect(await settings()).toMatchObject({
+    questionExpiry: false,
+    agentCallAutoAnswer: false,
+    voiceAppAddress: 'https://first.example',
+  });
+  w.app.answer(card, 'approve');
+  expect((await asked.answer).status).toBe(200);
+  expect(await settings()).toMatchObject(wanted);
+});
+
 it('Off refuses all of them, and shows nobody a card', async () => {
   const made = await make();
   await w.app.settings({ sensitiveActions: 'off' });
@@ -232,6 +318,8 @@ it('Off refuses all of them, and shows nobody a card', async () => {
     rest('PUT', `/api/jobs/${made.job}/outside-access`, { full: true }),
     rest('POST', `/api/addresses/${made.address}/arm-handshake`),
     rest('POST', `/api/hooks/${made.hook}/enable`),
+    rest('PATCH', '/api/settings', { agentCallAutoAnswer: true }),
+    rest('PATCH', '/api/settings', { voiceAppAddress: 'https://second.example' }),
   ]) {
     expect((await asked.answer).body['error']).toBe('sensitive_off');
   }

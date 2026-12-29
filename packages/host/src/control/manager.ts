@@ -4,7 +4,7 @@ import { hostsList, managerSet, managerStatus } from '@patch/wire/control';
 import type { ServerApiCall, ServerApiRpc } from '../accountsClient.js';
 import { askingChat } from './caller.js';
 import { askServer, refuse } from './errors.js';
-import { open, serverDecides, type RouteKit } from './kit.js';
+import { serverDecides, switchedOn, type RouteKit } from './kit.js';
 
 export interface ManagerDeps {
   /** One REST call to the server over the link; hosts, settings and the Manager's state all live there. */
@@ -45,30 +45,32 @@ export function registerManager(app: FastifyInstance, kit: RouteKit, deps: Manag
   kit.route(
     app,
     hostsList,
-    open(async () => {
-      const body = (await call({ method: 'GET', path: '/api/hosts' })) as {
-        hosts: {
-          hostId: string;
-          hostName: string | null;
-          online: boolean;
-          hostVersion?: string;
-          updateAvailable?: boolean;
-          compat?: string;
-        }[];
-      };
-      return {
-        hosts: body.hosts.map(({ hostVersion, ...h }) => ({
-          ...h,
-          ...(hostVersion !== undefined ? { version: hostVersion } : {}),
-        })),
-      };
-    }),
+    switchedOn(() => ({
+      run: async () => {
+        const body = (await call({ method: 'GET', path: '/api/hosts' })) as {
+          hosts: {
+            hostId: string;
+            hostName: string | null;
+            online: boolean;
+            hostVersion?: string;
+            updateAvailable?: boolean;
+            compat?: string;
+          }[];
+        };
+        return {
+          hosts: body.hosts.map(({ hostVersion, ...h }) => ({
+            ...h,
+            ...(hostVersion !== undefined ? { version: hostVersion } : {}),
+          })),
+        };
+      },
+    })),
   );
 
   kit.route(
     app,
     managerStatus,
-    open(() => state()),
+    switchedOn(() => ({ run: state })),
   );
 
   kit.route(

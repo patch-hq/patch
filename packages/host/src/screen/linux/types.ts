@@ -89,6 +89,8 @@ export interface BusFactory {
 export interface LinuxDeps {
   run: Run;
   buses: BusFactory;
+  /** The full path of the program a process runs; undefined when it has gone or is not this user's. */
+  programOf: (pid: number) => string | undefined;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   /** A pause between synthetic keystrokes: 15–40 ms. */

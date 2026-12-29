@@ -1,13 +1,15 @@
 // Linux Screen control driver (spec/02 § Screen control): AT-SPI for the accessibility tools,
 // and either X11 (xdotool + ImageMagick) or Wayland (xdg-desktop-portal) for pixels and input.
 
+import { readlinkSync } from 'node:fs';
+import { isPatchProgram } from '@patch/wire';
 import type { Logger } from 'pino';
 import {
   ScreenBlockedError,
+  ScreenPatchError,
   ScreenUnavailableError,
   type InputGuard,
   type PointerRequest,
-  type ScreenAction,
   type ScreenBlocked,
   type ScreenDriver,
   type ScreenElement,
@@ -51,10 +53,20 @@ export function detectSession(env: NodeJS.ProcessEnv): LinuxSession {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+function programOf(pid: number): string | undefined {
+  try {
+    // The system marks a program whose file an update has replaced while it runs.
+    return readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, '');
+  } catch {
+    return undefined;
+  }
+}
+
 function defaultDeps(env: NodeJS.ProcessEnv, over: Partial<LinuxDeps> | undefined): LinuxDeps {
   return {
     run: over?.run ?? createRun(env),
     buses: over?.buses ?? createBusFactory(env),
+    programOf: over?.programOf ?? programOf,
     now: over?.now ?? Date.now,
     sleep: over?.sleep ?? sleep,
     humanDelay: over?.humanDelay ?? (() => sleep(15 + Math.floor(Math.random() * 26))),
@@ -66,7 +78,8 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
   const deps = defaultDeps(env, opts.deps);
   const session = detectSession(env);
   const atspi = new AtspiClient(deps.buses, opts.logger);
-  const x11 = new X11Backend(deps, opts.logger, env);
+  const isPatch = (pid: number): boolean => isPatchProgram(deps.programOf(pid) ?? '');
+  const x11 = new X11Backend(deps, opts.logger, env, isPatch);
   const portal =
     session.kind === 'wayland'
       ? new PortalBackend({
@@ -170,10 +183,18 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
       return atspi.look(o);
     },
 
-    async act(ref: string, action: ScreenAction, value?: string): Promise<ScreenElement> {
+    async act(ref, action, value, guard): Promise<ScreenElement> {
       requireSession();
       await watch.check();
+      if (!guard.patch && isPatch(await atspi.processOf(ref))) throw new ScreenPatchError();
       return atspi.act(ref, action, value);
+    },
+
+    async reachesPatch(aim): Promise<boolean> {
+      const kind = requireSession();
+      if (typeof aim === 'object' && 'ref' in aim) return isPatch(await atspi.processOf(aim.ref));
+      // Wayland tells no program what is under the pointer or has the keyboard.
+      return kind === 'x11' && x11.reachesPatch(aim);
     },
 
     async screenshot(maxSide: number): Promise<ScreenShot> {

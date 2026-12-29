@@ -27,7 +27,7 @@ import {
 } from './caller.js';
 import { proofOf } from './device-proof.js';
 import { askInterface } from '../permissions/subjects/chats.js';
-import { ROUTES, type AgentRoute, type RouteAccess } from './routes.js';
+import { ROUTES, STATED, type AgentRoute, type RouteAccess } from './routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -163,12 +163,12 @@ export function registerCallerAuthority(
       ([, access]) =>
         typeof access !== 'string' &&
         !('agent' in access) &&
-        (access as readonly Scope[]).includes('host'),
+        STATED.some((scope) => (access as readonly Scope[]).includes(scope)),
     );
     if (unstated.length > 0) {
       throw new Error(
-        `packages/server/src/caller/routes.ts admits a host to ${unstated.map(([key]) => key).join(', ')} ` +
-          "without saying what an agent may do there: write it as `agent([...], 'open')`, `'never'` or a subject.",
+        `packages/server/src/caller/routes.ts admits a host or a person to ${unstated.map(([key]) => key).join(', ')} ` +
+          "without saying what an agent may do there: write it as `agent([...], 'never')` or with a subject.",
       );
     }
     const unlisted = [...seen].filter((key) => {

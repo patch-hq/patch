@@ -583,6 +583,14 @@ describe('outbox', () => {
     expect(chatInputEvent(resumed.turn('c1', id)!).answers).toEqual(answers);
   });
 
+  it('keeps a restricted run’s words marked through storage, and sends them so', async () => {
+    const w = world();
+    const id = await w.make().enqueue({ ...turn('c1', 'Yes'), restricted: true });
+    const resumed = w.make();
+    await resumed.resume();
+    expect(chatInputEvent(resumed.turn('c1', id)!)).toMatchObject({ restricted: true });
+  });
+
   it('says on the wire that an MCP app wrote the turn', async () => {
     const box = world().make();
     const fromApp = { server: 'weather', tool: 'forecast' };

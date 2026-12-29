@@ -208,6 +208,7 @@ describe('audio server — a hosted call to the Manager', () => {
       } as unknown as ChatVoiceHost,
       sessionsOnChat: () => [],
       isDirectCall: () => false,
+      isRestricted: () => false,
       lookup,
       deliver: async (req) => {
         delivered.push(req);

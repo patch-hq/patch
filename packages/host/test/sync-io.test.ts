@@ -57,7 +57,7 @@ describe('memory sync reports a folder it already found in step without reading 
       send: (e) => sent.push(e),
     });
     const dir = join(root, 'chat', 'memory');
-    await sync.open(dir, folder);
+    await sync.open(dir, folder, false);
     const FILES = 200;
     const entries = Array.from({ length: FILES }, (_, i) => ({
       id: `m${i}`,

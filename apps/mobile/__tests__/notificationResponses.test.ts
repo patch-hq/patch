@@ -222,6 +222,27 @@ describe('registerNotificationResponseListener', () => {
     expect(getPendingRetry('notif-r')).toBeNull();
   });
 
+  it('a restricted run’s quick reply is sent as restricted, and so is its retry', async () => {
+    vi.mocked(delivery.sendBackgroundChatInput)
+      .mockResolvedValueOnce('failed')
+      .mockResolvedValueOnce('sent');
+    registerNotificationResponseListener();
+    const actions = JSON.stringify({ kind: 'message', restrictedReplies: ['Yes'] });
+    const request = { identifier: 'notif-q', content: { data: { chatId: 'c1', actions } } };
+
+    await fireResponse({ actionIdentifier: 'quickreply-0', notification: { request } });
+    await fireResponse({
+      actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: { request },
+    });
+
+    const calls = vi.mocked(delivery.sendBackgroundChatInput).mock.calls;
+    expect(calls.map(([, text, opts]) => [text, opts?.restricted])).toEqual([
+      ['Yes', true],
+      ['Yes', true],
+    ]);
+  });
+
   it('a send that throws (device not linked, socket refused) is a failed send with a retry, not a lost tap', async () => {
     vi.mocked(delivery.sendBackgroundChatInput).mockRejectedValue(new Error('not linked'));
     vi.mocked(delivery.sendBackgroundPermissionDecision).mockRejectedValue(new Error('refused'));

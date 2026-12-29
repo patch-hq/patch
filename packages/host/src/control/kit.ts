@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { SensitiveUse } from '@patch/wire';
+import { everyTimeOf, type SensitiveUse } from '@patch/wire';
 import type { RouteDef, RouteParts, RouteResult } from '@patch/wire/control';
 import type { Asking } from '../permission/asking.js';
 import { spentFailure, type ApprovalGate } from '../permission/gate.js';
@@ -28,11 +28,16 @@ type Prepare<D extends RouteDef> = (
 ) => Work<RouteResult<D>> | Promise<Work<RouteResult<D>>>;
 
 interface ToolCall<D extends RouteDef> {
-  /** What a restricted turn asks about. Absent, the call as it was sent. */
+  /** What a restricted turn asks about, and any turn if it asks every time. Absent, the call as it was sent. */
   use?: SensitiveUse;
+  /** This call changes what a person set, so an ordinary turn asks too. */
+  always?: boolean;
   run: () => Answer<D>;
 }
-type PrepareTool<D extends RouteDef> = (ctx: Ctx<D>, restricted: boolean) => ToolCall<D>;
+type PrepareTool<D extends RouteDef> = (
+  ctx: Ctx<D>,
+  restricted: boolean,
+) => ToolCall<D> | Promise<ToolCall<D>>;
 
 const STANCE = Symbol('stance');
 
@@ -47,7 +52,10 @@ export type Stance<D extends RouteDef> = { readonly [STANCE]: true } & (
   | { kind: 'switched-on'; prepare: PrepareTool<D> }
 );
 
-/** The route reads, or acts on the calling chat alone: nothing in it needs a person's leave. */
+/**
+ * The route reads or acts on the calling chat alone, or gives the tools process what it starts from: nothing in
+ * it needs a person's leave, whatever started the turn.
+ */
 export const open = <D extends RouteDef>(handle: (ctx: Ctx<D>) => Answer<D>): Stance<D> => ({
   [STANCE]: true,
   kind: 'open',
@@ -71,9 +79,10 @@ export const asks = <D extends RouteDef>(prepare: Prepare<D>): Stance<D> => ({
 });
 
 /**
- * A tool a person switched on that reaches what is around them: a screen, a timer, this computer. A turn of
- * theirs is held to that switch alone; a restricted turn asks the person about every call. `prepare` refuses
- * what cannot run before anyone is asked.
+ * A read of Patch, or a tool a person switched on that reaches what is around them: a screen, a timer, this
+ * computer. A turn of theirs is held to that switch, and asks only for a call that says `always` or about a use
+ * that asks every time; a restricted turn asks the person about every call. `prepare` refuses what cannot run
+ * before anyone is asked.
  */
 export const switchedOn = <D extends RouteDef>(prepare: PrepareTool<D>): Stance<D> => ({
   [STANCE]: true,
@@ -94,14 +103,15 @@ export type RouteKit = ReturnType<typeof createRouteKit>;
 
 /** What every control route shares: its stance, rate limiting and registration from the contract. */
 export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
-  const toolWork = <D extends RouteDef>(
+  const toolWork = async <D extends RouteDef>(
     prepare: PrepareTool<D>,
     ctx: Ctx<D>,
-  ): Work<RouteResult<D>> => {
+  ): Promise<Work<RouteResult<D>>> => {
     const caller = callerOf(ctx.req);
     const restricted = caller.kind === 'chat' && restriction().restrictedNow(caller.chatId);
-    const { use, run } = prepare(ctx, restricted);
-    if (!restricted) return freely(run);
+    const { use, always, run } = await prepare(ctx, restricted);
+    const asked = restricted || always || (use !== undefined && everyTimeOf(use));
+    if (caller.kind === 'host' || !asked) return freely(run);
     const { method, url: path } = ctx.req;
     const asSent = { method, path, body: saidWords(ctx.body) };
     return {
@@ -128,7 +138,7 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
       const work =
         stance.kind === 'asks'
           ? await stance.prepare({ ...ctx, attempt })
-          : toolWork(stance.prepare, ctx);
+          : await toolWork(stance.prepare, ctx);
       return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, { left }));
     } catch (err) {
       // Offline, the request never left and the approval still stands for the repeat.

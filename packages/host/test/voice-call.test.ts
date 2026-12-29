@@ -268,7 +268,7 @@ describe('VoiceCall — the voice’s tools', () => {
 
   test('a Manager call’s quick tool answers with the tool’s words', async () => {
     const { call } = setup({ manager: manager(async () => 'two chats') });
-    expect(await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {})).toEqual({
+    expect(await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {}, { spoken: true })).toEqual({
       result: 'two chats',
       isError: false,
     });
@@ -280,7 +280,7 @@ describe('VoiceCall — the voice’s tools', () => {
         throw new Error('no network');
       }),
     });
-    const out = await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {});
+    const out = await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {}, { spoken: true });
     expect(out).toEqual({ result: 'That failed: no network', isError: true });
     expect(errors()[0]).toMatchObject({
       code: 'voice_tool_failed',
@@ -294,14 +294,29 @@ describe('VoiceCall — the voice’s tools', () => {
         throw new ChatLookupError('there is no chat called Nope');
       }),
     });
-    const out = await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {});
+    const out = await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {}, { spoken: true });
     expect(out).toEqual({ result: 'That failed: there is no chat called Nope', isError: false });
     expect(errors()).toHaveLength(0);
   });
 
+  test('a reply nobody asked for may look, and may do nothing', async () => {
+    const { call, deps } = setup();
+    const unasked = { spoken: false };
+    expect(await call.callTool('look_back', { query: 'x' }, unasked)).toMatchObject({
+      isError: false,
+    });
+    for (const name of ['pass_to_agent', 'send_to_chat', 'switch_chat', 'end_call', 'home__Set']) {
+      const out = await call.callTool(name, { request: 'x', chat: 'x', message: 'x' }, unasked);
+      expect(out, name).toEqual({ result: expect.stringContaining('Refused'), isError: true });
+    }
+    const { link } = deps;
+    for (const did of [link.passToAgent, link.sendToChat, link.switchChat, link.endCall])
+      expect(did).not.toHaveBeenCalled();
+  });
+
   test('a tool the call does not have is answered as an error and shown', async () => {
     const { call, errors } = setup();
-    expect(await call.callTool('launch_rocket', {})).toEqual({
+    expect(await call.callTool('launch_rocket', {}, { spoken: true })).toEqual({
       result: 'There is no tool called launch_rocket.',
       isError: true,
     });

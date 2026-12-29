@@ -74,6 +74,8 @@ export const COMPUTER_ACTIONS = {
       server: str,
       op: z.enum(['save', 'remove']),
       folder: optStr,
+      /** The settings file it is written to. */
+      file: optStr,
       command: optStr,
       environment: optStr,
     }),
@@ -82,6 +84,7 @@ export const COMPUTER_ACTIONS = {
       ...text('Change', s.op === 'save' ? 'Add or change a server' : 'Remove a server'),
       ...text('Server', s.server),
       ...path('Folder', s.folder),
+      ...path('File', s.file),
       ...quote('Runs', s.command),
       ...quote('Environment', s.environment),
     ],
@@ -100,8 +103,13 @@ export const COMPUTER_ACTIONS = {
   'computer.screen': action({
     area: 'computers',
     title: "Control a computer's screen",
-    subject: strict({ ...on, change: str }),
-    details: (s, n) => [...onComputer(s, n), ...text('Action', s.change)],
+    // `patch`: what it operates is Patch itself, where cards are answered and settings changed.
+    subject: strict({ ...on, change: str, patch: z.literal(true).optional() }),
+    everyTime: (s) => s.patch === true,
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Action', s.patch ? `In the Patch app: ${s.change}` : s.change),
+    ],
   }),
   'computer.browser-site': action({
     area: 'computers',

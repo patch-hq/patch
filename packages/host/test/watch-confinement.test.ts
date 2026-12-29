@@ -130,7 +130,9 @@ describe('a watch and the host’s keys', () => {
     // As a watch a restricted turn started, run again long after it.
     restricted = true;
     expect(confine(`cat ${home}/host.json`)).toThrow(WatchRefusedError);
-    expect(confine(`cat ${home}/chats/chat-1/claude/out.txt`)).not.toThrow();
+    expect(confine(`cat ${home}/chats/chat-1/claude/projects/p/out.txt`)).not.toThrow();
+    expect(confine(`cat ${home}/chats/chat-1/claude-restricted/main/out.txt`)).not.toThrow();
+    expect(confine(`cat ${home}/chats/chat-1/claude/settings.json`)).toThrow(WatchRefusedError);
     expect(confine(`cat ${home}/chats/chat-1/meta.json`)).toThrow(WatchRefusedError);
     expect(confine('ls')).not.toThrow();
 
@@ -186,11 +188,21 @@ describe('the Claude permission card for a watch', () => {
       },
       () => 'default',
     );
-    const input = { command: 'curl example.com', cwd: '/work/sub', description: 'poll' };
+    const input = {
+      command: 'curl example.com',
+      cwd: '/work/sub',
+      description: 'poll',
+      timeoutSec: 600,
+      wakeOnMatch: '^UP',
+    };
 
     const result = await canUse(WATCH_TOOL, input, { signal } as never);
 
-    expect(asked[0]).toEqual({ tool: 'Bash', args: input, description: 'Watch in the background' });
+    expect(asked[0]).toEqual({
+      tool: 'Bash',
+      args: { ...input, rerunOnReboot: true },
+      description: 'Watch in the background',
+    });
     expect(result).toEqual({ behavior: 'allow', updatedInput: input });
   });
 });

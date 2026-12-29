@@ -206,6 +206,7 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
   const {
     localId,
     answers: _answers,
+    restricted: _r,
     queued: _q,
     delivery: _d,
     queuedOwnTurn: _o,

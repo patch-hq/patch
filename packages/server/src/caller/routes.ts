@@ -17,10 +17,16 @@
 // A chat's agent may ask for any route here (spec/10 § Callers). A plain list
 // of scopes is a part of Patch made for a person, which the agent asks for as
 // that; `agent(scopes, stance)` says something else: `'open'`, `'never'`, or
-// what the person is asked. A route that admits a host must say.
+// what the person is asked. A route that admits a host, or only a person, must say.
 
 import type { Scope } from './caller.js';
-import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
+import {
+  asItself,
+  ordinaryRead,
+  parentsOnly,
+  tells,
+  type AgentStance,
+} from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -32,7 +38,11 @@ import {
   deviceToken,
   joinCode,
   pairDevice,
+  refuseSignIn,
+  reportBug,
   revoke,
+  seeSignIns,
+  switchBugReports,
 } from '../permissions/subjects/account.js';
 import {
   askInterface,
@@ -94,18 +104,25 @@ import {
   readWebhooks,
 } from '../permissions/subjects/webhooks.js';
 
+/** A route with one of these scopes says what an agent may do there: a plain list would open it to an allowed one. */
+export const STATED = ['host', 'person'] as const;
+
 export interface AgentRoute {
   scopes: readonly Scope[];
   agent: AgentStance;
 }
-export type RouteAccess = readonly Exclude<Scope, 'host'>[] | AgentRoute | 'public' | 'local';
+export type RouteAccess =
+  | readonly Exclude<Scope, (typeof STATED)[number]>[]
+  | AgentRoute
+  | 'public'
+  | 'local';
 
 const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   scopes,
   agent: stance,
 });
 
-/** Tells a chat what the person marked, answered or pressed Send on, which only the app they did it in can say. */
+/** The person speaking or answering, which only the app they do it in can say: a mark, a Send, a voice note. */
 const saidByThePerson = agent(['person'], 'never');
 
 /** What an app or a device does as itself: its push token, its key, its log, its own call. No agent is one. */
@@ -129,9 +146,9 @@ export const ROUTES = {
   'POST /api/auth/local/credential': 'local',
   'POST /api/auth/local/pair': 'local',
   'POST /api/auth/local/recover': 'local',
-  'GET /api/auth/signin/pending': ['person'],
+  'GET /api/auth/signin/pending': agent(['person'], seeSignIns),
   'POST /api/auth/signin/:id/approve': agent(['mint'], approveSignIn),
-  'POST /api/auth/signin/:id/deny': ['person'],
+  'POST /api/auth/signin/:id/deny': agent(['person'], refuseSignIn),
   'POST /api/auth/revoke': agent(['account', 'voice', 'screen'], revoke),
   'GET /api/auth/me': agent(['account', 'voice', 'screen', 'host'], askInterface),
   'PUT /api/auth/folders': ['account'],
@@ -145,7 +162,7 @@ export const ROUTES = {
   // Chats
   'POST /api/chats/:chatId/attachment': agent(
     ['account'],
-    tells(changeChat('Add a file to its next message')),
+    tells(parentsOnly(changeChat('Add a file to its next message'))),
   ),
   'GET /api/chats/:chatId/attachment/:id': 'public',
   'DELETE /api/chats/:chatId/attachment/:id': agent(
@@ -195,13 +212,16 @@ export const ROUTES = {
   'POST /api/chats/:id/snooze': agent(['account'], snoozeChat),
   'POST /api/chats/:id/snooze/back-clear': agent(['account'], changeChat('Clear its Back mark')),
   'POST /api/chats/:id/pin': agent(['account', 'host'], changeChat('Pin it')),
-  'POST /api/chats/:id/goal': agent(['account'], tells(changeChat('Set its goal'))),
-  'POST /api/chats/:id/todos': agent(['account'], tells(changeChat('Set its tasks'))),
+  'POST /api/chats/:id/goal': agent(['account'], tells(parentsOnly(changeChat('Set its goal')))),
+  'POST /api/chats/:id/todos': agent(['account'], tells(parentsOnly(changeChat('Set its tasks')))),
   'POST /api/chats/:id/rename': agent(['account', 'host'], changeChat('Rename it')),
   'POST /api/chats/:id/trust-folder': agent(['account'], trustFolder),
   'POST /api/chats/:id/untrust-folder': agent(['account'], changeChat('Stop trusting its folder')),
-  'POST /api/chats/:id/reminder': agent(['account'], tells(changeChat('Set its reminder'))),
-  'POST /api/chats/:id/loop': agent(['account'], tells(changeChat('Set its loop'))),
+  'POST /api/chats/:id/reminder': agent(
+    ['account'],
+    tells(parentsOnly(changeChat('Set its reminder'))),
+  ),
+  'POST /api/chats/:id/loop': agent(['account'], tells(parentsOnly(changeChat('Set its loop')))),
   'POST /api/chats/:id/send-to': agent(['account'], tells(parentsOnly(sendToChat))),
   'POST /api/threads/:thread/send-to': agent(['account'], tells(parentsOnly(sendToThread))),
   'POST /api/chats/:id/continue-turn': agent(
@@ -297,8 +317,8 @@ export const ROUTES = {
   'DELETE /api/views/:id': ['account'],
   'POST /api/views/agent': agent(['account', 'host'], asItself),
   'GET /api/artifacts': ['account'],
-  'GET /api/artifact-templates': agent(['account', 'host'], 'open'),
-  'GET /api/artifact-templates/:id': agent(['account', 'host'], 'open'),
+  'GET /api/artifact-templates': agent(['account', 'host'], ordinaryRead),
+  'GET /api/artifact-templates/:id': agent(['account', 'host'], ordinaryRead),
   'POST /api/artifact-templates': agent(['account', 'host'], saveTemplate),
   'POST /api/artifact-templates/:id/used': agent(['host'], asItself),
   'DELETE /api/artifact-templates/:id': agent(['account'], deleteTemplate),
@@ -330,7 +350,7 @@ export const ROUTES = {
   'GET /audio/:sessionId': 'public',
   // Not for a voice device or a TV: the server picks a device's chat and mints for it (`device-control.ts`).
   'POST /api/voice/token': asItsOwnSurface(['account', 'voice', 'screen']),
-  'POST /api/voice/note': ['person'],
+  'POST /api/voice/note': saidByThePerson,
   'POST /api/voice/turn-check': ['account'],
   'POST /api/voice/transcribe': ['account', 'screen'],
   'POST /api/voice/direct/transcribe': asItsOwnSurface(['account', 'voice']),
@@ -366,7 +386,7 @@ export const ROUTES = {
   'GET /api/host/healthz': ['account'],
   'GET /api/daemon/install-command': ['account'],
   'GET /api/host/install-command': ['account'],
-  'GET /api/hosts': agent(['account', 'voice', 'host'], 'open'),
+  'GET /api/hosts': agent(['account', 'voice', 'host'], ordinaryRead),
   'DELETE /api/hosts/:hostId': agent(['revoke'], removeComputer),
   'POST /api/hosts/components/install': agent(['account', 'host'], changeComponents('install')),
   'POST /api/hosts/components/remove': agent(['account', 'host'], changeComponents('remove')),
@@ -422,7 +442,7 @@ export const ROUTES = {
   'GET /api/memories/:id': agent(['account', 'host'], askInterface),
   'PUT /api/memories/:id': agent(['account'], tells(changeMemory('Rewrite it'))),
   'DELETE /api/memories/:id': agent(['account'], changeMemory('Delete it')),
-  'GET /api/settings/shared': agent(['account', 'voice', 'host'], 'open'),
+  'GET /api/settings/shared': agent(['account', 'voice', 'host'], ordinaryRead),
   'PATCH /api/settings/shared': agent(['account'], tells(changeSettings)),
   'GET /api/accounts/:backendId': agent(['account'], changeAccounts('List the accounts')),
   'POST /api/accounts/:backendId': agent(['account'], changeAccounts('Add an account')),
@@ -574,7 +594,7 @@ export const ROUTES = {
   'GET /api/notifications': ['account'],
   'POST /api/notifications/read': ['account'],
   'POST /api/manager/finished/send-now': agent(['account', 'host'], askInterface),
-  'GET /api/manager/finished': agent(['account', 'host'], 'open'),
+  'GET /api/manager/finished': agent(['account', 'host'], ordinaryRead),
 
   // Support
   'POST /internal/diag/voice-device/session': 'public',
@@ -582,8 +602,8 @@ export const ROUTES = {
   'POST /internal/diag/permission-request': 'public',
   'POST /internal/diag/voice-inject': 'public',
   'GET /api/issue-reporting': ['account'],
-  'PUT /api/issue-reporting': ['person'],
-  'POST /api/issue-reports': ['person'],
+  'PUT /api/issue-reporting': agent(['person'], switchBugReports),
+  'POST /api/issue-reports': agent(['person'], reportBug),
   'POST /api/client-crashes': ['account', 'voice', 'screen'],
   'GET /api/client-crashes': ['account'],
   'GET /api/problem-report': ['account'],

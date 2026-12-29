@@ -142,7 +142,11 @@ describe('every voice agent engine', () => {
     expect(session.instructions(context)).not.toContain('bank balance');
     expect(session.declareTools({ provider: 'gemini' }).map((t) => t.name)).toEqual(['end_call']);
     for (const tool of ['pass_to_agent', 'send_to_chat', 'chat_status', 'find_chats']) {
-      const out = await session.callTool(tool, { request: 'x', chat: 'x', message: 'x' });
+      const out = await session.callTool(
+        tool,
+        { request: 'x', chat: 'x', message: 'x' },
+        { spoken: true },
+      );
       expect(out.isError).toBe(true);
       expect(out.result).toContain('Refused');
     }
@@ -161,7 +165,7 @@ describe('every voice agent engine', () => {
       'check_status',
       'end_call',
     ]);
-    await session.callTool('pass_to_agent', { request: 'water the plants' });
+    await session.callTool('pass_to_agent', { request: 'water the plants' }, { spoken: true });
     expect(passed).toHaveLength(1);
     expect(link.passToAgent).toHaveBeenCalledWith(
       expect.objectContaining({

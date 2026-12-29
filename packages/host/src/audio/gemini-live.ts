@@ -222,6 +222,13 @@ class GeminiLiveAdapter implements EngineAdapter {
   /** The model is speaking about a push (an agent's answer sent as a message), not answering the user. */
   private relaying = false;
   private relayHadOutput = false;
+  /**
+   * What Gemini is answering when it is not the user: a text Patch gave it (`text`), or what a tool
+   * called in such a turn said (`tool`). Gemini does not say what a turn answers, so it is counted here.
+   */
+  private unasked?: 'text' | 'tool' | undefined;
+  /** Texts Patch gave it while a turn was still going: each is answered after that one ends. */
+  private textsToCome = 0;
   // --- usage (spec/07 § Call cost) ---
   private turnUsage?: EngineTokens;
   private turnContextTokens = 0;
@@ -323,7 +330,30 @@ class GeminiLiveAdapter implements EngineAdapter {
   speakAbout(text: string): void {
     this.relaying = true;
     this.relayHadOutput = false;
-    this.sendFrame(userTurn(text), 'push sent as a message', { chars: text.length });
+    this.giveText(text, 'push sent as a message', { chars: text.length });
+  }
+
+  /** Give Gemini a text the user did not say. It answers it as if they had, so its turn is kept apart. */
+  private giveText(text: string, what: string, fields: Record<string, unknown> = {}): void {
+    const inTurn =
+      this.turnHadInput ||
+      this.turnStartedAt !== 0 ||
+      this.turnHadToolCall ||
+      this.unasked === 'text';
+    if (inTurn) this.textsToCome += 1;
+    else this.unasked = 'text';
+    this.sendFrame(userTurn(text), what, fields);
+  }
+
+  /** A turn ended: whether the next one still answers something the user did not say. */
+  private nextTurnIsFor(): 'text' | 'tool' | undefined {
+    if (this.textsToCome > 0) {
+      this.textsToCome -= 1;
+      return 'text';
+    }
+    if (this.unasked === undefined) return undefined;
+    // One that called a tool goes on when it is answered, and one that said nothing may not have begun.
+    return this.turnHadToolCall || this.turnStartedAt === 0 ? 'tool' : undefined;
   }
 
   /** Nobody is talking and no result is being spoken: a result can be said without cutting anyone off. */
@@ -411,6 +441,7 @@ class GeminiLiveAdapter implements EngineAdapter {
         this.host.log('user speaking');
         if (this.host.replies.playing()) this.host.bargeIn();
       }
+      if (this.unasked === 'tool') this.unasked = undefined;
       this.inputTranscriptBuf += heard;
       this.turnHadInput = true;
       if (this.host.getState() === 'listening') this.host.setState('transcribing');
@@ -509,6 +540,7 @@ class GeminiLiveAdapter implements EngineAdapter {
       }
     }
     this.deps.sendAudio({ type: 'audio.tts_end', sessionId: this.host.sessionId });
+    this.unasked = this.nextTurnIsFor();
     this.inputTranscriptBuf = '';
     this.inputFinished = false;
     this.turnHadInput = false;
@@ -574,7 +606,9 @@ class GeminiLiveAdapter implements EngineAdapter {
       this.commitUserWords();
       this.host.replies.finish();
     }
-    const { result } = await this.host.callTool(call.name, call.args ?? {});
+    const { result } = await this.host.callTool(call.name, call.args ?? {}, {
+      spoken: this.unasked === undefined,
+    });
     if (this.host.closed || !this.ws) return;
     // "received" lets the model finish its sentence and then say it has passed it on;
     // anything else is what it was asking for, so it answers now.
@@ -616,7 +650,9 @@ class GeminiLiveAdapter implements EngineAdapter {
   }
 
   async injectTranscript(text: string): Promise<void> {
-    if (this.host.live) this.sendFrame(userTurn(text), 'transcript injected');
+    if (!this.host.live) return;
+    if (this.unasked === 'tool') this.unasked = undefined;
+    this.sendFrame(userTurn(text), 'transcript injected');
   }
 
   /**
@@ -626,8 +662,8 @@ class GeminiLiveAdapter implements EngineAdapter {
    */
   async speak(text: string): Promise<void> {
     if (this.host.live) {
-      this.sendFrame(
-        userTurn(`Say exactly the following out loud, verbatim, and nothing else: ${text}`),
+      this.giveText(
+        `Say exactly the following out loud, verbatim, and nothing else: ${text}`,
         'speak',
       );
     }

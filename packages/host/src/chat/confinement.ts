@@ -43,6 +43,8 @@ export interface StartRequest {
   model?: string | undefined;
   /** The id of the signed-in account it is locked to. */
   preferredAccountId?: string | undefined;
+  /** A watch's own terms. */
+  watch?: { timeoutSec: number; wakeOnMatch?: string; rerunOnReboot: boolean } | undefined;
   /** Another computer's id: `folder` is a directory there. */
   computer?: string | undefined;
 }
@@ -97,6 +99,7 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     ...(request.job ? { job: request.job } : {}),
     ...(request.model !== undefined ? { model: request.model } : {}),
     ...(request.preferredAccountId !== undefined ? { account: request.preferredAccountId } : {}),
+    ...request.watch,
   };
   const needs: SensitiveUse[] = [];
   const need = (action: ActionId, extra: object = {}): void => {

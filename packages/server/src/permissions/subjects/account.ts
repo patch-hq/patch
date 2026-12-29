@@ -1,4 +1,9 @@
-import { PROTECTED_SETTING_PATHS, RETIRED_SETTING_PATHS, addressWords } from '@patch/wire';
+import {
+  PROTECTED_SETTING_PATHS,
+  RETIRED_SETTING_PATHS,
+  addressWords,
+  type SharedSettings,
+} from '@patch/wire';
 import { newlyRunEverywhere } from '../runs-everywhere.js';
 import {
   field,
@@ -17,6 +22,20 @@ import {
 export const pairDevice: Subject = () => need('account.pair-device', {});
 export const approveSignIn: Subject = ({ params }, look) =>
   need('account.pair-device', { device: look.signIn(params['id']!) ?? params['id'] });
+export const seeSignIns: Subject = () => need('account.waiting-sign-ins', {});
+/** Two that wait may share a label. */
+export const refuseSignIn: Subject = ({ params }, look) =>
+  need('account.refuse-sign-in', { device: named(look.signIn(params['id']!), params['id']!) });
+export const switchBugReports: Subject = ({ body }) =>
+  need('account.bug-reporting', { on: field(body, 'enabled') }, { shows: ['enabled'] });
+export const reportBug: Subject = ({ body }) => {
+  const { title, description, ...also } = isRecord(body) ? body : {};
+  return need(
+    'account.bug-report',
+    { title, report: description, also: Object.keys(also).length > 0 ? wordsOf(also) : undefined },
+    { shows: 'all' },
+  );
+};
 export const joinCode: Subject = () => need('account.join-code', {});
 export const deviceToken: Subject = ({ body }) =>
   need(
@@ -101,12 +120,19 @@ export const changeKey =
     );
   };
 
+/** An agent's call opens a phone's microphone with nobody pressing anything. */
+const answersItself = (s: Pick<SharedSettings, 'agentsCanCall' | 'agentCallAutoAnswer'>): boolean =>
+  s.agentsCanCall && s.agentCallAutoAnswer;
+
 /** An agent never writes the setting that decides what it may do, inside a larger write either. */
 export const changeSettings: Subject = ({ body }, look) => {
   const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
   const kept = [...PROTECTED_SETTING_PATHS, ...RETIRED_SETTING_PATHS];
   if (changes.some(([path]) => kept.includes(path))) return 'never';
-  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), look.claudeSettings());
+  const now = look.settings();
+  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), now.claudeSettingsJson);
+  const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
+  const address = field(body, 'voiceAppAddress') ?? '';
   return {
     uses: [
       use('account.settings', {
@@ -116,6 +142,10 @@ export const changeSettings: Subject = ({ body }, look) => {
         })),
       }),
       ...(runs.length > 0 ? [use('account.commands', { runs })] : []),
+      ...(answers ? [use('account.auto-answer', {})] : []),
+      ...(address !== '' && address !== now.voiceAppAddress
+        ? [use('account.voice-address', {})]
+        : []),
     ],
     shows: 'all',
   };

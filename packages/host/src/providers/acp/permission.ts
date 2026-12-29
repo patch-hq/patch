@@ -67,7 +67,7 @@ export async function answerPermission(o: {
     ? o.translator.ensureTool(req.toolCall)
     : { envelopes: [], name: req.toolCall.title ?? 'tool', args: {}, fileChanges: false };
   o.push(tool.envelopes);
-  const guard = { patchHome: patchHomeFrom(process.env), cwd: o.cwd, only: o.patchHomeOnly?.() };
+  const guard = { patchHome: patchHomeFrom(process.env), cwd: o.cwd, only: o.patchHomeOnly };
   const named = [
     req.toolCall.rawInput,
     // What it said of the call before asking about it.

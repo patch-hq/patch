@@ -14,6 +14,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { chatToken } from '../src/control/caller.js';
+import { testGate } from './helpers/gate.js';
 import { testControlDeps, testChatToken, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
@@ -1002,6 +1003,7 @@ describe('screen tools — full MCP round-trip through the shared screens reques
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
+        gate: testGate('approve'),
         jobs: new MemoryJobsStore(),
         screens: async (req) => {
           asked.push(req);

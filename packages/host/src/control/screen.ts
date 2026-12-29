@@ -6,8 +6,10 @@ import type { Daemon } from '../chatRunner.js';
 import {
   ScreenBlockedError,
   ScreenDriverError,
+  ScreenPatchError,
   ScreenRefNotFoundError,
   ScreenUnavailableError,
+  type ScreenAim,
 } from '../screen/driver.js';
 import {
   ScreenBusyError,
@@ -26,6 +28,8 @@ import {
   openWords,
   typeWords,
 } from '../screen/words.js';
+import type { Leave } from '../screen/service.js';
+import { refused } from '../permission/gate.js';
 import { callerChat } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
@@ -85,28 +89,48 @@ export function registerScreen(
       throw screenFailure(err);
     }
   };
-  // A restricted turn asks about each call, in `words`, whatever the computer's mode. What is allowed is that
-  // call alone.
+  // A restricted turn asks about each call, in `words`, whatever the computer's mode, and so does any turn whose
+  // input (`aim`) would reach the Patch app. What is allowed is that call alone.
   const screenRoute = <D extends RouteDef & { body: object }>(
     entry: D,
     words: (body: RouteParts<D>['body'], chatId: string) => string,
-    run: (chatId: string, body: RouteParts<D>['body'], once: boolean) => Promise<unknown>,
+    run: (
+      chatId: string,
+      body: RouteParts<D>['body'],
+      leave: Leave | undefined,
+    ) => Promise<unknown>,
+    aim?: (body: RouteParts<D>['body']) => ScreenAim,
   ): void => {
     kit.route(
       app,
       entry,
-      switchedOn<D>(({ body, req }, restricted) => {
+      switchedOn<D>(async ({ body, req }, restricted) => {
         const chatId = callerChat(req);
-        if (!restricted) return { run: () => answer<D>(() => run(chatId, body, false)) };
+        let patch: boolean;
         try {
-          screen().mayAsk(chatId);
+          if (restricted) screen().mayAsk(chatId);
+          patch = aim !== undefined && (await screen().reachesPatch(chatId, aim(body)));
         } catch (err) {
           throw screenFailure(err);
         }
         const change = words(body, chatId);
+        const subject = {
+          computer: deps.daemon.hostId,
+          change,
+          ...(patch ? { patch: true as const } : {}),
+        };
+        const leave = patch ? 'patch' : restricted ? 'once' : undefined;
         return {
-          use: { action: 'computer.screen', subject: { computer: deps.daemon.hostId, change } },
-          run: () => answer<D>(() => run(chatId, body, true)),
+          use: { action: 'computer.screen', subject },
+          run: () =>
+            answer<D>(async () => {
+              try {
+                return await run(chatId, body, leave);
+              } catch (err) {
+                if (err instanceof ScreenPatchError) throw refused('approval_not_given', change);
+                throw err;
+              }
+            }),
         };
       }),
     );
@@ -120,19 +144,37 @@ export function registerScreen(
       return answer<typeof screenStatus>(() => screen().statusFor());
     }),
   );
-  screenRoute(screenOpen, openWords, (chatId, target, once) => screen().open(chatId, target, once));
-  screenRoute(screenLook, lookWords, (chatId, opts, once) => screen().look(chatId, opts, once));
+  screenRoute(screenOpen, openWords, (chatId, target, leave) =>
+    screen().open(chatId, target, leave),
+  );
+  screenRoute(screenLook, lookWords, (chatId, opts, leave) => screen().look(chatId, opts, leave));
   screenRoute(
     screenAct,
     (body, chatId) => actWords(body, screen().seen(chatId, body.ref)),
-    (chatId, { ref, action, value }, once) => screen().actOn(chatId, ref, action, value, once),
+    (chatId, { ref, action, value }, leave) => screen().actOn(chatId, ref, action, value, leave),
+    ({ ref }) => ({ ref }),
   );
   screenRoute(
     screenScreenshot,
     () => 'Take a picture of the screen',
-    (chatId, _body, once) => screen().screenshot(chatId, once),
+    (chatId, _body, leave) => screen().screenshot(chatId, leave),
   );
-  screenRoute(screenMouse, mouseWords, (chatId, req, once) => screen().mouse(chatId, req, once));
-  screenRoute(screenKeys, keysWords, (chatId, { keys }, once) => screen().keys(chatId, keys, once));
-  screenRoute(screenType, typeWords, (chatId, { text }, once) => screen().type(chatId, text, once));
+  screenRoute(
+    screenMouse,
+    mouseWords,
+    (chatId, req, leave) => screen().mouse(chatId, req, leave),
+    (pointer) => ({ pointer }),
+  );
+  screenRoute(
+    screenKeys,
+    keysWords,
+    (chatId, { keys }, leave) => screen().keys(chatId, keys, leave),
+    () => 'keyboard',
+  );
+  screenRoute(
+    screenType,
+    typeWords,
+    (chatId, { text }, leave) => screen().type(chatId, text, leave),
+    () => 'keyboard',
+  );
 }

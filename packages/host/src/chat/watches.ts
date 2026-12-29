@@ -116,6 +116,11 @@ export class ChatWatches {
       kind: 'watch',
       folder: opts.cwd,
       prompt: opts.command,
+      watch: {
+        timeoutSec: opts.timeoutSec,
+        ...(opts.wakeOnMatch !== undefined ? { wakeOnMatch: opts.wakeOnMatch } : {}),
+        rerunOnReboot: opts.rerunOnReboot ?? true,
+      },
     });
     const folder = pinned!;
     // Absent, the watch follows the chat's own mode, on a reboot's run too.

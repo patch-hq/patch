@@ -7,33 +7,54 @@
 // its provider's protocol; it tells the call what happened through the
 // `VoiceCall` it is given.
 
-import type { SpeakerStamp } from '@patch/wire';
 import type { AudioSessionMode, AudioVideoFrameEvent, VoiceHandoff } from '@patch/wire/audio';
 import { ChatLookupError } from './chatLookup.js';
 import { CallFailure } from './callFailure.js';
-import { mayUseTool, SpeakerGate } from './deviceVoice.js';
+import { mayUseTool, SpeakerGate, TOO_SHORT_TO_TELL } from './deviceVoice.js';
 import { Keepalive } from './keepalive.js';
 import {
+  LIST_CARDS_TOOL_NAME,
+  LIST_SCREENS_TOOL_NAME,
+  LIST_TIMERS_TOOL_NAME,
   MANAGER_QUICK_TOOLS,
   MANAGER_QUICK_TOOL_NAMES,
   managerHostedInstruction,
+  TV_STATUS_TOOL_NAME,
 } from './managerVoice.js';
 import { ProviderLimitError } from './providerLimits.js';
 import { ReplyLine, type ReplyCut } from './replyLine.js';
 import type { SessionInit, SessionState } from './session.js';
 import type { VoiceProvider } from './toolSchemas.js';
 import {
+  CHAT_STATUS_TOOL_NAME,
+  CHECK_STATUS_TOOL_NAME,
+  FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
+  LOOK_BACK_TOOL_NAME,
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
   voiceAgentInstructions,
 } from './voiceAgent.js';
 import { VoiceAgentCall, type DeclaredTool } from './voiceAgentCall.js';
 import type { EngineCosting } from './voiceCost.js';
-import type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
+import type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
 import type { DirectSurfaceFrame } from './openai-direct.js';
 import type { VoiceSessionLike, VoiceTurnWriter } from './voice-session-like.js';
 
-export type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
+export type { CallDeps, EngineAdapter, ReplyFor, ToolOutcome } from './engineAdapter.js';
+
+/** The tools that only read. Every other one, an MCP server's too, may do something, and waits for the person's words. */
+const READING_TOOLS: ReadonlySet<string> = new Set([
+  CHECK_STATUS_TOOL_NAME,
+  LOOK_BACK_TOOL_NAME,
+  FIND_CHATS_TOOL_NAME,
+  LIST_OPEN_CHATS_TOOL_NAME,
+  CHAT_STATUS_TOOL_NAME,
+  LIST_TIMERS_TOOL_NAME,
+  LIST_SCREENS_TOOL_NAME,
+  LIST_CARDS_TOOL_NAME,
+  TV_STATUS_TOOL_NAME,
+]);
 
 export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements VoiceSessionLike {
   readonly adapter: A;
@@ -367,14 +388,19 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   async callTool(
     name: string,
     args: Record<string, unknown>,
-    /** Who the reply making this call was asked for, from an engine that asks for its replies. */
-    asked?: SpeakerStamp,
+    /** What asked for the reply making this call. */
+    { spoken, asked }: ReplyFor,
   ): Promise<ToolOutcome> {
     // Decided here, not by the model: a tool call that arrives anyway never runs.
     const refused = this.gate.refusal(name, asked);
     if (refused !== null) {
       this.log('tool refused for this speaker', { tool: name, args }, 'warn');
       return { result: refused, isError: true };
+    }
+    // A provider takes what an agent wrote as if the person had said it: only their own words set anything going.
+    if (!spoken && !READING_TOOLS.has(name)) {
+      this.log('tool refused: nobody on the call asked for it', { tool: name, args }, 'warn');
+      return { result: TOO_SHORT_TO_TELL, isError: true };
     }
     if (name === PASS_TO_AGENT_TOOL_NAME || name === SEND_TO_CHAT_TOOL_NAME) {
       // The provider hears the user itself, and may act on a yes before its words are in.

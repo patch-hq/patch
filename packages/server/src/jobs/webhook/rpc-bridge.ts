@@ -90,7 +90,7 @@ export const Bodies = {
 } as const;
 
 /** The operations that only read what their card names. */
-const READS: ReadonlySet<Op> = new Set(['get', 'requests', 'request']);
+const READS: ReadonlySet<Op> = new Set(['list', 'groups', 'get', 'requests', 'request']);
 
 export interface WebhooksBridgeOptions {
   link: HostLink;
@@ -129,7 +129,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
 
   const hide = (text: string): string => hideSecrets(text, jobs.listAddresses());
 
-  /** What a person must allow for this; nothing for what any chat may do with its own subscriptions and the list. */
+  /** What a person must allow for this; nothing for what any chat may do with its own subscriptions. */
   function needOf(chatId: string, op: Op, body: Body): Need | undefined {
     const change = (
       webhook: string | undefined,
@@ -143,11 +143,16 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         { shows },
       );
     switch (op) {
-      case 'list':
-      case 'groups':
       case 'subscriptions':
       case 'unsubscribe':
         return undefined;
+      case 'list':
+      case 'groups':
+        return need(
+          'webhook.read',
+          { what: 'The webhooks and their settings' },
+          { freeInOrdinary: true },
+        );
       case 'get':
         return body['showSecret'] === true
           ? need(
@@ -155,7 +160,11 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
               { webhook: webhookNamed(body['webhook']) },
               { showsQuery: ['webhook', 'showSecret'] },
             )
-          : undefined;
+          : need(
+              'webhook.read',
+              { webhook: webhookNamed(body['webhook']), what: 'Its settings' },
+              { showsQuery: ['webhook', 'showSecret'], freeInOrdinary: true },
+            );
       case 'create': {
         const made = change(body['name'], 'Create a webhook', 'all', body);
         const arms = armsHandshake({
@@ -376,7 +385,13 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
           restricted,
         });
       case 'subscriptions':
-        return { subscriptions: service.subscriptions(chatId) };
+        // Asked by nobody, so a webhook goes by name: its id is the address its sender posts to.
+        return {
+          subscriptions: service.subscriptions(chatId).map(({ webhook, ...s }) => ({
+            ...s,
+            ...(webhook ? { webhook: { name: webhook.name } } : {}),
+          })),
+        };
       case 'unsubscribe':
         service.unsubscribe(chatId, body['subscription']);
         return { ok: true };

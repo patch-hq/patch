@@ -241,18 +241,19 @@ export function buildHostsArea(
   // The host-owned folder list, so `GET /api/folders` can serve a cold-start surface; live updates fan out over the WS.
   const folderRegistry = new FolderRegistry();
   hostLink.onEvent((event) => folderRegistry.observe(event));
-  registerFolderRoutes(app, {
-    logger: log.child({ component: 'folder-routes' }),
-    registry,
-    folderRegistry,
-    hostLink,
-    idGenerator,
-  });
   const hostFiles = registerHostFilesRoutes(app, {
     refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
     registry,
     hostLink,
+    idGenerator,
+  });
+  registerFolderRoutes(app, {
+    logger: log.child({ component: 'folder-routes' }),
+    registry,
+    folderRegistry,
+    hostLink,
+    hostFiles,
     idGenerator,
   });
   // An agent reads a host's log, or the log of the host a chat is on, through the same reader as the CLI.

@@ -170,6 +170,45 @@ describe('a sensitive action, asked about and answered', () => {
     expect((await rename(id)).body).toMatchObject({ error: 'approval_used' });
   });
 
+  it('lets an agent do what a person does in their app, once each, as an agent', async () => {
+    const asked = await rig.app.inject({
+      method: 'POST',
+      url: '/api/auth/signin/request',
+      payload: { clientType: 'surface-web', deviceId: 'device-n', label: 'Chrome' },
+    });
+    const { id: signIn } = asked.json() as { id: string };
+    const file = vi.spyOn(rig.issueFiler, 'fileManual').mockResolvedValue('https://a.example/1');
+    const report = { title: 'Send is dead', description: 'It does nothing' };
+    const allowed = async (method: string, path: string, body?: object) => {
+      const send = (asking = {}) => rig.bridge('host-a', method, path, body, AGENT, asking);
+      const { approvalId } = (await send()).body as { approvalId: string };
+      const phone = await answerFrom('mobile', approvalId, 'approve');
+      await vi.waitFor(() => expect(relayed(approvalId)).toBe(true));
+      phone.close();
+      const done = await send({ approvalId });
+      expect(done.status, `${path}: ${JSON.stringify(done.body)}`).toBe(200);
+      expect((await send({ approvalId })).body).toMatchObject({ error: 'approval_used' });
+      return done.body;
+    };
+    expect(await allowed('GET', '/api/auth/signin/pending')).toMatchObject({
+      requests: [{ id: signIn, label: 'Web app: Chrome' }],
+    });
+    await allowed('POST', `/api/auth/signin/${signIn}/deny`, {});
+    const left = await call(web, 'GET', '/api/auth/signin/pending');
+    expect(left.json()).toEqual({ requests: [] });
+    expect(await allowed('PUT', '/api/issue-reporting', { enabled: true })).toMatchObject({
+      enabled: true,
+    });
+    await allowed('PUT', '/api/issue-reporting', { enabled: false });
+    await allowed('POST', '/api/issue-reports', report);
+    expect((await call(web, 'POST', '/api/issue-reports', report)).statusCode).toBe(200);
+    expect(file.mock.calls.map(([sent]) => [sent.message, sent.byAgent])).toEqual([
+      ['Send is dead', true],
+      ['Send is dead', false],
+    ]);
+    file.mockRestore();
+  });
+
   it("for a webhook's settings holds for that check and that secret only, and shows no secret", async () => {
     const check = { type: 'token', from: { in: 'header', name: 'x' } };
     const made = await call(web, 'POST', '/api/jobs', {

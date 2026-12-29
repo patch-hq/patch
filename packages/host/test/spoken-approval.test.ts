@@ -383,12 +383,12 @@ describe('every voice agent engine', () => {
     voiceSays('It wants to delete the build folder. Yes or no?');
     expect(call.userSaid('yes', { finished: true })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
-    const out = await call.callTool('pass_to_agent', { request: 'yes' });
+    const out = await call.callTool('pass_to_agent', { request: 'yes' }, { spoken: true });
     expect(out.result).toContain('Not passed on');
     expect(passed).toHaveLength(0);
     // The next thing said is an ordinary request again.
     call.userSaid('now run the tests', { finished: true });
-    await call.callTool('pass_to_agent', { request: 'run the tests' });
+    await call.callTool('pass_to_agent', { request: 'run the tests' }, { spoken: true });
     expect(passed).toHaveLength(1);
   });
 
@@ -396,7 +396,7 @@ describe('every voice agent engine', () => {
     const { call, passed, voiceSays } = setup(bash());
     voiceSays('It wants to delete the build folder. Yes or no?');
     call.userSpeaking();
-    const out = call.callTool('pass_to_agent', { request: 'yes' });
+    const out = call.callTool('pass_to_agent', { request: 'yes' }, { spoken: true });
     call.userSaid('yes', { finished: true });
     expect((await out).result).toContain('Not passed on');
     expect(passed).toHaveLength(0);

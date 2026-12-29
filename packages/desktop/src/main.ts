@@ -22,7 +22,7 @@ import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
-import { APP_NAME } from './app-id';
+import { APP_BUNDLE_ID, APP_NAME } from './app-id';
 import {
   OPENED_AT_LOGIN_ARG,
   openAtLoginState,
@@ -1137,9 +1137,6 @@ function sendWhenReady(win: BrowserWindow, channel: string, payload: unknown): v
 // no screen picker), and is told when a calling app opens or closes the mic so it
 // can offer to start or end a meeting. See meeting-audio.ts.
 
-/** Patch's own helper processes also open the mic (voice notes, the meeting). */
-const OWN_BUNDLE_PREFIX = 'dev.patchhq.app';
-
 const systemAudio = new SystemAudio(() =>
   helperPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, devDir: __dirname }),
 );
@@ -1205,7 +1202,8 @@ function startMeetingDetection(): void {
     });
     stopMicWatch = superviseMicWatch(binary, {
       onProcesses: (processes) =>
-        detector.update(callingAppsIn(processes, OWN_BUNDLE_PREFIX), Date.now()),
+        // Patch's own helper processes also open the mic (voice notes, the meeting).
+        detector.update(callingAppsIn(processes, APP_BUNDLE_ID), Date.now()),
       onRestart: (message, failures, retryInMs) => {
         logMeetingDetection('meeting:detection-restart', { message, failures, retryInMs });
         if (failures >= DETECTION_OFF_AFTER_FAILURES) reportMeetingDetectionOff(message);

@@ -7,7 +7,7 @@ import type { WireEvent } from '@patch/wire';
 import type { Daemon } from '../src/chatRunner.js';
 import { handleSpawnRequest } from '../src/link/spawnRequest.js';
 
-function spawnWith(credential: unknown) {
+function spawnWith(credential: unknown, more: object = {}) {
   const sent: WireEvent[] = [];
   const spawn = vi.fn(async () => 'chat-1');
   const daemon = {
@@ -19,6 +19,7 @@ function spawnWith(credential: unknown) {
     type: 'chat.spawn_request',
     folder: '/tmp',
     model: 'claude-fable-5-2',
+    ...more,
   } as Parameters<typeof handleSpawnRequest>[0];
   return {
     sent,
@@ -36,6 +37,24 @@ function spawnWith(credential: unknown) {
       ),
   };
 }
+
+describe('chat.spawn_request from another chat’s agent', () => {
+  it('starts the chat as that one’s, with a first message no person typed', async () => {
+    const source = { kind: 'chat', chatId: 'chat-me', title: 'Me' };
+    const t = spawnWith({ ok: true }, { source });
+    await t.run();
+    expect(t.spawn).toHaveBeenCalledWith(
+      expect.objectContaining({ source, origin: 'machine', spawnedByChatId: 'chat-me' }),
+      expect.anything(),
+    );
+    const person = spawnWith({ ok: true });
+    await person.run();
+    expect(person.spawn).toHaveBeenCalledWith(
+      expect.not.objectContaining({ origin: 'machine' }),
+      expect.anything(),
+    );
+  });
+});
 
 describe('chat.spawn_request while the server has not answered', () => {
   it('goes ahead and says nothing is signed out', async () => {

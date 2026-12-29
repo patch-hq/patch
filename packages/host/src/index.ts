@@ -823,6 +823,7 @@ async function startHost(
     settings,
     localKey,
     serverRefusal: () => endpoint.refusal(),
+    serverOrigin: () => endpoint.http(),
     daemon,
     gate,
     emit,

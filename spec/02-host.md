@@ -1045,6 +1045,11 @@ looks each name up, refuses a private, loopback or link-local address, and conne
 the address it checked. WebRTC, which would send past a proxy, is held to it too. A throwaway tab opened without that limit is the user's place like
 a signed-in one, and asks. `patch_browser_state` asks apart, once a call.
 
+The account's own Patch. Any turn asks a person about each call that opens the address
+this host has for its server, or that acts in a tab already there, exactly as input to
+the Patch app does (§ Screen control — The Patch app). Looking there (a read, a
+screenshot, the console) asks nothing more, and neither does handing the tab to the person.
+
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
 network requests, readable through `_console` and `_network`; a response body is
@@ -1351,6 +1356,29 @@ not held by a tool approval or a question, or one left overnight would stop all 
 work. It is checked before every key, click and `patch_screen_open`, and the call fails
 with `approval_not_given`; reading and screenshots go on.
 
+The Patch app. Its own window is where a person answers cards and changes what agents may
+do, so input to it is a sensitive action every time (`computer.screen` with `patch`,
+`10-auth.md` § Sensitive actions): one card a call, in any turn, whatever the mode, under
+Always allow, and in a chat always allowed the area; Off refuses it. The card says `In the
+Patch app:` and what the call does. As for a restricted turn, the chat has the screen for
+that call only, and nothing is sent while any card or question waits. A session the chat has
+open but idle ends before the person is asked, so answering at this computer is no take over.
+
+- What counts is whose the target is, never its title: the process of a control, the window
+  under each press, scroll and end of a drag, and the app in front for a key or a character.
+  On a Mac the process is known by bundle id, on Linux by its program. Every build of the
+  app is named in one place, `packages/wire/src/desktop-app.ts`. A development build runs
+  in a plain Electron, so another plain Electron counts too.
+- It is judged before anyone is asked, and again in the step that sends each press, key or
+  character. Input nobody allowed there is not sent: the call fails `approval_not_given`,
+  and a drag is dropped back where it began.
+- X11 cannot say what is at a point until the pointer is there. The first such click is
+  refused, and the same click asked for again raises the card. A window that does not say
+  which process it belongs to is not taken for Patch.
+- Wayland tells no program what is under the pointer or has the keyboard. There only a
+  control's process is judged, and a click, key or character is not.
+- Moving the mouse without pressing, looking, screenshots and `patch_screen_open` are not input.
+
 First use (design/screen-first-use). The card is one line, `Screen control on
 <host>`, with a tag naming a permission the system still needs (`Needs
 Accessibility`), a short note, and the buttons. Once approved, a call that is
@@ -1478,9 +1506,13 @@ installation), and two parts of it belong to the account, not to one host:
     host sends only the files whose hash changed (`host.memory_up`). The last
     write to reach the server wins; a new file whose name collides is kept as
     `name-2.md`.
-  - A folder a restricted turn has had (`08-triggers-and-jobs.md` § Outside
-    content) is not reported from, whether files were written, edited or deleted,
-    and is made afresh as the next unrestricted turn begins.
+  - A restricted process (`08-triggers-and-jobs.md` § Outside content) runs under
+    a config dir no other process is given
+    (`~/.patch/chats/<id>/claude-restricted/<branch>/`), made afresh each time one
+    starts. Its memory folder is in there and is never reported from, and no other
+    process loads the settings, scripts and `.claude.json` it can change there.
+    The two share only the chat's transcripts, through a link to
+    `claude/projects`, so each still reads what the other was told.
   - Every project's `~/.claude/projects/<project>/memory/` is given the memories
     too, for Claude Code run outside Patch. Nothing is reported from there, since
     a file does not say who wrote it: a memory made outside Patch stays on its
@@ -1712,7 +1744,7 @@ A task with no such process is reported as unmeasured, not as zero: a background
 | Codex, bypass                                                           | Runs unasked.                                                                                                                                                                     |
 | Any other agent                                                         | Bypass only; refused in the other modes.                                                                                                                                          |
 
-A `patch_watch` task must be given a `timeoutSec`; the host kills the task's whole process group when it is exceeded and delivers a `[watch]` message saying it timed out. Whatever the task prints is its progress: the last non-empty line of its output, and when it was written, are reported with each task so a surface can show it beside the elapsed time (`14-design-web.md` § Main chat panel — Background task bar). A task that prints nothing for an hour is flagged amber on the bar. A task may also be started with `wakeOnMatch`, a regular expression: while it keeps running, each complete output line that matches wakes the owning chat with a `[watch]` message carrying the matching lines (batched per poll, at most 20 per message), for monitors that stay up after an alert. Output is scanned incrementally from a persisted offset, a half-written line is never matched, and an invalid expression is refused when the task starts. The exit message is unaffected. At each check-in interval a task is still running (default one hour, a host setting; the agent may give a different `checkInMinutes` when it starts the task, and the user may change it from the bar, which restarts the clock), the host sends the owning chat a `[watch]` check-in asking whether it is still working as intended; the prompt text is a setting too, with `{description}`, `{running}`, `{lastOutput}` and `{taskId}` filled in. Each running task reports when its next check-in is due, and the bar shows it as `next check-in at HH:MM`; clicking it opens a field to change the interval. The interval and the prompt are host settings.
+A `patch_watch` task must be given a `timeoutSec`; the host kills the task's whole process group when it is exceeded and delivers a `[watch]` message saying it timed out. A permission card for one shows its limit, whether it runs again after a restart (as it does unless told not to) and what output wakes the chat. Whatever the task prints is its progress: the last non-empty line of its output, and when it was written, are reported with each task so a surface can show it beside the elapsed time (`14-design-web.md` § Main chat panel — Background task bar). A task that prints nothing for an hour is flagged amber on the bar. A task may also be started with `wakeOnMatch`, a regular expression: while it keeps running, each complete output line that matches wakes the owning chat with a `[watch]` message carrying the matching lines (batched per poll, at most 20 per message), for monitors that stay up after an alert. Output is scanned incrementally from a persisted offset, a half-written line is never matched, and an invalid expression is refused when the task starts. The exit message is unaffected. At each check-in interval a task is still running (default one hour, a host setting; the agent may give a different `checkInMinutes` when it starts the task, and the user may change it from the bar, which restarts the clock), the host sends the owning chat a `[watch]` check-in asking whether it is still working as intended; the prompt text is a setting too, with `{description}`, `{running}`, `{lastOutput}` and `{taskId}` filled in. Each running task reports when its next check-in is due, and the bar shows it as `next check-in at HH:MM`; clicking it opens a field to change the interval. The interval and the prompt are host settings.
 
 ## Running work
 

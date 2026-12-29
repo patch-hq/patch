@@ -29,7 +29,8 @@ private func handle(_ id: Any, _ req: [String: Any]) throws -> Any? {
     switch req["cmd"] as? String {
     case "probe": return probe()
     case "look": return try look(app: req["app"] as? String, maxChars: (req["maxChars"] as? Int) ?? 50000)
-    case "act": return try act(ref: req["ref"] as? String ?? "", action: req["action"] as? String ?? "", value: req["value"] as? String)
+    case "act": return try act(req, ref: req["ref"] as? String ?? "", action: req["action"] as? String ?? "", value: req["value"] as? String)
+    case "aims": return ["any": try aims(req)]
     case "screenshot": return try screenshot(maxSide: (req["maxSide"] as? Int) ?? 1600)
     case "mouse": try mouseEvent(req); return [:]
     case "key": try keyEvent(req); return [:]

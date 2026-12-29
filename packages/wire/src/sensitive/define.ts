@@ -14,7 +14,8 @@ export interface ActionDef {
   mints: boolean;
   /**
    * Whether this use asks every time: it offers no "always", and ignores the setting's Always allow and a chat's.
-   * For what goes on running, or stays open, after the agent that asked has gone.
+   * For what goes on running, or stays open, after the agent that asked has gone, and for what would act in
+   * Patch itself.
    */
   everyTime(subject: never): boolean;
   /**

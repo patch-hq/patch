@@ -340,6 +340,11 @@ export class AtspiClient {
     }
   }
 
+  /** The process whose control `ref` is; 0 when the bus cannot say. */
+  async processOf(ref: string): Promise<number> {
+    return this.pidOf(await this.bus(), parseRef(ref).bus);
+  }
+
   private async pidOf(bus: BusConn, name: string): Promise<number> {
     try {
       const r = await bus.call({

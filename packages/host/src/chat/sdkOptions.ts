@@ -131,6 +131,7 @@ export async function buildSdkOptions(
       )
     : undefined;
   const above = carried?.above;
+  const patchHomeOnly = restrictedPatchHome(host, chatId, i.restricted);
   const options: SdkRunOptions = {
     prompt: subject.prompt,
     cwd: state.folder,
@@ -150,7 +151,7 @@ export async function buildSdkOptions(
     ...(state.model !== undefined ? { model: state.model } : {}),
     ...(state.effort !== undefined ? { effort: state.effort } : {}),
     permissionMode: i.permissionMode,
-    patchHomeOnly: () => restrictedPatchHome(host, chatId),
+    ...(patchHomeOnly !== undefined ? { patchHomeOnly } : {}),
     ...host.goals.judges.runOptions(chatId),
     disabledTools: host.disabledTools(chatId),
     ...(subject.durableId !== undefined
@@ -174,7 +175,7 @@ export async function buildSdkOptions(
       ? {
           memory: {
             dir: join(i.session.configDir, 'memory', subject.dirName),
-            restricted: () => host.permissionMode.inRestrictedTurn(chatId, subject.branchId),
+            restricted: i.restricted,
           },
         }
       : {}),

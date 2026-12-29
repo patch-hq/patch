@@ -105,6 +105,9 @@
   top: var(--space-xs);
   bottom: auto;
 }
+.permission-tool ~ .card-details {
+  --card-rest: 440px;
+}
 .permission:has(.permission-buttons > :nth-child(4)) .card-details {
   --card-rest: 490px;
 }

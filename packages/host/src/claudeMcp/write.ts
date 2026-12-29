@@ -20,6 +20,15 @@ function fileOf(paths: ClaudePaths, origin: ClaudeMcpOrigin): string {
   return paths.global;
 }
 
+/** The file a change at `origin` is written to, every symlink resolved. */
+export function claudeMcpFile(paths: ClaudePaths, origin: ClaudeMcpOrigin): string {
+  try {
+    return realpathSync(fileOf(paths, origin));
+  } catch {
+    throw new ClaudeMcpWriteError(`${fileOf(paths, origin)} does not exist`);
+  }
+}
+
 /** The `mcpServers` object the origin names, inside the parsed file. */
 function serversOf(root: Record<string, unknown>, origin: ClaudeMcpOrigin): unknown {
   if (origin.file !== 'project') return root['mcpServers'];
@@ -56,12 +65,7 @@ export async function writeClaudeMcp(
   name: string,
   target: ClaudeMcpTarget | null,
 ): Promise<void> {
-  let file: string;
-  try {
-    file = realpathSync(fileOf(paths, origin));
-  } catch {
-    throw new ClaudeMcpWriteError(`${fileOf(paths, origin)} does not exist`);
-  }
+  const file = claudeMcpFile(paths, origin);
   const release = await lockfile.lock(file, {
     lockfilePath: `${file}.lock`,
     retries: { retries: 8, minTimeout: 50, maxTimeout: 500 },

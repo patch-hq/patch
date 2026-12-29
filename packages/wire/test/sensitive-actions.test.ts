@@ -26,7 +26,14 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
     prompt: 'p',
   },
   'start.other-computer': { kind: 'chat', computer: 'h1', folder: '/srv/x', prompt: 'p' },
-  'start.wider-mode': { kind: 'watch', ownMode: 'plan', mode: 'auto' },
+  'start.wider-mode': {
+    kind: 'watch',
+    ownMode: 'plan',
+    mode: 'auto',
+    timeoutSec: 600,
+    wakeOnMatch: '^UP',
+    rerunOnReboot: true,
+  },
   'start.hidden': { kind: 'subagent', prompt: 'p' },
   'start.trust-folder': { folder: '/srv/x', computer: 'h1' },
   'start.chat': {
@@ -80,6 +87,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
     server: 's',
     op: 'save',
     folder: '/f',
+    file: '/f/.mcp.json',
     command: 'npx x',
     environment: 'A=1',
   },
@@ -100,6 +108,8 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.settings': { changes: [{ path: 'timezone', value: 'UTC' }] },
   'account.hooks': { hook: 'h', change: 'c', command: 'x', runs: true },
   'account.commands': { runs: ['c'] },
+  'account.auto-answer': {},
+  'account.voice-address': {},
   'account.memory': { memory: 'm', change: 'c' },
   'account.server': { change: 'c' },
   'account.activity': {},
@@ -107,6 +117,10 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.join-code': {},
   'account.device-token': { label: 'l' },
   'account.remove-device': { device: 'd' },
+  'account.waiting-sign-ins': {},
+  'account.refuse-sign-in': { device: 'd' },
+  'account.bug-reporting': { on: true },
+  'account.bug-report': { title: 't', report: 'r', also: 'a' },
   'account.interface': { method: 'POST', path: '/api/x', body: '{}' },
 };
 
@@ -179,21 +193,28 @@ describe('the list of sensitive actions', () => {
     ]);
   });
 
-  it('asks every time for a credential, and for what is left running or open', () => {
+  it('asks every time for a credential, what is left running or open, what a person does in their app, and input to it', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
+      'account.auto-answer',
+      'account.bug-report',
+      'account.bug-reporting',
       'account.commands',
       'account.device-token',
       'account.hooks',
       'account.join-code',
       'account.pair-device',
+      'account.refuse-sign-in',
+      'account.voice-address',
+      'account.waiting-sign-ins',
       'job.outside-access',
       'webhook.handshake',
     ]);
     // Taking either away leaves nothing new running.
     expect(asks('account.hooks', { runs: false })).toBe(false);
     expect(asks('job.outside-access', { full: false })).toBe(false);
+    expect(asks('computer.screen', { patch: true })).toBe(true);
   });
 
   it('offers no always for a request with any part that asks every time', () => {
@@ -201,6 +222,13 @@ describe('the list of sensitive actions', () => {
     const arm = { action: 'webhook.handshake', subject: { webhook: 'w' } } as const;
     expect(cardOf([change], names).canAlways).toBe(true);
     expect(cardOf([change, arm], names).canAlways).toBe(false);
+  });
+
+  it('names the Patch app as what a call would operate', () => {
+    const subject = { computer: 'h1', change: 'Type "a"', patch: true as const };
+    const card = cardOf([{ action: 'computer.screen', subject }], names);
+    expect(card.details.at(-1)?.value).toBe('In the Patch app: Type "a"');
+    expect(card.canAlways).toBe(false);
   });
 
   it('says a chat by its title and a computer by its name, and falls back to the id', () => {
@@ -271,6 +299,22 @@ describe('the list of sensitive actions', () => {
     expect(card.title).toBe(ACTIONS['start.hidden'].title);
     expect(card.details.map((d) => d.label)).toEqual(['Also', 'Starting', 'Folder', 'Prompt']);
     expect(card.details[0]?.value).toBe(ACTIONS['start.outside-folder'].title);
+  });
+
+  it("shows a background command's own terms, exactly", () => {
+    const rows = (more: object) =>
+      cardOf(
+        [{ action: 'start.outside-folder', subject: { kind: 'watch', folder: '/f', ...more } }],
+        names,
+      ).details.map((d) => `${d.label}: ${d.value}`);
+    const all = rows({ timeoutSec: 5430, rerunOnReboot: true, wakeOnMatch: '^UP' });
+    expect(all).toContain('Time limit: 1 h 30 min 30 s');
+    expect(all).toContain('After a restart: Runs again');
+    expect(all).toContain('Wakes the chat on: ^UP');
+    expect(rows({ timeoutSec: 600, rerunOnReboot: false }).slice(-2)).toEqual([
+      'Time limit: 10 min',
+      'After a restart: Does not run again',
+    ]);
   });
 
   it('offers no "Always allow" when a request crosses areas', () => {

@@ -11,9 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isPatchProgram, PATCH_APP_ID as PUBLISHED_APP_ID } from '@patch/wire';
 import { APP_BUNDLE_ID } from './app-id';
-
-const PUBLISHED_APP_ID = 'dev.patchhq.app';
 
 test('the id the server agent names is the published one', () => {
   assert.equal(APP_BUNDLE_ID, PUBLISHED_APP_ID);
@@ -23,6 +22,12 @@ test('electron-builder appId is the id installed shells update under', () => {
   const yml = readFileSync(join(__dirname, '..', 'electron-builder.yml'), 'utf8');
   const id = /^appId:\s*(\S+)/m.exec(yml)?.[1];
   assert.equal(id, PUBLISHED_APP_ID);
+});
+
+test('the Linux program is one a host knows as the Patch app', () => {
+  const yml = readFileSync(join(__dirname, '..', 'electron-builder.yml'), 'utf8');
+  const name = /^\s*executableName:\s*(\S+)/m.exec(yml)?.[1];
+  assert.ok(isPatchProgram(`/tmp/.mount_x/${name}`));
 });
 
 test('the release refuses to publish under a different id than the Mac bundle', () => {

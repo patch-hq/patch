@@ -309,14 +309,15 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     await setMode('ask');
     rig.hostLink.realPath = (path) => path.replace('/repo/notes', '/home/someone/private');
     const files = `/api/hosts/${OTHER}/files`;
-    const folders = `/api/folders/browse?hostId=${OTHER}&dir=/repo/notes`;
+    const folder = `hostId=${OTHER}&dir=/repo/notes`;
     const wanted = '/home/someone/private';
     for (const [method, path, body] of [
       ['GET', `${files}/content?path=/repo/notes`],
       ['PUT', `${files}/content`, { path: '/repo/notes', content: 'x', baseVersion: 'v' }],
       ['POST', `${files}/delete`, { path: '/repo/notes' }],
       ['POST', `${files}/rename`, { path: '/a', to: '/repo/notes' }],
-      ['GET', folders],
+      ['GET', `/api/folders/browse?${folder}`],
+      ['POST', `/api/folders/create?${folder}`],
     ] as Array<[string, string, object?]>) {
       const first = await rig.bridge(HOST, method, path, body, AGENT);
       const { card } = ApprovalRequired.parse(first.body);
@@ -331,21 +332,17 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         const event = rig.hostLink.sent
           .slice(before)
           .map((s) => s.event)
-          .find((e) =>
-            e.type === 'patch.host_files.request'
-              ? e.forAgent !== 'resolve'
-              : e.type === 'patch.folders.browse.request',
-          );
+          .find((e) => 'requestId' in e && !('forAgent' in e && e.forAgent === 'resolve'));
         expect(event).toBeDefined();
         return event!;
       });
+      expect(told).toMatchObject({ type: 'patch.host_files.request', forAgent: 'run' });
       expect(JSON.stringify(told)).toContain(wanted);
       expect(JSON.stringify(told)).not.toContain('/repo/notes');
-      if (told.type === 'patch.host_files.request') expect(told.forAgent).toBe('run');
       const { requestId } = told as { requestId: string };
-      const type = told.type.replace('request', 'response');
+      const type = 'patch.host_files.response';
       await rig.hostLink.emit(
-        { type, requestId, hostId: OTHER, ok: true, path: wanted, entries: [] } as never,
+        { type, requestId, hostId: OTHER, ok: true, path: wanted, entries: [] },
         OTHER,
       );
       expect((await run).status, `${method} ${path}`).toBe(200);
@@ -393,7 +390,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(event).not.toHaveProperty('forAgent');
   });
 
-  it('a subagent leaves messages and calls to the chat that started it, whoever would allow it', async () => {
+  it('a subagent leaves messages, calls and what the chat works through to the chat that started it, whoever would allow it', async () => {
     await rig.hostLink.emit(
       {
         type: 'chat.spawned',
@@ -410,6 +407,11 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['/api/chats/stranger/send-to', { message: 'go' }],
         ['/api/threads/manager/send-to', { message: 'go' }],
         ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
+        [`/api/chats/${AGENT}/attachment`, {}],
+        [`/api/chats/${AGENT}/goal`, { goals: null }],
+        [`/api/chats/${AGENT}/todos`, { todos: [] }],
+        [`/api/chats/${AGENT}/reminder`, { reminder: 'go' }],
+        [`/api/chats/${AGENT}/loop`, { loop: { message: 'go', every: '10m' } }],
       ] as const) {
         const res = await rig.bridge(HOST, 'POST', path, body, 'helper');
         expect(res.status, `${mode} ${path}`).toBe(403);
@@ -430,6 +432,99 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(from).toMatchObject(
       Array(2).fill({ origin: 'machine', source: { kind: 'chat', chatId: AGENT } }),
     );
+  });
+
+  it('a chat an agent starts carries who started it, and one a person starts does not', async () => {
+    await setMode('always');
+    const before = rig.hostLink.sent.length;
+    const body = { hostId: HOST, folder: '/tmp/chat', prompt: 'go' };
+    await rig.bridge(HOST, 'POST', '/api/chats', body, AGENT);
+    await rig.app.inject({ method: 'POST', url: '/api/chats', headers: person, payload: body });
+    const starts = rig.hostLink.sent
+      .slice(before)
+      .flatMap(({ event }) => (event.type === 'chat.spawn_request' ? [event.source] : []));
+    expect(starts).toEqual([{ kind: 'chat', chatId: AGENT, title: null }, undefined]);
+  });
+
+  it('a goal, tasks or loop goes to the host with whether an agent set it', async () => {
+    await setMode('ask');
+    const changes = [
+      ['goal', { goals: null }],
+      ['todos', { todos: [] }],
+      ['loop', { loop: { message: 'go', every: '10m' } }],
+    ] as const;
+    const before = rig.hostLink.sent.length;
+    for (const [what, body] of changes) {
+      const url = `/api/chats/${AGENT}/${what}`;
+      expect((await rig.bridge(HOST, 'POST', url, body, AGENT)).status, what).toBe(200);
+      await rig.app.inject({ method: 'POST', url, headers: person, payload: body });
+    }
+    const origins = rig.hostLink.sent
+      .slice(before)
+      .flatMap(({ event }) =>
+        event.type === 'chat.goal_request' ||
+        event.type === 'chat.todos_request' ||
+        event.type === 'chat.loop_request'
+          ? [event.origin]
+          : [],
+      );
+    expect(origins).toEqual(changes.flatMap(() => ['machine', undefined]));
+  });
+
+  it('what a person does in their app asks every time, under Always allow too, and says what it is', async () => {
+    const waiting = await rig.app.inject({
+      method: 'POST',
+      url: '/api/auth/signin/request',
+      payload: { clientType: 'surface-web', deviceId: 'device-n', label: 'Chrome on Ubuntu' },
+    });
+    const { id } = waiting.json() as { id: string };
+    const report = { title: 'Send is dead', description: 'Tapping it does nothing', route: 'chat' };
+    const asks = [
+      ['GET', '/api/auth/signin/pending', undefined, []],
+      ['POST', `/api/auth/signin/${id}/deny`, {}, ['Chrome on Ubuntu']],
+      ['PUT', '/api/issue-reporting', { enabled: true }, ['Switch them on']],
+      ['PUT', '/api/issue-reporting', { enabled: false }, ['Switch them off']],
+      ['POST', '/api/issue-reports', report, Object.values(report)],
+    ] as const;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [method, path, body, says] of asks) {
+        const res = await rig.bridge(HOST, method, path, body, AGENT);
+        const { card } = ApprovalRequired.parse(res.body);
+        expect(card.canAlways, `${mode} ${path}`).toBe(false);
+        const shown = card.details.map((d) => d.value).join('\n');
+        for (const words of says) expect(shown, `${mode} ${path}`).toContain(words);
+        await cancel(res.body);
+      }
+    }
+    await setMode('off');
+    for (const [method, path, body] of asks) {
+      const res = await rig.bridge(HOST, method, path, body, AGENT);
+      expect(res.body, path).toMatchObject({ error: 'sensitive_off' });
+    }
+  });
+
+  it('no agent sends a voice note, which is the person speaking', async () => {
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      const res = await rig.bridge(HOST, 'POST', '/api/voice/note', {}, AGENT);
+      expect(res.body, mode).toMatchObject({ error: 'never_for_agents' });
+    }
+  });
+
+  it('a turn outside content started asks for the reads any other makes unasked', async () => {
+    const log = `/api/hosts/${HOST}/log`;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const path of ['/api/hosts', '/api/settings/shared', '/api/artifact-templates', log]) {
+        const outside = await rig.bridge(HOST, 'GET', path, undefined, AGENT, { restricted: true });
+        expect(outside.body, `${mode} ${path}`).toMatchObject({ error: 'approval_required' });
+        await cancel(outside.body);
+        if (path === log) continue;
+        const ordinary = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
+        expect(ordinary.status, `${mode} ${path}`).toBe(200);
+      }
+    }
   });
 
   it('no agent says what the person marked or pressed Send on, to its own chat or its parent', async () => {
