@@ -13,6 +13,7 @@ import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-s
 import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
+import { createHostAsks } from '../src/host-asks.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { HOST_REQUIRED } from './helpers/host-required.js';
 
@@ -66,6 +67,29 @@ describe('Bedrock accounts in the shared settings', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   const make = (): SharedSettingsService => {
+    // The hosts: reachable while `online`, and answering a profile check as `answer` says.
+    const link = new InProcessHostLink();
+    link.sendTo = (hostId, _surfaceId, event) => {
+      if (!online.includes(hostId)) return false;
+      sent.push({ hostId, event });
+      if (event.type === 'patch.aws_profile_check.request' && answer !== 'silent') {
+        const a = answer;
+        queueMicrotask(
+          () =>
+            void link.emit(
+              {
+                type: 'patch.aws_profile_check.response',
+                requestId: event.requestId,
+                hostId,
+                ...a,
+              },
+              hostId,
+            ),
+        );
+      }
+      return true;
+    };
+    let n = 0;
     const svc: SharedSettingsService = new SharedSettingsService({
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
@@ -73,20 +97,13 @@ describe('Bedrock accounts in the shared settings', () => {
       profileCheckTimeoutMs: 50,
       hostName: (id) => (id === 'mac' ? 'Mac mini' : id),
       hostGone: (id) => `${id === 'mac' ? 'Mac mini' : id} is offline`,
-      sendToHost: (hostId, event) => {
-        sent.push({ hostId, event });
-        if (event.type === 'patch.aws_profile_check.request' && answer !== 'silent') {
-          const a = answer;
-          queueMicrotask(() =>
-            svc.handleHostEvent({
-              type: 'patch.aws_profile_check.response',
-              requestId: event.requestId,
-              hostId,
-              ...a,
-            }),
-          );
-        }
-      },
+      hostAsks: createHostAsks({
+        hostLink: link,
+        idGenerator: () => `p${++n}`,
+        logger: { warn: () => undefined },
+        refuseAway: (id) => ({ error: 'host_offline', message: `${id} is offline`, hostId: id }),
+      }),
+      sendToHost: (hostId, event) => void sent.push({ hostId, event }),
       hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
@@ -499,7 +516,7 @@ describe('Bedrock account routes', () => {
     try {
       const original = link.sendTo.bind(link);
       link.sendTo = (hostId, surfaceId, event) => {
-        original(hostId, surfaceId, event);
+        const sent = original(hostId, surfaceId, event);
         if (event.type === 'patch.aws_profile_check.request') {
           queueMicrotask(
             async () =>
@@ -515,6 +532,7 @@ describe('Bedrock account routes', () => {
               ),
           );
         }
+        return sent;
       };
       const body = (awsProfile: string) => ({
         bedrock: { ...WORK, hostId: 'd1', awsProfile },
