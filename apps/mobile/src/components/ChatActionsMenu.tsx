@@ -12,6 +12,7 @@
 // - Tools and Threads push their full-screen pages; the Manager's
 //   menu adds Manager settings.
 // - Set goal… opens the goal editor; Add tasks summons the status rows; Loop or wake… opens its sheet.
+// - Copy link copies the chat's address for use outside the app.
 // - Disable / Enable and Clear context are the special-thread switches, same
 //   routes as web; the Manager's Auto-notify is the account-wide reach.
 // - Snooze / Archive call the very functions the Chats-tab row tools call.
@@ -24,12 +25,14 @@ import { Pressable } from 'react-native';
 import { type Href, useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react-native';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
+import { copyMessageText } from './MessageActions';
 import { usePopover } from './ui/Popover';
 import { showChatSnoozeSheet } from './ChatLongPressSheet';
 import { unsnoozeChat, toggleArchive } from '../lib/chatRowActions';
 import { CHAT_MENU_ICONS } from './chatMenuIcons';
 import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActions';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
+import { copiedChatLink } from '../lib/linkRouter';
 import { toggleReach } from '../lib/reach';
 import { useReadAloud } from '../lib/readAloud';
 import {
@@ -179,6 +182,9 @@ export function ChatActionsMenu({
         return;
       case 'wake':
         setWakeOpen(true);
+        return;
+      case 'copy-link':
+        void copyMessageText(copiedChatLink(chatId));
         return;
       case 'untrust-folder':
         void untrustChatFolder(chatId);

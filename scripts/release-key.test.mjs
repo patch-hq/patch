@@ -50,18 +50,16 @@ test('both install scripts, the updaters and the signer pin one release key', ()
 });
 
 test('the server and its install script pin one stable key, and it is the published one', () => {
-  const file = join(root, 'release/patch-stable.pub');
-  const published = existsSync(file)
-    ? readFileSync(file, 'utf8').split(/\s+/).slice(0, 2).join(' ')
-    : '';
-  const inTypeScript = /STABLE_PUBLIC_KEY: string \| null = (?:null|'([^']+)');/.exec(
-    readFileSync(join(root, 'packages/auth/src/release.ts'), 'utf8').replace(/=\s+/g, '= '),
+  const published = readFileSync(join(root, 'release/patch-stable.pub'), 'utf8')
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(' ');
+  const inTypeScript = /STABLE_PUBLIC_KEY =\s+'([^']+)';/.exec(
+    readFileSync(join(root, 'packages/auth/src/release.ts'), 'utf8'),
   );
-  assert.ok(inTypeScript);
-  const pinned = embeddedStableKey(SERVER_INSTALLER);
-  assert.equal(inTypeScript[1] ?? '', pinned);
-  // Published first, so that releases are signed with it before anything asks for it.
-  if (pinned !== '') assert.equal(pinned, published);
+  assert.match(published, /^ssh-ed25519 \S+$/);
+  assert.equal(embeddedStableKey(SERVER_INSTALLER), published);
+  assert.equal(inTypeScript?.[1], published);
 });
 
 const TARGET = `${platform()}-${arch()}`;

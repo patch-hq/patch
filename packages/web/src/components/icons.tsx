@@ -29,6 +29,26 @@ export function CloseIcon({
   return <X size={size} strokeWidth={2.5} aria-hidden className={className} />;
 }
 
+/** A group and a plus: give this a group of its own. Drawn here because lucide has no such glyph. */
+export function NewGroupIcon({ size }: { size: number }): JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect width="8" height="18" x="3" y="3" rx="1" />
+      <path d="M17 9v6M14 12h6" />
+    </svg>
+  );
+}
+
 /**
  * Destructive-delete glyph — a friendlier "bin" than the flat lucide Trash2:
  * a lidded can with a jaunty raised lid, a little handle, and two ribs. The

@@ -392,7 +392,19 @@ describe('a file in the Files tab', () => {
     expect(openFiles(FILES_SUBJECT)).toEqual([]);
   });
 
-  it('closing asks the page for its last text before the page goes, and saves it', async () => {
+  const press = (r: ReturnType<typeof renderRN>, id: string): void =>
+    actSync(() => findHost(r.root, byTestId(id)).props.onPress());
+  it.each([
+    ['its close control', (r: ReturnType<typeof renderRN>) => press(r, 'tab-close')],
+    [
+      'the menu of its held tab',
+      (r: ReturnType<typeof renderRN>) => {
+        const tab = useTabsStore.getState().workspaces[0]!.activeId;
+        actSync(() => findHost(r.root, byTestId(`tab-${tab}`)).props.onLongPress());
+        press(r, 'tab-menu-close');
+      },
+    ],
+  ])('closing by %s asks the page for its last text first, and saves it', async (_, close) => {
     const write = vi
       .spyOn(api, 'hostFileWrite')
       .mockResolvedValue({ path: '/p/a.md', size: 6, version: 'v2' });
@@ -402,7 +414,7 @@ describe('a file in the Files tab', () => {
       actSync(() => page.onMessage({ nativeEvent: { data: JSON.stringify(m) } }));
     send({ type: 'ready' });
     send({ type: 'dirty' });
-    actSync(() => findHost(r.root, byTestId('tab-close')).props.onPress());
+    close(r);
     expect(openFiles(FILES_SUBJECT)).toHaveLength(1);
     send({ type: 'text', id: 1, text: 'typed just now' });
     await flush();

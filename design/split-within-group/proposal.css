@@ -1,0 +1,30 @@
+/* One group, several panes: a hairline between them, not a gap between cards. */
+.group-content-row { flex-direction: row; }
+.group-content-column { flex-direction: column; }
+.group-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  container-name: group;
+}
+.group-pane-line { flex: 0 0 1px; background: var(--line); }
+
+/* The tabs on screen together share one shape in the row. */
+.tab-pair { display: flex; flex: 0 1 auto; min-width: 88px; }
+.tab-pair .pane-tab:first-child { border-radius: 10px 0 0 0; }
+.tab-pair .pane-tab:last-child { border-radius: 0 10px 0 0; }
+.tab-pair .pane-tab + .pane-tab::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: var(--line);
+}
+.tab-row-focused .tab-pair .pane-tab.active:not(.pane-focused) { box-shadow: none; }

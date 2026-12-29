@@ -19,7 +19,7 @@
 // a decision out.
 
 import * as Linking from 'expo-linking';
-import { appPath, linkedCardId } from '@patch/wire';
+import { appPath, linkedCardId, sharedChatLink } from '@patch/wire';
 import { settingsPage } from '@patch/wire/settings';
 import { getRoute } from '../config';
 
@@ -88,12 +88,20 @@ export function routeLink(url: string): LinkDecision {
     : { kind: 'screen', route };
 }
 
+/** The server's own address; a phone on a relay does not know it. */
+function serverAddress(): string | null {
+  const route = getRoute();
+  return route?.kind === 'direct' ? route.url : null;
+}
+
+/** The link to a chat for use outside the app. */
+export const copiedChatLink = (chatId: string): string => sharedChatLink(chatId, serverAddress());
+
 const CHAT_PATH = /^\/chats\/([^?#]+)/;
 
 /** The in-app route for a link to a chat, in any form `appPath` reads, else null. */
 export function chatLinkRoute(href: string): string | null {
-  const server = getRoute();
-  const path = appPath(href, server?.kind === 'direct' ? server.url : null);
+  const path = appPath(href, serverAddress());
   const chatId = path === null ? undefined : CHAT_PATH.exec(path)?.[1];
   return chatId === undefined || chatId === 'new' ? null : chatScreen(chatId, linkedCardId(href));
 }

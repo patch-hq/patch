@@ -100,8 +100,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          # Not whatever was published last: install-1 holds only the server's install script.
+          tag=$(bash scripts/newest-release.sh | cut -d' ' -f1)
           [ -n "$tag" ] || { echo "no published release to update from: this repository always has one, so the list came back empty and nothing was proved" >&2; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "previous release: $tag"

@@ -1,7 +1,7 @@
 // The requests a card makes of its own, which send no message (spec/09 § `patch_decide`): Dismiss, a tick, and Got it
 // or Nothing to add with nothing typed. An answer with words goes through the composer's send instead.
 
-import { acceptOffer, SETTLE_VERB } from '@patch/client';
+import { acceptOffer, SETTLE_VERB, shownCards } from '@patch/client';
 import { errorCopy, offerAccepted, type DecisionAction, type DecisionView } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -37,4 +37,19 @@ export async function settleCard(
     say(err, action);
     return false;
   }
+}
+
+/** Ask, then dismiss those of `cards` still open. A card that arrives while asking was not counted, so it stays. */
+export async function dismissAll(chatId: string, cards: readonly DecisionView[]): Promise<void> {
+  const confirmed = await useUiStore.getState().confirm({
+    title: `Dismiss all ${cards.length}?`,
+    message: 'The agent receives no response.',
+    confirmLabel: 'Dismiss all',
+    danger: true,
+  });
+  if (!confirmed) return;
+  const open = new Set(shownCards(chatId).map((c) => c.id));
+  await Promise.all(
+    cards.filter((c) => open.has(c.id)).map((c) => settleCard(chatId, c, { action: 'dismiss' })),
+  );
 }

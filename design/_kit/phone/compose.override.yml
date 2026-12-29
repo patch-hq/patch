@@ -5,9 +5,11 @@ services:
     volumes: !override
       - /tmp/patch-phone-data:/data
       - /tmp/patch-phone-data-fixtures:/fixtures
+      - patch-keys:/keys
   server:
     volumes: !override
       - /tmp/patch-phone-data:/data
+      - patch-keys:/keys
     ports: !override
       - '23000:3000'
   daemon:

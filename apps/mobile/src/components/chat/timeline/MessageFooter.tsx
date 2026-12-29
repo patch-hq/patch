@@ -14,6 +14,7 @@ import {
   useUnreadReads,
 } from '@patch/client';
 import { space, textMin, useTheme } from '../../../lib/theme';
+import { dictationSession } from '../../../lib/dictationSession';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { SideThreadMarkers } from './SideThreadMarkers';
 
@@ -150,43 +151,44 @@ function Transcribing({ localId }: { localId: string | undefined }): React.React
   const kept = useUnreadReads((s) =>
     localId === undefined ? undefined : Object.values(s.reads).find((r) => r.row === localId),
   );
-  if (kept) {
-    return (
-      <View style={row}>
-        <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {kept.state.kind === 'waiting'
-            ? 'Waiting for a host to read it'
-            : `Not sent: ${kept.state.detail || kept.state.sentence}`}
-        </Text>
-        <Pressable
-          testID="transcribing-retry"
-          accessibilityRole="button"
-          onPress={kept.retry}
-          hitSlop={8}
-        >
-          <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>
-            Send again
-          </Text>
-        </Pressable>
-        <Pressable
-          testID="transcribing-discard"
-          accessibilityRole="button"
-          onPress={kept.discard}
-          hitSlop={8}
-        >
-          <Text style={{ color: colors.red, fontSize: textMin }}>Discard</Text>
-        </Pressable>
-      </View>
-    );
-  }
   return (
-    <View style={{ ...row, gap: 4 }}>
-      <View testID="delivery-pending-icon">
-        <Clock size={textMin} color={colors.ink3} />
-      </View>
-      <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-        {waiting ? DELIVERY_WORDS.link : 'Transcribing…'}
-      </Text>
+    <View style={row}>
+      {kept ? (
+        <>
+          <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
+            {kept.state.kind === 'waiting'
+              ? 'Waiting for a host to read it'
+              : `Not sent: ${kept.state.detail || kept.state.sentence}`}
+          </Text>
+          <Pressable
+            testID="transcribing-retry"
+            accessibilityRole="button"
+            onPress={kept.retry}
+            hitSlop={8}
+          >
+            <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>
+              Send again
+            </Text>
+          </Pressable>
+        </>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View testID="delivery-pending-icon">
+            <Clock size={textMin} color={colors.ink3} />
+          </View>
+          <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
+            {waiting ? DELIVERY_WORDS.link : 'Transcribing…'}
+          </Text>
+        </View>
+      )}
+      <Pressable
+        testID="transcribing-discard"
+        accessibilityRole="button"
+        onPress={kept ? kept.discard : dictationSession.cancel}
+        hitSlop={8}
+      >
+        <Text style={{ color: kept ? colors.red : colors.ink3, fontSize: textMin }}>Discard</Text>
+      </Pressable>
     </View>
   );
 }

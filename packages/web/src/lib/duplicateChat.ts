@@ -2,6 +2,8 @@
 // The transcript is not copied — the host has no way to clone a session — so
 // this is "another chat like this one", opened empty beside the original.
 import { submitChange, type ChatRow } from '@patch/client';
+import { focusedTab } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from './open.js';
 
 export async function duplicateChat(row: ChatRow): Promise<void> {
@@ -13,5 +15,6 @@ export async function duplicateChat(row: ChatRow): Promise<void> {
     ...(row.name ? { name: `${row.name} (copy)` } : {}),
     ...(row.model ? { model: row.model } : {}),
   });
-  openRef({ kind: 'chat', chatId }, 'group');
+  const tabId = focusedTab(useLayoutStore.getState()).id;
+  openRef({ kind: 'chat', chatId }, { type: 'split', tabId, edge: 'right' });
 }

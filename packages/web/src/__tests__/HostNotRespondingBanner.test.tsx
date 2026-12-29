@@ -2,8 +2,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { HostNotRespondingBanner } from '../components/HostNotRespondingBanner.js';
 import * as desktopBridge from '../lib/desktopBridge.js';
+import { clearHosts, reportHost } from './presenceHelpers.js';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  clearHosts();
+});
 
 function withHost(responding: boolean, restart = vi.fn(() => Promise.resolve())) {
   let push: (r: boolean) => void = () => {};
@@ -38,6 +42,14 @@ describe('HostNotRespondingBanner', () => {
     expect(restart).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('host-not-responding-restart'));
     await waitFor(() => expect(restart).toHaveBeenCalledTimes(1));
+  });
+
+  it('names the host on this computer, not another one', async () => {
+    reportHost('H1', { hostName: 'Studio Mac' });
+    reportHost('H2', { hostName: 'Home server' });
+    withHost(false);
+    render(<HostNotRespondingBanner />);
+    expect(await screen.findByText('Studio Mac not responding')).toBeInTheDocument();
   });
 
   it('goes away when the host answers again', async () => {

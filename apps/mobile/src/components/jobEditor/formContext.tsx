@@ -12,6 +12,7 @@ import {
 } from '@patch/client';
 import type { Job, JobGateTestResult, WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
 import { api } from '../../api/rest';
+import type { SkillLookup } from '../../lib/useSkillFiles';
 
 export type Update = (change: (d: JobDraft) => JobDraft) => void;
 
@@ -27,7 +28,7 @@ export interface GateTest {
 export interface Lookups {
   jobs: readonly Job[];
   addresses: readonly WebhookAddressView[];
-  skills: { skills: string[]; paths: Record<string, string> | undefined };
+  skills: SkillLookup;
   skillScope: { hostId: string; folder: string };
 }
 

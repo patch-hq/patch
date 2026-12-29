@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  titleOf,
   ACTIONS,
   ACTION_IDS,
   AREAS,
@@ -122,7 +123,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.refuse-sign-in': { device: 'd' },
   'account.bug-reporting': { on: true },
   'account.bug-report': { title: 't', report: 'r', also: 'a' },
-  'account.interface': { method: 'POST', path: '/api/x', body: '{}' },
+  'account.interface': { method: 'POST', path: '/api/jobs', body: '{}' },
 };
 
 const names: Names = {
@@ -145,7 +146,7 @@ describe('the list of sensitive actions', () => {
     expect(Object.keys(SAMPLES).sort()).toEqual([...ACTION_IDS].sort());
     for (const id of ACTION_IDS) {
       expect(AREAS).toContain(ACTIONS[id].area);
-      expect(ACTIONS[id].title.length).toBeGreaterThan(8);
+      expect(titleOf({ action: id, subject: SAMPLES[id] }).length).toBeGreaterThan(8);
     }
   });
 
@@ -161,7 +162,7 @@ describe('the list of sensitive actions', () => {
       expect(card).toMatchObject({
         actionId: id,
         area: ACTIONS[id].area,
-        title: ACTIONS[id].title,
+        title: titleOf({ action: id, subject: SAMPLES[id] }),
       });
       expect(card.canAlways).toBe(!everyTimeOf({ action: id, subject: SAMPLES[id] }));
       expect(
@@ -177,8 +178,13 @@ describe('the list of sensitive actions', () => {
       for (const key of Object.keys(SAMPLES[id])) {
         const subject = { ...SAMPLES[id], [key]: hostile(SAMPLES[id][key], mark) };
         if (!ACTIONS[id].subject.safeParse(subject).success) continue;
+        // A title made from the subject has no words for a method or path that is not a real route.
+        if (typeof ACTIONS[id].title !== 'string' && (key === 'method' || key === 'path')) {
+          expect(() => cardOf([{ action: id, subject }], names)).toThrow(/No words for/);
+          continue;
+        }
         const card = cardOf([{ action: id, subject }], names);
-        expect(card.title).toBe(ACTIONS[id].title);
+        expect(card.title).toBe(titleOf({ action: id, subject: SAMPLES[id] }));
         expect(card.details.length).toBeLessThanOrEqual(MAX_DETAILS);
         if (JSON.stringify(card.details).includes(mark)) shown += 1;
       }

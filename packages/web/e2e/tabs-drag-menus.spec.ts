@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { groups, openInNewTab, openRowMenu, shownByGroup, tabNamed, tabs } from './support/layout';
+import { groups, openInNewTab, openRowMenu, panes, tabNamed, tabs } from './support/layout';
 
-// spec/14 § Panes and tabs — the drop zones shown while dragging a tab (a tab makes a
-// group of its own at an edge, joins a row between tabs), and the right-click and + menus, in a real browser (native drag-and-drop,
+// spec/14 § Panes and tabs — the drop zones shown while dragging a tab (a tab dropped at an
+// edge splits the group, joins a row between tabs), and the right-click and + menus, in a real browser (native drag-and-drop,
 // hit testing, focus).
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
@@ -27,7 +27,7 @@ async function startDrag(page: Page, locator: ReturnType<Page['locator']>): Prom
 }
 
 test.describe('dragging a tab', () => {
-  test('shows the edge zone under the pointer and makes a group of the tab on release', async ({
+  test('shows the edge zone under the pointer and splits the group on release', async ({
     page,
   }) => {
     await page.goto(HARNESS);
@@ -44,14 +44,14 @@ test.describe('dragging a tab', () => {
     await expect(page.getByTestId('drop-zone-right')).toHaveText('Split right');
     await page.mouse.up();
 
-    await expect(groups(page)).toHaveCount(2);
+    await expect(panes(page)).toHaveCount(2);
+    await expect(groups(page)).toHaveCount(1);
     await expect(page.locator('[data-testid^="drop-zones-"]')).toHaveCount(0);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'jobs']);
+    await expect(page.locator('.tab-pair .pane-tab')).toHaveCount(2);
+    await expect(page.locator('.tab-pair .pane-tab').last()).toHaveText('Jobs');
   });
 
-  test('a tab for a chat visited before makes a group of it on the right edge', async ({
-    page,
-  }) => {
+  test('a tab for a chat visited before splits the group on the right edge', async ({ page }) => {
     await page.goto(HARNESS);
     await page.getByTestId('chat-row-chat_md').click();
     await page.getByTestId('chat-row-chat_bus').click();
@@ -63,11 +63,12 @@ test.describe('dragging a tab', () => {
     await dragTo(page, box.x + box.width - 20, box.y + box.height / 2);
     await page.mouse.up();
 
-    await expect(groups(page)).toHaveCount(2);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_md']);
+    await expect(panes(page)).toHaveCount(2);
+    await expect(groups(page)).toHaveCount(1);
+    await expect(page.locator('.tab-pair .pane-tab').last()).toHaveText('July Seasonal Food');
   });
 
-  test('a sidebar page link dragged onto the right edge opens a group beside', async ({ page }) => {
+  test('a sidebar page link dragged onto the right edge splits the group', async ({ page }) => {
     await page.goto(HARNESS);
     await startDrag(page, page.getByTestId('nav-jobs'));
     const box = (await page.locator('.group-content').first().boundingBox())!;
@@ -75,8 +76,9 @@ test.describe('dragging a tab', () => {
     await expect(page.getByTestId('drop-zone-right')).toHaveText('Split right');
     await page.mouse.up();
 
-    await expect(groups(page)).toHaveCount(2);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'jobs']);
+    await expect(panes(page)).toHaveCount(2);
+    await expect(groups(page)).toHaveCount(1);
+    await expect(page.locator('.tab-pair .pane-tab').last()).toHaveText('Jobs');
   });
 
   test('shows an insertion marker in the tab row', async ({ page }) => {
@@ -118,6 +120,8 @@ test.describe('menus', () => {
     await tabs(page).first().click({ button: 'right' });
     expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual([
       'Rename',
+      'Split right',
+      'Split down',
       'Open in new window',
       'Close group',
       'Close other tabs',
@@ -126,6 +130,9 @@ test.describe('menus', () => {
 
     await tabs(page).last().click({ button: 'right' });
     expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual([
+      'Split right',
+      'Split down',
+      'Move to new group',
       'Open in new window',
       'Close tab',
       'Close other tabs',

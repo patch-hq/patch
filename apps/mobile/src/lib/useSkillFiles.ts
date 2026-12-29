@@ -56,47 +56,58 @@ function load(hostId: string, folder: string, now: number, fresh: boolean): Prom
   return promise;
 }
 
+export interface SkillLookup {
+  files: SkillFiles | undefined;
+  error: string | null;
+  /** Asked again after `error`, which stands until the answer comes. */
+  retrying: boolean;
+  retry: () => void;
+}
+
+const UNANSWERED = { files: undefined, error: null, retrying: false };
+
 /**
  * The skills visible from `folder` on `hostId`, or the error the host gave.
  * Each time `fresh` turns true the host is asked again, whatever is kept.
  */
-export function useSkillFiles(
-  hostId: string,
-  folder: string,
-  fresh = false,
-): { files: SkillFiles | undefined; error: string | null } {
+export function useSkillFiles(hostId: string, folder: string, fresh = false): SkillLookup {
   const key = `${hostId}\n${folder}`;
-  const [state, setState] = React.useState<{
-    key: string;
-    files: SkillFiles | undefined;
-    error: string | null;
-  }>({ key, files: undefined, error: null });
+  const [attempt, setAttempt] = React.useState(0);
+  const [state, setState] = React.useState<Omit<SkillLookup, 'retry'> & { key: string }>({
+    key,
+    ...UNANSWERED,
+  });
+  const retry = React.useCallback(() => {
+    setState((prev) => ({ ...prev, retrying: true }));
+    setAttempt((n) => n + 1);
+  }, []);
   React.useEffect(() => {
     if (hostId.trim() === '' || folder.trim() === '') return;
     let live = true;
     load(hostId, folder, Date.now(), fresh).then(
       (files) => {
-        if (live) setState({ key, files, error: null });
+        if (live) setState({ key, files, error: null, retrying: false });
       },
       (e: unknown) => {
         if (!live) return;
         const error = e instanceof Error ? e.message : String(e);
-        setState((prev) => ({ key, files: prev.key === key ? prev.files : undefined, error }));
+        setState((prev) => ({
+          key,
+          files: prev.key === key ? prev.files : undefined,
+          error,
+          retrying: false,
+        }));
       },
     );
     return () => {
       live = false;
     };
-  }, [hostId, folder, fresh, key]);
-  return state.key === key ? state : { files: undefined, error: null };
+  }, [hostId, folder, fresh, key, attempt]);
+  return { ...(state.key === key ? state : UNANSWERED), retry };
 }
 
 /** The skills visible from a chat's folder. */
-export function useChatSkillFiles(chatId: string): {
-  files: SkillFiles | undefined;
-  error: string | null;
-  hostId: string;
-} {
+export function useChatSkillFiles(chatId: string): SkillLookup & { hostId: string } {
   const folder = useChatStore((s) => s.chats[chatId]?.folder ?? '');
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   return { ...useSkillFiles(hostId, folder), hostId };

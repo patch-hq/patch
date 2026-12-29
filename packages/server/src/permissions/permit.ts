@@ -2,6 +2,7 @@
 
 import {
   ACTIONS,
+  titleOf,
   APPROVAL_REQUIRED,
   areaOf,
   cardOf,
@@ -88,7 +89,9 @@ export function invalidUse(uses: Uses): string | undefined {
     const parsed = ACTIONS[action].subject.safeParse(subject);
     if (parsed.success) continue;
     const { path, message } = parsed.error.issues[0]!;
-    return `${ACTIONS[action].title}: ${path.length > 0 ? `${path.join('.')}: ` : ''}${message}`;
+    const { title } = ACTIONS[action];
+    // A title made from the subject cannot be made from one that does not parse.
+    return `${typeof title === 'string' ? title : action}: ${path.length > 0 ? `${path.join('.')}: ` : ''}${message}`;
   }
   return undefined;
 }
@@ -248,9 +251,7 @@ export class Permissions {
 
   refusal(error: SensitiveRefusalCode, uses?: Uses, reason?: string): SensitiveRefusal {
     const words: Record<string, string> = {
-      ...(uses && !WORDED_WITHOUT_ACTION.has(error)
-        ? { action: ACTIONS[uses[0].action].title }
-        : {}),
+      ...(uses && !WORDED_WITHOUT_ACTION.has(error) ? { action: titleOf(uses[0]) } : {}),
       ...(reason === undefined ? {} : { reason }),
     };
     return { error, message: this.deps.promptText(SENSITIVE_DENIAL_PROMPTS[error], words) };
