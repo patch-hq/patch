@@ -29,7 +29,7 @@ runs:
           bash "$GITHUB_ACTION_PATH/system-packages.sh" || status=$?
           echo "$status" > "$RUNNER_TEMP/system-packages.status"
         ) > "$RUNNER_TEMP/system-packages.log" 2>&1 &
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version-file: .nvmrc
     # Headroom against the OOM killer (exit 137): the host suite's sidecars,
@@ -79,7 +79,7 @@ runs:
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
     # The plan job built this commit; turbo restores a package only when its
     # inputs hash the same here, and builds it here when they do not.
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         name: workspace-build
         path: .turbo/cache

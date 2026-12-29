@@ -31,13 +31,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &tag-code
           fetch-depth: 0 # the patch component of the version is the commit count
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *tag-code

@@ -21,6 +21,7 @@ import {
   onSignIn,
   RELAY_DEVICE_HEADER,
   RELAY_MARKER,
+  RELAY_PRE_SIGN_IN_BYTES,
   RELAY_SIGN_IN_DEADLINE_MS,
 } from './edge/index.js';
 import type { SealedStore } from './sealed-store.js';
@@ -85,7 +86,10 @@ export class RelayService {
       target,
       relayedHeader: RELAY_MARKER,
       deviceHeader: RELAY_DEVICE_HEADER,
-      limits: { signInMs: RELAY_SIGN_IN_DEADLINE_MS },
+      limits: {
+        signInMs: RELAY_SIGN_IN_DEADLINE_MS,
+        preSignInBufferedBytes: RELAY_PRE_SIGN_IN_BYTES,
+      },
       ...(this.opts.logger ? { logger: this.opts.logger } : {}),
     });
     this.unlisten = onSignIn((device) => host.signedIn(device));

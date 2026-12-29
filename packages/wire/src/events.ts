@@ -2673,6 +2673,7 @@ export const ChatErrorEvent = z
      * attached to the failure.
      */
     causeSeq: z.number().int().gte(0).optional(),
+    ...recordBranchField,
     /**
      * The `localId` of the `chat.input` this error refused, when the host
      * would not take a message at all (spec/12 § Chat status): a message the

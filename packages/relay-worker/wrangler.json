@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "patch-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "relay.patchhq.dev", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "CHANNEL", "class_name": "Channel" },
+      { "name": "SLOTS", "class_name": "PairSlots" }
+    ]
+  },
+  "ratelimits": [
+    { "name": "CONNECTS", "namespace_id": "3970001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "LOOKUPS", "namespace_id": "3970002", "simple": { "limit": 60, "period": 60 } },
+    { "name": "CLAIMS", "namespace_id": "3970003", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Channel"] },
+    { "tag": "v2", "new_sqlite_classes": ["PairSlots"] }
+  ],
+  "observability": { "enabled": true }
+}

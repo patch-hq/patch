@@ -166,6 +166,10 @@ contextBridge.exposeInMainWorld('patch', {
     ipcRenderer.on('patch:notifications-off:changed', handler);
     return () => ipcRenderer.removeListener('patch:notifications-off:changed', handler);
   },
+  // The credential this launch brings the page, answered once; null after that.
+  takeCredential(): Promise<string | null> {
+    return ipcRenderer.invoke('patch:credential:take') as Promise<string | null>;
+  },
   // The page signed in afresh: main remembers the credential so a relaunch
   // hands the page this one, not the one it was first given.
   syncCredential(credential: string): void {
