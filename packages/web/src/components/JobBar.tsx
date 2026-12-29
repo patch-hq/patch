@@ -34,7 +34,7 @@ export function JobBar({
     queryFn: () => api.getJob(jobId) as Promise<Job>,
   });
   const { data, error } = read;
-  const { view, retry } = useQueryView(read);
+  const { view, retry } = useQueryView(read, ['job', jobId]);
   if (hidden) return null;
   const label = data
     ? `Run by "${data.name}" job · ${formatDateTime(at)}`

@@ -26,7 +26,7 @@ import { useMemoriesStore } from '../../stores/memoriesStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { problemText, useLoadView } from '@patch/client';
+import { problemText, reworded, useLoadView, useScreenLoad } from '@patch/client';
 import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, LoadLine, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { confirmDestructive } from '../../lib/dialogs';
@@ -219,37 +219,38 @@ export function MemoryDetail({ id }: { id: string }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const version = useMemoriesStore((s) => s.version);
-  const [memory, setMemory] = React.useState<MemoryText | null>(null);
+  const read = useScreenLoad<MemoryText>(id, () =>
+    api.memory(id).catch((e: unknown) => {
+      throw reworded(e, problemText(e));
+    }),
+  );
+  const memory = read.value;
   const [draft, setDraft] = React.useState('');
   const edited = React.useRef(false);
-  const [gone, setGone] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<'save' | 'delete' | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    let live = true;
-    api.memory(id).then(
-      (m) => {
-        if (!live) return;
-        setMemory(m);
-        if (!edited.current) setDraft(m.body);
-      },
-      (e: unknown) => live && setGone(problemText(e)),
-    );
-    return () => {
-      live = false;
-    };
-    // The text is read again when the server says memories changed.
-  }, [id, version]);
+    if (memory !== undefined && !edited.current) setDraft(memory.body);
+  }, [memory]);
+  // The text is read again when the server says memories changed.
+  const readAt = React.useRef(version);
+  const { retry } = read;
+  React.useEffect(() => {
+    if (readAt.current === version) return;
+    readAt.current = version;
+    void retry();
+  }, [version, retry]);
 
-  if (memory === null) {
+  if (memory === undefined) {
     return (
       <SettingsPage title="Memory" testID="settings-memory-detail">
-        {gone !== null ? (
-          <SettingsSection>
-            <NoticeRow testID="memory-gone" text={gone} />
-          </SettingsSection>
-        ) : null}
+        <LoadLine
+          view={read.view}
+          failed={read.error ?? ''}
+          onRetry={() => void read.retry()}
+          testID={read.view === 'failed' ? 'memory-gone' : 'memory-load'}
+        />
       </SettingsPage>
     );
   }

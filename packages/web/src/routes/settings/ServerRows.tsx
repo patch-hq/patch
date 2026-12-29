@@ -8,37 +8,34 @@ import { ApiError, api } from '../../api/rest.js';
 import { useServerMoveStore } from '../../stores/serverMoveStore.js';
 import { MoveChoose } from './move/MoveChoose.js';
 import { MoveProgress } from './move/MoveProgress.js';
-import { Group, Row } from './ui.js';
-
-function useServerInfo() {
-  return useQuery({ queryKey: ['server'], queryFn: () => api.server(), retry: false });
-}
-
-/** Why the server could not be read, or nothing. */
-function ServerError({ error }: { error: Error | null }): JSX.Element | null {
-  if (error === null) return null;
-  const tooOld = error instanceof ApiError && error.status === 404;
-  return (
-    <p className="set-error" role="alert">
-      {tooOld ? SERVER_LACKS_IT : error.message}
-    </p>
-  );
-}
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Group, LoadNote, Row } from './ui.js';
 
 export function ServerInfoRows(): JSX.Element {
-  const { data, error } = useServerInfo();
-  if (error !== null) return <ServerError error={error} />;
+  const read = useQuery({ queryKey: ['server'], queryFn: () => api.server(), retry: false });
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read, ['server']);
+  if (data === undefined) {
+    const tooOld = error instanceof ApiError && error.status === 404;
+    return (
+      <LoadNote
+        view={view}
+        failed={tooOld ? SERVER_LACKS_IT : (error?.message ?? '')}
+        onRetry={retry}
+      />
+    );
+  }
   return (
     <>
       <Row title="Running on" testid="server-machine">
-        <span className="set-val">{data?.machine ?? '—'}</span>
+        <span className="set-val">{data.machine}</span>
       </Row>
       <Row title="Version" testid="server-version">
-        <span className="set-val">{data?.version ?? '—'}</span>
+        <span className="set-val">{data.version}</span>
       </Row>
-      <Row title="Chat records" sub={data?.dataDir} testid="server-data">
+      <Row title="Chat records" sub={data.dataDir} testid="server-data">
         <span className="set-val">
-          {data?.dataBytes === undefined ? '—' : formatBytes(data.dataBytes)}
+          {data.dataBytes === undefined ? '—' : formatBytes(data.dataBytes)}
         </span>
       </Row>
     </>

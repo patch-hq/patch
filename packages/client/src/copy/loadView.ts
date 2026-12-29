@@ -43,11 +43,11 @@ const ORDER: readonly LoadView[] = ['shown', 'loading', 'slow', 'failed', 'waiti
 export const combineViews = (...views: LoadView[]): LoadView =>
   views.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a), 'shown');
 
-/** `loadView` for an owner that cannot say when its ask began: it counts from the first render that saw it pending. */
+/** `loadView` counted from `since`, when the ask now out began; for an owner that cannot say, from the first render that saw it pending. */
 export function useLoadView(facts: LoadFacts & { since?: number | null }): LoadView {
   const linkDown = useLinkDown();
   const began = useRef<number | null>(null);
-  began.current = facts.pending ? (began.current ?? facts.since ?? Date.now()) : null;
+  began.current = facts.pending ? (facts.since ?? began.current ?? Date.now()) : null;
   const now = useNow(facts.pending, 1000, (began.current ?? 0) + SLOW_MS);
   return loadView({
     ...facts,

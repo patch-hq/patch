@@ -39,7 +39,7 @@ export function HooksGroups(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const hooksQuery = useQuery({ queryKey: ['hooks'], queryFn: () => api.listHooks() });
   const { data, error } = hooksQuery;
-  const read = useQueryView(hooksQuery);
+  const read = useQueryView(hooksQuery, ['hooks']);
   const [editing, setEditing] = useState<HookDraft | null>(null);
 
   const invalidate = (): Promise<void> => qc.invalidateQueries({ queryKey: ['hooks'] });

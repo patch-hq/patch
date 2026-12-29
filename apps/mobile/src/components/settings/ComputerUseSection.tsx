@@ -10,10 +10,10 @@ import { api } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { Chips, ErrorLine, Muted, SettingsButton } from './ui';
+import { Chips, ErrorLine, LoadLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
-import { reachLine, platformLabel } from '@patch/client';
+import { reachLine, platformLabel, useScreenLoad } from '@patch/client';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -30,24 +30,18 @@ function windows(n: number): string {
 }
 
 export function ComputerUseList(): React.ReactElement {
-  const [hosts, setHosts] = React.useState<ComputerUseHost[] | null>(null);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const read = useScreenLoad<ComputerUseHost[]>(
+    'computer-use',
+    async () => (await api.computerUse()).hosts,
+  );
+  const { value: hosts, error: loadError, refresh, retry } = read;
   const [busy, setBusy] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async (): Promise<void> => {
-    try {
-      setHosts((await api.computerUse()).hosts);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError((e as Error).message);
-    }
-  }, []);
-
+  // A tick joins an ask still out, so a page left open with no connection holds one request, not one a tick.
   React.useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), POLL_MS);
+    const t = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(t);
-  }, [load]);
+  }, [refresh]);
 
   const run = async (
     hostId: string,
@@ -59,7 +53,7 @@ export function ComputerUseList(): React.ReactElement {
       const r = await call();
       if (r.error)
         useUiStore.getState().pushError(errorCopy.failed(verb), { detail: new Error(r.error) });
-      await load();
+      await retry();
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.failed(verb), { detail: e as Error });
     } finally {
@@ -67,16 +61,25 @@ export function ComputerUseList(): React.ReactElement {
     }
   };
 
-  if (loadError !== null) {
+  if (hosts !== undefined && loadError !== null) {
     return (
       <ErrorLine
         testID="computer-use-error"
         message={`Couldn’t check: ${loadError}`}
-        onRetry={() => void load()}
+        onRetry={() => void retry()}
       />
     );
   }
-  if (hosts === null) return <Muted>Checking…</Muted>;
+  if (hosts === undefined) {
+    return (
+      <LoadLine
+        view={read.view}
+        failed={`Couldn’t check: ${loadError}`}
+        onRetry={() => void retry()}
+        testID={read.view === 'failed' ? 'computer-use-error' : 'computer-use-load'}
+      />
+    );
+  }
   if (hosts.length === 0) return <Muted>No hosts are online.</Muted>;
   return (
     <>
