@@ -7,8 +7,8 @@
 // It is held in IndexedDB as a key the browser signs with and never gives out,
 // so script that reads this page's storage cannot take it. A seed in
 // localStorage is moved there on first use, the same key, so the sign-in bound
-// to it goes on renewing. Where the browser cannot hold one (`seal`), the seed
-// in localStorage is the key.
+// to it goes on renewing. Where it is not sealed (`sealsHere`, `seal`), the
+// seed in localStorage is the key.
 
 import * as ed from '@noble/ed25519';
 import { sha512 } from '@noble/hashes/sha512';
@@ -16,8 +16,6 @@ import { sha512 } from '@noble/hashes/sha512';
 ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatBytes(...m));
 
 const DEVICE_PRIVATE_KEY = 'patch.devicePrivateKey.v1';
-/** Stands where the seed was. Desktop shells read an empty place as a sign-in not carried to this origin yet, and carry an old one over it. */
-const MOVED = 'indexeddb';
 const SEED_BYTES = 32;
 /** What precedes the seed in an Ed25519 PKCS#8 key (RFC 8410). */
 const PKCS8_HEAD = [48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32];
@@ -76,25 +74,22 @@ async function seal(seed: Uint8Array): Promise<CryptoKey | null> {
 }
 
 /**
- * Whether this page's key can be sealed for good. Not on plain http, which has no WebCrypto; nor in a
- * desktop shell from before `patch://app`, whose next version carries the seed to that origin (spec/11).
+ * Whether this page's key is sealed. Not on plain http, which has no WebCrypto; nor in the desktop
+ * app, whose shell moves the key between stores and has to be able to read it (spec/11).
  */
 const sealsHere = (): boolean =>
-  (crypto as Partial<Crypto>).subtle !== undefined &&
-  !('patch' in window && window.location.protocol !== 'patch:');
+  (crypto as Partial<Crypto>).subtle !== undefined && !('patch' in window);
 
 /** This device's key, made on first use. */
 async function deviceKey(): Promise<SealedKey | { publicKey: string; seed: Uint8Array }> {
   const stored = window.localStorage.getItem(DEVICE_PRIVATE_KEY);
   const sealed = sealsHere() ? await kept() : undefined;
   if (sealed) {
-    window.localStorage.setItem(DEVICE_PRIVATE_KEY, MOVED);
+    window.localStorage.removeItem(DEVICE_PRIVATE_KEY);
     return sealed;
   }
   const seed =
-    stored !== null && stored !== MOVED
-      ? fromBase64Url(stored)
-      : crypto.getRandomValues(new Uint8Array(SEED_BYTES));
+    stored !== null ? fromBase64Url(stored) : crypto.getRandomValues(new Uint8Array(SEED_BYTES));
   const publicKey = toBase64Url(ed.getPublicKey(seed));
   const privateKey = sealsHere() ? await seal(seed) : null;
   if (privateKey === null) {
