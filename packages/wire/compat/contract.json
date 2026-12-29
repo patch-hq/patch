@@ -1100,6 +1100,7 @@
     "chat.permission_request:expiry.windowMs": {"kind":"number"},
     "chat.permission_request:forSurfaceId": {"kind":"string","optional":true},
     "chat.permission_request:request": {"kind":"object"},
+    "chat.permission_request:request.agentWords": {"kind":"literal:true","optional":true},
     "chat.permission_request:request.args": {"kind":"unknown"},
     "chat.permission_request:request.description": {"kind":"string","optional":true},
     "chat.permission_request:request.proposedDiff": {"kind":"string","optional":true,"nullable":true},

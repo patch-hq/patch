@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { MintVoiceTokenOptions, VoiceTokenClaims } from '@patch/auth';
-import { authed } from '../http/authed.js';
+import { surfaceAuthed } from '../http/authed.js';
 import { replyForbidden } from '../caller/authority.js';
 import { isVoiceOnly } from '../caller/caller.js';
 import type { Registry } from '../registry.js';
@@ -73,7 +73,7 @@ const MintRequestBody = z
 export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRouteOpts): void {
   app.post(
     '/api/voice/token',
-    authed(opts.registry, async (req, reply, caller) => {
+    surfaceAuthed(opts.registry, async (req, reply, caller) => {
       const identity = { accountId: caller.accountId, surfaceId: caller.surfaceId };
       const parsed = MintRequestBody.safeParse(req.body);
       if (!parsed.success) {

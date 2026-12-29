@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { ReadMarkRequest, type BulkResponse } from '@patch/wire';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 import { resolveTarget } from './chat-bulk.js';
 import type { QueryDeps } from './chat-query-run.js';
 import type { NotificationLog } from './notifications/log.js';
@@ -36,8 +37,8 @@ export function registerReadMarkRoutes(app: FastifyInstance, deps: ReadMarkRoute
         const found = await Promise.all(resolved.ids.map((id) => deps.store.roster.get(id)));
         const known = found.filter((row) => row !== undefined);
         const moved = read
-          ? deps.readMarks.markRead(known, auth.surfaceId)
-          : deps.readMarks.markUnread(known, auth.surfaceId);
+          ? deps.readMarks.markRead(known, senderOf(auth))
+          : deps.readMarks.markUnread(known, senderOf(auth));
         if (read) deps.notificationLog.markRead({ chatIds: known.map((c) => c.chatId) });
         const body: BulkResponse = {
           done: moved.length,

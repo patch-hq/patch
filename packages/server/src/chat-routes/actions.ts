@@ -12,7 +12,7 @@ import {
   type ChatInputEvent,
 } from '@patch/wire';
 import { replyForbidden } from '../caller/authority.js';
-import { isHostSide, onBehalfOf, senderOf, type AuthedCaller } from '../caller/caller.js';
+import { isHostSide, senderOf, type AuthedCaller } from '../caller/caller.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
 import { authed, called } from '../http/authed.js';
 import { archiveCancelled } from '../pending-work.js';
@@ -43,7 +43,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
     body: z.infer<typeof SendToBody>,
     caller: AuthedCaller,
   ): Promise<ChatInputEvent> => {
-    const asking = onBehalfOf(caller);
+    const asking = caller.kind === 'allowed-agent' ? caller.chatId : undefined;
     const title = asking === undefined ? null : ((await deps.roster.get(asking))?.name ?? null);
     return {
       type: 'chat.input',
@@ -68,7 +68,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const frame = await inputFrame(req.params.id, parsed.data, auth);
       // Only the CLI calls this, and a CLI send-to is an agent's, not a person's.
-      deps.hostLink.send(auth.surfaceId, { ...frame, origin: 'machine' });
+      deps.hostLink.send(senderOf(auth), { ...frame, origin: 'machine' });
       return reply.code(200).send({ ok: true, queued: true, localId: frame.localId });
     }),
   );
@@ -87,7 +87,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       const chatId = `thread_${req.params.thread}`;
       const frame = await inputFrame(chatId, parsed.data, auth);
-      deps.hostLink.send(auth.surfaceId, frame);
+      deps.hostLink.send(senderOf(auth), frame);
       return reply.code(200).send({ ok: true, queued: true, chatId, localId: frame.localId });
     }),
   );
@@ -132,7 +132,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
             error: `Cannot ${action} the Manager while it is working. Try again when the turn has finished.`,
           });
         }
-        deps.hostLink.send(auth.surfaceId, {
+        deps.hostLink.send(senderOf(auth), {
           type: 'chat.rotate_request',
           chatId: req.params.id,
           ...(carry === false ? { carry: false } : {}),
@@ -145,14 +145,14 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   app.delete(
     '/api/chats/:id',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) =>
-      sendRefusal(reply, req.params.id, await deleteChat(deps, auth.surfaceId, req.params.id)),
+      sendRefusal(reply, req.params.id, await deleteChat(deps, senderOf(auth), req.params.id)),
     ),
   );
 
   app.post(
     '/api/chats/:id/restore',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) =>
-      sendRefusal(reply, req.params.id, await restoreChat(deps, auth.surfaceId, req.params.id)),
+      sendRefusal(reply, req.params.id, await restoreChat(deps, senderOf(auth), req.params.id)),
     ),
   );
 
@@ -250,7 +250,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
         if (problem !== null) {
           return reply.code(400).send({ error: 'decision_answer_invalid', message: problem });
         }
-        deps.hostLink.send(auth.surfaceId, {
+        deps.hostLink.send(senderOf(auth), {
           type: 'chat.decision_request',
           chatId: req.params.id,
           decisionId: req.params.decisionId,

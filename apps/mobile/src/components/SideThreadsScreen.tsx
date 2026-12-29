@@ -27,6 +27,7 @@ import {
   DRAFT_TAB_ID,
   type PendingPermission,
   type PermissionAnswer,
+  requestView,
   answerPermission,
   type SideThreadDraft,
   sendToBranch,
@@ -46,6 +47,7 @@ import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/side
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { useFollowEnd } from '../lib/followEnd';
+import { CardDetails } from './chat/CardDetails';
 import { SensitiveCard } from './chat/SensitiveCard';
 import { DeliveryLine } from './chat/timeline/MessageFooter';
 import { TurnErrorRow } from './chat/timeline/TurnErrorRow';
@@ -466,6 +468,7 @@ function ThreadPane({
           if (p.sensitive) {
             return <SensitiveCard key={p.requestId} card={p.sensitive} onAnswer={onAnswer} />;
           }
+          const { tool, about, details } = requestView(p);
           return (
             <View
               key={p.requestId}
@@ -477,9 +480,14 @@ function ThreadPane({
                 marginBottom: space.sm,
               }}
             >
-              <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{p.tool}</Text>
-              {p.description ? (
-                <Text style={{ color: colors.ink2, marginTop: 2 }}>{p.description}</Text>
+              <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{tool}</Text>
+              {about === undefined ? null : (
+                <Text style={{ color: colors.ink2, marginTop: 2 }}>{about}</Text>
+              )}
+              {details.length > 0 ? (
+                <View style={{ marginTop: space.sm, marginHorizontal: -space.md }}>
+                  <CardDetails details={details} />
+                </View>
               ) : null}
               <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
                 <Pressable

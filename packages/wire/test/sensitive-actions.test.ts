@@ -345,8 +345,47 @@ describe('cleanDetail', () => {
     expect(clean('/a\n/b', 'path')).toBe('/a‹U+000A›/b');
   });
 
-  it('leaves joined emoji as they are', () => {
-    expect(clean('👨‍👩‍👧', 'quote')).toBe('👨‍👩‍👧');
+  it('marks every character that shows nothing or draws over the next one, whatever the kind', () => {
+    const hidden = [
+      ...[0x3164, 0xffa0, 0x115f, 0x1160, 0x2800, 0xfffc, 0x1d159], // blank symbols
+      ...[0x34f, 0xad, 0x17b4, 0x180e, 0x2060, 0xfeff, 0xe0041], // ignorable
+      ...[0xfe00, 0xfe0e, 0xfe0f, 0xe0100, 0x200c, 0x200d], // changes only what it follows
+      ...[0x334, 0x336, 0x338, 0x20d2, 0x20dd, 0x20e0, 0x20e3], // overlaid
+      ...[0xe000, 0xf0000, 0x378, 0xfdd0], // private, unassigned
+    ];
+    for (const code of hidden) {
+      const marked = `a‹U+${code.toString(16).toUpperCase().padStart(4, '0')}›b`;
+      for (const kind of ['text', 'path', 'quote'] as const) {
+        expect(clean(`a${String.fromCodePoint(code)}b`, kind), kind).toBe(marked);
+      }
+    }
+  });
+
+  it('marks a space in a path that is not the plain one, and leaves it in prose', () => {
+    for (const code of [0xa0, 0x1680, 0x2003, 0x202f, 0x3000]) {
+      const spaced = `/a b${String.fromCodePoint(code)}c`;
+      const marked = `/a b‹U+${code.toString(16).toUpperCase().padStart(4, '0')}›c`;
+      expect(clean(spaced, 'path')).toBe(marked);
+      expect(clean(spaced, 'quote')).toBe(spaced);
+    }
+  });
+
+  it('leaves emoji and real scripts as they are', () => {
+    const plain = [
+      '❤️ ☎︎ 👍🏽 1️⃣ #️⃣ 🇬🇧', // presentation, skin tone, keycap, flag
+      '👨‍👩‍👧 🏳️‍🌈 👩🏽‍💻 ❤️‍🔥', // joined
+      'مرحبا بالعالم، مَرْحَبًا', // Arabic, with vowel marks
+      'می‌خواهم', // Persian, spelled with a non-joiner
+      'नमस्ते दुनिया, र्‍य क्‌ष', // Hindi, with both joiners
+      'สวัสดี שָׁלוֹם 한국어 日本語 café cafe\u0301',
+    ];
+    for (const text of plain) {
+      for (const kind of ['text', 'path', 'quote'] as const) expect(clean(text, kind)).toBe(text);
+    }
+    // The same characters anywhere else are hidden ones.
+    expect(clean('rm\u200d 1\ufe0f 👍\ufe0f\ufe0f', 'text')).toBe(
+      'rm‹U+200D› 1‹U+FE0F› 👍\ufe0f‹U+FE0F›',
+    );
   });
 
   it('shows a text value on one line, saying where it had more, and keeps a quote’s lines', () => {

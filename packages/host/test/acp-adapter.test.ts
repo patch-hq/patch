@@ -306,6 +306,31 @@ describe('AcpTranslator', () => {
   });
 });
 
+describe('what an ACP call would change', () => {
+  const diff = { type: 'diff' as const, path: '/a.ts', oldText: 'x', newText: 'y' };
+  const changes = [{ path: '/a.ts', before: 'x', after: 'y' }];
+
+  it('is in its arguments when the agent sent no input, however late it says it', () => {
+    const t = new AcpTranslator('k');
+    const call = { toolCallId: 'c', title: 'Edit a.ts', kind: 'edit' as const };
+    expect(t.ensureTool(call).args).not.toHaveProperty('changes');
+    expect(t.ensureTool({ ...call, content: [diff] }).args).toEqual({
+      title: 'Edit a.ts',
+      kind: 'edit',
+      changes,
+    });
+    expect(
+      t.ensureTool({ toolCallId: 'new', content: [{ ...diff, oldText: null }] }).args,
+    ).toMatchObject({ changes: [{ path: '/a.ts', before: null, after: 'y' }] });
+  });
+
+  it('leaves the input alone where there is one', () => {
+    const t = new AcpTranslator('k');
+    const rawInput = { path: '/a.ts' };
+    expect(t.ensureTool({ toolCallId: 'c', rawInput, content: [diff] }).args).toEqual(rawInput);
+  });
+});
+
 describe('ACP session ids', () => {
   it('round-trip, hex-encoding ids Patch cannot store as they are', () => {
     const plain = encodeAcpSessionId('gemini', '1b2c-uuid');

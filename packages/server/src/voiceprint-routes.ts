@@ -124,7 +124,7 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
           .code(400)
           .send({ error: 'invalid_input', message: 'pcm (base64 PCM16 at 16 kHz) is required' });
       }
-      const r = await roundTrip(auth.surfaceId, { op: 'embed', pcm });
+      const r = await roundTrip(senderOf(auth), { op: 'embed', pcm });
       return reply.code(r.status).send(r.payload);
     }),
   );

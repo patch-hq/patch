@@ -133,6 +133,7 @@ const mobileExempt = {
     'src/lib/theme.ts',
     'src/components/ChatMarkdown.tsx',
     'src/components/UnifiedDiff.tsx',
+    'src/components/chat/CardDetails.tsx',
     'src/components/chat/timeline/toolParts.tsx',
     'src/components/chat/timeline/ToolResultBody.tsx',
     'src/components/chat/timeline/LineRow.tsx',

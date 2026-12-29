@@ -16,6 +16,7 @@ import {
 } from '@patch/wire/problem-report';
 import type { DeviceLogPuller } from './device-log-routes.js';
 import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 import { readHostLogTail, type HostLogDeps } from './host-log.js';
 import { allowedText, scrubFields, scrubUncut } from './issue-scrub.js';
 import { configuredPublicUrl } from './public-url.js';
@@ -274,7 +275,7 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
               label: `Developer log · ${label}`,
               name: item.label,
               file: fileFor(label),
-              current: item.surfaceId === auth.surfaceId,
+              current: item.surfaceId === senderOf(auth),
               ...(unavailable ? { unavailable } : {}),
             };
           }),
@@ -290,7 +291,7 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
       ];
       const info: ProblemReportInfo = {
         repo: deps.repo,
-        reporter: devices.find(({ item }) => item.surfaceId === auth.surfaceId)?.label ?? 'Patch',
+        reporter: devices.find(({ item }) => item.surfaceId === senderOf(auth))?.label ?? 'Patch',
         developerLogging: loggingOn,
         versions,
         sources,
@@ -334,7 +335,7 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
           deps.hostLog,
           hostId,
           REPORT_LOG_MAX_BYTES,
-          auth.surfaceId,
+          senderOf(auth),
         );
         if (!out.ok) {
           return reply

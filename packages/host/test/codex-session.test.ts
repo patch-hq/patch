@@ -341,6 +341,57 @@ describe('CodexSession approvals', () => {
     ]);
   });
 
+  it('says what would change and whose reason it is, and nothing of app-server’s own', async () => {
+    const asked: unknown[] = [];
+    const { server, session, kinds } = open({
+      onPermissionRequest: async (req) => {
+        asked.push(req);
+        return { approve: true };
+      },
+    });
+    session.send(message('a'));
+    await until(() => kinds().includes('started:a'), 'a started');
+    const started = [{ path: 'a.ts', kind: { type: 'update', move_path: null }, diff: '-x\n+y' }];
+    const updated = [{ path: 'b.ts', kind: { type: 'add' }, diff: 'z' }];
+    const file = 'item/fileChange/requestApproval';
+    const ids = { threadId: 'th', turnId: 't', startedAtMs: 1, command: undefined };
+    server.emit('item/started', { item: { type: 'fileChange', id: 'f1', changes: started } });
+    server.ask(1, file, { ...ids, itemId: 'f1', reason: 'It is safe', grantRoot: '/w' });
+    server.emit('item/fileChange/patchUpdated', { itemId: 'f1', changes: updated });
+    server.ask(2, file, { ...ids, itemId: 'f1', reason: null, grantRoot: null });
+    server.ask(3, file, { ...ids, itemId: 'other' });
+    server.ask(4, undefined, {
+      ...ids,
+      itemId: 'c1',
+      kind: 'command',
+      command: 'curl x',
+      cwd: '/w',
+      reason: null,
+      commandActions: [{ type: 'unknown', command: 'curl x' }],
+      networkApprovalContext: { host: 'x', protocol: 'https' },
+    });
+    await until(() => server.responded.length === 4, 'all answered');
+    expect(asked).toEqual([
+      {
+        tool: 'Edit',
+        args: { changes: started, grantRoot: '/w' },
+        description: 'It is safe',
+        agentWords: true,
+      },
+      { tool: 'Edit', args: { changes: updated } },
+      { tool: 'Edit', args: { changes: 'Codex did not say what it would change' } },
+      {
+        tool: 'Bash',
+        args: {
+          command: 'curl x',
+          cwd: '/w',
+          networkApprovalContext: { host: 'x', protocol: 'https' },
+        },
+        description: 'curl x',
+      },
+    ]);
+  });
+
   it('answers without asking once the chat is on bypass', async () => {
     const onPermissionRequest = vi.fn();
     const { server, session, kinds } = open({ onPermissionRequest });

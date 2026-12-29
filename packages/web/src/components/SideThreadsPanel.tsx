@@ -56,6 +56,7 @@ import { LoadState } from './LoadState.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
+import { RequestBody } from './RequestBody.js';
 import { SensitiveCard } from './SensitiveCard.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { usePinnedScroll } from '../lib/usePinnedScroll.js';
@@ -518,10 +519,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
                 <SensitiveCard card={p.sensitive} onAnswer={onAnswer} />
               ) : (
                 <>
-                  <div className="stp-permission-tool">{p.tool}</div>
-                  {p.description ? (
-                    <div className="stp-permission-desc">{p.description}</div>
-                  ) : null}
+                  <RequestBody request={p} />
                   <div className="stp-permission-actions">
                     <button
                       type="button"

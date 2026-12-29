@@ -336,6 +336,8 @@ export interface SdkRunOptions {
     tool: string;
     args: Record<string, unknown>;
     description?: string;
+    /** `description` is the agent's own words. */
+    agentWords?: true;
     /** The SDK's own explanation of why it escalated (`auto`'s classifier verdict). */
     decisionReason?: string;
   }) => Promise<{

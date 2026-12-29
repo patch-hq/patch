@@ -19,6 +19,7 @@ import type {
 
 import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
 import { REPO_PLUGIN } from '../../chat/repoConfig.js';
+import { claudeSettingsFiles } from '../../watchConfinement.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
@@ -213,6 +214,7 @@ export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
+  settingsFiles: () => string[],
   confineReadsTo?: string,
   patchHomeOnly?: SdkRunOptions['patchHomeOnly'],
 ): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
@@ -222,7 +224,7 @@ export function agentHooks(
       PreToolUse: [
         ...hostKeyHooks(patchHomeOnly),
         ...detachRefusalHooks(),
-        ...watchAskHooks(currentMode),
+        ...watchAskHooks(currentMode, settingsFiles),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
         ...(supervised?.PreToolUse ?? []),
       ],
@@ -405,6 +407,7 @@ export async function claudeQueryOptions(
       ctx.reloadSkills,
       ctx.sup,
       () => ctx.live.mode,
+      () => claudeSettingsFiles(opts.cwd, opts.configDir),
       opts.confineReadsTo,
       opts.patchHomeOnly,
     ),

@@ -68,12 +68,21 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** The files a call says it would change. */
+function changesOf(call: ToolCall | ToolCallUpdate): { changes?: unknown[] } {
+  const changes = (call.content ?? []).flatMap((c) =>
+    c.type === 'diff' ? [{ path: c.path, before: c.oldText ?? null, after: c.newText }] : [],
+  );
+  return changes.length > 0 ? { changes } : {};
+}
+
 function toolArgs(call: ToolCall | ToolCallUpdate): Record<string, unknown> {
   if (isRecord(call.rawInput)) return call.rawInput;
   return {
     ...(call.title ? { title: call.title } : {}),
     ...(call.kind ? { kind: call.kind } : {}),
     ...(call.locations?.length ? { locations: call.locations } : {}),
+    ...changesOf(call),
   };
 }
 
@@ -165,7 +174,7 @@ export class AcpTranslator {
   } {
     const seen = this.tools.get(call.toolCallId);
     if (seen) {
-      if (isRecord(call.rawInput)) seen.args = call.rawInput;
+      seen.args = isRecord(call.rawInput) ? call.rawInput : { ...seen.args, ...changesOf(call) };
       return { envelopes: [], name: seen.name, args: seen.args };
     }
     const envelopes = [

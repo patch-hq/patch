@@ -6,6 +6,7 @@ import { Check, X } from 'lucide-react';
 import { answerPermission, type PermissionAnswer } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { CardActions } from './CardActions.js';
+import { RequestBody } from './RequestBody.js';
 import { SensitiveCard } from './SensitiveCard.js';
 
 export function VoicePermissionBanner(): JSX.Element | null {
@@ -53,9 +54,7 @@ export function VoicePermissionBanner(): JSX.Element | null {
         <SensitiveCard card={permission.sensitive} onAnswer={respond} />
       ) : (
         <>
-          <div className="vp-summary" data-testid="voice-permission-summary">
-            {permission.summary}
-          </div>
+          <RequestBody request={permission.request} />
           {inCall ? (
             <div className="vp-voicehint" data-testid="voice-permission-voicehint">
               say <strong>yes</strong> / <strong>no</strong>

@@ -11,7 +11,7 @@ import {
   needsPerson,
 } from '@patch/wire';
 import { signedIn } from '../edge/index.js';
-import { handlerTakesHost } from '../http/authed.js';
+import { handlerIsOwnSurfaces, handlerTakesHost } from '../http/authed.js';
 import { LOCAL_ADMIN_HEADER } from '../local-admin.js';
 import { routeOf } from '../logging.js';
 import type { Registry } from '../registry.js';
@@ -125,6 +125,7 @@ export function registerCallerAuthority(
   const internal = new InternalCallers();
   const seen = new Set<string>();
   const takesNoHost = new Set<string>();
+  const ownSurface = new Set<string>();
   registered.set(app, seen);
 
   app.decorateRequest('caller');
@@ -133,6 +134,7 @@ export function registerCallerAuthority(
       const key = routeKey(method, route.url);
       seen.add(key);
       if (handlerTakesHost(route.handler) === false) takesNoHost.add(key);
+      if (handlerIsOwnSurfaces(route.handler)) ownSurface.add(key);
     }
   });
   app.addHook('onReady', async () => {
@@ -144,6 +146,17 @@ export function registerCallerAuthority(
       throw new Error(
         `packages/server/src/caller/routes.ts admits a host to ${refusing.join(', ')}, whose handler takes none: ` +
           'write it with `called` or `hostAuthed`, or take `host` out of its line.',
+      );
+    }
+    const open = [...ownSurface].filter((key) => {
+      const [method, route] = key.split(' ') as [string, string];
+      const access = accessOf(method, route);
+      return access !== undefined && access !== 'public' && withStance(access).agent !== 'never';
+    });
+    if (open.length > 0) {
+      throw new Error(
+        `packages/server/src/caller/routes.ts opens ${open.join(', ')} to agents, whose handler acts for the ` +
+          'surface that calls: write it as `asItsOwnSurface([...])`, or its handler with `authed`.',
       );
     }
     const unstated = Object.entries<RouteAccess>(ROUTES).filter(

@@ -1,10 +1,15 @@
-// The values on a sensitive action's card, in a box that scrolls. A long quote scrolls inside it. One arrow shows at a
-// time, beside the text, wherever `cardArrow` says there is more to read.
+// The values on an approval's card, in a box that scrolls. A long quote scrolls inside it. One arrow shows at a time,
+// beside the text, wherever `cardArrow` says there is more to read.
 
 import { useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import type { Detail } from '@patch/wire';
-import { cardArrow, type CardArrow, type CardQuote } from '@patch/client';
+import {
+  cardArrow,
+  useShownText,
+  type CardArrow,
+  type CardDetail,
+  type CardQuote,
+} from '@patch/client';
 
 interface Reading {
   arrow: CardArrow | null;
@@ -21,6 +26,8 @@ const down = (el: HTMLElement): void =>
   el.scrollBy({ top: el.clientHeight * 0.8, behavior: 'smooth' });
 const region = (on: boolean, label: string) =>
   on ? { tabIndex: 0, role: 'region', 'aria-label': label } : {};
+const QUOTED = new Set<CardDetail['kind']>(['quote', 'command', 'diff']);
+const DIFF_LINE: Record<string, string> = { '+': 'add', '-': 'del' };
 
 function Arrow({
   up = false,
@@ -35,7 +42,7 @@ function Arrow({
   return (
     <button
       type="button"
-      className="sensitive-arrow"
+      className="card-arrow"
       data-up={up || undefined}
       aria-label={label}
       onClick={onClick}
@@ -45,7 +52,28 @@ function Arrow({
   );
 }
 
-export function SensitiveDetails({ details }: { details: readonly Detail[] }): JSX.Element {
+function Quoted({ detail: { kind, value } }: { detail: CardDetail }): JSX.Element {
+  const { text, more, showMore } = useShownText(value, kind === 'diff');
+  return (
+    <>
+      {kind === 'diff'
+        ? text.split('\n').map((line, i) => (
+            <span key={i} data-line={DIFF_LINE[line[0] ?? '']}>
+              {line}
+              {'\n'}
+            </span>
+          ))
+        : text}
+      {more === null ? null : (
+        <button type="button" className="card-quote-more" onClick={showMore}>
+          {more}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function CardDetails({ details }: { details: readonly CardDetail[] }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const quotes = useRef(new Map<number, HTMLDivElement>());
   const [{ arrow, more, boxScrolls, scrolling }, setReading] = useState<Reading>({
@@ -82,20 +110,20 @@ export function SensitiveDetails({ details }: { details: readonly Detail[] }): J
     seen.observe(box.current!.querySelector('dl')!);
     for (const quote of quotes.current.values()) seen.observe(quote);
     return () => seen.disconnect();
-  }, [measure]);
+  }, [measure, details.length]);
 
   return (
     <div
       ref={box}
-      className="sensitive-details"
-      data-testid="sensitive-details"
+      className="card-details"
+      data-testid="card-details"
       data-more={more || undefined}
       data-gutter={boxScrolls || scrolling.length > 0 || undefined}
       onScrollCapture={measure}
       {...region(boxScrolls, 'Details')}
     >
       {arrow?.at === 'up' ? (
-        <div className="sensitive-details-top">
+        <div className="card-details-top">
           <Arrow
             up
             label={`Scroll up to ${details[arrow.index]!.label.toLowerCase()}`}
@@ -105,21 +133,21 @@ export function SensitiveDetails({ details }: { details: readonly Detail[] }): J
       ) : null}
       <dl>
         {details.map((d, i) => (
-          <div key={i} data-kind={d.kind}>
+          <div key={i} data-kind={d.kind} data-quoted={QUOTED.has(d.kind) || undefined}>
             <dt>{d.label}</dt>
             <dd>
-              {d.kind === 'quote' ? (
+              {QUOTED.has(d.kind) ? (
                 <>
                   <div
                     ref={(el) => {
                       if (el) quotes.current.set(i, el);
                       else quotes.current.delete(i);
                     }}
-                    className="sensitive-quote"
-                    data-testid="sensitive-quote"
+                    className="card-quote"
+                    data-testid={d.kind === 'command' ? 'permission-command' : 'card-quote'}
                     {...region(scrolling.includes(i), d.label)}
                   >
-                    {d.value}
+                    <Quoted detail={d} />
                   </div>
                   {arrow?.at === 'quote' && arrow.index === i ? (
                     <Arrow
@@ -136,7 +164,7 @@ export function SensitiveDetails({ details }: { details: readonly Detail[] }): J
         ))}
       </dl>
       {arrow?.at === 'down' ? (
-        <div className="sensitive-details-bottom">
+        <div className="card-details-bottom">
           <Arrow label="Scroll details" onClick={() => down(box.current!)} />
         </div>
       ) : null}

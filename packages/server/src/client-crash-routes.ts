@@ -17,7 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { CLIENT_CRASH_LIMITS as LIMIT } from '@patch/wire';
-import { isPersonsApp } from './caller/caller.js';
+import { isPerson, senderOf } from './caller/caller.js';
 import { authed } from './http/authed.js';
 import type { Registry } from './registry.js';
 import type { IssueFiler } from './issue-filer.js';
@@ -64,14 +64,17 @@ export function registerClientCrashRoutes(app: FastifyInstance, deps: ClientCras
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid crash report', issues: parsed.error.issues });
       }
-      const { surfaceId } = caller;
-      const stored: StoredClientCrash = { ...parsed.data, receivedAt: Date.now(), surfaceId };
+      const stored: StoredClientCrash = {
+        ...parsed.data,
+        receivedAt: Date.now(),
+        surfaceId: senderOf(caller),
+      };
       mkdirSync(dirname(file), { recursive: true });
       appendFileSync(file, `${JSON.stringify(stored)}\n`);
       deps.logger.error({ clientCrash: stored }, 'client crash reported');
       // An agent acts on an issue's words, so only a person's app writes one. A stall is a
       // diagnostic for the host log, not a bug report to file.
-      if (stored.source !== 'stall' && isPersonsApp(caller))
+      if (stored.source !== 'stall' && isPerson(caller))
         deps.issueFiler?.reportAuto({
           kind: 'client-crash',
           message: stored.message,
