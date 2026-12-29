@@ -226,6 +226,13 @@ test('the app is built around the unsigned host, and signed only once that host 
   assert.ok(jobs['mac-sign']);
 });
 
+test("the Mac app is published with the scripts of the workflow's own commit, never the app's", () => {
+  assert.match(
+    macJobs.publish,
+    /with: &publish-code\n(?: +#.*\n)*          ref: \$\{\{ github\.sha \}\}\n/,
+  );
+});
+
 test('mac-app.yml runs only a commit on main', () => {
   assert.deepEqual(needsOf(macJobs.sign), ['build', 'host']);
   assert.deepEqual(needsOf(macJobs.verify), ['sign']);
