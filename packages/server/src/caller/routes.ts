@@ -167,7 +167,7 @@ export const ROUTES = {
   'DELETE /api/batch/members/:chatId': ['account'],
   'POST /api/batch/check-in-now': ['account'],
   'POST /api/batch/opened': ['account'],
-  'POST /api/calls/command': agent(['account'], tells(parentsOnly(useCall))),
+  'POST /api/calls/command': agent(['person'], tells(parentsOnly(useCall))),
   'POST /api/chats/:chatId/tts': ['account'],
   'POST /api/chats': agent(['account'], tells(startChat)),
   'GET /api/chats/folders': ['account'],

@@ -20,6 +20,8 @@ export interface PatchConfig {
 
 export interface ResolvedConfig {
   serverUrl: string;
+  /** A chat started this command: it calls as that chat, through the host, and holds no key of the person's. */
+  inChat: boolean;
   hostSocket: string | null;
   hostBearer: string | null;
   defaultFlags: string[];
@@ -84,7 +86,7 @@ export function defaultLocalKeyPath(): string {
 }
 
 /** Load and resolve config, applying env overrides. */
-export function loadConfig(inChat: () => boolean = startedByChat): ResolvedConfig {
+export function loadConfig(chatAbove: () => boolean = startedByChat): ResolvedConfig {
   let fileConfig: Partial<PatchConfig> = {};
   const path = configFilePath();
   if (existsSync(path)) {
@@ -151,14 +153,15 @@ export function loadConfig(inChat: () => boolean = startedByChat): ResolvedConfi
   // host mints `local.key` and writes it beside the socket, and the CLI reads
   // it from that file (spec/02 § Control IPC).
   let hostBearer: string | null = process.env.PATCH_CHAT_BEARER || null;
-  if (hostBearer === null) {
+  const inChat = hostBearer !== null;
+  if (!inChat) {
+    if (chatAbove()) {
+      throw new Error(
+        'config: this command was started by a chat but PATCH_CHAT_BEARER is not set, so it cannot call as that chat, and only a person may use the keys kept here',
+      );
+    }
     const keyPath = defaultLocalKeyPath();
     if (existsSync(keyPath)) {
-      if (inChat()) {
-        throw new Error(
-          'config: this command was started by a chat but PATCH_CHAT_BEARER is not set, so it cannot call as that chat, and only a person may use local.key',
-        );
-      }
       const value = readFileSync(keyPath, 'utf8').trim();
       // An empty file means a rotation is mid-flight or the host is gone.
       // Leaving it null makes the socket call fail with a clear 401 rather
@@ -172,6 +175,7 @@ export function loadConfig(inChat: () => boolean = startedByChat): ResolvedConfi
 
   return {
     serverUrl,
+    inChat,
     hostSocket,
     hostBearer,
     defaultFlags: fileConfig.defaultFlags ?? [],

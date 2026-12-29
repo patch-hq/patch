@@ -9,6 +9,7 @@
 //   5. On failure: print to stderr and exit non-zero. With --json the
 //      stdout is `{"error": "..."}`.
 
+import { createInterface } from 'node:readline';
 import type { ChatStatusInfo } from '@patch/wire';
 import { listChats } from '@patch/wire/control';
 import type { Transport } from '../transport/index.js';
@@ -16,13 +17,6 @@ import { buildTransport } from '../transport/index.js';
 import { loadConfig } from '../config.js';
 import { RestError } from '../transport/rest.js';
 import { UdsError } from '../transport/uds.js';
-import {
-  CredentialMissingError,
-  CredentialCorruptError,
-  CredentialExpiredError,
-  MissingCredentialError,
-  MissingIdentityError,
-} from '../auth.js';
 
 export interface CommonOpts {
   json?: boolean;
@@ -81,15 +75,6 @@ function saidBy(body: unknown): string | undefined {
 }
 
 export function errorMessage(err: unknown): string {
-  if (
-    err instanceof CredentialMissingError ||
-    err instanceof CredentialCorruptError ||
-    err instanceof CredentialExpiredError ||
-    err instanceof MissingCredentialError ||
-    err instanceof MissingIdentityError
-  ) {
-    return err.message;
-  }
   if (err instanceof RestError || err instanceof UdsError) {
     const said = saidBy(err.body);
     if (err instanceof RestError && err.status === 401) {
@@ -139,6 +124,22 @@ export function parseBoolFlag(flag: string, raw: string): boolean {
   if (raw === 'true') return true;
   if (raw === 'false') return false;
   throw new Error(`--${flag} must be true or false (got ${raw})`);
+}
+
+/**
+ * A secret from its flag, else one line of stdin. Other users of the computer can read a command's
+ * arguments, and the shell keeps them.
+ */
+export async function secretFrom(flag: string | undefined, name: string): Promise<string> {
+  if (flag) return flag;
+  const input = createInterface({ input: process.stdin, output: process.stderr });
+  input.setPrompt(`${name}: `);
+  input.prompt();
+  for await (const line of input) {
+    if (line.trim() !== '') return line.trim();
+    break;
+  }
+  throw new Error(`no ${name} given: type it at the prompt or pipe it in`);
 }
 
 /** Wrap a command body so all thrown errors become `fail()`. */

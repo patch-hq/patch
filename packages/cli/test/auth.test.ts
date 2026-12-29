@@ -10,9 +10,8 @@ import {
   loadOrCreateIdentity,
   readIdentity,
   writeCredential,
-  readCredential,
   MissingIdentityError,
-  MissingCredentialError,
+  ChatSignInError,
   CredentialServerError,
   bearerToken,
 } from '../src/auth.js';
@@ -49,41 +48,45 @@ test('loadOrCreateIdentity: writes a fresh keypair and re-derives the same on ne
   });
 });
 
-test('readCredential: throws MissingCredentialError when absent', () => {
-  withTempPatchHome(() => {
-    ensureConfigDir();
-    assert.throws(() => readCredential(), MissingCredentialError);
-  });
-});
-
 const JWT = 'aGVhZA.e30.c2ln';
+const HERE = { inChat: false, serverUrl: 'https://patch.example' };
 
 test('writeCredential: persists and round-trips', () => {
   withTempPatchHome(() => {
     writeCredential(JWT, 'https://patch.example');
     assert.ok(existsSync(credentialFilePath()));
-    assert.equal(readCredential(), JWT);
+    assert.equal(bearerToken(HERE), JWT);
   });
 });
 
 test('a credential is given only for the server that issued it', () => {
   withTempPatchHome(() => {
     writeCredential(JWT, 'https://patch.example/');
-    assert.equal(bearerToken('https://patch.example'), JWT);
+    assert.equal(bearerToken(HERE), JWT);
     for (const other of [
       'https://attacker.example',
       'http://patch.example',
       'https://patch.example:8443',
       'https://patch.example@attacker.example',
     ])
-      assert.throws(() => bearerToken(other), CredentialServerError, other);
+      assert.throws(() => bearerToken(HERE, other), CredentialServerError, other);
   });
 });
 
-test('a credential from before its server was recorded still works', () => {
+test('a credential with no record of its server goes to the configured one alone', () => {
   withTempPatchHome(() => {
     writeCredential(JWT, 'https://patch.example');
     rmSync(credentialServerPath());
-    assert.equal(bearerToken('http://192.168.1.20:8787'), JWT);
+    assert.equal(bearerToken(HERE), JWT);
+    assert.throws(() => bearerToken(HERE, 'https://attacker.example'), CredentialServerError);
+  });
+});
+
+test("a chat's command is never given the person's credential, for its own server or another", () => {
+  withTempPatchHome(() => {
+    writeCredential(JWT, 'https://patch.example');
+    const chat = { ...HERE, inChat: true };
+    assert.throws(() => bearerToken(chat), ChatSignInError);
+    assert.throws(() => bearerToken(chat, 'https://attacker.example'), ChatSignInError);
   });
 });

@@ -118,7 +118,7 @@ export function buildTransport(
   // NO FALLBACK: bearerToken() throws CredentialMissing/Corrupt/Expired and
   // those propagate to the command runner, which maps them to actionable
   // JSON errors. Tests pass `bearer: null` to skip.
-  const bearer = opts.bearer === undefined ? bearerToken(config.serverUrl) : opts.bearer;
+  const bearer = opts.bearer === undefined ? bearerToken(config) : opts.bearer;
   const rest = new RestClient({
     serverUrl: config.serverUrl,
     bearer,

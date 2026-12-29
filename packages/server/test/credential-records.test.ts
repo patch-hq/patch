@@ -263,23 +263,25 @@ describe('2.10: pending sign-in requests are limited per caller', () => {
   const fill = (store: SignInRequestStore, caller: string): string[] =>
     Array.from(
       { length: SIGNIN_MAX_PENDING_PER_CALLER },
-      (_, i) => store.create('x', `${caller}-${i}`, CTX, caller, 1000 + i).request.id,
+      (_, i) => store.create('x', `${caller}-${i}`, 'web', CTX, caller, 1000 + i).request.id,
     );
 
   it('one caller at its limit does not stand in another’s way', () => {
     const store = new SignInRequestStore();
     fill(store, 'direct|203.0.113.9');
-    expect(() => store.create('x', 'more', CTX, 'direct|203.0.113.9', 2000)).toThrow(
+    expect(() => store.create('x', 'more', 'web', CTX, 'direct|203.0.113.9', 2000)).toThrow(
       TooManySignInRequestsError,
     );
-    expect(store.create('mine', 'me', CTX, 'direct|198.51.100.1', 2000).request.id).toBeTruthy();
+    expect(
+      store.create('mine', 'me', 'web', CTX, 'direct|198.51.100.1', 2000).request.id,
+    ).toBeTruthy();
   });
 
   it('one relayed device at its limit does not end another’s request', () => {
     const store = new SignInRequestStore();
-    const mine = store.create('mine', 'me', CTX, 'relay|relay|a', 900).request;
+    const mine = store.create('mine', 'me', 'web', CTX, 'relay|relay|a', 900).request;
     fill(store, 'relay|relay|b');
-    expect(() => store.create('x', 'more', CTX, 'relay|relay|b', 2000)).toThrow(
+    expect(() => store.create('x', 'more', 'web', CTX, 'relay|relay|b', 2000)).toThrow(
       TooManySignInRequestsError,
     );
     expect(store.pending(2000).map((r) => r.id)).toContain(mine.id);
@@ -289,9 +291,9 @@ describe('2.10: pending sign-in requests are limited per caller', () => {
     const store = new SignInRequestStore();
     const [oldest] = fill(store, 'direct|203.0.113.9');
     for (let i = SIGNIN_MAX_PENDING_PER_CALLER; i < SIGNIN_MAX_STORED; i++) {
-      store.create('x', `d${i}`, CTX, `direct|ip-${i}`, 1500);
+      store.create('x', `d${i}`, 'web', CTX, `direct|ip-${i}`, 1500);
     }
-    const { superseded } = store.create('mine', 'me', CTX, 'direct|198.51.100.1', 2000);
+    const { superseded } = store.create('mine', 'me', 'web', CTX, 'direct|198.51.100.1', 2000);
     expect(superseded).toEqual([oldest]);
   });
 

@@ -51,11 +51,11 @@ patch voice remove <name>                 # forget a person
 patch settings provider [<provider>]          # each provider's own settings (session retention and the like): value and where it comes from
 patch settings provider-set <provider> <key> <value>  # a number (days, MB), or on/off; written on every host (10-auth.md § Settings)
 patch accounts [<backend>]                # the shared backend accounts, in order; auto-off accounts last, unnumbered; a Bedrock row adds host, profile, region and the month's estimated spend
-patch accounts add <backend> --token T [--label L]
+patch accounts add <backend> [--token T | --api-key K] [--label L]   # read from stdin when not given
 patch accounts add-bedrock --host H --profile P --region R --cap USD --label L [--prefix auto|us|eu|apac|jp|au|global] [--auto]   # a Claude on Amazon Bedrock account; the host checks the profile first (10-auth.md § Signing in)
 patch accounts set <backend> <accountId> [--auto on|off] [--label L] [--cap USD] [--region R] [--prefix X]   # --auto on any account; cap, region and prefix on a Bedrock one
 patch accounts sign-in <backend>                   # sign in through the server: prints the address and code to open on any device (10-auth.md § Signing in)
-patch accounts connect <backend> <accountId> --token T
+patch accounts connect <backend> <accountId> [--token T]   # read from stdin when not given
 patch accounts disconnect <backend> <accountId>        # confirmed; takes it out of every host's sequence
 patch accounts order <backend> <accountId>...
 patch accounts strategy <backend> <strategy>          # priority, round-robin, soonest-reset or least-used
@@ -212,7 +212,7 @@ value is an error listing the candidates.
 
 ## Auth
 
-Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat, and a command that needs a person waits for the answer on its card. A command that finds a chat's process started it but has no such token refuses to run rather than use the key. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
+Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat, and a command that needs a person waits for the answer on its card. A chat's command never uses the sign-in kept on the computer either: `patch logs --server` with the host's own server goes through the host, another server is refused, and the terminal app, which needs a sign-in of its own, does not connect. A command that finds a chat's process started it but has no such token refuses to run, whatever keys are kept beside it. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
 
 What each may do is `10-auth.md` § Callers:
 
@@ -222,11 +222,11 @@ What each may do is `10-auth.md` § Callers:
 
 `patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it takes every device and computer off the account, then pairs one app (`10-auth.md` § Local credentials).
 
-The credential is kept with the address of the server that issued it (`credential.server`), and goes to no other: a command aimed elsewhere, by `--server`, `PATCH_SERVER_URL` or the config, is refused until `patch auth login` there. One kept without that address, from an older CLI, goes to the configured server until the next sign-in. Signing in over plain `http://` to another machine prints a warning.
+The credential is kept with the address of the server that issued it (`credential.server`), and goes to no other: a command aimed elsewhere, by `--server`, `PATCH_SERVER_URL` or the config, is refused until `patch auth login` there. One kept without that address, from an older CLI or because the record is gone, goes to the configured server and no other. Signing in over plain `http://` to another machine prints a warning.
 
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
 
-A CLI sign-in is not a person's app (`10-auth.md` § Callers): its credential is a file an agent on the machine can read. `hosts add` and every `message-hooks` write (create, update, delete, enable, disable) are refused to it as they are to a host, with the server's `needs_person` message and a non-zero exit; they are done in the app (Settings → Hosts, Settings → Hooks). Linking a device, approving a sign-in and moving the server have no command. The other commands, `hosts remove` and `surfaces revoke` among them, work with it.
+A CLI sign-in is not a person's app (`10-auth.md` § Callers), however it was made: its credential is a file an agent on the machine can read. What it sends to a chat is marked as a machine's, not the person's. `hosts add` and every `message-hooks` write (create, update, delete, enable, disable) are refused to it as they are to a host, with the server's `needs_person` message and a non-zero exit; they are done in the app (Settings → Hosts, Settings → Hooks). Linking a device, approving a sign-in and moving the server have no command. The other commands, `hosts remove` and `surfaces revoke` among them, work with it.
 
 ## Cross-refs
 

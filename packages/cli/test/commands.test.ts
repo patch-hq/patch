@@ -7,7 +7,6 @@
 //   - bad auth → exit 1 with {error}
 //   - rest fall-through when host socket env unset
 
-import { startedByChat } from '../src/chatProcess.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -433,7 +432,10 @@ test('bearerToken: a credential whose exp is this very second is expired, as the
     const payload = Buffer.from(JSON.stringify({ exp })).toString('base64url');
     writeFileSync(join(dir, 'credential.jwt'), `aGVhZA.${payload}.c2ln\n`, { mode: 0o600 });
     t.mock.method(Date, 'now', () => exp * 1000);
-    assert.throws(() => bearerToken('http://127.0.0.1'), CredentialExpiredError);
+    assert.throws(
+      () => bearerToken({ inChat: false, serverUrl: 'http://127.0.0.1' }),
+      CredentialExpiredError,
+    );
   } finally {
     if (prev === undefined) delete process.env['PATCH_HOME'];
     else process.env['PATCH_HOME'] = prev;
@@ -1291,44 +1293,36 @@ test('chats list, threads list, list and doctor over the host socket read the se
 });
 
 // Under a chat's agent there is no plain terminal to run it from.
-const plainTerminal = { skip: startedByChat() && 'run by a chat' };
-test(
-  'chats list --json: over the host socket it works from a plain terminal, with no calling chat',
-  plainTerminal,
-  async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'patch-cli-list-'));
-    writeFileSync(join(dir, 'machine.json'), JSON.stringify({ serverUrl: 'http://127.0.0.1:1' }));
-    const sock = join(dir, 'host.sock');
-    const seen: string[] = [];
-    const server: Server = createServer((req, res) => {
-      seen.push(req.url ?? '');
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({ chats: [{ chatId: 'c1', name: 'one', chatStatus: { state: 'idle' } }] }),
-      );
-    });
-    await new Promise<void>((ok) => server.listen(sock, ok));
-    try {
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATCH_HOME: dir,
-        PATCH_HOST_SOCKET: sock,
-      };
-      writeFileSync(join(dir, 'local.key'), 'k');
-      delete env['PATCH_CHAT_BEARER'];
-      const r = await runCli(['chats', 'list', '--json'], env);
-      assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
-      assert.equal(seen.at(-1), '/internal/chats');
-      assert.equal(
-        (JSON.parse(r.stdout) as { chats: { chatId: string }[] }).chats[0]?.chatId,
-        'c1',
-      );
-    } finally {
-      await new Promise<void>((ok) => server.close(() => ok()));
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
+test('chats list --json: over the host socket it works from a plain terminal, with no calling chat', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'patch-cli-list-'));
+  writeFileSync(join(dir, 'machine.json'), JSON.stringify({ serverUrl: 'http://127.0.0.1:1' }));
+  const sock = join(dir, 'host.sock');
+  const seen: string[] = [];
+  const server: Server = createServer((req, res) => {
+    seen.push(req.url ?? '');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({ chats: [{ chatId: 'c1', name: 'one', chatStatus: { state: 'idle' } }] }),
+    );
+  });
+  await new Promise<void>((ok) => server.listen(sock, ok));
+  try {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATCH_HOME: dir,
+      PATCH_HOST_SOCKET: sock,
+    };
+    writeFileSync(join(dir, 'local.key'), 'k');
+    delete env['PATCH_CHAT_BEARER'];
+    const r = await runCli(['chats', 'list', '--json'], env);
+    assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+    assert.equal(seen.at(-1), '/internal/chats');
+    assert.equal((JSON.parse(r.stdout) as { chats: { chatId: string }[] }).chats[0]?.chatId, 'c1');
+  } finally {
+    await new Promise<void>((ok) => server.close(() => ok()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('chats list: statuses read in the shared human words, never raw', async () => {
   await withSetup(
