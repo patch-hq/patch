@@ -1,0 +1,14 @@
+// A gradle init script for the release lint without a release build (test.yml § phone). Lint asks
+// for the folders of the JavaScript bundle and of every library's native code, and reads
+// neither; compiling them took nine minutes. A task left out with `-x` never counts as finished,
+// so whoever asks for its folder fails; one that is disabled does.
+
+gradle.beforeProject { project ->
+  project.tasks.configureEach { task ->
+    if (
+      task.name ==~ /createBundle\w+ReleaseJsAndAssets/ ||
+        task.name ==~ /(configure|build)CMakeRelWithDebInfo.*/ ||
+        task.name ==~ /externalNativeBuild\w*Release/
+    ) task.enabled = false
+  }
+}
