@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { Logger } from 'pino';
 import type { ApprovalRequired, SensitiveRefusal, WireEvent } from '@patch/wire';
 import {
+  armsHandshake,
   KeepOldFor,
   WebhookCheck as WebhookCheckSchema,
   WebhookHandshake as WebhookHandshakeSchema,
@@ -130,7 +131,16 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
           ? [use('webhook.secret', { webhook: webhookNamed(body['webhook']) })]
           : undefined;
       case 'create':
-        return change(body['name'], 'Create a webhook', body);
+        return [
+          ...change(body['name'], 'Create a webhook', body),
+          ...(armsHandshake({
+            ...service.senderToCheck(body['sender'], body['check']),
+            handshake: body['handshake'],
+            secret: body['secret'],
+          })
+            ? [use('webhook.handshake', { webhook: body['name'] })]
+            : []),
+        ];
       case 'update': {
         const { webhook, ...rest } = body;
         return change(webhookNamed(webhook), 'Change its settings', rest);

@@ -479,6 +479,23 @@ describe('jobs, called by a chat', () => {
     expect(t.asked()).toEqual([]);
   });
 
+  const HANDSHAKE = {
+    type: 'webhook',
+    addressName: 'Notion',
+    check: { type: 'token', from: { in: 'header', name: 'x-k' } },
+    handshake: { type: 'saveSecret', field: 'token' },
+  };
+  it('needs leave to open one from its own job too, unless it says the secret', async () => {
+    const t = await setup('deny');
+    const made = await create(t, chatAuth(t.me), spawns(t));
+    const edit = (trigger: object) =>
+      t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${made.json().jobId}`, { trigger });
+    expect((await edit({ ...HANDSHAKE, secret: 's' })).statusCode).toBe(200);
+    expect(t.asked()).toEqual([]);
+    expect((await edit(HANDSHAKE)).statusCode).toBe(403);
+    expect(t.asked()).toEqual([['webhook.handshake']]);
+  });
+
   type Asking = [what: string, body: (t: World) => object, needs: ActionId[]];
   const spawns = (t: World, extra: object = {}) => ({
     action: { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go', ...extra },
@@ -514,6 +531,11 @@ describe('jobs, called by a chat', () => {
       'one joining chats other jobs share',
       (t) => spawns(t, { type: 'continue', key: 'k', shareKey: true }),
       ['job.join-chats'],
+    ],
+    [
+      'one that opens a webhook to whoever posts first',
+      (t) => ({ ...spawns(t), trigger: HANDSHAKE }),
+      ['webhook.handshake'],
     ],
     [
       'all of it at once, on one card',

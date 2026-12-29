@@ -4,8 +4,8 @@ export type Verdict = 'allow' | 'ask' | 'off';
 
 export interface Facts {
   mode: SensitiveActionsMode;
-  /** It creates a credential. */
-  mints: boolean;
+  /** It asks whatever is always allowed. */
+  everyTime: boolean;
   /** The asking turn was started by outside content. */
   restricted: boolean;
   /** A person always allowed this area in the asking chat. */
@@ -15,10 +15,10 @@ export interface Facts {
 }
 
 /** Whether an agent may do one sensitive thing (spec/10 § Callers). */
-export function decide({ mode, mints, restricted, allowed, inLineage }: Facts): Verdict {
+export function decide({ mode, everyTime, restricted, allowed, inLineage }: Facts): Verdict {
   if (inLineage) return 'allow';
   if (mode === 'off') return 'off';
-  if (mints || restricted) return 'ask';
+  if (everyTime || restricted) return 'ask';
   return allowed || mode === 'always' ? 'allow' : 'ask';
 }
 

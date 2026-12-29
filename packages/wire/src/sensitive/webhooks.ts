@@ -17,6 +17,13 @@ export const WEBHOOK_ACTIONS = {
       ...quote('To', s.value),
     ],
   }),
+  'webhook.handshake': action({
+    area: 'webhooks',
+    everyTime: () => true,
+    title: "Let whoever posts first set a webhook's secret",
+    subject: strict({ webhook: optStr }),
+    details: (s) => text('Webhook', s.webhook),
+  }),
   'webhook.subscribe': action({
     area: 'webhooks',
     title: 'Wake this chat when a webhook arrives',

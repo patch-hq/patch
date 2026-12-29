@@ -232,7 +232,10 @@ export async function startWhole(opts: WholeOptions = {}) {
         let text = '';
         res.on('data', (c: Buffer) => (text += c.toString()));
         res.on('end', () =>
-          resolve({ status: res.statusCode!, body: JSON.parse(text) as Answer['body'] }),
+          resolve({
+            status: res.statusCode!,
+            body: (text === '' ? {} : JSON.parse(text)) as Answer['body'],
+          }),
         );
       });
     });

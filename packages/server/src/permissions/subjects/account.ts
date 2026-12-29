@@ -1,10 +1,13 @@
 import { PROTECTED_SETTING_PATHS, RETIRED_SETTING_PATHS } from '@patch/wire';
+import { newlyRunEverywhere } from '../runs-everywhere.js';
 import {
   field,
+  isRecord,
   named,
   need,
   orEmpty,
   textField,
+  use,
   wordsOf,
   type AgentRequest,
   type Lookups,
@@ -95,24 +98,32 @@ export const changeKey =
   };
 
 /** An agent never writes the setting that decides what it may do, inside a larger write either. */
-export const changeSettings: Subject = ({ body }) => {
+export const changeSettings: Subject = ({ body }, look) => {
   const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
   const kept = [...PROTECTED_SETTING_PATHS, ...RETIRED_SETTING_PATHS];
   if (changes.some(([path]) => kept.includes(path))) return 'never';
-  return need(
-    'account.settings',
-    {
-      changes: changes.map(([path, value]) => ({
-        path,
-        value: typeof value === 'string' ? orEmpty(value) : JSON.stringify(value, null, 2),
-      })),
-    },
-    { shows: 'all' },
-  );
+  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), look.claudeSettings());
+  return {
+    uses: [
+      use('account.settings', {
+        changes: changes.map(([path, value]) => ({
+          path,
+          value: typeof value === 'string' ? orEmpty(value) : JSON.stringify(value, null, 2),
+        })),
+      }),
+      ...(runs.length > 0 ? [use('account.commands', { runs })] : []),
+    ],
+    shows: 'all',
+  };
 };
 
+/** Only turning a hook off, whichever way it is written. */
+const turnsOff = (body: unknown): boolean =>
+  isRecord(body) && Object.keys(body).join() === 'enabled' && body['enabled'] === false;
+
+/** `runs`: it may leave a hook running that did not run before, or not like that. */
 export const changeHook =
-  (change: string): Subject =>
+  (change: string, { runs }: { runs: boolean }): Subject =>
   ({ params, body }, look) => {
     const id = params['id'];
     return need(
@@ -121,6 +132,7 @@ export const changeHook =
         hook: id === undefined ? textField(body, 'name') : named(look.hook(id), id),
         change,
         command: wordsOf(body),
+        runs: runs && !turnsOff(body),
       },
       { shows: 'all' },
     );

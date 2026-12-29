@@ -20,6 +20,9 @@ export type { Names } from './define.js';
 
 export const areaOf = (id: ActionId): Area => ACTIONS[id].area;
 export const mintsOf = (id: ActionId): boolean => ACTIONS[id].mints;
+/** Whether this asks whatever is always allowed. */
+export const everyTimeOf = (use: SensitiveUse): boolean =>
+  ACTIONS[use.action].everyTime(checkedSubject(use) as never);
 /** Whether one approval of these is good for more than one request: only when it is for every one of them. */
 export const lastsOf = (uses: readonly SensitiveUse[]): boolean =>
   uses.every((u) => ACTIONS[u.action].lasts);
@@ -65,7 +68,7 @@ export function cardOf(
     area,
     title,
     details: [...once.values()],
-    canAlways: !everyTime && uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
+    canAlways: !everyTime && uses.every((u) => areaOf(u.action) === area && !everyTimeOf(u)),
     ...(askedBy !== undefined
       ? {
           askedBy: cleanDetail({ label: 'Asked by', value: askedBy, kind: 'text' }).value.slice(

@@ -81,6 +81,7 @@ import {
   runJob,
 } from '../permissions/subjects/jobs.js';
 import {
+  armWebhook,
   changeWebhook,
   createGroup,
   createWebhook,
@@ -520,10 +521,7 @@ export const ROUTES = {
   'POST /api/addresses': agent(['account'], createWebhook),
   'DELETE /api/addresses/:id': agent(['account'], changeWebhook('Delete it')),
   'POST /api/addresses/:id/rotate-secret': agent(['account'], changeWebhook('Make a new secret')),
-  'POST /api/addresses/:id/arm-handshake': agent(
-    ['person'],
-    changeWebhook('Accept its next handshake'),
-  ),
+  'POST /api/addresses/:id/arm-handshake': agent(['person'], armWebhook),
   'POST /api/addresses/:id/end-previous-secret': agent(
     ['account'],
     changeWebhook('Stop accepting its previous secret'),
@@ -554,12 +552,15 @@ export const ROUTES = {
   'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], 'never'),
   'GET /api/hooks': agent(['account', 'host'], askInterface),
   'GET /api/hooks/:id': agent(['account', 'host'], askInterface),
-  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook'))),
-  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it'))),
-  'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it')),
-  'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on')),
-  'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off')),
-  'POST /api/hooks/check': agent(['account'], changeHook('Try hooks on a message')),
+  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook', { runs: true }))),
+  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it', { runs: true }))),
+  'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it', { runs: false })),
+  'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on', { runs: true })),
+  'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off', { runs: false })),
+  'POST /api/hooks/check': agent(
+    ['account'],
+    changeHook('Try hooks on a message', { runs: false }),
+  ),
   'GET /api/webhooks/:addressId': 'public',
   'POST /api/webhooks/:addressId': 'public',
 

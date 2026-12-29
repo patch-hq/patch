@@ -29,6 +29,8 @@ export interface Lookups {
   /** The webhook a logged request came to. */
   webhookOfRequest(id: string): string | undefined;
   hook(id: string): string | undefined;
+  /** The Claude Code settings text every computer has now. */
+  claudeSettings(): string;
   memory(id: string): string | undefined;
   template(id: string): Template | undefined;
   device(surfaceId: string): string | undefined;
