@@ -30,6 +30,7 @@ export function DecisionHead({
 }): React.ReactElement {
   const colors = useTheme();
   const menu = usePopover();
+  const jump = usePopover();
   const at = shown.findIndex((c) => c.id === card.id);
   const step = (by: -1 | 1): void => useDeckStore.getState().step(chatId, shown, by);
   return (
@@ -43,12 +44,29 @@ export function DecisionHead({
             disabled={at <= 0}
             onPress={() => step(-1)}
           />
-          <Text
+          <Pressable
+            ref={jump.ref}
             testID="decision-position"
-            style={{ color: colors.ink3, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+            accessibilityRole="button"
+            accessibilityLabel={`Card ${at + 1} of ${shown.length}, go to another`}
+            onPress={jump.open}
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2 }}
           >
-            {`${at + 1} of ${shown.length}`}
-          </Text>
+            <Text style={{ color: colors.ink3, fontSize: textMin, fontVariant: ['tabular-nums'] }}>
+              {`${at + 1} of ${shown.length}`}
+            </Text>
+            <ChevronDown size={14} color={colors.ink3} />
+          </Pressable>
+          <AnchoredMenu
+            of={jump}
+            items={shown.map((c, i) => ({
+              id: c.id,
+              label: `${i + 1}. ${c.title}`,
+              selected: i === at,
+              testID: 'decision-jump-option',
+            }))}
+            onSelect={(id) => useDeckStore.getState().openCard(chatId, id)}
+          />
           <CardIcon
             testID="decision-next"
             label="Next card"
