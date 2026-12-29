@@ -81,7 +81,8 @@ describe('pairNewSurface', () => {
     expect(await me()).toBe(200);
 
     const out = await recoverPairing(opts);
-    expect(out.signedOut).toBe(1);
+    // The app, and the local credential the command itself pairs with.
+    expect(out).toMatchObject({ signedOut: 2, hostsRemoved: 0 });
     expect(await me()).toBe(401);
     expect((await redeem(parsePairingUri(out.uri).nonce, 'device-2')).status).toBe(200);
   });
