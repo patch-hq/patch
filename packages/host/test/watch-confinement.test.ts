@@ -130,7 +130,9 @@ describe('a watch and the host’s keys', () => {
     // As a watch a restricted turn started, run again long after it.
     restricted = true;
     expect(confine(`cat ${home}/host.json`)).toThrow(WatchRefusedError);
-    expect(confine(`cat ${home}/chats/chat-1/claude/projects/p/out.txt`)).not.toThrow();
+    const session = `${home}/chats/chat-1/claude/projects/p/s`;
+    expect(confine(`cat ${session}/tool-results/out.txt`)).not.toThrow();
+    expect(confine(`echo x >> ${session}.jsonl`)).toThrow(WatchRefusedError);
     expect(confine(`cat ${home}/chats/chat-1/claude-restricted/main/out.txt`)).not.toThrow();
     expect(confine(`cat ${home}/chats/chat-1/claude/settings.json`)).toThrow(WatchRefusedError);
     expect(confine(`cat ${home}/chats/chat-1/meta.json`)).toThrow(WatchRefusedError);

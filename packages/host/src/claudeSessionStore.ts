@@ -39,10 +39,13 @@ export const restrictedClaudeConfig = {
     mkdirSync(transcripts, { recursive: true });
     symlinkSync(transcripts, join(dir, 'projects'));
   },
-  /** What of the chat's own dir the process may name. */
+  /**
+   * What of the chat's own dir the process may name. Beside the transcripts, only the tool results Claude
+   * Code saves in `<folder>/<sessionId>`: every later process takes a transcript for what was really said.
+   */
   reach: (chatDir: string): string[] => [
     join(chatDir, 'claude-restricted'),
-    join(chatClaudeDir(chatDir), 'projects'),
+    join(chatClaudeDir(chatDir), 'projects', '*', '*', 'tool-results'),
   ],
 };
 
