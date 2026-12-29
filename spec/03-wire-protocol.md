@@ -230,7 +230,7 @@ What an agent needs a person for, and the rules, are `10-auth.md` § Callers. Be
 
 `POST /api/permissions/cancel` `{approvalId}` ends one whose card has gone. The server refuses a use of an approval by any other host. It does not check a start or a job again when the frame that carries it out arrives: only the host knows the resolved folder and mode, so its one check decides.
 
-The refusals are `sensitive_off`, `approval_denied`, `approval_expired`, `approval_not_given` (not this exact request), `approval_used`, `approval_too_long`, `approval_too_many`, `host_too_old` and `never_for_agents`. Each one's words are a prompt (`denial.*`).
+The refusals are `sensitive_off`, `approval_denied`, `approval_expired`, `approval_not_given` (not this exact request), `approval_used`, `approval_too_long`, `approval_too_many`, `host_too_old` and `never_for_agents`. Each one's words are a prompt (`denial.*`). The list is closed: an older host refuses a frame with a value it does not know. A file request to a computer too old to say which file it reaches is answered `file_host_too_old`, which is not in the list and only ever answers a REST request (`patch.api.response`), where a host passes on a code it does not know with its message.
 
 `GET /api/permissions/allowances` lists the chats always allowed an area, and `DELETE /api/permissions/allowances/:chatId/:area` removes one.
 

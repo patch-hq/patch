@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_FILES_PROTOCOL,
   ApprovalRequired,
+  PROMPT_CATALOGUE,
   SENSITIVE_ACTIONS_PROTOCOL,
   type WireEvent,
 } from '@patch/wire';
@@ -365,7 +366,13 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       before = rig.hostLink.sent.length;
       const old = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
       rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
-      expect(old).toMatchObject({ status: 403, body: { error: 'host_too_old' } });
+      expect(old).toMatchObject({
+        status: 403,
+        body: {
+          error: 'file_host_too_old',
+          message: PROMPT_CATALOGUE.get('denial.sensitive-file-host-too-old').default,
+        },
+      });
       expect(filesAskedSince(before)).toEqual([]);
     }
   });

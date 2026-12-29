@@ -208,6 +208,15 @@ export class Permissions {
     return this.deps.mode() === 'off';
   }
 
+  /**
+   * A file request to a computer too old to say which file it reaches. It answers a REST request alone, whose
+   * reader passes on a code it does not know; `SENSITIVE_REFUSALS` is a closed list to the hosts out there.
+   */
+  fileHostTooOld(): { error: 'file_host_too_old'; message: string } {
+    const message = this.deps.promptText('denial.sensitive-file-host-too-old', {});
+    return { error: 'file_host_too_old', message };
+  }
+
   /** Whether the host that speaks for the chat is from before cards. */
   isTooOld({ hostId }: Asker): boolean {
     return (this.deps.protocolOf(hostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL;

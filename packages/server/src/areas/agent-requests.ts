@@ -56,13 +56,13 @@ export function openToAgents(
     },
     file: async ({ from, hostId, op, path, to }) => {
       const { hostLink } = core;
-      const refuse = (why: 'sensitive_off' | 'host_too_old') => ({
-        status: 403,
-        refusal: permissions.refusal(why, [use('computer.files', undefined)]),
-      });
-      if (permissions.isOff()) return refuse('sensitive_off');
+      if (permissions.isOff()) {
+        const off = permissions.refusal('sensitive_off', [use('computer.files', undefined)]);
+        return { status: 403, refusal: off };
+      }
       const tooOld = (hostLink.protocolOf(hostId) ?? 0) < AGENT_FILES_PROTOCOL;
-      if (hostLink.isOnline(hostId) && tooOld) return refuse('host_too_old');
+      if (hostLink.isOnline(hostId) && tooOld)
+        return { status: 403, refusal: permissions.fileHostTooOld() };
       const named = {
         ...(path === undefined ? {} : { path }),
         ...(to === undefined ? {} : { to }),

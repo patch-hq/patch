@@ -302,6 +302,11 @@ Classifier response: {reason}`,
     default: `Not run: "{action}" needs the person's approval, and this computer's Patch is too old to ask for it. Tell the person to update this computer. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
   }),
   denial({
+    id: 'denial.sensitive-file-host-too-old',
+    title: 'Refused: the computer cannot say which file a request reaches',
+    default: `Not run: that computer's Patch is too old to check which file this reaches, so nobody was asked. Tell the person to update that computer. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+  }),
+  denial({
     id: 'denial.sensitive-file-moved',
     title: 'Refused: the path no longer leads to the approved file',
     slots: [{ name: 'path', meaning: 'the path the person approved', required: true }],

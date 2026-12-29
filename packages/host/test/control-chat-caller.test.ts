@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { ActionId } from '@patch/wire';
+import { decode, encode, SensitiveRefusal, type ActionId } from '@patch/wire';
+import { ServerApiClient, type ServerApiRpc } from '../src/accountsClient.js';
 import { artifactTemplate } from '@patch/wire/control';
 import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -98,6 +99,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   const askedAs: string[] = [];
   const moved: Array<[string, string]> = [];
   let relayRefusal: RemoteRelayError | undefined;
+  let serverAnswers: ServerApiRpc = async () => ({ status: 200, body: {} });
   const refusedOrNotWired = (): never => {
     throw relayRefusal ?? new Error('not wired');
   };
@@ -124,7 +126,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
       serverApi: async (call) => {
         done.push(call.path);
         askedAs.push(call.chatId ?? 'host');
-        return { status: 200, body: {} };
+        return serverAnswers(call);
       },
       accountsRpc: async (req) => void done.push(req.op),
       callChatNamed: async () => stranger,
@@ -162,6 +164,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
     tabs: owners,
     call,
     serverRefuses: (err: RemoteRelayError) => void (relayRefusal = err),
+    answerWith: (rpc: ServerApiRpc) => void (serverAnswers = rpc),
   };
 }
 type World = Awaited<ReturnType<typeof setup>>;
@@ -280,6 +283,28 @@ describe('the relay of a REST call to the server', () => {
     }
     expect(t.done).toEqual(['/api/hosts', '/api/hosts']);
     expect(t.askedAs).toEqual([t.me, 'host']);
+  });
+
+  // How a host from before a refusal's code was added gives it to its agent: `file_host_too_old` is in no
+  // list of codes, and the words are what the agent goes by.
+  it('passes on a refusal whose code it does not know, words and all', async () => {
+    const t = await setup();
+    const body = { error: 'file_host_too_old', message: 'Not run: that computer is too old.' };
+    expect(SensitiveRefusal.safeParse(body).success).toBe(false);
+    const client: ServerApiClient = new ServerApiClient({
+      isLinkOnline: () => true,
+      emit: (sent) => {
+        if (sent.type !== 'patch.api.request') return;
+        const { requestId } = sent;
+        const frame = { type: 'patch.api.response', requestId, status: 403, body } as const;
+        client.handleResponse(decode(encode(frame)));
+      },
+    });
+    t.answerWith(client.request);
+    const path = '/api/hosts/other/files/content?path=/repo/notes';
+    const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'GET', path });
+    expect([res.statusCode, res.json()]).toEqual([403, body]);
+    expect(t.asked()).toEqual([]);
   });
 
   it('takes neither who asks nor an approval from the agent', async () => {
