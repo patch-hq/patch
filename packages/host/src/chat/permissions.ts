@@ -66,6 +66,8 @@ export interface PermissionAnswer {
 
 interface Request {
   ev: ChatPermissionRequestEvent;
+  /** ms epoch when it was asked. */
+  since: number;
   /** Absolute path of the file an edit request would change, for the file browser's dirty marker. */
   editPath?: string;
   /** Everything waiting on the answer; empty for a request nothing waits on (dev mock, injected). */
@@ -128,6 +130,11 @@ export class ChatPermissions {
 
   hasPending(chatId: string): boolean {
     return this.requestsFor(chatId).length > 0;
+  }
+
+  /** When each request outstanding on `chatId` was asked. */
+  pendingSince(chatId: string): number[] {
+    return [...this.requests.values()].filter((r) => r.ev.chatId === chatId).map((r) => r.since);
   }
 
   /**
@@ -255,13 +262,14 @@ export class ChatPermissions {
     heldBy: string = chatId,
   ): void {
     const { requestId, tool } = perm;
+    const since = this.host.now();
     persistPendingDecision(dirname(this.host.metaStore.pathFor(chatId)), {
       requestId,
       tool,
       args:
         perm.args && typeof perm.args === 'object' ? (perm.args as Record<string, unknown>) : {},
       ...(perm.description !== undefined ? { description: perm.description } : {}),
-      createdAt: this.host.now(),
+      createdAt: since,
     });
     const edit = computeEditInfo(
       tool,
@@ -292,6 +300,7 @@ export class ChatPermissions {
     };
     this.requests.set(requestId, {
       ev,
+      since,
       ...(edit
         ? {
             editPath: resolveAbsForChat(
@@ -308,6 +317,7 @@ export class ChatPermissions {
     this.host.turnControl.register(heldBy, {
       id: requestId,
       kind: question ? 'question' : 'permission',
+      since,
       outlivesTurn: true,
       // A message answers a question; an approval is a turn paused on purpose.
       ...(question ? { message: 'answers' as const } : {}),

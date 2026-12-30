@@ -188,7 +188,7 @@ export class ChatSpawner {
       disabled: false,
       status,
       archivedAt,
-      ...(hidden ? { hidden } : {}),
+      ...(hidden ? { hidden, hiddenAt: now } : {}),
       // Persisted so the chat is still on this model after a host restart
       // (spec/04 § Model) — rehydrated by `chatStateFromMeta`.
       ...(model !== undefined ? { model } : {}),

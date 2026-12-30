@@ -332,9 +332,11 @@ export const ChatMeta = z
      * has no effect, and it is where a host message starting the chat again
      * returns it to. Intent only: set by Hide, a job's startHidden, cleared by
      * Show or the user's own message. What surfaces see is derived from it
-     * (a chat that needs the user is shown). Absent ⇒ not hidden.
+     * (a chat that has come to need the user since is shown). Absent ⇒ not hidden.
      */
     hidden: z.boolean().optional(),
+    /** ms epoch when the chat was last hidden. Absent on one hidden before this was recorded. */
+    hiddenAt: z.number().int().optional(),
     /**
      * The chat whose `patch_spawn` created this one; absent for a chat a person
      * or a job started. Set once at spawn and never changed — surfaces show it
