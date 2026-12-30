@@ -48,6 +48,7 @@ import {
 } from '../permissions/subjects/account.js';
 import {
   askInterface,
+  connectApp,
   changeArtifactData,
   changeChat,
   changeChats,
@@ -611,7 +612,7 @@ export const ROUTES = {
   'DELETE /api/app/items/:id': 'public',
   'POST /api/app/items/:id/messages': 'public',
   'GET /api/apps': agent(['person'], askInterface),
-  'POST /api/apps': agent(['person'], askInterface),
+  'POST /api/apps': agent(['person'], connectApp),
   'DELETE /api/apps/:id': agent(['person'], askInterface),
   'GET /api/hooks': agent(['account', 'host'], askInterface),
   'GET /api/hooks/:id': agent(['account', 'host'], askInterface),
