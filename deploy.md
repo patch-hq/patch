@@ -47,8 +47,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    as the prerelease `dev-<version>` (spec/11 § Release verification), onto
    the tag `.github/workflows/tag.yml` pushed as the commit landed. That job
    is the only one that sees the release keys, and it installs no dependencies.
-   While the last checks run, another job, which holds no key, uploads the large files to a
-   draft release; the signing job compares each with what it signed before making the
+   From its start, jobs that hold no key upload the large files to a draft release, the last
+   desktop apps first; the signing job compares each with what it signed before making the
    draft visible. The draft of a release that fails stays hidden until the next release
    removes it. The public relay is deployed by `full-tests.yml` when its code
    changed and every test passed, and then tried at its live address in a run of its own

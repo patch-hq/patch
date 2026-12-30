@@ -16,11 +16,11 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
-# Two jobs can write to the repository, and neither installs anything. `sign`, the only one
+# Three jobs can write to the repository, and none installs anything. `sign`, the only one
 # that sees the release, artifact, phone-update and Android keys, runs one
 # script that imports only Node's own modules (scripts/sign-release.mjs) and the
 # runner's own apksigner, so no build dependency can read those keys or publish
-# a file (spec/11 § Release verification). `stage` holds no key and uploads files to a draft
+# a file (spec/11 § Release verification). `stage-apps` and `stage` hold no key and upload files to a draft
 # that only `sign` publishes, once it has compared them with what it signed. The commit's tag is pushed by
 # tag.yml as the commit lands. Only the `mac-sign` job sees the
 # Developer ID certificate and the Apple key, and it too installs nothing.
@@ -193,6 +193,7 @@ jobs:
           path: |
             ${{ runner.temp }}/out/*.tar.gz
             ${{ runner.temp }}/out/host-latest-*.json
+          compression-level: 0
       # Both targets run this job, so each names its own output.
       - id: artifact
         run: echo "${{ matrix.target }}=${{ steps.upload.outputs.artifact-id }}" >> "$GITHUB_OUTPUT"
@@ -742,6 +743,44 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/mobile-update/*
 
+  # The desktop apps a release carries are most of its size, and known before anything is built. So
+  # their upload starts with the release, and `stage` sends only what has changed since.
+  stage-apps:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &stage-apps-code
+          ref: ${{ github.sha }}
+          fetch-depth: 0 # the patch component of the version is the commit count
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /scripts/
+            /release/
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *stage-apps-code
+      - name: Upload the apps the last release has to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_CHANGED: 'true'
+        run: |
+          set -euo pipefail
+          mkdir assets
+          version=$(node scripts/version.mjs)
+          bash scripts/carry-apps.sh assets "$version"
+          [ -z "$(ls assets)" ] || bash scripts/publish-release.sh stage "$version" assets
+
   # Uploads the large files while the update proof and the Mac's checks run, to a draft that only people who can write to
   # the repository see: they are most of the time publishing takes. The draft is made visible
   # by `sign` alone, which compares every file in it with what it signed. It holds no key,
@@ -749,7 +788,7 @@ jobs:
   # published is removed by the next one.
   stage:
     if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
-    needs: [server, host, mac, mac-sign, mobile-update]
+    needs: [stage-apps, server, host, mac, mac-sign, mobile-update]
     runs-on: ubuntu-latest
     permissions:
       contents: write

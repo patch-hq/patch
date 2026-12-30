@@ -3,7 +3,8 @@
 # there when it is signed.
 #
 #   bash scripts/publish-release.sh stage <version> <dir>
-#     Uploads <dir> to a draft, which only people who can write to the repository see.
+#     Makes a draft, which only people who can write to the repository see, hold exactly <dir>.
+#     Staged again, it uploads what differs.
 #     Removes the drafts of releases that were never published: a Mac app's only once it is hours
 #     old, as the app before can still be on its way.
 #   bash scripts/publish-release.sh publish <version> <dir>
@@ -121,7 +122,7 @@ retry drafts
 case "$step" in
   stage)
     while read -r old _ name left; do
-      [ "$left" = left ] || continue
+      if [ "$left" != left ] || [ "$name" = "$version" ]; then continue; fi
       echo "removing the draft of $name"
       retry delete "$old"
     done < "$work/drafts"
