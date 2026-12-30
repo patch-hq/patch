@@ -224,6 +224,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       const callerChatId = callerChat(req);
       chatOrRefuse(callerChatId);
       return {
+        // The server finds only items tied to the chat named here, which the agent does not name.
+        own: true,
         run: async () => {
           let ans;
           try {

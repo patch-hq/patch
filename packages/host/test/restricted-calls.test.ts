@@ -124,6 +124,7 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
   const chatId = await d.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
   const gate = testGate(person);
   const sent: string[] = [];
+  const posted: unknown[] = [];
   const heldTo: boolean[] = [];
   app = await buildControl(
     testControlDeps({
@@ -145,7 +146,10 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
         sent.push(`screens ${action}`);
         return 'ok';
       },
-      serverApi: async () => ({ status: 200, body: { id: 'v1', title: 'T' } }),
+      serverApi: async (req) => {
+        if (req.path === '/api/app-items/post') posted.push(req.body);
+        return { status: 200, body: { id: 'v1', title: 'T' } };
+      },
       padRequest: async () => ({ id: 'p1', name: 'P' }),
       emitWire: (e) => void sent.push(e.type),
       chatTokenFor: (chat, restricted) => d.chatTokenFor(chat, restricted),
@@ -174,6 +178,7 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
     typing,
     patch,
     sent,
+    posted,
     heldTo,
     restrict,
     started,
@@ -546,6 +551,20 @@ describe('what an ordinary turn does unasked and a restricted one asks about', (
     t.restrict(true);
     expect((await t.call('/internal/notify', said)).status).toBe(200);
     expect(t.sent).toEqual(['notify']);
+  });
+});
+
+describe('a post to an app', () => {
+  const POST = { about: 'The search change', happened: 'It works', needs: 'OK to ship?' };
+
+  it('goes unasked from a restricted turn, and names the calling chat whatever it was sent', async () => {
+    const t = await setup();
+    t.restrict(true);
+    expect((await t.call('/internal/app-post', POST)).status).toBe(200);
+    await t.call('/internal/app-post', { ...POST, chatId: 'chat-9' });
+    expect(t.asked).toEqual([]);
+    expect(t.posted.length).toBeGreaterThan(0);
+    for (const body of t.posted) expect(body).toMatchObject({ chatId: t.chatId });
   });
 });
 

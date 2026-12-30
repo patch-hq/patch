@@ -51,6 +51,10 @@ describe('AppItemStore', () => {
     expect(() => s.post('c1', POST)).toThrow(/Say which `item`.*From Ann.*From Bo/);
     expect(s.post('c1', { ...POST, item: one.ref }).item.id).toBe('m1');
     expect(() => s.post('c1', { ...POST, item: 'nope' })).toThrow(/no item nope/);
+    // another chat's item, by its own ref: a post that asks nobody goes no further than its chat
+    const theirs = s.tie(app.id, 'm3', { chatId: 'c2', title: 'From Cy' });
+    expect(() => s.post('c1', { ...POST, item: theirs.ref })).toThrow(/no item/);
+    expect(s.item(app.id, 'm3').posts).toHaveLength(0);
   });
 
   it('ties an item for a job by the name of the app', () => {
