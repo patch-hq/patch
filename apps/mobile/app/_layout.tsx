@@ -31,6 +31,7 @@ import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { resolveNotificationAction } from '../src/lib/notificationLink';
 import { routeLink } from '../src/lib/linkRouter';
 import { openUntappedLink } from '../src/lib/openLink';
+import { closeViewers } from '../src/lib/openViewers';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
@@ -159,6 +160,7 @@ function RootLayout(): React.ReactElement | null {
     (route: NavTarget): void => {
       // The user asked for this screen; handover must not replace it.
       noteExplicitNavigation();
+      closeViewers();
       // A chat already on screen may have a file in front of it.
       const chatId = /^\/chats\/([^/?#]+)/.exec(route)?.[1];
       if (chatId) showFirstTab({ kind: 'chat', chatId: decodeURIComponent(chatId) });

@@ -6,6 +6,7 @@ import { router, type Href } from 'expo-router';
 import { errorCopy } from '@patch/wire';
 import { confirm } from './dialogs';
 import { routeLink, type LinkDecision } from './linkRouter';
+import { closeViewers } from './openViewers';
 import { useUiStore } from '../stores/uiStore';
 
 /** Everything a decision can be except a screen, which each caller opens through its own navigator. */
@@ -22,8 +23,10 @@ export function carryOut(decision: Exclude<LinkDecision, { kind: 'screen' }>): v
 /** Open a link someone tapped. */
 export function openLink(href: string): void {
   const decision = routeLink(href);
-  if (decision.kind === 'screen') router.navigate(decision.route as Href);
-  else carryOut(decision);
+  if (decision.kind === 'screen') {
+    closeViewers();
+    router.navigate(decision.route as Href);
+  } else carryOut(decision);
 }
 
 /**

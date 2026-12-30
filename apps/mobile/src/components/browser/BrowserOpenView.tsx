@@ -9,7 +9,7 @@
 // navigation bar are the platform's, and the footer pads past the bottom inset.
 
 import React, { useEffect, useRef, useState, type ReactElement } from 'react';
-import { Image, Modal, PixelRatio, Pressable, Text, TextInput, View } from 'react-native';
+import { Image, PixelRatio, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronLeft, RotateCw } from 'lucide-react-native';
 import { useBrowserHandoffStore } from '@patch/client';
@@ -20,6 +20,7 @@ import { space, textMin, useTheme } from '../../lib/theme';
 import { DriveAction, DriveChip, SiteTile, TOUCH_TARGET } from './parts';
 import { SignInCard } from './BrowserLiveCard';
 import { useBrowserViewStore } from '../../stores/browserViewStore';
+import { Viewer } from '../ui/Viewer';
 
 const DRAG_SLOP = 12;
 
@@ -88,7 +89,7 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
   };
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => setView(chatId, 'card')}>
+    <Viewer animationType="slide" onClose={() => setView(chatId, 'card')}>
       <View
         testID="browser-live"
         style={{ flex: 1, backgroundColor: colors.paperRaised, paddingTop: insets.top }}
@@ -281,6 +282,6 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
           <DriveAction chatId={chatId} tabId={tabId} state={state} handoffId={handoff?.handoffId} />
         </View>
       </View>
-    </Modal>
+    </Viewer>
   );
 }

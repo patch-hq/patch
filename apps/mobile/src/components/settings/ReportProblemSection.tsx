@@ -5,7 +5,7 @@
 // with GitHub's add-files button. Nothing leaves the account until then.
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Linking, Modal, Platform, Text, View } from 'react-native';
+import { FlatList, Linking, Platform, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { randomUUID } from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -26,6 +26,7 @@ import { api } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
+import { Viewer } from '../ui/Viewer';
 import {
   ButtonRow,
   Chips,
@@ -358,11 +359,7 @@ export function ReportProblem(): React.ReactElement {
         disabled={!canOpen}
         onPress={() => void open()}
       />
-      <Modal
-        visible={preview !== null}
-        animationType="slide"
-        onRequestClose={() => setPreview(null)}
-      >
+      <Viewer visible={preview !== null} animationType="slide" onClose={() => setPreview(null)}>
         <View
           testID="report-preview"
           style={{ flex: 1, backgroundColor: colors.paper, padding: space.md }}
@@ -419,7 +416,7 @@ export function ReportProblem(): React.ReactElement {
             />
           </ButtonRow>
         </View>
-      </Modal>
+      </Viewer>
     </>
   );
 }

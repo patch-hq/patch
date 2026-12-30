@@ -60,7 +60,7 @@ const routerStoreHookRule = (allowed = []) => [
 const mobileGuard = (selector, message) => ({ selector, message });
 const mobileModal = mobileGuard(
   "JSXOpeningElement[name.name='Modal']",
-  'Float a layer with ui/Overlay. Only the full-screen viewers and editors mount a <Modal> themselves.',
+  'Float a layer with ui/Overlay, a full-screen view with ui/Viewer. Only the full-screen editors mount a <Modal> themselves.',
 );
 const mobileAlert = mobileGuard(
   "CallExpression[callee.object.name='Alert'][callee.property.name='alert']",
@@ -119,14 +119,11 @@ const mono = [
 ];
 const mobileExempt = {
   modal: [
-    'src/components/ArtifactViewer.tsx',
     'src/components/ImageAnnotatorModal.tsx',
     'src/components/MessageTextViews.tsx',
-    'src/components/browser/BrowserOpenView.tsx',
-    'src/components/chat/timeline/ZoomableImageViewer.tsx',
     'src/components/jobEditor/ExpandedEditor.tsx',
-    'src/components/settings/ReportProblemSection.tsx',
     'src/components/ui/Overlay.tsx',
+    'src/components/ui/Viewer.tsx',
   ],
   alert: ['src/lib/dialogs.ts'],
   mono: [
