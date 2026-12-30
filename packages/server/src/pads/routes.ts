@@ -75,7 +75,7 @@ import {
   type Device,
   type PadRecord,
 } from './store.js';
-import { isAgents, isPerson, type AuthedCaller } from '../caller/caller.js';
+import { isPerson, type AuthedCaller } from '../caller/caller.js';
 import { authed, refuseUnsigned } from '../http/authed.js';
 import { serveContent } from '../http/content.js';
 import { localOrigin } from '../http/local-origin.js';
@@ -514,7 +514,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
         ];
   }
 
-  async function deliver(pad: PadRecord, message: string, byAgent = false): Promise<void> {
+  async function deliver(pad: PadRecord, message: string): Promise<void> {
     if (!(await deps.roster.get(pad.chatId))) {
       throw new PadError(502, `the chat this Pad belongs to (${pad.chatId}) no longer exists`);
     }
@@ -524,7 +524,6 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
       message,
       localId: deps.idGenerator(),
       source: { kind: 'pad', padId: pad.id, name: pad.name },
-      ...(byAgent ? { origin: 'machine' as const } : {}),
     });
     // Not sent, so not marked sent: the changes stay pending for the next Send.
     if (!sent) {
@@ -536,11 +535,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
     id: string,
     origin: string,
     by: 'user' | 'agent',
-    {
-      batchId,
-      message,
-      byAgent = false,
-    }: { batchId?: string; message?: string; byAgent?: boolean } = {},
+    { batchId, message }: { batchId?: string; message?: string } = {},
   ): Promise<Batch> {
     const already = batchId && store.mustGet(id).batches.find((b) => b.id === batchId);
     if (already) return already;
@@ -584,8 +579,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
       );
       await deliver(
         pad,
-        batchMessage({ pad, by, byAgent, message, changes: ordered, screens, pictures: plan }),
-        byAgent,
+        batchMessage({ pad, by, message, changes: ordered, screens, pictures: plan }),
       );
       return store.commitBatch(id, batch);
     } finally {
@@ -785,7 +779,6 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
           return await sendBatch(req.params.id, originOf(req), 'user', {
             batchId: deviceId(req.body?.id),
             message: typedMessage(req.body?.message),
-            byAgent: isAgents(req.caller),
           });
         } catch (err) {
           return fail(reply, err);

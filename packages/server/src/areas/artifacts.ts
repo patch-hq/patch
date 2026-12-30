@@ -41,9 +41,8 @@ export function buildArtifactsArea(
     chatId: string,
     artifactId: string,
     message: (page: { title: string; path: string }) => string,
-    /** The Send's own id; absent when Patch says it. */
+    /** The user's Send; absent when Patch says it. */
     sendId?: string,
-    byAgent = false,
   ): Promise<boolean> => {
     const page = (await latestArtifacts(core.store.records, chatId)).get(artifactId);
     if (!page) throw new Error(`no published page ${artifactId} in chat ${chatId}`);
@@ -52,21 +51,15 @@ export function buildArtifactsArea(
       chatId,
       message: message({ title: oneLine(page.title), path: oneLine(page.path) }),
       localId: sendId ?? idGenerator(),
-      ...(sendId === undefined || byAgent ? { origin: 'machine' } : {}),
+      ...(sendId === undefined ? { origin: 'machine' } : {}),
       source: { kind: 'view', viewId: artifactId, name: page.title },
     });
   };
   const live = new ArtifactLive({
     artifactsDir,
     // A Send repeated because its answer was lost is the same message.
-    deliver: (chatId, artifactId, action, byAgent) =>
-      tell(
-        chatId,
-        artifactId,
-        (p) => pageMessage(p, action, byAgent),
-        `page:${artifactId}:${action.id}`,
-        byAgent,
-      ),
+    deliver: (chatId, artifactId, action) =>
+      tell(chatId, artifactId, (p) => pageMessage(p, action), `page:${artifactId}:${action.id}`),
     tellBroken: (chatId, artifactId, why) =>
       tell(
         chatId,

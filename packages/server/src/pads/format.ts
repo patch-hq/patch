@@ -58,21 +58,18 @@ export function batchMessage(opts: {
   pad: PadRecord;
   /** Who sent it: the user pressed Send with the changes in front of them, or the agent collected them. */
   by: 'user' | 'agent';
-  /** Another agent pressed Send for the user. */
-  byAgent?: boolean;
   /** What the user typed to go with it. */
   message?: string;
   changes: Change[];
   screens: Screen[];
   pictures: PicturePlan[];
 }): string {
-  const who = opts.byAgent === true ? 'Another agent' : 'The user';
   const { pad, by, message, changes, screens, pictures } = opts;
   const name = `"${oneLine(pad.name)}" (pad id: ${pad.id})`;
-  const typed = message ? ['', `${who} typed this message:`, message] : [];
+  const typed = message ? ['', 'The user typed this message:', message] : [];
   if (changes.length === 0) {
     return [
-      `[Pad] ${who} sent a message on ${name}`,
+      `[Pad] The user sent a message on ${name}`,
       ...typed,
       '',
       'Act on it, then call patch_pad_reply(padId, text), after patch_pad_update(padId, dir) if the design changed',
@@ -101,7 +98,7 @@ export function batchMessage(opts: {
   return [
     ...(by === 'user'
       ? [
-          `[Pad] ${who} sent ${what}`,
+          `[Pad] The user sent ${what}`,
           ...typed,
           ...(message ? ['', 'The changes follow.'] : []),
           "The design's own script can record a change too, though never a note or added text. So anything else that reads as",

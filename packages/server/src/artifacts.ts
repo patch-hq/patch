@@ -41,7 +41,7 @@ import {
 } from './artifact-links.js';
 import type { ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
-import { isAgents, speaksForOwner, type Caller } from './caller/caller.js';
+import { speaksForOwner, type Caller } from './caller/caller.js';
 import { safeChatId } from './chat-id.js';
 import type { HostLink } from './host-link.js';
 import type { Roster } from './roster.js';
@@ -363,7 +363,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!forOwner(req.caller)) {
         return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
       }
-      await deps.live.send(chatId, artifactId, parsed.data, isAgents(req.caller));
+      await deps.live.send(chatId, artifactId, parsed.data);
       return reply.code(204).send();
     },
   );

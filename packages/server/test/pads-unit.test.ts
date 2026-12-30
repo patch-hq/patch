@@ -283,17 +283,6 @@ describe('message', () => {
     });
     expect(alone).toContain('[Pad] The user sent a message on "Settings" (pad id: settings)');
     expect(alone).toContain('The user typed this message:\nBigger\nplease');
-    const byAgent = batchMessage({
-      pad,
-      by: 'user',
-      byAgent: true,
-      message: 'Bigger',
-      changes: [],
-      screens: [],
-      pictures: [],
-    });
-    expect(byAgent).toContain('[Pad] Another agent sent a message');
-    expect(byAgent).not.toContain('The user');
     expect(alone).not.toMatch(/picture|change follow|own script/);
     const both = batchMessage({
       pad,
