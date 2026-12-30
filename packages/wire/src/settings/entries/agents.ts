@@ -8,15 +8,14 @@ import {
   SENSITIVE_ACTIONS_OPTION_LABELS,
 } from '../../sensitive/setting.js';
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
-import { HANDS_FREE_FOLLOW_UP_CHOICES } from '../../audio.js';
 import {
   CONTEXT_NOTES_LABELS,
   MANAGER_WAKE_INTERVAL_CHOICES,
   NEEDS_YOU_REMINDER_CHOICES,
 } from '../../events.js';
 import { permissionModeStartNote } from '../../permissionModeCopy.js';
-import { choice, custom, local, model, number, prompt, text, time, toggle } from '../define.js';
-import { hourOptions, minutesLabel, offOrCount, permissionModeOptions } from '../choices.js';
+import { choice, custom, local, model, number, prompt, time, toggle } from '../define.js';
+import { hourOptions, minutesLabel, permissionModeOptions } from '../choices.js';
 
 const webAndDesktop = ['web'] as const;
 
@@ -147,7 +146,6 @@ export const AGENT_ENTRIES = {
   'manager-auto': custom({ label: 'Auto manager' }),
   'manager-home': custom({ label: 'Home' }),
   'prompt:agent.manager-prompt': prompt({ promptId: 'agent.manager-prompt', title: 'Prompt' }),
-  'prompt:voice.manager.prompt': prompt({ promptId: 'voice.manager.prompt', title: 'Call prompt' }),
   'manager-finished-status': custom({ label: 'Finished chats' }),
   'manager-wake-mode': choice({
     path: 'managerWake',
@@ -169,13 +167,4 @@ export const AGENT_ENTRIES = {
   'special-thread-model': model({ path: 'specialThreadModel', label: 'Model' }),
   'rotation-enabled': toggle({ path: 'rotationEnabled', label: 'Start a fresh session daily' }),
   'rotation-time': time({ path: 'rotationTime', label: 'At' }),
-  'manager-address-word': text({ path: 'addressWord', label: 'Address word' }),
-  'hands-free-follow-up': choice({
-    path: 'handsFreeFollowUpSeconds',
-    label: 'Hands-free follow-up',
-    options: HANDS_FREE_FOLLOW_UP_CHOICES.map((value) => ({
-      value,
-      label: offOrCount('s')(value),
-    })),
-  }),
 } as const;

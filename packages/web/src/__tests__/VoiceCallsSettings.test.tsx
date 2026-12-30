@@ -534,6 +534,8 @@ describe('Voice agent', () => {
       'Speed',
       'Reply eagerness',
       'Messages the voice starts with',
+      'Address word',
+      'Hands-free follow-up',
       'Pause when quiet for',
       'Call sounds',
     ]);

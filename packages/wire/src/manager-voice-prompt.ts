@@ -1,5 +1,5 @@
 // The Manager's voice prompt (spec/07 § A call to the Manager): who the voice
-// is on a call to the Manager chat. Editable in Settings → Manager; the rules
+// is on a call to the Manager chat. Editable in Settings → Voice calls; the rules
 // for its tools are added after it by the host and are not part of this text.
 
 /** What the Manager's voice is told it is. "Default" in Settings writes this back. */

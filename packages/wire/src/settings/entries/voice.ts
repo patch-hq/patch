@@ -1,7 +1,7 @@
 // Voice: calls, dictation and meetings.
 
 import { DICTATION_PAUSE_CHOICES, PAUSE_WHEN_QUIET_CHOICES } from '../../events.js';
-import { CALL_ROW, MeetingEngine } from '../../audio.js';
+import { CALL_ROW, HANDS_FREE_FOLLOW_UP_CHOICES, MeetingEngine } from '../../audio.js';
 import { CALL_SOUND_VOLUME_SLIDER } from '../../call-sound-volume.js';
 import { DEFAULT_FLUX_EOT_THRESHOLD, DEFAULT_FLUX_EOT_TIMEOUT_MS } from '../../flux.js';
 import { MEETING_ENGINE_LABEL } from '../../providerPickers.js';
@@ -18,7 +18,7 @@ import {
 import { TURN_COMPLETE } from '../../smart-turn.js';
 import { TTS_BACKEND_LABEL, TtsBackendId } from '../../tts.js';
 import { VIDEO_SHARPNESS, VideoSharpness } from '../../voiceVideo.js';
-import { choice, custom, local, model, number, prompt, toggle } from '../define.js';
+import { choice, custom, local, model, number, prompt, text, toggle } from '../define.js';
 import { offOrCount } from '../choices.js';
 
 const webAndDesktop = ['web'] as const;
@@ -65,6 +65,15 @@ export const VOICE_ENTRIES = {
     promptId: 'voice.direct-call-reply',
     title: 'How the agent answers on a call',
     when: direct,
+  }),
+  'manager-address-word': text({ path: 'addressWord', label: 'Address word' }),
+  'hands-free-follow-up': choice({
+    path: 'handsFreeFollowUpSeconds',
+    label: 'Hands-free follow-up',
+    options: HANDS_FREE_FOLLOW_UP_CHOICES.map((value) => ({
+      value,
+      label: offOrCount('s')(value),
+    })),
   }),
   'pause-when-quiet': choice({
     path: 'pauseWhenQuietMinutes',
@@ -220,6 +229,10 @@ export const VOICE_ENTRIES = {
     title: 'Unprompted message',
   }),
   'prompt:voice.relay.failure': prompt({ promptId: 'voice.relay.failure', title: 'Failure' }),
+  'prompt:voice.manager.prompt': prompt({
+    promptId: 'voice.manager.prompt',
+    title: 'Calls to the Manager',
+  }),
   'prompt:voice.guest': prompt({ promptId: 'voice.guest', title: 'Guests' }),
   'voice-usage': custom({ label: 'Usage' }),
   'voice-only-app': local({ label: 'Voice-only app', platforms: phoneOnly }),

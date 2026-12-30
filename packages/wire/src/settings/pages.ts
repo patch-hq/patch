@@ -182,15 +182,11 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     id: 'manager',
     title: 'Manager',
     group: 'Agents',
-    intro:
-      "The chat that keeps an eye on all the others: where it runs, what it's told, and its voice.",
+    intro: "The chat that keeps an eye on all the others: where it runs and what it's told.",
     experimental: 'experimentalManager',
     sections: [
       { title: 'Home', entries: ['manager-auto', 'manager-home'] },
-      {
-        title: 'Prompts',
-        entries: ['prompt:agent.manager-prompt', 'prompt:voice.manager.prompt'],
-      },
+      { title: 'Prompts', entries: ['prompt:agent.manager-prompt'] },
       {
         title: 'Finished chats',
         entries: ['manager-finished-status', 'manager-wake-mode', 'manager-wake-interval'],
@@ -200,7 +196,6 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
         title: 'Manager',
         entries: ['special-thread-model', 'rotation-enabled', 'rotation-time'],
       },
-      { title: 'Calls', entries: ['manager-address-word', 'hands-free-follow-up'] },
     ],
   },
 
@@ -219,6 +214,8 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'voice-start-messages',
           'direct-call-setup',
           'prompt:voice.direct-call-reply',
+          'manager-address-word',
+          'hands-free-follow-up',
           'pause-when-quiet',
           'call-sound-volume',
         ],
@@ -257,6 +254,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'prompt:voice.relay.chat-reply',
           'prompt:voice.relay.unprompted',
           'prompt:voice.relay.failure',
+          'prompt:voice.manager.prompt',
           'prompt:voice.guest',
         ],
       },

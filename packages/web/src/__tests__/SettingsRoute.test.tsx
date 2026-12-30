@@ -212,7 +212,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
         preferences: { ...requirePreferences(), addressWord: 'jeeves' },
       }),
     );
-    renderSettings('/settings/manager');
+    renderSettings('/settings/voice');
     await waitFor(() => expect(screen.getByTestId('manager-address-word')).toHaveValue('jeeves'));
     expect(requirePreferences().addressWord).toBe('jeeves');
   });
@@ -468,6 +468,32 @@ describe('Settings → Goals (account-wide)', () => {
   });
 });
 
+describe('Settings → Voice calls (account-wide)', () => {
+  it('writes a trimmed address word on blur, and restores an empty one', async () => {
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    renderSettings('/settings/voice');
+    const input = (await screen.findByTestId('manager-address-word')) as HTMLInputElement;
+    expect(input.value).toBe('patch');
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('patch');
+    fireEvent.change(input, { target: { value: '  jeeves ' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(server.writes).toEqual([{ addressWord: 'jeeves' }]));
+  });
+
+  it('Hands-free follow-up is 30 seconds by default and writes the chosen seconds', async () => {
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    renderSettings('/settings/voice');
+    await screen.findByTestId('hands-free-follow-up');
+    expect(screen.getByTestId('hands-free-follow-up-30')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('hands-free-follow-up-60'));
+    await waitFor(() => expect(server.writes).toEqual([{ handsFreeFollowUpSeconds: 60 }]));
+  });
+});
+
 describe('Settings → Manager (account-wide)', () => {
   it('writes each control to the account', async () => {
     const server = preferencesServer(() => ({ ...requirePreferences() }));
@@ -485,30 +511,6 @@ describe('Settings → Manager (account-wide)', () => {
       { rotationEnabled: false },
       { rotationTime: '03:00' },
     ]);
-  });
-
-  it('writes a trimmed address word on blur, and restores an empty one', async () => {
-    const server = preferencesServer(() => ({ ...requirePreferences() }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    renderSettings('/settings/manager');
-    const input = (await screen.findByTestId('manager-address-word')) as HTMLInputElement;
-    expect(input.value).toBe('patch');
-    fireEvent.change(input, { target: { value: '   ' } });
-    fireEvent.blur(input);
-    expect(input.value).toBe('patch');
-    fireEvent.change(input, { target: { value: '  jeeves ' } });
-    fireEvent.blur(input);
-    await waitFor(() => expect(server.writes).toEqual([{ addressWord: 'jeeves' }]));
-  });
-
-  it('Hands-free follow-up is 30 seconds by default and writes the chosen seconds', async () => {
-    const server = preferencesServer(() => ({ ...requirePreferences() }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    renderSettings('/settings/manager');
-    await screen.findByTestId('hands-free-follow-up');
-    expect(screen.getByTestId('hands-free-follow-up-30')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('hands-free-follow-up-60'));
-    await waitFor(() => expect(server.writes).toEqual([{ handsFreeFollowUpSeconds: 60 }]));
   });
 
   it('Manager prompt: previewed here, edited in Prompts', async () => {
