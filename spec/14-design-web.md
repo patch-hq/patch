@@ -1185,7 +1185,7 @@ One feature, called Files everywhere (sidebar, chat menu, specs, code). Patch do
 
 ### Sidebar
 
-The sidebar has a Chats / Files switch at its top (`⌘ E` toggles). Files mode replaces the chat list with: a host button (switches host; an offline host is disabled; one host is a label), a find button (`⌘ P`), Favourites, Recently edited by agents, then the tree. The switch only chooses what the sidebar lists; it never changes what is open. Chats mode is the sidebar as § Sidebar describes it; there is no separate "Files" row in the bottom navigation.
+The sidebar has a Chats / Files switch at its top (`⌘ E` toggles). Files mode replaces the chat list with: a host button (switches host; an offline host is disabled; one host is a label), a New file button (§ New file), a find button (`⌘ P`), Favourites, Recently edited by agents, then the tree. The switch only chooses what the sidebar lists; it never changes what is open. Chats mode is the sidebar as § Sidebar describes it; there is no separate "Files" row in the bottom navigation.
 
 - The tree's header is the absolute path of its root, every segment clickable, starting at `/` (home shown as `~`). Clicking a segment re-roots the tree there. Beside it a menu: a "Go to folder" box that completes paths as you type, This chat (when a chat is focused), Places, Hosts, and Add to favourites (Remove from favourites) for the folder the tree shows. Places are Skills (`~/.claude/skills`), Claude settings (`~/.claude`), the host's project folders, Home and Whole disk (`/`).
 - The tree is a real tree: folders expand in place, directories first then A→Z, dotfiles shown. A folder of ten thousand entries draws only the rows in view. Revisiting a folder shows what was last known at once and refreshes in place, without a skeleton.
@@ -1208,7 +1208,11 @@ A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not
 
 ### Find (`⌘ P`)
 
-From anywhere: one box that takes a file name, a line of text or a typed absolute path (opens the file, or its folder). For any text it runs the name search (fuzzy, recursive under the current tree root) and the content search (under the root, capped with a "more results" notice) side by side, both streamed from the host (`02-host.md` § Searching: the projects under the root are looked at first), and lists the file-name matches first, then the line matches. An empty box lists recent files; one renamed or deleted in Patch is renamed or dropped there too. A scope chip shows the host.
+From anywhere: one box that takes a file name, a line of text or a typed absolute path (opens the file, or its folder). For any text it runs the name search (fuzzy, recursive under the current tree root) and the content search (under the root, capped with a "more results" notice) side by side, both streamed from the host (`02-host.md` § Searching: the projects under the root are looked at first), and lists the file-name matches first, then the line matches. An empty box lists recent files; one renamed or deleted in Patch is renamed or dropped there too. A scope chip shows the host. The last row is New file (§ New file): on an empty box in the current tree root, and for typed text named for it (a typed path as it stands, anything else under the root). Under a search it appears once both searches have answered, so it never stands where a match is about to.
+
+### New file
+
+One dialog, opened by the Files sidebar's button, a tree row's menu, the `+` menu of any tab row and Find. It asks for a name and a folder, and the file opens once it is made. The folder starts as the one it was asked from: the row's folder, the tab's (a file's own, a chat's), else the tree root; any other can be picked with the folder picker, on any host. A refusal, such as a name already used, is shown under the name and the dialog stays open.
 
 ## Chat bar
 

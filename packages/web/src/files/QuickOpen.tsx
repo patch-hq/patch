@@ -1,11 +1,19 @@
-import { api, useNavStore, usePlacesStore, useSearchStore } from '@patch/client';
-import { FileText, Folder, Server } from 'lucide-react';
+import {
+  absolutePath,
+  api,
+  newFilePlace,
+  useNavStore,
+  usePlacesStore,
+  useSearchStore,
+} from '@patch/client';
+import { isPathQuery, shortHomePath } from '@patch/wire';
+import { FilePlus, FileText, Folder, Server, type LucideIcon } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useHostName } from '@patch/client';
 import { useFilesUiStore } from './filesUiStore.js';
 import { openFile } from './openFile.js';
-import { normalizeTypedPath, pathErrorText } from './typedPath.js';
+import { pathErrorText } from './typedPath.js';
 import { useExplorerHost, useExplorerRoot } from './explorer/useExplorer.js';
 
 const SHOWN = 50;
@@ -19,6 +27,16 @@ interface Hit {
   title: string;
   sub: string;
   line?: number;
+}
+
+/** One line of the list: something found, or something to do with what was typed. */
+interface Row {
+  key: string;
+  title: string;
+  sub?: string;
+  icon: LucideIcon;
+  testId: string;
+  run(): void;
 }
 
 /** What a typed absolute path means: open the file, or show the folder. */
@@ -44,7 +62,7 @@ function useHits(hostId: string, root: string, query: string): Hits {
   const recents = useNavStore((s) => s.recents[hostId]);
   const indexId = useRef(`quick-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
-    if (query === '' || query.startsWith('/') || query.startsWith('~')) {
+    if (query === '' || isPathQuery(query)) {
       useSearchStore.getState().cancel();
       return;
     }
@@ -107,22 +125,50 @@ function Box({
     ['Lines', lines],
   ];
   const hits = sections.flatMap(([, group]) => group);
-  const typedPath = query.startsWith('/') || query.startsWith('~');
-  const target = typedPath ? normalizeTypedPath(query, home) : null;
+  const typedPath = isPathQuery(query);
+  const target = typedPath ? absolutePath(query, home) : null;
   const [openError, setOpenError] = useState<string | null>(null);
 
-  const choose = (hit: Hit | undefined): void => {
-    if (typedPath) {
-      if (target === null) return;
-      void openTyped(hostId, target).then(close, (err: unknown) =>
-        setOpenError(pathErrorText(err)),
-      );
-      return;
-    }
-    if (!hit) return;
-    openFile(hostId, hit.path, hit.line === undefined ? {} : { line: hit.line });
-    close();
-  };
+  const rows: Row[] = hits.map((hit) => ({
+    ...hit,
+    icon: FileText,
+    testId: 'quick-open-hit',
+    run: () => {
+      openFile(hostId, hit.path, hit.line === undefined ? {} : { line: hit.line });
+      close();
+    },
+  }));
+  if (target !== null) {
+    rows.push({
+      key: 'path',
+      title: `Open ${target}`,
+      icon: Folder,
+      testId: 'quick-open-path',
+      run: () =>
+        void openTyped(hostId, target).then(close, (err: unknown) =>
+          setOpenError(pathErrorText(err)),
+        ),
+    });
+  }
+  // Under a search it waits for the answer, so it never takes the place of a match still to come.
+  const answered = query === '' || typedPath || (names.done && content.done);
+  const place = answered ? newFilePlace(query, root, home) : null;
+  if (place !== null) {
+    rows.push({
+      key: 'new',
+      title: `New file ${place.name}`.trim(),
+      ...(query === '' ? {} : { sub: shortHomePath(place.folder) }),
+      icon: FilePlus,
+      testId: 'quick-open-new',
+      run: () =>
+        useFilesUiStore
+          .getState()
+          .askNewFile({ place: { hostId, folder: place.folder }, name: place.name }),
+    });
+  }
+  const headed = new Map(
+    sections.flatMap(([title, [first]]) => (first ? [[first.key, title]] : [])),
+  );
 
   return (
     <>
@@ -141,8 +187,11 @@ function Box({
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') close();
-              else if (e.key === 'Enter') choose(hits[at]);
-              else if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1));
+              else if (e.key === 'Enter') {
+                // Else the same press goes on to submit the New file dialog it opened.
+                e.preventDefault();
+                rows[at]?.run();
+              } else if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, rows.length - 1));
               else if (e.key === 'ArrowUp') setAt((n) => Math.max(n - 1, 0));
             }}
           />
@@ -151,65 +200,45 @@ function Box({
             {hostName}
           </span>
         </div>
-        {typedPath ? (
-          <div className="fx-pal-list">
-            {target !== null ? (
+        <div className="fx-pal-list">
+          {rows.map((row, i) => (
+            <Fragment key={row.key}>
+              {headed.has(row.key) ? <div className="fx-pal-sec">{headed.get(row.key)}</div> : null}
+              {row.key === 'new' && hits.length > 0 ? <div className="fx-pal-rule" /> : null}
               <button
                 type="button"
-                className="fx-pal-row on"
-                data-testid="quick-open-path"
-                onClick={() => choose(undefined)}
+                className={`fx-pal-row${i === at ? ' on' : ''}`}
+                data-testid={row.testId}
+                onClick={row.run}
               >
-                <Folder size={14} aria-hidden />
-                Open <code>{target}</code>
+                <row.icon size={14} aria-hidden />
+                <span>{row.title}</span>
+                {row.sub === undefined ? null : <span className="sub">{row.sub}</span>}
               </button>
-            ) : null}
-            {openError ? (
-              <div className="fx-pal-sec" role="alert" data-testid="quick-open-error">
-                {openError}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="fx-pal-list">
-            {sections.map(([title, group]) =>
-              group.length === 0 ? null : (
-                <Fragment key={title}>
-                  <div className="fx-pal-sec">{title}</div>
-                  {group.map((hit) => (
-                    <button
-                      key={hit.key}
-                      type="button"
-                      className={`fx-pal-row${hits.indexOf(hit) === at ? ' on' : ''}`}
-                      data-testid="quick-open-hit"
-                      onClick={() => choose(hit)}
-                    >
-                      <FileText size={14} aria-hidden />
-                      <span>{hit.title}</span>
-                      <span className="sub">{hit.sub}</span>
-                    </button>
-                  ))}
-                </Fragment>
-              ),
-            )}
-            {truncated ? (
-              <div className="fx-pal-sec" data-testid="quick-open-more">
-                More results than shown — narrow the search
-              </div>
-            ) : null}
-            {error ? (
-              <div className="fx-pal-sec" role="alert">
-                {error}
-              </div>
-            ) : null}
-          </div>
-        )}
+            </Fragment>
+          ))}
+          {truncated ? (
+            <div className="fx-pal-sec" data-testid="quick-open-more">
+              More results than shown — narrow the search
+            </div>
+          ) : null}
+          {openError ? (
+            <div className="fx-pal-sec" role="alert" data-testid="quick-open-error">
+              {openError}
+            </div>
+          ) : null}
+          {error ? (
+            <div className="fx-pal-sec" role="alert">
+              {error}
+            </div>
+          ) : null}
+        </div>
       </div>
     </>
   );
 }
 
-/** ⌘P: a file name, a line of text, or a typed path, under the explorer's root (spec/14 § Find). */
+/** ⌘P: a file name, a line of text, or a typed path, under the explorer's root, or a new file there (spec/14 § Find). */
 export function QuickOpen(): JSX.Element | null {
   const open = useFilesUiStore((s) => s.quickOpen);
   // Nothing is read for ⌘P until it opens.

@@ -1,12 +1,12 @@
 import { useRef, useState, type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { useProjects } from '../../../lib/projects.js';
+import { useProjects } from '../lib/projects.js';
 import { folderName, shortHomePath } from '@patch/wire';
-import { FolderPicker } from '../../../components/FolderPicker.js';
-import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
+import { FolderPicker } from './FolderPicker.js';
+import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { useChatList, useHostNames } from '@patch/client';
-import { buildFolderGroups } from './pickers.js';
-import { Select } from '../../../components/Select.js';
+import { buildFolderGroups } from '../lib/hostFolders.js';
+import { Select } from './Select.js';
 
 interface Props {
   hostId: string;
@@ -17,10 +17,10 @@ interface Props {
 }
 
 /**
- * Where a job runs (spec/14 § Jobs view): the host, when there is more than
- * one, then the folder on it, chosen with the same picker as a new chat. With
- * exactly one host there is nothing to choose between, so the folder is chosen
- * on it even before the job names a host.
+ * A folder on a host: the host, when there is more than one, then the folder
+ * on it, chosen with the same picker as a new chat. With exactly one host there
+ * is nothing to choose between, so the folder is chosen on it even before the
+ * caller names a host.
  */
 export function HostFolderPicker({ hostId, folder, onChange, testid }: Props): JSX.Element {
   const chats = useChatList();
@@ -40,7 +40,16 @@ export function HostFolderPicker({ hostId, folder, onChange, testid }: Props): J
   useDismissOnClickOff(open, [anchor], () => setOpen(false));
 
   return (
-    <div className="jf-folder" ref={anchor}>
+    <div
+      className="jf-folder"
+      ref={anchor}
+      onKeyDown={(e) => {
+        // Handled here, so a dialog around the picker stays open.
+        if (e.key !== 'Escape' || !open) return;
+        e.preventDefault();
+        setOpen(false);
+      }}
+    >
       <div className="jf-folder-row">
         {groups.length > 1 ? (
           <Select

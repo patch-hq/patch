@@ -51,7 +51,8 @@ export function Modal({
     const before = document.activeElement;
     if (card !== null && !card.contains(document.activeElement)) card.focus();
     function onEscape(e: KeyboardEvent): void {
-      if (e.key !== 'Escape' || open[open.length - 1] !== id || closeRef.current === null) return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (open[open.length - 1] !== id || closeRef.current === null) return;
       e.preventDefault();
       closeRef.current();
     }

@@ -18,7 +18,7 @@ import { Select } from '../../../components/Select.js';
 import { CommandCard } from './CommandCard.js';
 import { FieldPicker } from './FieldPicker.js';
 import { Row, Segmented, type SectionProps } from './Field.js';
-import { HostFolderPicker } from './HostFolderPicker.js';
+import { HostFolderPicker } from '../../../components/HostFolderPicker.js';
 import { AccountField, ModelField } from './ModelFields.js';
 import { useAddresses } from './useAddresses.js';
 

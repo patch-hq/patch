@@ -3,7 +3,9 @@
 // opens as a tab of the workspace the screen was opened from.
 
 import {
+  absolutePath,
   fileKey,
+  newFilePlace,
   useChangesStore,
   useChatStore,
   useNewChatDraftStore,
@@ -14,17 +16,19 @@ import {
 import { useFocusEffect } from 'expo-router';
 import React from 'react';
 import { BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Folder, Search, X } from 'lucide-react-native';
+import { FilePlus, Folder, Search, X } from 'lucide-react-native';
 import { FileRow } from './FileRow';
 import { FileSearchResults } from './FileSearchResults';
 import { FolderView } from './FolderView';
+import { NewFileDialog } from './NewFileDialog';
 import { RecentFiles } from './RecentFiles';
 import { Section } from './Section';
+import { Group } from '../ui/Group';
 import { FIND_PLACEHOLDER, HostAway, useFilesHost } from './FilesOverview';
 import { BackButton, ScreenHeader } from '../ScreenHeader';
 import { baseName, folderOf, tilde } from '../../lib/filePaths';
 import { radii, space, typography, useTheme } from '../../lib/theme';
-import { absoluteFrom, kindOf } from '../../lib/typedPath';
+import { kindOf } from '../../lib/typedPath';
 import { useFileSearch } from '../../lib/useFileSearch';
 
 /** The host and project the subject is about; the Files tab has no project. */
@@ -78,14 +82,19 @@ export function OpenFile({
     facts.project ?? undefined,
     query,
   );
-  const typed = hostId && text !== '' ? absoluteFrom(text, home) : null;
-  const open = (path: string, line?: number): void => {
-    if (!hostId) return;
+  const typed = hostId && text !== '' ? absolutePath(text, home) : null;
+  const openOn = (host: string, path: string, line?: number): void => {
     useTabsStore
       .getState()
-      .open(subject, { kind: 'file', hostId, path, ...(line !== undefined && { line }) });
+      .open(subject, { kind: 'file', hostId: host, path, ...(line !== undefined && { line }) });
     onClose();
   };
+  const open = (path: string, line?: number): void => {
+    if (hostId) openOn(hostId, path, line);
+  };
+  const [naming, setNaming] = React.useState(false);
+  const root = facts.project ?? home;
+  const place = root === null ? null : newFilePlace(text, root, home);
   // A folder already beneath is returned to, not stacked again.
   const browseTo = (path: string): void =>
     setFolders((f) => (f.includes(path) ? f.slice(0, f.indexOf(path) + 1) : [...f, path]));
@@ -140,6 +149,19 @@ export function OpenFile({
       </View>
     );
   }
+  const newFile = place ? (
+    <View style={{ marginTop: space.lg }}>
+      <Group>
+        <FileRow
+          testID="open-file-new"
+          name={`New file ${place.name}`.trim()}
+          icon={FilePlus}
+          {...(text !== '' && { detail: tilde(place.folder, home), stacked: true })}
+          onPress={() => setNaming(true)}
+        />
+      </Group>
+    </View>
+  ) : null;
   return (
     <View testID="open-file" style={{ flex: 1, backgroundColor: colors.paper }}>
       <View
@@ -200,6 +222,7 @@ export function OpenFile({
           </Text>
         ) : text === '' ? (
           <>
+            {newFile}
             {edited.length > 0 ? (
               <Section title="Edited in this chat">
                 {edited.map((c) => (
@@ -249,6 +272,7 @@ export function OpenFile({
                 {refused}
               </Text>
             ) : null}
+            {newFile}
           </>
         ) : (
           <FileSearchResults
@@ -259,9 +283,20 @@ export function OpenFile({
             project={facts.project}
             onOpen={open}
             onFolder={browseTo}
-          />
+          >
+            {newFile}
+          </FileSearchResults>
         )}
       </ScrollView>
+      {naming && hostId && place ? (
+        <NewFileDialog
+          hostId={hostId}
+          folder={place.folder}
+          name={place.name}
+          onClose={() => setNaming(false)}
+          onCreated={openOn}
+        />
+      ) : null}
     </View>
   );
 }

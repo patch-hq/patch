@@ -79,6 +79,66 @@ test.describe('Files', () => {
     await expect(page.locator('.cm-content')).toContainText('water the plants');
   });
 
+  test('a new file from the sidebar goes in the folder shown, and a name already used is said', async ({
+    page,
+  }) => {
+    const host = await fakeHost(page, SEED);
+    await page.goto(HARNESS);
+    await page.getByTestId('sidebar-mode-files').click();
+    await page.getByTestId('new-file-button').click();
+    await expect(page.getByTestId('new-file-name')).toBeFocused();
+    await expect(page.getByTestId('new-file-folder')).toHaveAttribute('data-folder', HOME);
+    await expect(page.getByTestId('new-file-create')).toBeDisabled();
+    await page.keyboard.type('todo.txt');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('new-file-error')).toHaveText('todo.txt already exists');
+    await page.getByTestId('new-file-name').fill('ideas.md');
+    await expect(page.getByTestId('new-file-error')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('new-file')).toHaveCount(0);
+    await expect(page.getByTestId('file-path')).toContainText('ideas.md');
+    expect(host.files.get(`${HOME}/ideas.md`)).toBe('');
+  });
+
+  test('a new file from a chat starts in its folder, and another can be picked', async ({
+    page,
+  }) => {
+    const host = await fakeHost(page, SEED);
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await page.getByRole('button', { name: 'New tab' }).click();
+    await page.getByRole('menuitem', { name: 'New file' }).click();
+    const folder = page.getByTestId('new-file-folder');
+    await expect(folder).toHaveAttribute('data-folder', PROJECT);
+    await page.getByTestId('new-file-name').fill('ideas.md');
+    await folder.click();
+    await expect(page.getByTestId('folder-popup')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('folder-popup')).toHaveCount(0);
+    await expect(page.getByTestId('new-file')).toBeVisible();
+    await folder.click();
+    await page.getByTestId('folder-picker-search').fill('/etc');
+    await page.getByTestId('folder-use-typed').click();
+    await expect(folder).toHaveAttribute('data-folder', '/etc');
+    await page.getByTestId('new-file-create').click();
+    await expect(page.getByTestId('file-path')).toContainText('ideas.md');
+    expect(host.files.has('/etc/ideas.md')).toBe(true);
+  });
+
+  test('find makes a file at a typed path that is not there', async ({ page }) => {
+    const host = await fakeHost(page, SEED);
+    await page.goto(HARNESS);
+    await page.getByTestId('sidebar-mode-files').click();
+    await page.keyboard.press('ControlOrMeta+p');
+    await page.getByTestId('quick-open-input').fill('/etc/ideas.md');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('quick-open')).toHaveCount(0);
+    await expect(page.getByTestId('new-file-name')).toHaveValue('ideas.md');
+    await page.getByTestId('new-file-create').click();
+    await expect(page.getByTestId('file-path')).toContainText('ideas.md');
+    expect(host.files.has('/etc/ideas.md')).toBe(true);
+  });
+
   test('find shows the shortcut it is bound to', async ({ page }) => {
     await fakeHost(page, SEED);
     await page.goto(HARNESS);

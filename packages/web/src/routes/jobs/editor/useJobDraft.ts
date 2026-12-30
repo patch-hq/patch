@@ -24,7 +24,7 @@ import {
 } from '@patch/client';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import type { Edit } from './Field.js';
-import { mostRecentPair } from './pickers.js';
+import { mostRecentPair } from '../../../lib/hostFolders.js';
 import { useWebhookLast } from './useWebhookLast.js';
 
 export type JobDraftState =
