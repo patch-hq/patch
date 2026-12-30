@@ -103,7 +103,8 @@ describe('asking a host', () => {
     const { link, asks, skills } = setup();
     link.reachable = false;
     expect(await skills('h2', 60_000)).toEqual({ kind: 'offline', peerId: 'h2' });
-    expect(await skills(undefined, 60_000)).toEqual({ kind: 'offline', peerId: null });
+    // An unaddressed ask names the host the link resolved, so the refusal can say which host is away.
+    expect(await skills(undefined, 60_000)).toEqual({ kind: 'offline', peerId: 'd1' });
     expect(asks.inFlight()).toBe(0);
   });
 
@@ -152,6 +153,24 @@ describe('asking a host', () => {
     expect(asks.inFlight()).toBe(0);
   });
 
+  it('an unaddressed ask hears an answer given inside the send, and a host lost inside it', async () => {
+    const { link, asks, skills, answer } = setup();
+    const sendTo = link.sendTo.bind(link);
+    const spy = vi.spyOn(link, 'sendTo').mockImplementation((hostId, surfaceId, event) => {
+      const went = sendTo(hostId, surfaceId, event);
+      link.injectHostEvent(answer('r1', 'd1'));
+      return went;
+    });
+    expect(await skills()).toMatchObject({ kind: 'answer', peerId: 'd1' });
+    spy.mockImplementation((hostId, surfaceId, event) => {
+      const went = sendTo(hostId, surfaceId, event);
+      link.dropOnlineHost('h2');
+      return went;
+    });
+    expect(await skills('h2')).toEqual({ kind: 'offline', peerId: 'h2' });
+    expect(asks.inFlight()).toBe(0);
+  });
+
   it('says once, at warn, what it was and who, when an ask ends offline or in timeout', async () => {
     vi.useFakeTimers();
     try {
@@ -163,7 +182,7 @@ describe('asking a host', () => {
       await skills();
       expect(logger.warn.mock.calls).toEqual([
         [{ type: 'patch.skills.request', requestId: 'r1', peerId: 'h2' }, 'ask: timeout'],
-        [{ type: 'patch.skills.request', requestId: 'r2', peerId: null }, 'ask: offline'],
+        [{ type: 'patch.skills.request', requestId: 'r2', peerId: 'd1' }, 'ask: offline'],
       ]);
     } finally {
       vi.useRealTimers();

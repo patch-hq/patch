@@ -62,8 +62,8 @@ class WiredHostLink implements HostLink {
     this.frames = done.catch(() => undefined);
     return done;
   };
-  sendRouted(surfaceId: string, event: WireEvent): string | null {
-    return this.send(surfaceId, event) ? 'd1' : null;
+  hostFor(): { hostId: string } {
+    return { hostId: 'd1' };
   }
   onHostForgotten(): () => void {
     return () => undefined;
