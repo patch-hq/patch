@@ -27,17 +27,25 @@ import {
   FLUX_EAGER_EOT_THRESHOLD_MIN,
 } from '@patch/wire/flux';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
-import { compactModelLabel } from '@patch/wire';
+import { compactModelLabel, deepinfraModelLabel } from '@patch/wire';
 import { useDevices } from './DevicesRows.js';
-import { saveSettings, useChatStore, usePreference, useVoiceCatalog } from '@patch/client';
+import {
+  saveSettings,
+  useChatStore,
+  usePreference,
+  useRefreshWhenStale,
+  useVoiceCatalog,
+} from '@patch/client';
 import { Disclosure, Note, Pills, Row, SettingsWait } from './ui.js';
 import { Toggle } from '../../components/Toggle.js';
 import {} from '@patch/wire';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { LOCAL_TTS_TASK, downloadLocalTtsModel } from '../../lib/localTtsModel.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
-import { CatalogLine, SoundControls } from './VoiceAgentGroup.js';
+import { CatalogLine, refreshVoiceCatalog, SoundControls } from './VoiceAgentGroup.js';
 import { Select } from '../../components/Select.js';
+
+const labelProp = (labelOf: ((id: string) => string) | undefined) => (labelOf ? { labelOf } : {});
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
 function ListSelect({
@@ -185,6 +193,17 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
   const ttsEngine = picked !== undefined && DirectTtsChoice.isKnown(picked) ? picked : undefined;
   const sttCloud = sttEngine !== undefined && sttEngine !== 'device';
   const ttsCloud = ttsEngine !== undefined && ttsEngine !== 'device';
+  const deepinfra = useVoiceCatalog('deepinfra');
+  useRefreshWhenStale(
+    'deepinfra',
+    sttEngine === 'deepinfra' || ttsEngine === 'deepinfra',
+    refreshVoiceCatalog,
+  );
+  const modelLabel = (engine: string | undefined) =>
+    engine === 'deepinfra'
+      ? (model: string) =>
+          deepinfraModelLabel(deepinfra.state === 'ready' ? deepinfra.entry : undefined, model)
+      : undefined;
   const sounds =
     ttsCloud &&
     steps.voice.value !== undefined &&
@@ -214,6 +233,7 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             label="Speech to text model"
             options={steps.sttModel.options}
             value={steps.sttModel.value}
+            {...labelProp(modelLabel(sttEngine))}
             testid={`${id}-stt-model`}
             onChange={(model) => change({ step: 'sttModel', model })}
           />
@@ -243,6 +263,7 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             label="Text to speech model"
             options={steps.ttsModel.options}
             value={steps.ttsModel.value}
+            {...labelProp(modelLabel(ttsEngine))}
             testid={`${id}-tts-model`}
             onChange={(model) => change({ step: 'ttsModel', model })}
           />

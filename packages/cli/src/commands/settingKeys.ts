@@ -52,6 +52,7 @@ const CLI_ONLY: Record<string, CliEntry> = {
     default: null,
     off: { value: null, label: 'Off' },
   }),
+  'deepinfra-model': text({ path: 'deepinfraModel', label: 'DeepInfra model' }),
   'elevenlabs-model': text({ path: 'elevenLabsModel', label: 'ElevenLabs model' }),
   'elevenlabs-speech-model': text({
     path: 'elevenLabsSpeechModel',

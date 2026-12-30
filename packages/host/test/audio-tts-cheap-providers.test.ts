@@ -5,7 +5,8 @@
 
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
-import { createDeepInfraTts, DEEPINFRA_MODELS } from '../src/audio/deepinfra-tts.js';
+import { createDeepInfraTts } from '../src/audio/deepinfra-tts.js';
+import type { ModelPrice } from '@patch/wire';
 import { createCartesiaTts, CARTESIA_MODEL, CARTESIA_VERSION } from '../src/audio/cartesia-tts.js';
 import { createGoogleTts } from '../src/audio/google-tts.js';
 import { wavToPcm16 } from '../src/audio/http-tts.js';
@@ -56,27 +57,43 @@ function wav(samples: number[], rate = 24_000, channels = 1): Uint8Array {
   return out;
 }
 
+const KOKORO = 'hexgrad/Kokoro-82M';
+const INWORLD = 'inworld-ai/realtime-tts-1.5-mini';
+const PRICES: Record<string, ModelPrice> = {
+  [KOKORO]: { per: 'character', usd: 0.99 / 1_000_000 },
+  'Qwen/Qwen3-TTS': { per: 'character', usd: 2 / 1_000_000 },
+  'XiaomiMiMo/MiMo-V2.5-tts': { per: 'character', usd: 0 },
+};
+
+const deepinfra = (
+  over: Omit<Partial<Parameters<typeof createDeepInfraTts>[0]>, 'model'> & {
+    model?: string | null;
+  } = {},
+) => {
+  const { model = KOKORO, ...rest } = over;
+  return createDeepInfraTts({
+    prices: (m) => PRICES[m],
+    apiKey: KEY,
+    logger,
+    ...rest,
+    model: () => model ?? undefined,
+  });
+};
+
 describe('DeepInfraTtsBackend', () => {
-  test('one request: OpenAI-compatible speech, pcm, whole samples handed on, billed by character', async () => {
+  test('one request: OpenAI-compatible speech, pcm, whole samples handed on, billed at the live price', async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValue(bodyOf([new Uint8Array([1, 0, 2]), new Uint8Array([0, 3, 0])]));
     const usage: SpeechUsage[] = [];
-    const b = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-kokoro'],
-      apiKey: KEY,
-      logger,
-      fetchImpl,
-      onUsage: (u) => usage.push(u),
-      now: () => 7,
-    });
+    const b = deepinfra({ fetchImpl, onUsage: (u) => usage.push(u), now: () => 7 });
     const chunks = await drain((await b.synthesize('Hello', 'bf_emma')).iterator);
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe('https://api.deepinfra.com/v1/audio/speech');
     expect(init.method).toBe('POST');
     expect(init.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(JSON.parse(init.body)).toEqual({
-      model: 'hexgrad/Kokoro-82M',
+      model: KOKORO,
       input: 'Hello',
       voice: 'bf_emma',
       response_format: 'pcm',
@@ -85,8 +102,8 @@ describe('DeepInfraTtsBackend', () => {
     expect(usage).toEqual([
       {
         kind: 'tts',
-        provider: 'deepinfra-kokoro',
-        model: 'hexgrad/Kokoro-82M',
+        provider: 'deepinfra',
+        model: KOKORO,
         characters: 5,
         at: 7,
         usd: 5 * (0.99 / 1_000_000),
@@ -94,7 +111,28 @@ describe('DeepInfraTtsBackend', () => {
     ]);
   });
 
-  test('Chatterbox sends no voice for its default, and lists the account’s cloned voices after it', async () => {
+  test('a request names its own model, a free one costs nothing and an unlisted one has no price', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async () => bodyOf([new Uint8Array([1, 0])]));
+    const usage: SpeechUsage[] = [];
+    const b = deepinfra({ fetchImpl, onUsage: (u) => usage.push(u) });
+    await b.synthesize('abcd', 'default', { model: 'XiaomiMiMo/MiMo-V2.5-tts' });
+    await b.synthesize('abcd', 'default', { model: 'Some/new-model' });
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model).toBe('XiaomiMiMo/MiMo-V2.5-tts');
+    expect(usage.map((u) => [u.model, u.usd])).toEqual([
+      ['XiaomiMiMo/MiMo-V2.5-tts', 0],
+      ['Some/new-model', null],
+    ]);
+  });
+
+  test('no model chosen is an error that says where to choose one; nothing is sent', async () => {
+    const fetchImpl = vi.fn();
+    const b = deepinfra({ model: null, fetchImpl });
+    await expect(b.synthesize('x', 'default')).rejects.toThrow(/no model is chosen/);
+    expect(() => b.openReply('default')).toThrow(/no model is chosen/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('a default voice sends none, and a model Patch does not know lists the default and the cloned voices', async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(bodyOf([new Uint8Array([1, 0])]))
@@ -105,34 +143,35 @@ describe('DeepInfraTtsBackend', () => {
           }),
         ),
       );
-    const b = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-chatterbox'],
-      apiKey: KEY,
-      logger,
-      fetchImpl,
-    });
+    const b = deepinfra({ model: 'Qwen/Qwen3-TTS', fetchImpl });
     await b.synthesize('x', 'default');
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body)).not.toHaveProperty('voice');
     const voices = await b.listVoices();
     expect(fetchImpl.mock.calls[1]![0]).toBe('https://api.deepinfra.com/v1/voices');
-    expect(voices.map((v) => v.id)).toEqual(['default', 'abcd1234']);
+    expect(voices).toEqual([
+      { id: 'default', name: 'Default voice' },
+      { id: 'abcd1234', name: 'John Doe', category: 'cloned' },
+    ]);
+  });
+
+  test('a model Patch knows lists its own voices without asking DeepInfra', async () => {
+    const fetchImpl = vi.fn();
+    const voices = await deepinfra({
+      model: 'canopylabs/orpheus-3b-0.1-ft',
+      fetchImpl,
+    }).listVoices();
+    expect(voices.map((v) => v.id)).toContain('tara');
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   test('402 is the out-of-credits limit; other refusals carry DeepInfra’s words', async () => {
-    const model = DEEPINFRA_MODELS['deepinfra-kokoro'];
-    const broke = createDeepInfraTts({
-      model,
-      apiKey: KEY,
-      logger,
+    const broke = deepinfra({
       fetchImpl: vi.fn().mockResolvedValue(new Response('{}', { status: 402 })),
     });
     const err = await broke.synthesize('x', 'af_heart').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ProviderLimitError);
     expect((err as Error).message).toMatch(/DeepInfra is out of credits/);
-    const bad = createDeepInfraTts({
-      model,
-      apiKey: KEY,
-      logger,
+    const bad = deepinfra({
       fetchImpl: vi
         .fn()
         .mockResolvedValue(
@@ -145,12 +184,7 @@ describe('DeepInfraTtsBackend', () => {
   });
 
   test('a WAV header where raw PCM was asked for is an error, not noise', async () => {
-    const b = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-kokoro'],
-      apiKey: KEY,
-      logger,
-      fetchImpl: vi.fn().mockResolvedValue(bodyOf([wav([1, 2, 3])])),
-    });
+    const b = deepinfra({ fetchImpl: vi.fn().mockResolvedValue(bodyOf([wav([1, 2, 3])])) });
     const s = await b.synthesize('x', 'af_heart');
     await expect(drain(s.iterator)).rejects.toThrow(/WAV container/);
   });
@@ -161,12 +195,7 @@ describe('DeepInfraTtsBackend', () => {
     const whole = new Uint8Array([...a, ...c]);
     // The body cut mid-header and mid-data: the samples still come out whole.
     const parts = [whole.slice(0, 20), whole.slice(20, 50), whole.slice(50)];
-    const b = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-inworld'],
-      apiKey: KEY,
-      logger,
-      fetchImpl: vi.fn().mockResolvedValue(bodyOf(parts)),
-    });
+    const b = deepinfra({ model: INWORLD, fetchImpl: vi.fn().mockResolvedValue(bodyOf(parts)) });
     const s = await b.synthesize('x', 'Ashley');
     const pcm = (await drain(s.iterator)).flatMap((ch) => [
       ...new Int16Array(ch.pcm.slice().buffer),
@@ -175,19 +204,15 @@ describe('DeepInfraTtsBackend', () => {
   });
 
   test('Inworld audio at another rate, or cut short, is an error naming it', async () => {
-    const wrongRate = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-inworld'],
-      apiKey: KEY,
-      logger,
+    const wrongRate = deepinfra({
+      model: INWORLD,
       fetchImpl: vi.fn().mockResolvedValue(bodyOf([wav([1], 16_000)])),
     });
     await expect(drain((await wrongRate.synthesize('x', 'Ashley')).iterator)).rejects.toThrow(
       /not PCM16 mono at 24000 Hz/,
     );
-    const cut = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-inworld'],
-      apiKey: KEY,
-      logger,
+    const cut = deepinfra({
+      model: INWORLD,
       fetchImpl: vi.fn().mockResolvedValue(bodyOf([wav([1, 2, 3]).slice(0, 48)])),
     });
     await expect(drain((await cut.synthesize('x', 'Ashley')).iterator)).rejects.toThrow(
@@ -195,18 +220,15 @@ describe('DeepInfraTtsBackend', () => {
     );
   });
 
-  test('a reply is one request per sentence, in order', async () => {
+  test('a reply is one request per sentence, in order, and names its model and rate', async () => {
     const fetchImpl = vi.fn().mockImplementation(async (_u: string, init: { body: string }) => {
       const text = (JSON.parse(init.body) as { input: string }).input;
       return bodyOf([new Uint8Array([text === 'One.' ? 1 : 2, 0])]);
     });
-    const b = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-kokoro'],
-      apiKey: KEY,
-      logger,
-      fetchImpl,
-    });
+    const b = deepinfra({ fetchImpl });
     const reply = b.openReply('af_heart');
+    expect(reply.model).toBe(KOKORO);
+    expect(reply.usdPerCharacter).toBe(0.99 / 1_000_000);
     reply.say('One.');
     reply.say('Two.');
     reply.end();

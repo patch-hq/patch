@@ -5,6 +5,7 @@ import {
   agentsControlChatsFor,
   DEFAULT_SHARED_SETTINGS,
   EMPTY_SHARED_SECRETS,
+  migrateDeepInfraSettings,
   type ProviderKeyCheck,
   SharedSecrets,
   SharedSettings,
@@ -190,7 +191,9 @@ export class SettingsStore {
     // that stops the server. A key this server does not have, at any depth, is one a release
     // retired (or a newer release added): it is dropped and said in the log, never a reason to
     // stop — a retired setting left in the file has crash-looped servers on upgrade.
-    const raw: unknown = JSON.parse(readFileSync(this.settingsPath, 'utf8'));
+    const raw: unknown = migrateDeepInfraSettings(
+      JSON.parse(readFileSync(this.settingsPath, 'utf8')),
+    );
     const Stored = SharedSettings.partial().strict();
     const unknown = dropUnknownKeys(raw, Stored.safeParse(raw).error?.issues ?? []);
     if (unknown.length > 0) {

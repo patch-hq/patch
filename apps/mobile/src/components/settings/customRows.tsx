@@ -44,7 +44,7 @@ import { ScreensSection } from './devices/Screens';
 import { ServerInfoRows, ServerMoveRow } from './ServerSection';
 import { SessionHistory } from './SessionHistoryRows';
 import { TvSection } from './devices/Tv';
-import { TtsElevenLabsModel, TtsVoice } from './SpokenSpeech';
+import { TtsDeepInfraModel, TtsElevenLabsModel, TtsVoice } from './SpokenSpeech';
 import {
   ExitLog,
   PhoneRow,
@@ -106,6 +106,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'call-sound-volume': CallSoundVolume,
   'voice-only-app': VoiceOnlyAppSection,
   'tts-voice': TtsVoice,
+  'tts-deepinfra-model': TtsDeepInfraModel,
   'tts-elevenlabs-model': TtsElevenLabsModel,
   'dictation-engines': DictationEngines,
   'dictation-tidy': DictationTidy,

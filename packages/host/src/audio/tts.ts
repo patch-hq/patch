@@ -44,8 +44,10 @@ export interface TtsReply {
   /** Stop at once and drop everything unspoken (the user spoke over it). Idempotent. */
   cancel(): Promise<void>;
   audio: AsyncIterableIterator<TtsChunk>;
-  /** The model speaking the reply, where the engine's price depends on it (ElevenLabs). */
+  /** The model speaking the reply, where the engine's price depends on it (ElevenLabs, DeepInfra). */
   model?: string;
+  /** DeepInfra only: what a character costs on `model`; `null` when DeepInfra lists no such price. */
+  usdPerCharacter?: number | null;
 }
 
 /**
@@ -55,6 +57,8 @@ export interface TtsReply {
  */
 export interface SynthOptions {
   purpose?: 'live' | 'announce';
+  /** The model to speak with, for an engine whose model is the caller's to name (DeepInfra); absent: the one chosen in Settings. */
+  model?: string;
 }
 
 /** What the session speaks through: whichever engine Settings chose. */

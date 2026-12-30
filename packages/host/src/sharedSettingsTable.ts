@@ -51,6 +51,8 @@ export interface SharedSettingsDeps {
   applyHarnessConfig: () => void;
   refreshMcpTools: () => void;
   applySpeechEngine: () => void;
+  /** The speech engines' voice lists are read again: a setting they depend on changed. */
+  refreshSpeechVoices: () => void;
   logVoiceGaps: () => void;
 }
 
@@ -102,6 +104,11 @@ function table(d: SharedSettingsDeps): Entry[] {
         log: () => [{ engine, voice: s[TTS_VOICE_SETTING[engine]] }, 'speech voice changed'],
       }),
     ),
+    {
+      takeIfSent: ['deepinfraModel'],
+      log: ['deepinfra model changed', 'deepinfraModel'],
+      apply: d.refreshSpeechVoices,
+    },
     { takeIfSent: ['elevenLabsModel'], log: ['elevenlabs model changed', 'elevenLabsModel'] },
     {
       takeIfSent: ['elevenLabsSpeechModel'],

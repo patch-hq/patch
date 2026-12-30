@@ -3,7 +3,7 @@
 // step, checked against the device Settings is open on.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
 import { reportHost } from './presenceHelpers.js';
 import {
@@ -17,6 +17,7 @@ import { chat, group, layout, split, ws } from './layoutFixtures.js';
 import {
   makeFetch,
   preferencesServer,
+  fakeWs,
   renderSettings,
   resetSettingsState,
 } from './settingsHarness.js';
@@ -441,6 +442,115 @@ describe('Direct calls', () => {
       "Could not read Groq's models: box: Groq model list failed: HTTP 401",
     );
     expect(screen.getByTestId('direct-stt-model-refresh')).toBeInTheDocument();
+  });
+
+  describe('DeepInfra: every model it lists, with its price', () => {
+    const KOKORO = 'hexgrad/Kokoro-82M';
+    const FREE = 'XiaomiMiMo/MiMo-V2.5-tts';
+    const report: SpeechEngineReport = {
+      stt: [
+        ...MAC.stt,
+        { engine: 'deepinfra', where: 'cloud', models: ['openai/whisper-large-v3-turbo'] },
+      ],
+      tts: [
+        ...MAC.tts,
+        {
+          engine: 'deepinfra',
+          where: 'cloud',
+          models: [KOKORO, FREE],
+          voices: ['default', 'mine'],
+          voicesByModel: { [KOKORO]: ['af_heart', 'bm_george'], [FREE]: ['default', 'mine'] },
+          voiceNames: { mine: 'My voice' },
+        },
+      ],
+    };
+    const catalog = (at: number) => ({
+      deepinfra: {
+        at,
+        speechModels: [
+          { id: KOKORO, label: KOKORO },
+          { id: FREE, label: FREE },
+        ],
+        transcriptionModels: [
+          { id: 'openai/whisper-large-v3-turbo', label: 'openai/whisper-large-v3-turbo' },
+        ],
+        modelPrices: {
+          [KOKORO]: { per: 'character' as const, usd: 0.99 / 1_000_000 },
+          [FREE]: { per: 'character' as const, usd: 0 },
+          'openai/whisper-large-v3-turbo': { per: 'second' as const, usd: 0.0000033 },
+        },
+      },
+    });
+    const open = async (saved: unknown, at = Date.now()) => {
+      const server = setup(saved, 'mac-1', report);
+      reportHost('d1', {
+        hostName: 'box',
+        voiceKeys: { deepinfra: true },
+        voiceCatalog: catalog(at),
+      });
+      renderSettings('/settings/voice');
+      return server;
+    };
+
+    it('names each model with what it costs, and a free model as Free', async () => {
+      await open({
+        stt: { engine: 'deepinfra', model: 'openai/whisper-large-v3-turbo' },
+        tts: { engine: 'deepinfra', model: KOKORO, voice: 'af_heart' },
+      });
+      const tts = await screen.findByTestId('direct-tts-model');
+      expect(
+        within(tts)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual([`${KOKORO} · $0.99 per 1M characters`, `${FREE} · Free`]);
+      expect(
+        within(screen.getByTestId('direct-stt-model'))
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['openai/whisper-large-v3-turbo · $0.0002 per minute']);
+    });
+
+    it('offers the voices of the chosen model, and keeps a voice only while the model speaks it', async () => {
+      const server = await open({
+        stt: { engine: 'device' },
+        tts: { engine: 'deepinfra', model: KOKORO, voice: 'af_heart' },
+      });
+      const voices = await screen.findByTestId('direct-voice');
+      expect(
+        within(voices)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['af_heart', 'bm_george']);
+      fireEvent.change(screen.getByTestId('direct-tts-model'), { target: { value: FREE } });
+      await waitFor(() =>
+        expect(server.writes.at(-1)).toMatchObject({
+          directCall: { tts: { engine: 'deepinfra', model: FREE } },
+        }),
+      );
+      expect(server.writes.at(-1)).not.toHaveProperty('directCall.tts.voice');
+    });
+
+    it('asks the hosts to read the list again when it was read over a day ago, and not when it is fresh', async () => {
+      const stale = fakeWs();
+      await open(
+        { stt: { engine: 'device' }, tts: { engine: 'deepinfra', model: KOKORO } },
+        Date.now() - 2 * 24 * 60 * 60 * 1000,
+      );
+      await screen.findByTestId('direct-tts-model');
+      await waitFor(() =>
+        expect(stale.sent).toContainEqual({
+          type: 'host.voice_catalog_refresh',
+          hostId: 'd1',
+          provider: 'deepinfra',
+        }),
+      );
+      cleanup();
+      resetSettingsState();
+      const fresh = fakeWs();
+      await open({ stt: { engine: 'device' }, tts: { engine: 'deepinfra', model: KOKORO } });
+      await screen.findByTestId('direct-tts-model');
+      expect(fresh.sent).toEqual([]);
+    });
   });
 
   it('a device that never reported says so instead of offering anything', async () => {

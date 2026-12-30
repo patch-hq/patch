@@ -150,6 +150,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     applyHarnessConfig: () => harness.apply(),
     refreshMcpTools: () => void harness.refreshMcpTools(),
     applySpeechEngine: () => voice.speech()?.stt.repick(),
+    refreshSpeechVoices: () => voice.speech()?.tts.refreshVoices(),
     logVoiceGaps: voice.logGaps,
   });
   // Once per host start, on the first settings snapshot (which carries the period).

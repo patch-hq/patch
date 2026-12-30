@@ -31,9 +31,9 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 30); an app
  * proves its device key as it connects (`auth.challenge`, 31); a host runs a job's command as the chat that wrote it
  * (`runAs` on `job.exec_request`, 32); a host reports and clears the provider's session data for a server that asks (`patch.session_history.request`, and `archivedSessionHistoryDays` in the shared settings, 33); an app checks itself before an approval while Computer use is on, and a host says its
- * Screen control mode (`check`, `screenMode`, 34). A peer below the minimum is told to update and dropped.
+ * Screen control mode (`check`, `screenMode`, 34); DeepInfra is one speech engine with a model (`deepinfra`, `deepinfraModel`) in place of one engine per model, so a host below 35 is dropped (35). A peer below the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 34;
+export const WIRE_PROTOCOL_VERSION = 35;
 /** The host protocol that reads `archivedSessionHistoryDays` and answers `patch.session_history.request`. An older host's snapshot is sent neither, and a request for it is refused. */
 export const SESSION_HISTORY_PROTOCOL = 33;
 /** The host protocol that reads `runAs` on `job.exec_request`. An older host would run a chat's command as a person's. */
@@ -42,7 +42,7 @@ export const COMMAND_CHAT_PROTOCOL = 32;
 export const DEVICE_PROOF_PROTOCOL = 31;
 /** The host protocol that settles a card from a `chat.input` that answers it. An older host would send the words as a plain message and leave the card open. */
 export const DECISION_ANSWERS_PROTOCOL = 29;
-export const MIN_HOST_PROTOCOL = 20;
+export const MIN_HOST_PROTOCOL = 35;
 export const MIN_SERVER_PROTOCOL = 21;
 /** The host protocol from which a spawned chat is started with `disabledTools` off. An older host would drop them. */
 export const DISABLED_TOOLS_PROTOCOL = 24;
@@ -564,6 +564,7 @@ export * from './client-crash.js';
 export * from './action-text.js';
 export * from './signin-context.js';
 export * from './tts.js';
+export * from './deepinfra.js';
 export * from './autoJobs.js';
 export * from './lineage.js';
 export * from './sensitive/index.js';

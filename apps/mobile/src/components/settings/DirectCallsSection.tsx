@@ -27,7 +27,7 @@ import {
   type CatalogProvider,
   type SliderControl,
 } from '@patch/wire/audio';
-import { compactModelLabel } from '@patch/wire';
+import { compactModelLabel, deepinfraModelLabel } from '@patch/wire';
 import {
   directCallFluxSettings,
   FLUX_EAGER_EOT_THRESHOLD_MAX,
@@ -40,6 +40,7 @@ import {
   usePreference,
   type AccountPreferences,
   type LinkedDevice,
+  useRefreshWhenStale,
   useVoiceCatalog,
 } from '@patch/client';
 import { saveSettings } from '@patch/client';
@@ -187,6 +188,15 @@ function Steps({
   const tts = picked !== undefined && DirectTtsChoice.isKnown(picked) ? picked : undefined;
   const sttCloud = stt !== undefined && stt !== 'device';
   const ttsCloud = tts !== undefined && tts !== 'device';
+  const deepinfra = useVoiceCatalog('deepinfra');
+  useRefreshWhenStale('deepinfra', stt === 'deepinfra' || tts === 'deepinfra', refreshVoiceCatalog);
+  const modelLabel = (engine: string | undefined) =>
+    engine === 'deepinfra'
+      ? {
+          labelOf: (model: string) =>
+            deepinfraModelLabel(deepinfra.state === 'ready' ? deepinfra.entry : undefined, model),
+        }
+      : {};
   const label = (options: { engine: string; label: string }[]) => (e: string) =>
     options.find((o) => o.engine === e)!.label;
   const sounds =
@@ -221,6 +231,7 @@ function Steps({
             <ListPicker
               options={steps.sttModel.options}
               value={steps.sttModel.value}
+              {...modelLabel(stt)}
               testID={`${id}-stt-model`}
               onSelect={(model) => change({ step: 'sttModel', model })}
             />
@@ -250,6 +261,7 @@ function Steps({
             <ListPicker
               options={steps.ttsModel.options}
               value={steps.ttsModel.value}
+              {...modelLabel(tts)}
               testID={`${id}-tts-model`}
               onSelect={(model) => change({ step: 'ttsModel', model })}
             />
