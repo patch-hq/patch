@@ -1,0 +1,34 @@
+{
+ "screens": [
+  {
+   "id": "loading",
+   "name": "Loading",
+   "path": "index.html"
+  },
+  {
+   "id": "slow",
+   "name": "Slow (after 8 seconds)",
+   "path": "slow.html"
+  },
+  {
+   "id": "failed",
+   "name": "Failed",
+   "path": "failed.html"
+  },
+  {
+   "id": "offline",
+   "name": "Phone offline",
+   "path": "offline.html"
+  },
+  {
+   "id": "loaded",
+   "name": "Loaded",
+   "path": "loaded.html"
+  },
+  {
+   "id": "before",
+   "name": "Before (today)",
+   "path": "before.html"
+  }
+ ]
+}
