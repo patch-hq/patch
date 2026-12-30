@@ -51,6 +51,8 @@ const NEEDS_A_PERSON = [
   '/api/accounts/x',
   '/api/accounts/x/x',
   '/api/accounts/x/x/disconnect',
+  '/api/apps',
+  '/api/apps/x',
   '/api/auth/daemon/join/start',
   '/api/auth/revoke',
   '/api/hooks/x/disable',

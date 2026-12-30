@@ -256,6 +256,9 @@ export const SERVER_ROUTE_WORDS: Readonly<Record<string, string>> = {
   'DELETE /api/webhook-subscriptions/:jobId': 'Stop a job waiting on a webhook',
 
   // What agents may do
+  'GET /api/apps': 'See your connected apps',
+  'POST /api/apps': 'Connect an app',
+  'DELETE /api/apps/:id': 'Remove a connected app',
   'GET /api/hooks': 'See your hooks',
   'GET /api/hooks/:id': 'See a hook',
   'POST /api/hooks': 'Create a hook',

@@ -107,6 +107,10 @@ patch jobs hooks <id>                     # tail webhooks.jsonl (webhook jobs on
 patch hooks list                          # list webhook URLs by trigger
 patch hooks tail [--id <id>]              # follow inbound webhooks live
 
+patch apps list                          # connected apps (01-server.md § App items); from a chat, or refused with needs_person
+patch apps connect <name> [--update-url <url>]   # prints the app's key, shown only this once
+patch apps remove <id> [--yes]           # confirmed; ends its key and forgets its items
+
 patch message-hooks list                  # list user-message hooks (20-hooks.md); every write below needs a person's app (§ Auth)
 patch message-hooks get <id>
 patch message-hooks create <file.json>    # hook definition from JSON

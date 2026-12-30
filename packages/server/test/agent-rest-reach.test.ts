@@ -511,6 +511,31 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
+  it('an agent connects, lists and removes an app as Sensitive actions says', async () => {
+    const connect = (more = {}) =>
+      rig.bridge(HOST, 'POST', '/api/apps', { name: 'To do' }, AGENT, more);
+    await setMode('off');
+    expect((await connect()).body).toMatchObject({ error: 'sensitive_off' });
+    await setMode('ask');
+    const asked = await connect();
+    const { card } = ApprovalRequired.parse(asked.body);
+    expect(card.title).toBe('Connect an app');
+    expect(card.details.map((d) => d.value).join('\n')).toContain('To do');
+    await cancel(asked.body);
+    await setMode('always');
+    expect((await connect({ restricted: true })).status).toBe(403);
+
+    const made = await connect();
+    expect(made.status).toBe(200);
+    const { app, key } = made.body as { app: { id: string }; key: string };
+    expect(key).toMatch(/^patchapp_/);
+    const listed = await rig.bridge(HOST, 'GET', '/api/apps', undefined, AGENT);
+    expect(listed.body).toMatchObject({ apps: [{ name: 'To do' }] });
+    expect(JSON.stringify(listed.body)).not.toContain(key);
+    const gone = await rig.bridge(HOST, 'DELETE', `/api/apps/${app.id}`, undefined, AGENT);
+    expect(gone.status).toBe(200);
+  });
+
   it('no agent sends a voice note, which is the person speaking', async () => {
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);
