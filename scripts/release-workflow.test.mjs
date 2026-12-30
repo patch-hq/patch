@@ -111,12 +111,16 @@ test('the relay is built with no secret, and deployed by a job that installs not
   assert.doesNotMatch(read('scripts/deploy-relay.mjs'), /from '(?!node:|[.])/);
 });
 
-test('only the sign job holds the project keys, and only it and the draft upload a write token', () => {
+test('only the sign job holds the project keys, and only it and the draft uploads a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
-    assert.equal(writes, ['sign', 'stage'].includes(name), `${name} and contents: write`);
+    assert.equal(
+      writes,
+      ['sign', 'stage', 'stage-apps'].includes(name),
+      `${name} and contents: write`,
+    );
   }
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
@@ -966,9 +970,9 @@ test('a desktop app is carried into a release only as the last release was signe
   }
 });
 
-test('only signing and the draft upload carry an app: the builds read no more of a release than what it was built from', () => {
+test('only signing and the draft uploads carry an app: the builds read no more of a release than what it was built from', () => {
   for (const [name, text] of Object.entries(jobs)) {
-    assert.equal(/carry-apps\.sh/.test(text), ['sign', 'stage'].includes(name), name);
+    assert.equal(/carry-apps\.sh/.test(text), ['sign', 'stage', 'stage-apps'].includes(name), name);
     for (const [line] of text.matchAll(/release download .*/g))
       assert.match(
         line,
@@ -1019,8 +1023,19 @@ test('signing needs every build and the update proof', () => {
 });
 
 test('files go up before the release is signed only to a draft, by a job with no key that installs nothing', () => {
-  assert.match(condition('stage'), /github\.ref == 'refs\/heads\/main'/);
-  assert.doesNotMatch(jobs.stage, /secrets|environment:|pnpm|npm |corepack|setup-node|node /);
+  for (const name of ['stage', 'stage-apps']) {
+    assert.match(condition(name), /github\.ref == 'refs\/heads\/main'/);
+    assert.doesNotMatch(jobs[name], /secrets|environment:|pnpm|npm |corepack|setup-node/);
+  }
+  assert.doesNotMatch(jobs.stage, /node /);
+  // The apps go up while everything else is being built, and `stage` completes the same draft.
+  assert.deepEqual(needsOf(jobs['stage-apps']), []);
+  assert.deepEqual(jobs['stage-apps'].match(/(?:bash|node) scripts\/[^)\n]*/g), [
+    'node scripts/version.mjs',
+    'bash scripts/carry-apps.sh assets "$version"',
+    'bash scripts/publish-release.sh stage "$version" assets',
+  ]);
+  assert.ok(needsOf(jobs.stage).includes('stage-apps'));
   assert.deepEqual(jobs.stage.match(/(?:bash|node) scripts\/.*/g), [
     'bash scripts/carry-apps.sh assets "$VERSION"',
     'bash scripts/publish-release.sh stage "$VERSION" assets',

@@ -168,6 +168,17 @@ test('what is staged is a draft, and publishing uploads only what is missing or 
   );
 });
 
+test('staged again, a draft keeps what it has and gets the rest', () => {
+  const { runs, state, holds } = run([
+    ['stage', { 'Patch.dmg': 'mac', 'desktop-latest.json': 'before' }],
+    ['stage', early],
+  ]);
+  for (const { status, stderr } of runs) assert.equal(status, 0, stderr);
+  assert.deepEqual(holds, early);
+  assert.equal(state.releases.length, 2);
+  assert.deepEqual(state.uploads.slice(2).sort(), ['desktop-latest.json', 'patch-server.tar.gz']);
+});
+
 test('a staged file that is not the signed one is never published', () => {
   const { runs, holds } = run([
     ['stage', { ...early, 'Patch.dmg': 'bad', 'extra.sh': 'not in the release' }],
