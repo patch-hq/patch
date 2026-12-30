@@ -1,9 +1,7 @@
 import { defineConfig } from 'vitest/config';
-import { builtPackages } from '../../scripts/vitest/built-packages';
 
 export default defineConfig({
   test: {
-    server: { deps: { external: builtPackages } },
     globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     setupFiles: ['./test-setup/accountTimeZone.ts', './test-setup/serverQueue.ts'],
     include: ['test/**/*.test.ts'],
