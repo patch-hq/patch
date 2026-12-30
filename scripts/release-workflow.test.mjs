@@ -38,6 +38,7 @@ const jobsOf = (text) =>
   );
 const jobs = jobsOf(workflow);
 const macJobs = jobsOf(macApp);
+const fullTests = jobsOf(read('.github/workflows/full-tests.yml'));
 const needsOf = (job) => /\n    needs:\s+\[([^\]]*)\]/.exec(job)?.[1].match(/[\w-]+/g) ?? [];
 const condition = (job) =>
   /\n    if: (>-\n(?:      .*\n)+|.*\n)/.exec(jobs[job])[1].replace(/\s+/g, ' ');
@@ -55,16 +56,16 @@ test('every job that reads a secret names an environment only main may use', () 
         named[`${file} ${name}`] = /\n    environment:\n      name: (.*)\n/.exec(job)?.[1];
   }
   assert.deepEqual(named, {
+    'full-tests.yml relay': 'relay',
     'ios.yml testflight': 'ios',
     'mac-app.yml sign': 'release',
     'mac-app.yml publish': 'release',
     'promote.yml sign': 'stable',
     'release.yml mac-sign': 'release',
-    'release.yml relay': 'relay',
     'release.yml sign': 'release',
   });
-  for (const job of ['mac-sign', 'relay', 'sign'])
-    assert.match(condition(job), /github\.ref == 'refs\/heads\/main'/);
+  for (const job of [jobs['mac-sign'], jobs.sign, fullTests.relay])
+    assert.match(/\n    if: .*/.exec(job)[0], /github\.ref == 'refs\/heads\/main'/);
 });
 
 test('every action is pinned to a commit', () => {
@@ -100,10 +101,13 @@ test('a job that installs packages keeps no token that can write where they coul
 });
 
 test('the relay is built with no secret, and deployed by a job that installs nothing', () => {
-  for (const [name, text] of Object.entries(jobs))
-    assert.equal(/secrets\.CLOUDFLARE_/.test(text), name === 'relay', name);
-  assert.doesNotMatch(jobs.relay, /pnpm|npm |npx |corepack|setup-node|wrangler deploy/);
-  assert.deepEqual(jobs.relay.match(/node .*/g), ['node scripts/deploy-relay.mjs bundle/index.js']);
+  assert.doesNotMatch(workflow, /CLOUDFLARE_/);
+  for (const [name, text] of Object.entries(fullTests))
+    assert.equal(/secrets\./.test(text), name === 'relay', name);
+  assert.doesNotMatch(fullTests.relay, /pnpm|npm |npx |corepack|setup-node|wrangler deploy/);
+  assert.deepEqual(fullTests.relay.match(/node .*/g), [
+    'node scripts/deploy-relay.mjs bundle/index.js',
+  ]);
   assert.doesNotMatch(read('scripts/deploy-relay.mjs'), /from '(?!node:|[.])/);
 });
 
@@ -405,7 +409,15 @@ test("release.yml starts the Mac app's run from main only, and waits for none of
 });
 
 test('no workflow a release waits for can hang on a stalled checkout', () => {
-  for (const name of ['release', 'tag', 'test', 'update-proof', 'mac-app', 'relay-check']) {
+  for (const name of [
+    'release',
+    'tag',
+    'test',
+    'full-tests',
+    'update-proof',
+    'mac-app',
+    'relay-check',
+  ]) {
     const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
     assert.match(
       text,
@@ -435,21 +447,21 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
   }
 });
 
-test('the live relay is tried after every deploy, and no release waits for it', () => {
-  assert.deepEqual(needsOf(jobs['relay-check']), ['relay']);
+test('the live relay is tried after every deploy, and the next tests do not wait for it', () => {
+  assert.deepEqual(needsOf(fullTests['relay-check']), ['relay']);
   assert.match(
-    jobs['relay-check'],
+    fullTests['relay-check'],
     /gh workflow run relay-check\.yml .*--ref main -f "sha=\$GITHUB_SHA"/,
   );
-  assert.doesNotMatch(jobs['relay-check'], /run\.mjs|sleep/);
+  assert.doesNotMatch(fullTests['relay-check'], /run\.mjs|sleep/);
   const text = read('.github/workflows/relay-check.yml');
   assert.match(text, /test\/run\.mjs wss:\/\/relay\.patchhq\.dev/);
   assert.match(text, /cancel-in-progress: false/);
 });
 
-test('the relay is deployed when it changed since the last release, and only then', () => {
+test('the relay is deployed when it changed since the full tests last passed, and only then', () => {
   const script = /id: changed\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n      - if:/.exec(
-    jobs['relay-build'],
+    fullTests['relay-build'],
   )[1];
   const dir = mkdtempSync(join(tmpdir(), 'patch-relay-'));
   const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
@@ -466,8 +478,8 @@ test('the relay is deployed when it changed since the last release, and only the
   const first = commit('packages/relay/src/a.ts', 'dev-1.1.9');
   const other = commit('packages/web/a.ts', 'dev-1.1.10');
   const relay = commit('packages/relay-worker/b.ts', 'dev-1.1.11');
-  const deploys = (sha, released, event = 'push') => {
-    writeFileSync(join(dir, 'scripts/gh-retry.sh'), `printf '%s\\n' ${released.join(' ')}\n`);
+  const deploys = (sha, passed) => {
+    writeFileSync(join(dir, 'scripts/gh-retry.sh'), `echo ${passed}\n`);
     writeFileSync(join(dir, 'out'), '');
     const { status, stderr } = spawnSync('bash', ['-c', script], {
       cwd: dir,
@@ -476,19 +488,17 @@ test('the relay is deployed when it changed since the last release, and only the
         PATH: process.env.PATH,
         GITHUB_SHA: sha,
         GITHUB_REPOSITORY: 'o/r',
-        GITHUB_EVENT_NAME: event,
         GITHUB_OUTPUT: join(dir, 'out'),
       },
     });
     assert.equal(status, 0, stderr);
-    return readFileSync(join(dir, 'out'), 'utf8').trim();
+    return readFileSync(join(dir, 'out'), 'utf8').trim().split('\n').pop();
   };
-  assert.equal(deploys(other, ['dev-1.1.9']), 'deploy=false');
-  assert.equal(deploys(relay, ['dev-1.1.10', 'dev-1.1.9']), 'deploy=true');
-  // Its own release may be out already, and a commit between them may never have been released.
-  assert.equal(deploys(relay, ['dev-1.1.11', 'dev-1.1.9']), 'deploy=true');
-  assert.equal(deploys(other, ['dev-1.1.9'], 'workflow_dispatch'), 'deploy=true');
-  assert.equal(deploys(first, ['dev-1.1.9']), 'deploy=true');
+  assert.equal(deploys(other, first), 'deploy=false');
+  assert.equal(deploys(relay, other), 'deploy=true');
+  // A run that failed in between put nothing live.
+  assert.equal(deploys(relay, first), 'deploy=true');
+  assert.equal(deploys(first, ''), 'deploy=true');
   rmSync(dir, { recursive: true });
 });
 
@@ -527,7 +537,7 @@ test('a release starts from no cache a test job saved', () => {
 });
 
 test('the tests job grants every permission a job in the workflows it calls asks for', () => {
-  const granted = /\n    permissions:\n((?:      .*\n)+)/.exec(jobs.tests)[1];
+  const granted = /\n    permissions:\n((?:      .*\n)+)/.exec(fullTests.tests)[1];
   for (const called of ['test.yml']) {
     for (const [, block] of read(`.github/workflows/${called}`).matchAll(
       /\n    permissions:\n((?:      .*\n)+)/g,
@@ -998,10 +1008,9 @@ test('an app is published only under the certificate installed apps have', () =>
   for (const job of ['android', 'tv']) assert.match(jobs[job], /-dname CN=build-only/);
 });
 
-test('signing needs the tests, every build and the update proof', () => {
+test('signing needs every build and the update proof', () => {
   assert.doesNotMatch(condition('sign'), /always|cancelled|failure/);
   assert.deepEqual(needsOf(jobs.sign), [
-    'tests',
     'server',
     'proof',
     'host',
@@ -1016,7 +1025,7 @@ test('signing needs the tests, every build and the update proof', () => {
   ]);
 });
 
-test('files go up before the tests pass only to a draft, by a job with no key that installs nothing', () => {
+test('files go up before the release is signed only to a draft, by a job with no key that installs nothing', () => {
   assert.match(condition('stage'), /github\.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(jobs.stage, /secrets|environment:|pnpm|npm |corepack|setup-node|node /);
   assert.deepEqual(jobs.stage.match(/(?:bash|node) scripts\/.*/g), [
@@ -1051,7 +1060,6 @@ test('a job of the release that holds a key takes each artifact by the id its ow
   }
   assert.deepEqual(taken, {
     'mac-sign': ['mac'],
-    relay: ['relay-build'],
     sign: [
       'server',
       'host linux-x64',
@@ -1100,21 +1108,49 @@ test('the release files are every artifact expected, and none brings a file anot
 test('the update proof gates signing, and what is signed is what it ran', () => {
   assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
   // Taking the newest release of any kind, it once tried to update from one with no server in it.
-  assert.match(read('.github/workflows/update-proof.yml'), /tag=\$\(bash scripts\/newest-release\.sh \|/);
+  assert.match(
+    read('.github/workflows/update-proof.yml'),
+    /tag=\$\(bash scripts\/newest-release\.sh \|/,
+  );
   assert.doesNotMatch(jobs.proof, /secrets/);
   assert.match(jobs.sign, /needs\.proof\.outputs\.tarball_sha256/);
-  assert.match(jobs.relay, /\n    needs: \[tests, proof, relay-build\]\n/);
 });
 
-test("the builds start with the commit's tests, and only the Mac host is signed before they pass", () => {
+test('a dev release waits for no test run, and the relay everyone uses waits for all of it', () => {
   assert.match(workflow, /\non:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n/);
-  assert.match(jobs.tests, /\n    uses: \.\/\.github\/workflows\/test\.yml\n/);
-  for (const [name, text] of Object.entries(jobs)) {
-    // The Mac host is signed while they run; nothing takes it from there but `sign` and
-    // mac-app.yml, which waits for this commit's release.
-    const signsOrDeploys = /\$\{\{ secrets\./.test(text) && name !== 'mac-sign';
-    assert.equal(needsOf(text).includes('tests'), signsOrDeploys, `${name} and the tests`);
-  }
+  assert.doesNotMatch(workflow, /workflows\/(full-)?tests?\.yml\n/);
+  assert.match(fullTests.tests, /\n    uses: \.\/\.github\/workflows\/test\.yml\n/);
+  assert.doesNotMatch(fullTests.tests, /\n    with:|continue-on-error/);
+  assert.deepEqual(needsOf(fullTests.relay), ['tests', 'relay-build']);
+  assert.doesNotMatch(/\n    if: .*/.exec(fullTests.relay)[0], /always|cancelled|failure/);
+  // Asked for by hand or by the hourly job, never by a pull request.
+  assert.match(read('.github/workflows/full-tests.yml'), /\non:\n  workflow_dispatch:\n\n/);
+});
+
+test('a build is promoted only from a commit every test passed on', () => {
+  const built = 'a'.repeat(40);
+  const allowed = (passed) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-tested-'));
+    writeFileSync(join(dir, 'release.json'), JSON.stringify({ gitSha: built }));
+    copyFileSync(new URL('check-tested.sh', import.meta.url), join(dir, 'check-tested.sh'));
+    writeFileSync(
+      join(dir, 'gh-retry.sh'),
+      `case "$2" in repos/o/r/actions/workflows/full-tests.yml/runs\\?head_sha=${built}\\&status=success\\&*) ${passed} ;; *) exit 9 ;; esac\n`,
+    );
+    const { status } = spawnSync('bash', [join(dir, 'check-tested.sh'), dir, '1.1.10'], {
+      env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r' },
+    });
+    rmSync(dir, { recursive: true });
+    return status === 0;
+  };
+  assert.equal(allowed('echo 1'), true);
+  assert.equal(allowed('echo 0'), false);
+  assert.equal(allowed('exit 1'), false);
+  const at = promotion.check.indexOf('check-tested.sh assets "$VERSION"');
+  assert.ok(at > 0 && at < promotion.check.indexOf('promote.mjs manifest'));
+  // The page an approver reads shows a change to what "passed" means.
+  for (const file of ['scripts/check-tested.sh', 'full-tests.yml', 'workflows/test.yml'])
+    assert.ok(/git diff "\$last" HEAD -- ([^)]*)/.exec(promotion.check)[1].includes(file), file);
 });
 
 /** Runs the Mac check job's addon loop over fake addons; `file` and Node are stand-ins. */

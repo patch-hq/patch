@@ -643,8 +643,8 @@ requirements in `release/mac-requirements.json`, which installed copies check
 before they accept an update or keep a macOS permission. A job with
 no secrets runs each result before it is published. This keeps a build
 dependency from reading the keys, not from putting code into what is signed.
-Both sign while the commit's tests are still running; neither result is published
-unless they pass.
+Both sign while the update proof is still running; neither result is published
+unless it passes.
 
 A desktop app the release has no new build of is carried from the last release. The
 `sign` job alone carries one (`scripts/carry-apps.sh`): that release's signature must
@@ -674,8 +674,11 @@ next release carries its apps from, what the next Mac app is put into, and what 
 proof updates from. A release that holds no build, such as `install-1`, is never taken for one.
 
 Three jobs publish builds, and no other: `sign` in `release.yml`, `publish` in `mac-app.yml`
-and the one in `promote.yml`. Each checks the signature and every file first, and the first
-two only once the commit's tests have passed.
+and the one in `promote.yml`. Each checks the signature and every file first. The first two
+publish the dev channel, which does not wait for the full tests: a dev release is a commit whose pull
+request passed the tests it affects, that built, and that the release before it updated to.
+The third publishes the stable channel, and refuses a commit the full tests have not
+passed on (`scripts/check-tested.sh`).
 
 The runners that test a commit hold no key, but what they run decides whether it is released.
 Their system packages (Chromium's libraries and fonts, Xvfb, the keyring) are kept in GitHub's

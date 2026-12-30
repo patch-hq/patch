@@ -1,0 +1,164 @@
+# Every test there is (test.yml), on one commit of main: every package and the browser layer.
+#
+# Dev releases do not wait for it (release.yml): a pull request ran the tests it affects. This
+# finds what those missed, about an hour later at most: start-full-tests.yml starts it on the
+# newest commit. A red run goes to whoever fixes main, and no release stops for it.
+#
+# Two things do wait for it, because they reach people who did not choose the newest build. A
+# stable release is promoted only from a commit this passed on (scripts/check-tested.sh). Run it
+# on that commit's tag when the hourly run was on another. And the public relay is deployed
+# here, once the tests pass.
+#
+# The `relay` environment, which only main may use, holds CLOUDFLARE_API_TOKEN, which deploys
+# the relay, and CLOUDFLARE_ACCOUNT_ID, the account it runs in.
+
+name: full tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+# A download that slows to nothing is dropped after 20 seconds and tried again by the checkout
+# step. One in 250 hangs before it starts, which this does not see, so each checkout also has
+# two minutes (it takes up to 35 seconds) and one more try.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
+jobs:
+  tests:
+    if: github.repository == 'patch-hq/patch'
+    # What test.yml's jobs ask for: a run that grants less does not start.
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    uses: ./.github/workflows/test.yml
+
+  # The public relay, relay.patchhq.dev: a Cloudflare Worker (packages/relay-worker),
+  # not a release asset — every version of every client reaches the same one. It
+  # is deployed from main once the full tests pass, and only when its code
+  # changed, because a deploy restarts every channel and drops each relayed
+  # connection once (both ends redial). Only main deploys: a run dispatched on
+  # another branch must not put that branch live.
+  # This job says whether it changed and bundles it; `relay` deploys the bundle and
+  # `relay-check` has the live address tried.
+  relay-build:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Reads the runs of this workflow, to find the commit the relay was last deployed from.
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+      deploy: ${{ steps.changed.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-code
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-code
+      # Compared with the commit these tests last passed on: a run that failed, or whose deploy
+      # did, put nothing live, so its relay change has to ride on this one.
+      - id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BEFORE=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/workflows/full-tests.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty')
+          echo "the full tests last passed at ${BEFORE:-no commit}"
+          if [ -z "$BEFORE" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packages/relay-worker packages/relay/src; then
+            echo "the relay did not change; not deploying"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.deploy == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - if: steps.changed.outputs.deploy == 'true'
+        run: |
+          corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+          pnpm install --frozen-lockfile
+      - if: steps.changed.outputs.deploy == 'true'
+        run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
+      - if: steps.changed.outputs.deploy == 'true'
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm --filter @patch/relay-worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/relay"
+      - if: steps.changed.outputs.deploy == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
+        with:
+          name: relay
+          if-no-files-found: error
+          path: ${{ runner.temp }}/relay/index.js
+
+  # Installs nothing, so no dependency runs beside the Cloudflare token. It serves everyone,
+  # whichever release they run, so it waits for every test.
+  #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
+  relay:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.relay-build.outputs.deploy == 'true'
+    needs: [tests, relay-build]
+    environment:
+      name: relay
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-deploy-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/deploy-relay.mjs
+            /scripts/lib/is-main.mjs
+            /packages/relay-worker/wrangler.json
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-deploy-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.relay-build.outputs.artifact }}
+          merge-multiple: true
+          path: bundle
+      - name: Deploy the relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/deploy-relay.mjs bundle/index.js
+
+  # Tries the live address in a run of its own (relay-check.yml): it takes three to eight
+  # minutes, and the tests of the next commit wait for this run to end.
+  relay-check:
+    needs: [relay]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run relay-check.yml --repo "$GITHUB_REPOSITORY" --ref main -f "sha=$GITHUB_SHA"

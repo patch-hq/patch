@@ -13,9 +13,8 @@
 #             notarisation. With `mac-sign`, the only job that holds the certificate; it
 #             installs nothing
 #   verify    a stranger's first run of the result, with no secret
-#   released  beside `verify`, waits for the commit's own release to be published. That
-#             happens only once its tests passed, so an app whose tests failed goes no
-#             further
+#   released  beside `verify`, waits for the commit's own release to be published: an app
+#             whose release never was goes no further
 #   stage     beside `verify`, uploads the app and the newest release to a draft. Holds a
 #             write token and no key, and installs nothing
 #   publish   puts the app into a copy of the newest release, signs that copy's manifest
