@@ -1,0 +1,28 @@
+/* Only what settings search adds to the real stylesheet. */
+@media (max-width: 760px) { .sb, .sidebar-backdrop { display: none !important; } .settings-route.open .set-nav { display: none !important; } }
+
+.set-search { display: flex; align-items: center; gap: var(--space-sm); margin: 0 var(--space-xs) var(--space-sm);
+  padding: 8px var(--space-md); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--bg-elevated); color: var(--ink-3); }
+.set-search:focus-within { border-color: var(--accent); }
+.set-search input, .set-search input:focus { flex: 1; padding: 0; height: auto; min-height: 0; border: 0; box-shadow: none; border-radius: 0; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: var(--text-min); }
+.set-search input::placeholder { color: var(--ink-3); }
+.set-search input::-webkit-search-cancel-button { display: none; }
+.set-nav .set-search-clear { width: auto; padding: 0; background: none; color: var(--ink-3); }
+.set-search-icon { display: flex; }
+
+.set-results { display: flex; flex-direction: column; margin-top: var(--space-xs); }
+.set-nav .set-results > button { flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px var(--space-lg); margin-top: -1px;
+  border: 1px solid var(--line-soft); border-radius: 0; background: var(--bg-elevated); }
+.set-nav .set-results > button:first-child { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.set-nav .set-results > button:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.set-nav .set-results > button:only-child { border-radius: var(--radius-lg); }
+.set-nav .set-results > button.on { background: var(--accent-tint); }
+.set-result-title { color: var(--ink-2); }
+.set-result-where { font-weight: 400; color: var(--ink-3); }
+.set-result-title mark { background: none; color: var(--ink); font-weight: 700; }
+.set-search-none { margin: var(--space-md) var(--space-xs); color: var(--ink-3); font-size: var(--text-min); }
+
+.set-row-found { background: var(--accent-tint); }
+.set-nav .set-search input[type="search"] { padding: 0 !important; height: auto !important; min-height: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important; }
+.set-result-where mark { background: none; color: var(--ink-2); font-weight: 600; }
+.set-result-where { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

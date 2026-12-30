@@ -17,6 +17,7 @@ import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { CUSTOM_ROWS } from './customRows.js';
 import { GenericRow } from './rows/GenericRow.js';
 import { PromptRow } from './rows/PromptRow.js';
+import { SettingAnchor } from './SettingAnchor.js';
 import { Group, SettingsPage } from './ui.js';
 
 export function useSettingsPlatform(): 'web' | 'desktop' {
@@ -61,7 +62,11 @@ function SectionView({ section }: { section: ResolvedSection }): JSX.Element {
     rows = [];
   };
   for (const e of section.entries) {
-    const row = <EntryRow key={e.id} {...e} />;
+    const row = (
+      <SettingAnchor key={e.id} id={e.id}>
+        <EntryRow {...e} />
+      </SettingAnchor>
+    );
     if ((e.entry.kind === 'custom' || e.entry.kind === 'local') && drawsOwnGroup(e.id)) {
       flush();
       parts.push(row);

@@ -12,8 +12,8 @@
 
 import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
-import { useEffect, useRef, useState } from 'react';
-import { settingsPage, settingsPagesFor } from '@patch/wire/settings';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { settingsPage, settingsPagesFor, type SettingsHit } from '@patch/wire/settings';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { PageFind } from '../components/PageFind.js';
 import {
@@ -21,6 +21,8 @@ import {
   RequestedPromptProvider,
   SettingsNavProvider,
 } from './settings/ui.js';
+import { RequestedSettingProvider } from './settings/SettingAnchor.js';
+import { SettingsSearchField, SettingsSearchResults } from './settings/SettingsSearch.js';
 import { SettingsPageView, useSettingsPlatform } from './settings/SettingsPageView.js';
 import { useBehind } from './settings/UpdatesRows.js';
 
@@ -37,19 +39,37 @@ interface SettingsRouteProps {
   host?: string | undefined;
   /** A prompt for the Prompts page to scroll to. */
   prompt?: string | undefined;
+  /** A setting for its page to scroll to. */
+  setting?: string | undefined;
   tabId: string;
 }
 
-export function SettingsRoute({ page, host, prompt, tabId }: SettingsRouteProps): JSX.Element {
+export function SettingsRoute({
+  page,
+  host,
+  prompt,
+  setting,
+  tabId,
+}: SettingsRouteProps): JSX.Element {
   const current = page === undefined ? null : (settingsPage(page)?.id ?? null);
   if (page !== undefined && current === null) throw new Error(`Unknown settings page "${page}"`);
   const mainRef = useRef<HTMLDivElement>(null);
+  const [request, setRequest] = useState(0);
+  const requestedSetting = useMemo(() => ({ id: setting, request }), [setting, request]);
   const show = (next: string | null, nextHost?: string): void =>
     useLayoutStore.getState().navigate(tabId, {
       kind: 'settings',
       ...(next === null ? {} : { page: next }),
       ...(nextHost === undefined ? {} : { host: nextHost }),
     });
+  const showHit = (hit: SettingsHit): void => {
+    useLayoutStore.getState().navigate(tabId, {
+      kind: 'settings',
+      page: hit.pageId,
+      ...(hit.setting === undefined ? {} : { setting: hit.setting }),
+    });
+    setRequest((n) => n + 1);
+  };
 
   // The preferences stay current through `settings.changed`; what only a read gives (linked
   // devices, push, the daemon) is read when the page opens.
@@ -64,11 +84,17 @@ export function SettingsRoute({ page, host, prompt, tabId }: SettingsRouteProps)
             data-testid="settings-route"
             data-page={current ?? 'index'}
           >
-            <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
+            <SettingsNav
+              current={current ?? DEFAULT_SETTINGS_PAGE}
+              onSelect={(p) => show(p)}
+              onSelectHit={showHit}
+            />
             <PageFind streamRef={mainRef} label="settings" />
             <div className="set-main" data-testid="settings-main" ref={mainRef}>
               <SecretsProblem />
-              <SettingsPageView pageId={current ?? DEFAULT_SETTINGS_PAGE} />
+              <RequestedSettingProvider value={requestedSetting}>
+                <SettingsPageView pageId={current ?? DEFAULT_SETTINGS_PAGE} />
+              </RequestedSettingProvider>
             </div>
           </main>
         </RequestedPromptProvider>
@@ -91,6 +117,31 @@ function SecretsProblem(): JSX.Element | null {
 function SettingsNav({
   current,
   onSelect,
+  onSelectHit,
+}: {
+  current: string;
+  onSelect: (p: string) => void;
+  onSelectHit: (hit: SettingsHit) => void;
+}): JSX.Element {
+  const [query, setQuery] = useState('');
+  return (
+    <nav className="set-nav" data-testid="settings-nav" aria-label="Settings">
+      <h1 className="set-nav-title" data-testid="settings-title">
+        Settings
+      </h1>
+      <SettingsSearchField query={query} onChange={setQuery} />
+      {query.trim() === '' ? (
+        <SettingsPageList current={current} onSelect={onSelect} />
+      ) : (
+        <SettingsSearchResults query={query} current={current} onSelect={onSelectHit} />
+      )}
+    </nav>
+  );
+}
+
+function SettingsPageList({
+  current,
+  onSelect,
 }: {
   current: string;
   onSelect: (p: string) => void;
@@ -104,10 +155,7 @@ function SettingsNav({
   const showAdvanced = advancedOpen || advancedCurrent;
   let lastGroup = '';
   return (
-    <nav className="set-nav" data-testid="settings-nav" aria-label="Settings">
-      <h1 className="set-nav-title" data-testid="settings-title">
-        Settings
-      </h1>
+    <>
       {pages.map((p) => {
         const isAdvanced = p.group === ADVANCED_GROUP;
         const heading =
@@ -152,6 +200,6 @@ function SettingsNav({
           </button>,
         ];
       })}
-    </nav>
+    </>
   );
 }
