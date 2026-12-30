@@ -1,5 +1,6 @@
 // Setup: where chats run, who can reach them, and how Patch gets your attention.
 
+import { PROVIDER_KEYS } from '../../provider-keys.js';
 import { choice, custom, local, toggle } from '../define.js';
 
 const desktopOnly = ['desktop'] as const;
@@ -23,14 +24,18 @@ export const SETUP_ENTRIES = {
   'devices-list': custom({ label: 'Devices' }),
   'devices-link': custom({ label: 'Link a device', platforms: phoneOnly }),
   'devices-screens': custom({ label: 'Screens', experimental: 'experimentalScreens' }),
-  'devices-tv': custom({ label: 'TV', experimental: 'experimentalScreens' }),
+  'devices-tv': custom({
+    label: 'TV',
+    experimental: 'experimentalScreens',
+    rows: ['Bedtime', 'PIN'],
+  }),
   'share-app-versions-toggle': toggle({
     path: 'shareAppVersions',
     label: "Let chats see each device's app version",
     default: false,
   }),
 
-  'provider-keys': custom({ label: 'Keys' }),
+  'provider-keys': custom({ label: 'Keys', rows: PROVIDER_KEYS.map((k) => k.label) }),
 
   'mcp-builtin': custom({ label: 'Patch tools' }),
   'mcp-servers': custom({ label: 'Patch MCP servers' }),

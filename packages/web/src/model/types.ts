@@ -18,7 +18,7 @@ export const KINDS = {
   jobSequence: { id: ['head'], data: [], home: 'jobs', dirtyAware: true },
   webhook: { id: ['addressId'], data: [], home: 'jobs' },
   webhookGroup: { id: ['groupId'], data: [], home: 'jobs' },
-  settings: { id: [], data: ['page?', 'host?', 'prompt?'], home: 'self' },
+  settings: { id: [], data: ['page?', 'host?', 'prompt?', 'setting?'], home: 'self' },
   pads: { id: [], data: [], home: 'self' },
   pad: { id: ['padId'], data: [], home: 'pads' },
   newPad: { id: ['chatId?'], data: [], home: 'pads' },

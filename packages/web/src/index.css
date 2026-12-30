@@ -95,6 +95,7 @@
 @import './styles/features/jobs/webhooks.css';
 
 @import './styles/features/settings/settings.css';
+@import './styles/features/settings/search.css';
 @import './styles/features/settings/providers.css';
 @import './styles/features/settings/hosts.css';
 @import './styles/features/settings/server.css';

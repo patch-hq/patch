@@ -282,19 +282,25 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     title: () => 'Settings',
     icon: Settings,
     path: (r) =>
-      `/settings${r.page ? `/${enc(r.page)}` : ''}${query({ host: r.host, prompt: r.prompt })}`,
+      `/settings${r.page ? `/${enc(r.page)}` : ''}${query({ host: r.host, prompt: r.prompt, setting: r.setting })}`,
     parse: (url) => {
       const [head, sub, ...rest] = segments(url);
       if (head !== 'settings' || rest.length > 0) return null;
       const page = sub === undefined ? undefined : (SETTINGS_PAGE_ALIASES[sub] ?? sub);
       return SETTINGS_PAGES.some((p) => p.id === page) && page
-        ? { kind: 'settings', page, ...pick(url, ['host', 'prompt']) }
+        ? { kind: 'settings', page, ...pick(url, ['host', 'prompt', 'setting']) }
         : { kind: 'settings' };
     },
     Content: content(
       () => import('../routes/SettingsRoute.js').then((m) => m.SettingsRoute),
       (Settings, { ref, tab }) => (
-        <Settings page={ref.page} host={ref.host} prompt={ref.prompt} tabId={tab.id} />
+        <Settings
+          page={ref.page}
+          host={ref.host}
+          prompt={ref.prompt}
+          setting={ref.setting}
+          tabId={tab.id}
+        />
       ),
     ),
   },

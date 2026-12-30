@@ -6,11 +6,19 @@
 // status bar on top, navigation bar below), so nothing here pads for either.
 
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type HostInstance,
+  type ScrollViewInstance,
+} from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
 import { isVoiceApp } from '../../lib/appVariant';
 import { useGoBack } from '../../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
+import { RevealContext } from './SettingAnchor';
 
 export function SettingsPage({
   title,
@@ -29,6 +37,14 @@ export function SettingsPage({
   children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
+  const scroll = React.useRef<ScrollViewInstance>(null);
+  const content = React.useRef<HostInstance>(null);
+  const reveal = React.useCallback((view: HostInstance): void => {
+    if (content.current === null) return;
+    view.measureLayout(content.current, (_x, y) =>
+      scroll.current?.scrollTo({ y: Math.max(0, y - space.xl), animated: false }),
+    );
+  }, []);
   const goBack = useGoBack(isVoiceApp() ? '/voice' : '/(tabs)/settings');
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -102,6 +118,7 @@ export function SettingsPage({
         </Text>
       ) : null}
       <ScrollView
+        ref={scroll}
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: space.md,
@@ -110,7 +127,9 @@ export function SettingsPage({
         }}
         keyboardShouldPersistTaps="handled"
       >
-        {children}
+        <View ref={content}>
+          <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
+        </View>
       </ScrollView>
     </View>
   );

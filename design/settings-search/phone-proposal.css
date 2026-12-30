@@ -1,0 +1,32 @@
+/* The Android Settings tab (app/(tabs)/settings.tsx) plus the search field. */
+.ph { padding: 24px 16px 32px; overflow-y: auto; }
+.ph-title { font: 500 26px/34px Fraunces, Georgia, serif; margin: 0 4px 12px; }
+.ph-search { display: flex; align-items: center; gap: 8px; margin: 0 4px; padding: 11px 14px; border: 1px solid var(--line-soft);
+  border-radius: 12px; background: var(--paper-raised); color: var(--ink3); }
+.ph-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 15px; }
+.ph-search input::placeholder { color: var(--ink3); }
+.ph-search input::-webkit-search-cancel-button { display: none; }
+.ph-search-icon, .ph-search-clear { display: flex; color: var(--ink3); }
+.ph-group { margin: 18px 4px 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); }
+.ph-gap { height: 12px; }
+.ph-card { display: flex; flex-direction: column; }
+.ph-row { display: flex; align-items: center; padding: 18px 24px; margin-top: -1px; border: 1px solid var(--line-soft); background: var(--paper-raised); }
+.ph-text { flex: 1; padding-right: 8px; }
+.ph-row-title { font-weight: 500; font-size: 15px; line-height: 21px; color: var(--ink2); }
+.ph-row-title mark { background: none; color: var(--ink); font-weight: 700; }
+.ph-row-intro { font-size: 13px; line-height: 19px; color: var(--ink3); margin-top: 2px; }
+.ph-chev { font-size: 18px; color: var(--ink-faint); }
+.ph-none { margin: 16px 4px; color: var(--ink3); font-size: 15px; }
+.ph-page-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ph-back { font-size: 22px; color: var(--ink2); }
+.ph-page-title { font: 500 22px/28px Fraunces, Georgia, serif; }
+.ph-page-intro { margin: 0 0 12px; font-size: 15px; line-height: 21px; color: var(--ink3); }
+.ph-found { background: var(--accent-tint); }
+.ph-toggle { width: 40px; height: 24px; border-radius: 12px; background: var(--divider); position: relative; }
+.ph-toggle.on { background: var(--leaf); }
+.ph-toggle.on::after { content: ''; position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+.ph-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ph-chips span { padding: 6px 12px; border-radius: 16px; border: 1px solid var(--line-soft); font-size: 13px; color: var(--ink2); }
+.ph-chips span.on { background: var(--accent-tint); border-color: var(--accent-soft); color: var(--leaf-soft); }
+.ph-row-intro mark { background: none; color: var(--ink2); font-weight: 600; }
+.ph-row-intro { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

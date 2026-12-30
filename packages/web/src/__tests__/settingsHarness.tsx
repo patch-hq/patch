@@ -153,7 +153,8 @@ function SettingsTab({ page }: { page: string | undefined }): JSX.Element {
     return focusedTab(useLayoutStore.getState()).id;
   });
   const ref = useLayoutStore((s) => focusedRef(s));
-  return <SettingsRoute page={ref.kind === 'settings' ? ref.page : undefined} tabId={tabId} />;
+  const at = ref.kind === 'settings' ? ref : undefined;
+  return <SettingsRoute page={at?.page} setting={at?.setting} tabId={tabId} />;
 }
 
 /** The page the focused Settings tab is showing. */
