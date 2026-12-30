@@ -3,20 +3,10 @@
 // only reported on Linux: a platform that cannot measure a thing leaves it out
 // rather than guessing, and the server judges only what it was told.
 
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { cpus, loadavg } from 'node:os';
-import { basename } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import {
-  assessHostHealth,
-  HOST_HEALTH_INTERVAL_MS,
-  type HostHealthEvent,
-  type HostProcessGroup,
-} from '@patch/wire';
-
-/** Interpreters whose own name says nothing about what they are running. */
-const RUNTIMES = new Set(['node', 'python', 'python3', 'bun', 'deno', 'ruby', 'java']);
+import { HOST_HEALTH_INTERVAL_MS, type HostHealthEvent } from '@patch/wire';
 
 export interface MemInfo {
   memTotalBytes: number;
@@ -37,44 +27,6 @@ export function parseMeminfo(text: string): MemInfo {
     swapTotalBytes: kb('SwapTotal'),
     swapUsedBytes: kb('SwapTotal') - kb('SwapFree'),
   };
-}
-
-/** Group `ps -o rss=,comm=,args=` rows by what they are running, biggest first. */
-export function groupProcesses(psOutput: string, limit = 5): HostProcessGroup[] {
-  const groups = new Map<string, HostProcessGroup>();
-  for (const line of psOutput.split('\n')) {
-    const m = /^\s*(\d+)\s+(\S+)\s*(.*)$/.exec(line);
-    if (!m) continue;
-    const rssBytes = Number(m[1]) * 1024;
-    let name = basename(m[2]!);
-    if (RUNTIMES.has(name)) {
-      const script = m[3]!
-        .split(/\s+/)
-        .slice(1)
-        .find((a) => a !== '' && !a.startsWith('-'));
-      if (script) name = basename(script).replace(/\.(m?js|cjs|py)$/, '');
-    }
-    name = name.slice(0, 64);
-    const g = groups.get(name);
-    if (g) {
-      g.count += 1;
-      g.rssBytes += rssBytes;
-    } else {
-      groups.set(name, { name, count: 1, rssBytes });
-    }
-  }
-  return [...groups.values()].sort((a, b) => b.rssBytes - a.rssBytes).slice(0, limit);
-}
-
-function ps(): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'ps',
-      ['-axo', 'rss=,comm=,args='],
-      { maxBuffer: 16 * 1024 * 1024, timeout: 10_000 },
-      (err, stdout) => (err ? reject(err) : resolve(stdout)),
-    );
-  });
 }
 
 export interface HealthSampler {
@@ -105,15 +57,10 @@ export function createHealthSampler(): HealthSampler {
         cpuCount: Math.max(1, cpus().length),
         eventLoopLagMs,
         intervalMs: HOST_HEALTH_INTERVAL_MS,
+        topProcesses: [],
       };
-      if (process.platform !== 'linux') return { ...base, topProcesses: [] };
-      const mem = parseMeminfo(await readFile('/proc/meminfo', 'utf8'));
-      const report = { ...base, ...mem };
-      // Naming the culprits costs a process listing, so only when memory is short.
-      const topProcesses = assessHostHealth(report).reasons.includes('memory')
-        ? groupProcesses(await ps())
-        : [];
-      return { ...report, topProcesses };
+      if (process.platform !== 'linux') return base;
+      return { ...base, ...parseMeminfo(await readFile('/proc/meminfo', 'utf8')) };
     },
     stop() {
       loop.disable();

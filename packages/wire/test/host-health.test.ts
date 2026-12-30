@@ -1,94 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import {
-  assessHostHealth,
-  describeHostOffline,
-  describeHostStrain,
-  hostStrain,
-} from '../src/host-health.js';
+import { memoryCritical } from '../src/host-health.js';
 
-const GB = 1024 ** 3;
 const base = {
-  memTotalBytes: 16 * GB,
-  memAvailableBytes: 8 * GB,
-  swapTotalBytes: 4 * GB,
+  memTotalBytes: 100,
+  memAvailableBytes: 50,
+  swapTotalBytes: 100,
   swapUsedBytes: 0,
-  load1: 1,
-  cpuCount: 4,
-  eventLoopLagMs: 5,
 };
 
-describe('assessHostHealth', () => {
-  it('is quiet on a healthy host', () => {
-    expect(assessHostHealth(base)).toEqual({ reasons: [], critical: false });
+describe('memoryCritical', () => {
+  it('is false on a healthy host, and when memory was not measured', () => {
+    expect(memoryCritical(base)).toBe(false);
+    expect(memoryCritical({})).toBe(false);
   });
 
-  it('flags low memory, critical only when swap is gone or memory is nearly out', () => {
-    const low = { ...base, memAvailableBytes: 1 * GB };
-    expect(assessHostHealth(low)).toEqual({ reasons: ['memory'], critical: false });
-    expect(assessHostHealth({ ...low, swapUsedBytes: 4 * GB })).toEqual({
-      reasons: ['memory'],
-      critical: true,
-    });
-    expect(assessHostHealth({ ...base, memAvailableBytes: 0.3 * GB }).critical).toBe(true);
-  });
-
-  it('does not call full swap alone a problem', () => {
-    expect(assessHostHealth({ ...base, swapUsedBytes: 4 * GB }).reasons).toEqual([]);
-  });
-
-  it('flags load and event-loop lag, and says nothing about memory it cannot measure', () => {
-    const r = assessHostHealth({
-      load1: 60,
-      cpuCount: 4,
-      eventLoopLagMs: 3000,
-    });
-    expect(r).toEqual({ reasons: ['load', 'lag'], critical: false });
-  });
-});
-
-describe('offline wording', () => {
-  it('words the reasons a host dropped', () => {
-    expect(describeHostOffline('Mac', 'battery')).toBe('Mac is offline');
-    expect(describeHostOffline('Mac', 'asleep')).toBe('Mac went to sleep');
-    expect(describeHostOffline('Mac', 'unresponsive')).toBe('Mac stopped responding');
-    expect(describeHostOffline('Mac', undefined)).toBe('Mac is offline');
-    expect(describeHostOffline('Mac', 'busy:load', 5_000)).toBe(
-      'Mac is busy (heavy CPU load), retrying',
-    );
-    expect(describeHostOffline('Mac', 'busy:load', 600_000)).toBe('Mac is offline');
-  });
-});
-
-describe('hostStrain', () => {
-  it('is empty on a healthy host', () => {
-    expect(hostStrain(base)).toEqual([]);
-  });
-  it('flags memory with the critical mark, and cpu above two per core', () => {
-    expect(hostStrain({ ...base, memAvailableBytes: 0.3 * GB, load1: 12 })).toEqual([
-      { resource: 'memory', usedPercent: 98, critical: true },
-      { resource: 'cpu', usedPercent: 300 },
-    ]);
-  });
-});
-
-describe('describeHostStrain', () => {
-  it('names one, several, cpu and critical', () => {
-    expect(describeHostStrain('Netcup', [{ resource: 'memory', usedPercent: 91 }]).text).toBe(
-      'Netcup is low on memory. Memory 91% used.',
-    );
-    expect(
-      describeHostStrain('Netcup', [
-        { resource: 'memory', usedPercent: 91 },
-        { resource: 'cpu', usedPercent: 340 },
-      ]).text,
-    ).toBe('Netcup is low on memory and CPU. Memory 91% used. Load 3.4 per core.');
-    expect(describeHostStrain('Netcup', [{ resource: 'cpu', usedPercent: 340 }]).text).toBe(
-      'Netcup is under heavy CPU load. Load 3.4 per core.',
-    );
-    const crit = describeHostStrain('Netcup', [
-      { resource: 'memory', usedPercent: 98, critical: true },
-    ]);
-    expect(crit.critical).toBe(true);
-    expect(crit.text).toContain('almost out of memory');
+  it('needs memory nearly out, or low with swap gone', () => {
+    expect(memoryCritical({ ...base, memAvailableBytes: 3 })).toBe(true);
+    expect(memoryCritical({ ...base, memAvailableBytes: 6 })).toBe(false);
+    expect(memoryCritical({ ...base, memAvailableBytes: 6, swapUsedBytes: 95 })).toBe(true);
+    expect(memoryCritical({ ...base, swapUsedBytes: 100 })).toBe(false);
   });
 });

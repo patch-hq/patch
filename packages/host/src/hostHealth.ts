@@ -1,7 +1,7 @@
 // What this host reports to the server on a timer: credentials refreshed here, and how it is
 // coping. Also whether it holds the machine awake on AC power.
 
-import { assessHostHealth, HOST_HEALTH_INTERVAL_MS } from '@patch/wire';
+import { HOST_HEALTH_INTERVAL_MS, memoryCritical } from '@patch/wire';
 import type { Logger } from 'pino';
 import { createHealthSampler } from './healthReport.js';
 import type { HostLifecycle } from './hostLifecycle.js';
@@ -32,7 +32,7 @@ export function startHostHealth(d: HostHealthDeps) {
       return;
     }
     if (d.isLinkOnline()) d.send({ type: 'host.health', hostId: d.hostId, ...sample });
-    if (assessHostHealth(sample).critical) await d.releaseMemory();
+    if (memoryCritical(sample)) await d.releaseMemory();
   };
   const timer = setInterval(() => void report(), HOST_HEALTH_INTERVAL_MS);
   timer.unref();

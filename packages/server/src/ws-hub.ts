@@ -9,7 +9,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { SurfaceKind } from '@patch/auth';
-import { lineUp, type HostStrainItem, type ServerMoveRecord } from '@patch/wire';
+import { lineUp, type ServerMoveRecord } from '@patch/wire';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { PermissionsArea } from './areas/permissions.js';
@@ -80,12 +80,6 @@ export interface WsHubDeps {
    * sessions on it are reported lost (spec/02 § Terminal sessions). Default 120000.
    */
   terminalLossWindowMs?: number;
-  /** Why a host that is down went down (`describeHostOffline`), if known. */
-  hostOfflineReason?: (hostId: string) => string | undefined;
-  /** What a host is short of right now (`hostStrain`); shown to surfaces with the host's report. */
-  hostStrain?: (hostId: string) => HostStrainItem[];
-  /** A surface on a host's own host said the host is going to sleep, or is awake. */
-  onHostSleep?: (hostId: string, asleep: boolean) => void;
   /** Told of each chat forced to `errored` by a host-link loss (chat completion notifier). */
   onChatLinkLost?: (chatId: string) => void;
   /**
@@ -267,11 +261,6 @@ export class WsHub {
     this.parts.calls.forget(hostId);
     this.parts.forgetRoutesOn(hostId);
     return this.sendToAll({ type: 'host.removed', hostId });
-  }
-
-  /** Tell every surface a host's self-description again, after what it is short of changed. */
-  republishHost(hostId: string): void {
-    this.parts.reports.republish(hostId);
   }
 
   /** Re-publish every host's self-description after the Manager host moved without anyone choosing it. */

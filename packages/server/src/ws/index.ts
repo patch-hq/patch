@@ -47,7 +47,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     hostLink,
     connections,
     ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
-    ...(deps.hostStrain ? { strain: deps.hostStrain } : {}),
   });
   const refuseAway = makeRefuseAway(registry, chatState);
   const calls: CallRelay = new CallRelay({
@@ -111,7 +110,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     history,
     calls,
     hostAway: deps.hostAway,
-    hostOfflineReason: deps.hostOfflineReason,
     onChatLinkLost: deps.onChatLinkLost,
   });
 
@@ -135,7 +133,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     presence,
     activity: deps.activity,
     speechEngines: deps.speechEngines,
-    onHostSleep: deps.onHostSleep,
     hostLink,
     chatState,
     records: deps.records,

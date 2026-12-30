@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupProcesses, parseMeminfo, sustainedLag } from '../src/healthReport.js';
+import { parseMeminfo, sustainedLag } from '../src/healthReport.js';
 
 describe('parseMeminfo', () => {
   it('reads memory and swap in bytes', () => {
@@ -16,22 +16,6 @@ describe('parseMeminfo', () => {
 
   it('throws loudly when a field is missing', () => {
     expect(() => parseMeminfo('MemTotal: 1 kB\n')).toThrow(/MemAvailable/);
-  });
-});
-
-describe('groupProcesses', () => {
-  it('groups look-alikes, names interpreter scripts, biggest first', () => {
-    const out = [
-      ' 2097152 node node /repo/node_modules/vitest/vitest.mjs run',
-      ' 2097152 node node /repo/node_modules/vitest/vitest.mjs run',
-      '  102400 sshd sshd: tom',
-      ' 1048576 claude claude --resume x',
-    ].join('\n');
-    expect(groupProcesses(out)).toEqual([
-      { name: 'vitest', count: 2, rssBytes: 4194304 * 1024 },
-      { name: 'claude', count: 1, rssBytes: 1048576 * 1024 },
-      { name: 'sshd', count: 1, rssBytes: 102400 * 1024 },
-    ]);
   });
 });
 

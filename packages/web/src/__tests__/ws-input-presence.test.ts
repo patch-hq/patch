@@ -154,21 +154,6 @@ describe('away reports from the desktop shell', () => {
     }
   });
 
-  it("names the host on the host, so the server can tie 'asleep' to it", async () => {
-    (window as unknown as { patch: unknown }).patch = {
-      deviceIdentity: { deviceId: 'd', deviceName: 'n' },
-      getSystemPresence: async () => ({ idleMs: 10, away: 'asleep' }),
-      localHost: { status: async () => ({ installed: true, hostId: 'mac-1' }) },
-    };
-    expect(await readInputReport()).toEqual({
-      type: 'surface.input',
-      idleMs: 10,
-      scope: 'system',
-      away: 'asleep',
-      machineHostId: 'mac-1',
-    });
-  });
-
   it('leaves away out when the host is in use', async () => {
     (window as unknown as { patch: unknown }).patch = {
       deviceIdentity: { deviceId: 'd', deviceName: 'n' },

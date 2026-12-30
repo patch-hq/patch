@@ -113,11 +113,11 @@ A followed chat receives its logged entries; the chat a surface has in focus (`c
 
 ### Host health
 
-A host reports how its machine is coping with every heartbeat: `host.health` `{hostId, memTotalBytes?, memAvailableBytes?, swapTotalBytes?, swapUsedBytes?, load1, cpuCount, eventLoopLagMs, intervalMs, topProcesses}`, every 15 s. Memory and swap are reported on Linux only; a platform that cannot measure a thing leaves it out. `topProcesses` (up to five groups of look-alike processes with their combined memory) is filled only while memory is short. The server consumes it and never relays it.
+A host reports its memory with every heartbeat: `host.health` `{hostId, memTotalBytes?, memAvailableBytes?, swapTotalBytes?, swapUsedBytes?, load1, cpuCount, eventLoopLagMs, intervalMs, topProcesses}`, every 15 s. Memory and swap are reported on Linux only; a platform that cannot measure a thing leaves it out. The server reads only the memory figures; the load, lag and (always empty) `topProcesses` fields are there for older servers.
 
-The server uses the reports only to explain a host dropping off: a host that cannot be reached at all is `host.offline`, whose frame carries a `reason` worked out from the host's last heartbeat: `asleep` (the host's machine reported going to sleep, via `machineHostId` on the desktop app's `surface.input`, after that heartbeat) or `unresponsive`. A host that is merely busy or slow is not announced as offline. A host that is running short is warned about: the server works out what it is short of (memory 90% used, or load above two per core for three reports running) and sends it with the host's report as `strain` (`{resource: 'memory'|'cpu', usedPercent, critical?}[]`, absent when nothing is short; an older server may also send `resource: 'disk'`), republishing it only when a resource crosses its line or moves five points. Surfaces show it as a warning strip in a chat on that host (danger when memory is critical, saying new messages wait) and as a problem on the host's row in Settings → Hosts. There is no notification or condition event for it.
+While memory is critical (under 4% available, or under 10% with swap at least 90% used), new turns wait: they are queued (`chat.queued`) and run in order when memory recovers. The host also closes the chat session that has been idle longest.
 
-While memory is critical (under 4% available, or low with swap at least 90% used), the host itself holds new turns: they are queued (`chat.queued`) and run in order when memory recovers.
+Surfaces say nothing about how a host is coping: not its load or memory, not why a message is waiting on it, and no guess at why it dropped off. They say that a host is offline or updating, and what the host itself reports as failed. `host.offline` carries a `reason` only when the host said it was restarting and did not come back.
 
 ### Host events
 

@@ -65,19 +65,6 @@ describe('hostIssues', () => {
       hostIssues(report({ userEnv: { state: 'resolved', at: 1 }, sandbox: { state: 'ready' } })),
     ).toEqual([]);
   });
-  it('lists a host short of memory and CPU with its figures', () => {
-    const strain = [
-      { resource: 'memory', usedPercent: 91 },
-      { resource: 'cpu', usedPercent: 340 },
-    ];
-    expect(hostIssues(report({ strain }))).toEqual([
-      {
-        id: 'strain',
-        title: 'Low on memory and CPU',
-        detail: 'Memory 91% used. Load 3.4 per core.',
-      },
-    ]);
-  });
   it('offers to try a broken backend again', () => {
     const backends = [
       {
