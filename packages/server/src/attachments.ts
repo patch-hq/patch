@@ -366,15 +366,21 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       const id = idFor(chatId, key);
       const kind = kindForMime(mimeType);
 
-      // (a) Store the server's serving-copy + a metadata sidecar. The id is the
-      // on-disk name (a server-minted ULID) so the original filename never
+      // (a) Stage the server's serving-copy + a metadata sidecar under temporary names; they take the id's
+      // place only once the host has answered, so a failed attempt cannot destroy a copy an earlier attempt
+      // completed. The id is the on-disk name (a hash or server-minted id) so the original filename never
       // reaches the fs path — no traversal is possible.
+      const dir = join(deps.attachmentsDir, chatId);
+      const staged = `.${id}.${deps.idGenerator()}`;
       try {
-        const dir = join(deps.attachmentsDir, chatId);
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, id), bytes);
-        writeSidecar(dir, id, { name: filename, mimeType, kind });
+        writeFileSync(join(dir, staged), bytes);
+        writeFileSync(
+          join(dir, `${staged}.json`),
+          JSON.stringify({ name: filename, mimeType, kind }),
+        );
       } catch (err) {
+        deleteStoredFile(dir, staged);
         deps.logger.error(
           { chatId, err: (err as Error).message },
           'attachment: server store failed',
@@ -387,18 +393,36 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // to the agent otherwise.
       const dataBase64 = (modelBytes ?? bytes).toString('base64');
       deps.logger.info({ chatId, id }, 'attachment: sent to host');
-      const stored = await storeOnHost(senderOf(auth), chat.hostId, {
-        chatId,
-        id,
-        name: filename,
-        mimeType,
-        kind,
-        dataBase64,
-      });
+      let stored: Awaited<ReturnType<typeof storeOnHost>>;
+      try {
+        stored = await storeOnHost(senderOf(auth), chat.hostId, {
+          chatId,
+          id,
+          name: filename,
+          mimeType,
+          kind,
+          dataBase64,
+        });
+      } catch (err) {
+        deleteStoredFile(dir, staged);
+        throw err;
+      }
       if (!('answer' in stored)) {
         deps.logger.warn({ chatId, id, status: stored.status }, 'attachment: host store refused');
-        deleteStoredFile(join(deps.attachmentsDir, chatId), id);
+        deleteStoredFile(dir, staged);
         return reply.code(stored.status).send(stored.refusal);
+      }
+      try {
+        // Sidecar first, as promote does: a serve needs both, and the bytes come last.
+        renameSync(join(dir, `${staged}.json`), join(dir, `${id}.json`));
+        renameSync(join(dir, staged), join(dir, id));
+      } catch (err) {
+        deleteStoredFile(dir, staged);
+        deps.logger.error(
+          { chatId, id, err: (err as Error).message },
+          'attachment: server store failed',
+        );
+        return reply.code(500).send({ error: 'internal' });
       }
 
       deps.logger.info(
