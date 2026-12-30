@@ -21,6 +21,9 @@ export const ACCOUNT_ACTIONS = {
   }),
   'account.settings': action({
     area: 'account',
+    /** Turning Computer use off ends the device check on every approval after it. */
+    everyTime: (s) =>
+      s.changes.some((c) => c.path === 'experimentalComputerUse' && c.value === 'false'),
     title: "Change Patch's settings",
     subject: strict({ changes: z.array(Change).min(1).max(MAX_CHANGES) }),
     details: (s) => s.changes.flatMap((c) => quote(c.path, c.value)),

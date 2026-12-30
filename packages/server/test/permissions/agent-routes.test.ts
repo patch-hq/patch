@@ -326,6 +326,30 @@ describe('every route, asked for by an agent', () => {
     expect(res.body).toMatchObject({ error: 'sensitive_off' });
   });
 
+  it('asks, whatever is always allowed, before the device check would end', async () => {
+    const person = (experimentalComputerUse: boolean) =>
+      rig.app.inject({
+        method: 'PATCH',
+        url: '/api/settings',
+        headers: web,
+        payload: { experimentalComputerUse },
+      });
+    await setMode('always');
+    await person(true);
+    for (const [method, path, body] of [
+      ['PATCH', '/api/settings', { experimentalComputerUse: false }],
+      ['PATCH', '/api/settings/shared', { experimentalComputerUse: false, addressWord: 'w' }],
+      ['PUT', '/api/browser-use/host-a/screen-mode', { mode: 'disabled' }],
+    ] as const) {
+      const res = await rig.bridge('host-a', method, path, body, AGENT);
+      expect(res.body, path).toMatchObject({ error: 'approval_required' });
+    }
+    const read = await rig.app.inject({ url: '/api/settings/shared', headers: web });
+    expect(read.json().settings.experimentalComputerUse).toBe(true);
+    // The rest of these share this server, and set its mode without a check.
+    expect((await person(false)).statusCode).toBe(200);
+  });
+
   it('never: what decides who is allowed, and answering for a person', async () => {
     await setMode('ask');
     for (const [method, path, body] of [
