@@ -52,6 +52,10 @@ export function ComposerInput({
     att,
     skills,
     jobs,
+    files,
+    reopenMenus,
+    hostId,
+    folder,
     micMenu,
     showChipMirror,
     suppressPlaceholder,
@@ -124,6 +128,8 @@ export function ComposerInput({
             chips={chipTokens}
             providerCommands={skills.providerCommands}
             skillData={skills.skillData}
+            hostId={hostId ?? ''}
+            folder={folder}
           />
         ) : null}
         <textarea
@@ -150,13 +156,11 @@ export function ComposerInput({
               }
               setBody(edit.text);
               setCursorPos(edit.caret);
-              skills.reopen();
-              jobs.reopen();
+              reopenMenus();
               return;
             }
             setBody(e.target.value);
-            skills.reopen();
-            jobs.reopen();
+            reopenMenus();
             syncCursor(e.target);
           }}
           onClick={(e) => syncCursor(e.currentTarget)}
@@ -176,7 +180,7 @@ export function ComposerInput({
               return;
             }
             // spec/14 § Skill autocomplete — Backspace right after a chip
-            // removes the whole `/<skill> ` in one press rather than eating
+            // removes it whole in one press rather than eating
             // it one character at a time. Only for a collapsed caret (a real
             // selection deletes normally, as Backspace always has).
             if (e.key === 'Backspace') {
@@ -191,7 +195,7 @@ export function ComposerInput({
                 }
               }
             }
-            const menu = jobs.menu ?? skills.menu;
+            const menu = jobs.menu ?? files.menu ?? skills.menu;
             if (menu) {
               if (menu.size > 0) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

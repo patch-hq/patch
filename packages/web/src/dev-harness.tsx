@@ -63,6 +63,7 @@ import {
   chatPlatform,
   outbox,
   useChatStore,
+  useSearchStore,
   useDeckStore,
   useChangesStore,
   useDirStore,
@@ -3696,6 +3697,18 @@ const harnessSend = (event: WireEvent): void => {
   wsSent.push(event);
   if (event.type === 'tasks.op' || event.type === 'tasks.place') {
     applyHarnessTaskOp(event.op);
+    return;
+  }
+  if (event.type === 'patch.host_search.request' && event.kind === 'names') {
+    const found = (paths: string[]): string[] => paths.filter((p) => p.includes(event.query));
+    const { ingest } = useSearchStore.getState();
+    ingest({
+      type: 'patch.host_search.result',
+      searchId: event.searchId,
+      files: found(['src/stops.ts', 'src/a page/stops list.tsx', 'README.md']),
+      folders: found(['src/stops']),
+    });
+    ingest({ type: 'patch.host_search.done', searchId: event.searchId, ok: true });
     return;
   }
   if (event.type === 'meeting.action_request') {

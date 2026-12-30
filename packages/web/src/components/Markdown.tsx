@@ -15,7 +15,9 @@ import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
 import { appLinkPath, MessageLink } from './ContentLink.js';
-import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
+import { filePathOfHref, SKILL_HREF_PREFIX } from '@patch/client';
+import { SkillRef } from './SkillRef.js';
+import { FileRef } from '../files/FileRef.js';
 import { ServerFile } from './ServerFile.js';
 
 // react-markdown's `components` map supplies the `code`/`pre`/`a` overrides as
@@ -165,6 +167,8 @@ const components = {
   }) {
     if (href?.startsWith(SKILL_HREF_PREFIX))
       return <SkillRef name={href.slice(SKILL_HREF_PREFIX.length)} />;
+    const file = filePathOfHref(href ?? '');
+    if (file !== null) return <FileRef path={file} />;
     if (href?.startsWith('/') && !href.startsWith('//') && !appLinkPath(href))
       return <PathRef path={href}>{children as JSX.Element}</PathRef>;
     return (
@@ -266,7 +270,9 @@ export function Markdown({
     remarkPlugins: [remarkGfm, remarkPatchLinks],
     components,
     urlTransform: (url) =>
-      appLinkPath(url) || url.startsWith(SKILL_HREF_PREFIX) ? url : defaultUrlTransform(url),
+      appLinkPath(url) || url.startsWith(SKILL_HREF_PREFIX) || filePathOfHref(url) !== null
+        ? url
+        : defaultUrlTransform(url),
     children: content,
   }) as JSX.Element;
   lastParseMs = performance.now() - started;

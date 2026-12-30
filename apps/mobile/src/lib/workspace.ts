@@ -5,6 +5,7 @@
 import { FIRST_TAB, subjectKey, useNavStore, useTabsStore, type Subject } from '@patch/client';
 import { useRouter, type Href } from 'expo-router';
 import React from 'react';
+import { childPath } from './filePaths';
 
 /** Where to open a file: a 1-based line, or text to find (the first line holding it). */
 export interface FileAt {
@@ -79,6 +80,20 @@ export function useOpenFolder(): (hostId: string, path: string) => void {
       if (subject === null) router.navigate(FILES_TAB);
     },
     [router, subject],
+  );
+}
+
+/** Open what a file token names, from the chat's `folder`: a file, or a folder (`/` at its end). */
+export function useOpenReference(): (hostId: string, folder: string, path: string) => void {
+  const openFile = useOpenFile();
+  const openFolder = useOpenFolder();
+  return React.useCallback(
+    (hostId, folder, path) => {
+      const absolute = childPath(folder.replace(/(?<=.)\/$/, ''), path);
+      if (path.endsWith('/')) openFolder(hostId, absolute.slice(0, -1));
+      else openFile(hostId, absolute);
+    },
+    [openFile, openFolder],
   );
 }
 

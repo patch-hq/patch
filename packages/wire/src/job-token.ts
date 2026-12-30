@@ -4,24 +4,12 @@
 // begin the message or follow whitespace, and the token is active only while
 // the cursor sits at its end with no closing whitespace.
 
-export interface ActiveBangToken {
-  /** Index of the `#` itself. */
-  start: number;
-  /** Everything typed after the `#` so far (may be empty). */
-  query: string;
-}
-
-export function activeBangToken(text: string, cursor: number): ActiveBangToken | null {
-  const m = /(^|\s)#(\S*)$/.exec(text.slice(0, cursor));
-  if (!m) return null;
-  const query = m[2]!;
-  return { start: cursor - query.length - 1, query };
-}
+import type { ActiveToken } from './active-token.js';
 
 /** Remove the token (`#` + query) from `text`, leaving the rest untouched. */
 export function removeBangToken(
   text: string,
-  token: ActiveBangToken,
+  token: ActiveToken,
   cursor: number,
 ): { text: string; cursor: number } {
   let end = cursor;

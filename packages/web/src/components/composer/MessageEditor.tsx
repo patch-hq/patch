@@ -10,6 +10,7 @@ import {
   usePreferencesStore,
 } from '@patch/client';
 import { ComposerInput, DictationStatus } from './ComposerInput.js';
+import { FileMenu } from './FileMenu.js';
 import { JobMenu } from './JobMenu.js';
 import { SkillMenu } from './SkillMenu.js';
 import { useComposerInput, type SubmitFn } from './useComposerInput.js';
@@ -58,7 +59,7 @@ export function MessageEditor({
     resolveChatId: undefined,
     submitRef,
   });
-  const { value, att, dictation, skills, jobs, formRef, inputRef, micMenu } = input;
+  const { value, att, dictation, skills, jobs, files, formRef, inputRef, micMenu } = input;
 
   function save(text: string): boolean {
     const edited = text.trim();
@@ -100,6 +101,7 @@ export function MessageEditor({
       ) : null}
       {skills.menu ? <SkillMenu menu={skills.menu} providerLabel={skills.providerLabel} /> : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
+      {files.menu ? <FileMenu menu={files.menu} /> : null}
       <DictationStatus dictation={dictation} />
       <div className="composer-row">
         <ComposerInput

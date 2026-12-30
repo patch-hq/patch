@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { providerBuiltinCommands, providerDescriptor, providerForModel } from '@patch/wire';
+import {
+  activeToken,
+  providerBuiltinCommands,
+  providerDescriptor,
+  providerForModel,
+} from '@patch/wire';
 import { api } from '../../api/rest.js';
 import {
   CLEAR_COMMAND_DESCRIPTION,
@@ -11,7 +16,6 @@ import {
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { JOB_COMMAND_DESCRIPTION, JOB_COMMAND_NAME } from '../../lib/jobCommand.js';
 import {
-  activeSlashToken,
   findChipTokens,
   getLastUsedSkill,
   orderSkillsByLastUsed,
@@ -19,6 +23,7 @@ import {
   setLastUsedSkill,
   spliceCompletion,
 } from '@patch/client';
+import { type MenuKeys, useMenuState } from './useMenuState.js';
 
 export const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: CLEAR_COMMAND_NAME, description: CLEAR_COMMAND_DESCRIPTION },
@@ -33,18 +38,11 @@ export interface SkillMenuItem {
   blocked?: boolean;
 }
 
-export interface SkillMenuState {
+export interface SkillMenuState extends MenuKeys {
   items: SkillMenuItem[];
-  size: number;
-  activeIndex: number;
   error: string | null;
   noSkills: boolean;
-  setIndex(i: number): void;
-  move(delta: number): void;
-  /** Completes the highlighted row. */
-  pick(): void;
   complete(name: string, isBuiltin: boolean): void;
-  dismiss(): void;
 }
 
 interface Options {
@@ -69,11 +67,8 @@ export function useSkillMenu({
   applyBody,
 }: Options) {
   const trimmedFolder = folder.trim();
-  const token = activeSlashToken(body, cursorPos);
-  const query = token?.query ?? null;
-  const [dismissed, setDismissed] = useState(false);
-  const [index, setIndex] = useState(0);
-  useEffect(() => setIndex(0), [query]);
+  const token = activeToken(body, cursorPos, '/');
+  const { open, keys, dismiss, reopen } = useMenuState(token?.query ?? null);
 
   const { data, error } = useQuery({
     queryKey: ['skills', trimmedFolder, hostId],
@@ -93,7 +88,7 @@ export function useSkillMenu({
   const chipTokens = useMemo(() => findChipTokens(body, knownChipNames), [body, knownChipNames]);
 
   let menu: SkillMenuState | null = null;
-  if (token !== null && !dismissed) {
+  if (token !== null && open) {
     const builtins = rankByQuery(BUILTIN_COMMANDS, token.query, (c) => c.name);
     const lastUsed = getLastUsedSkill(trimmedFolder);
     const ranked = orderSkillsByLastUsed(
@@ -115,34 +110,27 @@ export function useSkillMenu({
     ];
     // Stays closed until the list resolves so `/` never flashes "no skills" while it is in flight.
     if (data !== undefined || error !== null || builtins.length > 0) {
-      const activeIndex = Math.min(index, Math.max(0, items.length - 1));
-      const active = items[activeIndex];
       const complete = (name: string, isBuiltin: boolean): void => {
         if (!isBuiltin && providerCommands.has(name)) return;
-        const { text, cursor } = spliceCompletion(body, token.start, cursorPos, name);
+        const { text, cursor } = spliceCompletion(body, token.start, cursorPos, `/${name}`);
         applyBody(text, cursor);
         if (!isBuiltin) setLastUsedSkill(trimmedFolder, name);
-        setDismissed(true);
+        dismiss();
       };
       menu = {
+        ...keys(items, (item) => complete(item.name, item.isBuiltin)),
         items,
-        size: items.length,
-        activeIndex,
         error: error ? (error as Error).message : null,
         noSkills: skills.length === 0,
-        setIndex,
-        move: (delta) => setIndex((i) => (i + delta + items.length) % items.length),
-        dismiss: () => setDismissed(true),
-        pick: () => active && complete(active.name, active.isBuiltin),
         complete,
       };
     }
   }
-  useDismissOnClickOff(menu !== null, [formRef], () => setDismissed(true));
+  useDismissOnClickOff(menu !== null, [formRef], dismiss);
 
   return {
     menu,
-    reopen: () => setDismissed(false),
+    reopen,
     chipTokens,
     knownChipNames,
     providerCommands,
@@ -151,7 +139,6 @@ export function useSkillMenu({
       descriptions,
       paths: data?.paths ?? {},
       frontmatter: data?.frontmatter ?? {},
-      hostId: hostId ?? '',
     },
   };
 }

@@ -36,6 +36,7 @@ import { AttachmentChips } from './composer/AttachmentChips.js';
 import { CallControls } from './composer/CallControls.js';
 import { ComposerInput, DictationStatus } from './composer/ComposerInput.js';
 import { ICON_SIZE } from './composer/MicButton.js';
+import { FileMenu } from './composer/FileMenu.js';
 import { JobMenu } from './composer/JobMenu.js';
 import { PermissionControl } from './composer/PermissionControl.js';
 import { SkillMenu } from './composer/SkillMenu.js';
@@ -174,7 +175,7 @@ export function Composer({
     previewFactory,
     dictationModeFactory,
   });
-  const { value, att, dictation, skills, jobs, formRef, inputRef, micMenu } = input;
+  const { value, att, dictation, skills, jobs, files, formRef, inputRef, micMenu } = input;
   const { micState } = dictation;
   const send = useSendPipeline({
     att,
@@ -333,6 +334,7 @@ export function Composer({
       ) : null}
       {skills.menu ? <SkillMenu menu={skills.menu} providerLabel={skills.providerLabel} /> : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
+      {files.menu ? <FileMenu menu={files.menu} /> : null}
       {answerCheck && !answerCheck.ok && hasContent && micState === 'idle' ? (
         <div className="composer-answer-why" role="status" data-testid="composer-answer-why">
           {answerCheck.problem}

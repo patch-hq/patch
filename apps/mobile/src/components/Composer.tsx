@@ -15,6 +15,7 @@ import { HookBlockSheet } from './HookBlockSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
 import { ComposerField } from './composer/ComposerField';
+import { FileMenu } from './composer/FileMenu';
 import { DictationWave } from './composer/DictationWave';
 import { QuoteCards } from './composer/QuoteCards';
 import { SendButton } from './composer/SendButton';
@@ -204,6 +205,7 @@ export function Composer({
       />
       <AttachmentStrip att={att} disabled={send.resolving} />
       <SlashMenu menu={slash} />
+      <FileMenu d={d} slash={slash} hostId={hostId} folder={folder} />
       {dictation.lineOn ? (
         <DictationWave
           busy={micState === 'transcribing' || (dictModeOn && dictation.dictPending > 0)}
