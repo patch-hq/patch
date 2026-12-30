@@ -8477,7 +8477,7 @@ packages:
     engines: {node: '>=10'}
 
   simply-deferred@https://codeload.github.com/Expensify/simply-deferred/tar.gz/77a08a95754660c7bd6e0b6979fdf84e8e831bf5:
-    resolution: {tarball: https://codeload.github.com/Expensify/simply-deferred/tar.gz/77a08a95754660c7bd6e0b6979fdf84e8e831bf5}
+    resolution: {integrity: sha512-T8uZ5NGcHFLidlauRXAWphX4O8Nw+U/LaICNCNqlBb+2nEqHtqVSecrJtf0FThqOF639NiUOfASOJQw81f+iiA==, tarball: https://codeload.github.com/Expensify/simply-deferred/tar.gz/77a08a95754660c7bd6e0b6979fdf84e8e831bf5}
     version: 3.0.0
 
   sisteransi@1.0.5:
