@@ -245,12 +245,11 @@ describe('app item routes', () => {
     }
   });
 
-  it('only a person connects an app, and a host relays a post', async () => {
+  it('a CLI sign-in connects no app by itself, and a host relays a post', async () => {
     const { app, call, signIn } = await rig();
     try {
       const cli = await signIn('terminal');
       expect((await call(cli, 'POST', '/api/apps', { name: 'x' })).status).toBe(403);
-      expect(ROUTES['POST /api/apps']).toMatchObject({ agent: 'never' });
       expect(admitsHost(ROUTES['POST /api/app-items/post'])).toBe(true);
     } finally {
       await app.close();

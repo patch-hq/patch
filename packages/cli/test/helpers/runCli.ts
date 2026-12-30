@@ -12,6 +12,7 @@ import { registerActivityCommands } from '../../src/commands/activity.js';
 import { registerMemoriesCommands } from '../../src/commands/memories.js';
 import { registerJobsCommands } from '../../src/commands/jobs.js';
 import { registerHooksCommands } from '../../src/commands/hooks.js';
+import { registerAppsCommands } from '../../src/commands/apps.js';
 import { registerMessageHooksCommands } from '../../src/commands/message-hooks.js';
 import { registerThreadsCommands } from '../../src/commands/threads.js';
 import { registerSurfacesCommands } from '../../src/commands/surfaces.js';
@@ -48,6 +49,7 @@ export function buildProgram(): Command {
   registerMemoriesCommands(program);
   registerJobsCommands(program);
   registerHooksCommands(program);
+  registerAppsCommands(program);
   registerMessageHooksCommands(program);
   registerThreadsCommands(program);
   registerSurfacesCommands(program);
