@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { readBuildInfo, buildInfoDefines } from './build-info';
+import { builtPackages } from '../../scripts/vitest/built-packages';
 
 // Tests that format times assert UTC; forked workers inherit this.
 process.env.TZ = 'UTC';
@@ -12,6 +13,7 @@ export default defineConfig({
   // resolves under test instead of throwing ReferenceError.
   define: buildInfoDefines(readBuildInfo()),
   test: {
+    server: { deps: { external: builtPackages } },
     globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     name: '@patch/web',
     environment: 'jsdom',

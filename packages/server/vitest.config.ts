@@ -1,7 +1,9 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { builtPackages } from '../../scripts/vitest/built-packages';
 
 export default defineConfig({
   test: {
+    server: { deps: { external: builtPackages } },
     env: { PATCH_DB_READERS: '1' },
     globalSetup: [
       '../../scripts/vitest/isolate-run.ts',
