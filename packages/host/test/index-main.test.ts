@@ -1819,17 +1819,26 @@ describe('src/index.ts main() — full host boot', () => {
       { SDK_BACKEND: 'real', CLAUDE_CODE_PATH: undefined },
       { claudeRetryDelaysMs: [30] },
     );
-    await boot.fakeServer.waitForAuthed();
-    boot.fakeServer.send({ type: 'host.backend_install', hostId: 'd1', backendId: 'claude-code' });
-    await vi.waitFor(() => expect(claudeInstalls.length - before).toBeGreaterThanOrEqual(3));
-    const hostFrames = boot.fakeServer.received.filter((e) => e.type === 'host.host');
-    const last = hostFrames[hostFrames.length - 1] as unknown as {
-      backends: { id: string; state: string; error?: string }[];
-    };
-    const claude = last.backends.find((b) => b.id === 'claude-code')!;
-    expect(claude.error ?? '').not.toMatch(/curl|stand-in/);
-    expect(claude.error ?? '').toContain('try again automatically');
-    await boot.cleanup();
+    try {
+      await boot.fakeServer.waitForAuthed();
+      boot.fakeServer.send({
+        type: 'host.backend_install',
+        hostId: 'd1',
+        backendId: 'claude-code',
+      });
+      await vi.waitFor(() => expect(claudeInstalls.length - before).toBeGreaterThanOrEqual(3));
+      // The newest frame may be the next try already under way, which carries no
+      // error, so look for the failure among all of them.
+      const errors = (): string[] =>
+        boot.fakeServer.received
+          .filter((e) => e.type === 'host.host')
+          .flatMap((e) => (e as unknown as { backends: { id: string; error?: string }[] }).backends)
+          .flatMap((b) => (b.id === 'claude-code' && b.error ? [b.error] : []));
+      await vi.waitFor(() => expect(errors().join()).toContain('try again automatically'));
+      expect(errors().join()).not.toMatch(/curl|stand-in/);
+    } finally {
+      await boot.cleanup();
+    }
   });
 
   it('a host that boots with no credential of its own reports the account, not a failed sign-in, each time it connects', async () => {
