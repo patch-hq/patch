@@ -19,7 +19,7 @@ import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
-import { stateOf } from './state.js';
+import { isRestarting, stateOf } from './state.js';
 import type { AppUpdates } from './updates.js';
 
 const ITEM_ID_MAX = 200;
@@ -68,16 +68,19 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
 
   const view = async (item: StoredItem): Promise<AppItemView> => {
     const row = await deps.roster.get(item.chatId);
+    const state = stateOf(item, row, {
+      alone: store.itemsOfChat(item.chatId).length === 1,
+      now: deps.now(),
+    });
+    // What the app is told is what stands through a restart.
+    if (row && !isRestarting(row)) store.seen(item, state);
     const origin = deps.publicUrl().replace(/\/+$/, '');
     return {
       id: item.id,
       chatId: item.chatId,
       title: item.title,
       ...(item.url !== undefined ? { url: item.url } : {}),
-      state: stateOf(item, row, {
-        alone: store.itemsOfChat(item.chatId).length === 1,
-        now: deps.now(),
-      }),
+      state,
       lastActiveAt: row?.lastActivityAt ?? null,
       chatUrl: origin === '' ? null : `${origin}/app/chats/${encodeURIComponent(item.chatId)}`,
       posts: item.posts,
@@ -148,7 +151,8 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
         ...(body.byUser === true ? {} : { origin: 'machine' as const }),
       });
       if (!sent) throw new AppItemError(503, 'No host took the message');
-      store.sent(item, body.byUser === true);
+      // Read again: it may have been written while the chat was looked up.
+      store.sent(store.item(from.id, item.id), body.byUser === true);
       updates.changed(from.id, item.id);
       return { ok: true, id: localId };
     }),

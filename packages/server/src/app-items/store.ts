@@ -7,7 +7,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { AppPost, type AppItemTie, type AppPostBody, type ConnectedAppCreate } from '@patch/wire';
+import {
+  AppItemState,
+  AppPost,
+  type AppItemTie,
+  type AppPostBody,
+  type ConnectedAppCreate,
+} from '@patch/wire';
 
 export const APP_ITEMS_FILE = 'app-items.json';
 /** The posts kept on an item; the oldest go first. */
@@ -38,6 +44,8 @@ const StoredItem = z.object({
   /** When the app last sent a message about it, and last sent the person's own words. */
   sentAt: z.number().optional(),
   answeredAt: z.number().optional(),
+  /** Its state when its chat's computer was last there to say. */
+  was: AppItemState.optional(),
 });
 export type StoredItem = z.infer<typeof StoredItem>;
 
@@ -177,7 +185,17 @@ export class AppItemStore {
   /** A message about the item was sent to its chat. */
   sent(item: StoredItem, byUser: boolean): void {
     const at = this.o.now();
-    this.replace(item, { ...item, sentAt: at, ...(byUser ? { answeredAt: at } : {}) });
+    this.replace(item, {
+      ...item,
+      sentAt: at,
+      ...(byUser ? { answeredAt: at } : {}),
+      was: 'active',
+    });
+  }
+
+  /** Remembers the state its chat gave it, for while the chat's computer restarts. */
+  seen(item: StoredItem, state: AppItemState): void {
+    if (item.was !== state) this.replace(item, { ...item, was: state });
   }
 
   /** Keeps an agent's post on the item it named, or on the chat's only one. */

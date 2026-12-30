@@ -100,6 +100,13 @@ describe('stateOf', () => {
     ['gone', undefined, 'done'],
   ])('%s', (_name, chat, state) => expect(stateOf(plain, chat, at)).toBe(state));
 
+  it('a restart leaves an item as it was', () => {
+    const back = row('host_restarting');
+    expect(stateOf({ ...plain, was: 'done' }, back, at)).toBe('done');
+    expect(stateOf({ ...plain, was: 'active' }, back, at)).toBe('active');
+    expect(stateOf({ ...asked, was: 'pending' }, back, at)).toBe('pending');
+  });
+
   it('a question stands over a working or sleeping agent, until it is answered', () => {
     expect(stateOf(asked, row('running'), at)).toBe('pending');
     expect(stateOf(asked, row('idle', wake), at)).toBe('pending');
