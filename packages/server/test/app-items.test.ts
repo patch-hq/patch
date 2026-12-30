@@ -110,6 +110,12 @@ describe('stateOf', () => {
     ['gone', undefined, 'done'],
   ])('%s', (_name, chat, state) => expect(stateOf(plain, chat, at)).toBe(state));
 
+  it('reads a chat last written before decision cards and wakes were kept', () => {
+    const old = { status: 'active', lastActivityAt: 100, chatStatus: { state: 'idle', since: 1 } };
+    expect(stateOf(plain, old as unknown as ChatSummary, at)).toBe('done');
+    expect(stateOf(asked, old as unknown as ChatSummary, at)).toBe('pending');
+  });
+
   it('a restart leaves an item as it was', () => {
     const back = row('host_restarting');
     expect(stateOf({ ...plain, was: 'done' }, back, at)).toBe('done');
