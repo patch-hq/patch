@@ -1,0 +1,8 @@
+.composer-file-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.composer-file-row.active { background: var(--bg-soft); }
+.composer-file-row svg { flex: 0 0 auto; color: var(--ink-3); }
+.composer-file-row .nm { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-file-row .nm b { color: var(--accent); font-weight: inherit; }
+.composer-file-row .dir { flex: 1 1 0; min-width: 0; color: var(--ink-3); font-size: var(--text-min); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-skill-menu { max-height: 260px; }
+@media (max-width: 760px) { .sb, [class*="backdrop"], [class*="scrim"] { display: none !important; } }
