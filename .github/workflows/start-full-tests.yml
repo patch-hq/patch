@@ -1,7 +1,7 @@
 # Starts the full tests (full-tests.yml) on main's newest commit, about once an hour, when it is
-# one they have not run on (scripts/start-full-tests.mjs). GitHub starts a schedule late, and for
-# hours not at all, so each merge and each finished release or Mac app asks too, and the script
-# keeps the hour.
+# one they have not run on (scripts/start-full-tests.mjs). Each merge asks. When it is too soon the
+# job waits, on one machine; merges meanwhile are tested by the run it starts. GitHub's schedule,
+# which can fire hours late or not at all, is only there in case a job was lost.
 #
 # Its token can start runs. It installs nothing and runs that one script, which
 # imports nothing from outside this repository.
@@ -11,24 +11,22 @@ name: start full tests
 on:
   push:
     branches: [main]
-  workflow_run:
-    workflows: [release, mac app]
-    types: [completed]
-    branches: [main]
   schedule:
     - cron: '7,22,37,52 * * * *'
 
 permissions:
   contents: read
 
+# One waits, and the newest merge after it has the next place.
 concurrency:
   group: start-full-tests
+  cancel-in-progress: false
 
 jobs:
   start:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: write
