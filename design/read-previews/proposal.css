@@ -1,0 +1,13 @@
+/* The strip of files a tool box read, under its header. */
+.read-strip { display: flex; align-items: flex-start; gap: 10px; padding: 0 14px 12px 54px; }
+.read-tile { width: 110px; min-width: 0; flex: none; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: var(--ink-3); cursor: pointer; }
+.read-thumb { display: block; position: relative; width: 110px; height: 72px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-panel); }
+.read-tile:hover .read-thumb { border-color: var(--ink-3); }
+.read-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.read-thumb pre { margin: 0; padding: 7px 8px; font: 6px/8px var(--font-mono); color: var(--ink-2); white-space: pre; }
+.read-thumb.icon, .read-thumb.more { display: grid; place-items: center; color: var(--ink-3); }
+.read-thumb.more { font-size: 16px; font-weight: 600; color: var(--ink-2); }
+.read-thumb.loading { animation: read-pulse 1.4s ease-in-out infinite; }
+@keyframes read-pulse { 50% { opacity: .45; } }
+.read-name { display: block; margin-top: 4px; font-size: var(--text-min); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) { .sb, .sidebar-backdrop { display: none !important; } .read-strip { padding-left: 14px; overflow-x: auto; } }

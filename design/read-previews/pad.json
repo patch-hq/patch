@@ -1,0 +1,54 @@
+{
+  "screens": [
+    {
+      "id": "d-done",
+      "name": "Desktop: files read",
+      "path": "index.html"
+    },
+    {
+      "id": "d-reading",
+      "name": "Desktop: reading now",
+      "path": "d-reading.html"
+    },
+    {
+      "id": "d-many",
+      "name": "Desktop: more than fit",
+      "path": "d-many.html"
+    },
+    {
+      "id": "d-one",
+      "name": "Desktop: one file",
+      "path": "d-one.html"
+    },
+    {
+      "id": "d-failed",
+      "name": "Desktop: file missing",
+      "path": "d-failed.html"
+    },
+    {
+      "id": "p-done",
+      "name": "Phone: files read",
+      "path": "p-done.html"
+    },
+    {
+      "id": "p-reading",
+      "name": "Phone: reading now",
+      "path": "p-reading.html"
+    },
+    {
+      "id": "p-many",
+      "name": "Phone: more than fit",
+      "path": "p-many.html"
+    },
+    {
+      "id": "p-one",
+      "name": "Phone: one file",
+      "path": "p-one.html"
+    },
+    {
+      "id": "p-failed",
+      "name": "Phone: file missing",
+      "path": "p-failed.html"
+    }
+  ]
+}
