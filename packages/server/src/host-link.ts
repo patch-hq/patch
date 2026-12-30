@@ -153,8 +153,11 @@ export interface HostLink {
    * most recently attached.
    */
   send(surfaceId: string, event: WireEvent): boolean;
-  /** `send`, saying which host the event went to; null when it did not go. */
-  sendRouted(surfaceId: string, event: WireEvent): string | null;
+  /**
+   * The host `send` would put `event` to, or none, with what `send` tells the surface when it cannot. Sends and
+   * tells nothing; `send` routes by it.
+   */
+  hostFor(event: WireEvent): { hostId: string } | { hostId: null; notice?: string };
   /**
    * Subscribe to events arriving from any host. The handler is told WHICH
    * host sent the frame — a cross-host relay has to know the source to avoid
@@ -599,21 +602,29 @@ export class InboundHostLink implements HostLink {
   }
 
   send(surfaceId: string, event: WireEvent): boolean {
-    return this.sendRouted(surfaceId, event) !== null;
+    const route = this.hostFor(event);
+    if (route.hostId !== null) return this.sendTo(route.hostId, surfaceId, event);
+    this.opts.logger.error(
+      { type: event.type, surfaceId },
+      'host-link: no host to route this frame to; not sent',
+    );
+    const chatId = (event as { chatId?: unknown }).chatId;
+    if (route.notice !== undefined && typeof chatId === 'string') {
+      this.refuse(chatId, surfaceId, event, route.notice);
+    }
+    return false;
   }
 
-  sendRouted(surfaceId: string, event: WireEvent): string | null {
-    const to = (hostId: string): string | null =>
-      this.sendTo(hostId, surfaceId, event) ? hostId : null;
+  hostFor(event: WireEvent): { hostId: string } | { hostId: null; notice?: string } {
     const named = (event as { hostId?: unknown }).hostId;
     if (typeof named === 'string' && named.length > 0) {
-      return to(named);
+      return { hostId: named };
     }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
       const host = this.spawning.get(chatId) ?? this.opts.resolveChatHost?.(chatId) ?? null;
       if (host !== null && host.length > 0) {
-        return to(host);
+        return { hostId: host };
       }
       // The server does not know this chat's host. With ONE host ever registered
       // the default host below IS that chat's host. With more, a guess can
@@ -625,35 +636,21 @@ export class InboundHostLink implements HostLink {
         const names = registered
           .filter((id) => !this.isOnline(id))
           .map((id) => this.opts.hostName?.(id) ?? id);
-        this.refuse(
-          chatId,
-          surfaceId,
-          event,
-          names.length === 0
-            ? "This chat's host is not known to the server. Message not sent."
-            : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
-        );
-        return null;
+        return {
+          hostId: null,
+          notice:
+            names.length === 0
+              ? "This chat's host is not known to the server. Message not sent."
+              : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
+        };
       }
     }
     const registered = this.opts.registeredHostIds?.() ?? [];
     const fallback = this.hostId() ?? (registered.length === 1 ? registered[0]! : null);
-    if (fallback === null) {
-      this.opts.logger.error(
-        { type: event.type, surfaceId },
-        'host-link: no host to route this frame to; not sent',
-      );
-      if (typeof chatId === 'string' && 'localId' in event) {
-        this.refuse(
-          chatId,
-          surfaceId,
-          event,
-          'No host is connected to the server yet. Message not sent.',
-        );
-      }
-      return null;
-    }
-    return to(fallback);
+    if (fallback !== null) return { hostId: fallback };
+    return 'localId' in event && typeof chatId === 'string'
+      ? { hostId: null, notice: 'No host is connected to the server yet. Message not sent.' }
+      : { hostId: null };
   }
 
   /**

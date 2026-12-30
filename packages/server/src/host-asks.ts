@@ -9,21 +9,14 @@ import type { Refused } from './caller/caller.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { HostLink } from './host-link.js';
 
-type Link = Pick<
-  HostLink,
-  'sendTo' | 'sendRouted' | 'onEvent' | 'onHostStatus' | 'onHostForgotten'
->;
+type Link = Pick<HostLink, 'sendTo' | 'hostFor' | 'onEvent' | 'onHostStatus' | 'onHostForgotten'>;
 
 type Frame = Parameters<HostLink['send']>[1];
 
 export function hostPeers(link: Link): AskPeers<Frame> {
   return {
-    route: (surfaceId, frame, hostId) =>
-      hostId === undefined
-        ? link.sendRouted(surfaceId, frame)
-        : link.sendTo(hostId, surfaceId, frame)
-          ? hostId
-          : null,
+    resolve: (frame) => link.hostFor(frame).hostId,
+    send: (surfaceId, frame, hostId) => link.sendTo(hostId, surfaceId, frame),
     onFrame: (handler) =>
       void link.onEvent((frame, from) => {
         handler(frame, from);

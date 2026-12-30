@@ -112,8 +112,8 @@ export function createDeviceAsks(deps: {
   let onFrame: Parameters<AskPeers<DeviceFrame>['onFrame']>[0] = () => false;
   let onGone: (deviceId: string) => void = () => undefined;
   const peers: AskPeers<DeviceFrame> = {
-    route: (_surfaceId, frame, deviceId) =>
-      deviceId !== undefined && deps.send(deviceId, frame) ? deviceId : null,
+    resolve: () => null,
+    send: (_surfaceId, frame, deviceId) => deps.send(deviceId, frame),
     onFrame: (handler) => void (onFrame = handler),
     onGone: (handler) => void (onGone = handler),
   };

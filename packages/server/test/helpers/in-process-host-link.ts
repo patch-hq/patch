@@ -150,8 +150,8 @@ export class InProcessHostLink implements HostLink {
     return typeof named === 'string' && named !== '' ? named : (this.attachedHostId ?? 'd1');
   }
 
-  sendRouted(surfaceId: string, event: WireEvent): string | null {
-    return this.send(surfaceId, event) ? this.routedTo(event) : null;
+  hostFor(event: WireEvent): { hostId: string } {
+    return { hostId: this.routedTo(event) };
   }
 
   /** Test helper: push an event from the host to the server. */

@@ -8,8 +8,10 @@
 
 /** What an ask needs of a link to a set of peers. */
 export interface AskPeers<F extends { type: string }> {
-  /** Sends `frame` to `peerId`, or to the peer the link picks when none is named. Says where it went, or null. */
-  route(surfaceId: string, frame: F, peerId?: string): string | null;
+  /** The peer a frame that names none is for, or null when no peer can be named. Pure: nothing is sent. */
+  resolve(frame: F): string | null;
+  /** Sends `frame` to `peerId`; false when it did not go. */
+  send(surfaceId: string, frame: F, peerId: string): boolean;
   /** Every frame a peer sends, with who sent it. The handler says whether the frame answered an ask. */
   onFrame(handler: (frame: F, from: string | null) => boolean): void;
   /**
@@ -43,8 +45,7 @@ export interface Streaming<F extends { type: string }, S extends F['type'] = F['
 }
 
 interface Waiting<F extends { type: string }> {
-  /** Who was asked; null while an unaddressed ask is still being routed. */
-  peerId: string | null;
+  peerId: string;
   expects: string;
   stream?: Streaming<F>;
   survivesUncertainDrop: boolean;
@@ -53,6 +54,8 @@ interface Waiting<F extends { type: string }> {
   /** Starts the timeout over; set once the frame has gone. */
   rearm?: () => void;
   settle: (result: AskResult<unknown>) => void;
+  /** Ends the ask by rejecting it. */
+  fail: (err: unknown) => void;
 }
 
 export function createAsks<
@@ -75,14 +78,13 @@ export function createAsks<
     if (!w) return undefined;
     w.cancelTimer?.();
     waiting.delete(requestId);
-    if (w.peerId !== null) {
-      const ids = byPeer.get(w.peerId);
-      ids?.delete(requestId);
-      if (ids?.size === 0) byPeer.delete(w.peerId);
-    }
+    const ids = byPeer.get(w.peerId);
+    ids?.delete(requestId);
+    if (ids?.size === 0) byPeer.delete(w.peerId);
     return w;
   };
 
+  // Only a frame of the type `answers` pairs with the ask (or one it streams), from the peer asked, settles it.
   peers.onFrame((frame, from) => {
     const { requestId } = frame;
     if (requestId === undefined) return false;
@@ -97,7 +99,14 @@ export function createAsks<
       return false;
     }
     if (streamed) {
-      const final = w.stream?.onFrame(frame as never) === true;
+      let final: boolean;
+      try {
+        final = w.stream?.onFrame(frame as never) === true;
+      } catch (err) {
+        drop(requestId);
+        w.fail(err);
+        return true;
+      }
       if (waiting.get(requestId) !== w) return true;
       if (!final) {
         w.rearm?.();
@@ -118,9 +127,11 @@ export function createAsks<
 
   return {
     /**
-     * Asks `peerId` (or whichever peer the link picks) and says how it ended. `Q`'s type picks the answer's.
-     * With `stream`, `timeoutMs` is how long the peer may stay silent; null waits for the answer or the peer's
-     * loss. Aborting `signal` drops the ask at once and rejects with the signal's reason, logging nothing.
+     * Asks `peerId` (or whichever peer the link resolves the frame to) and says how it ended. `Q`'s type picks
+     * the answer's. An ask that cannot name a peer ends offline with none. With `stream`, `timeoutMs` is how
+     * long the peer may stay silent; null waits for the answer or the peer's loss. Aborting `signal` drops the
+     * ask at once and rejects with the signal's reason, logging nothing. Throws when the id is already waiting:
+     * two asks under one id would end each other.
      */
     ask<Q extends F & { type: keyof A & string }, S extends F['type'] = never>(a: {
       peerId?: string;
@@ -132,11 +143,11 @@ export function createAsks<
       signal?: AbortSignal;
     }): Promise<AskResult<Extract<F, { type: A[Q['type']] }>>> {
       const requestId = deps.idGenerator();
+      if (waiting.has(requestId)) throw new Error(`ask: ${requestId} is already waiting`);
       const frame = a.frame(requestId);
       const expects = answers[frame.type];
       if (expects === undefined) throw new Error(`no answer is paired with ${frame.type}`);
       return new Promise((resolve, reject) => {
-        // The listener only settles an answer of the type `answers` pairs with this request's.
         const onAbort = (): void => {
           drop(requestId);
           reject(a.signal?.reason);
@@ -151,39 +162,51 @@ export function createAsks<
           }
           resolve(result as AskResult<Extract<F, { type: A[Q['type']] }>>);
         };
-        // Waiting before the frame goes, so an answer given inside `route` is still matched.
-        const w: Waiting<F> = {
-          peerId: a.peerId ?? null,
-          expects,
-          survivesUncertainDrop: a.survivesUncertainDrop === true,
-          ...(a.stream ? { stream: a.stream as unknown as Streaming<F> } : {}),
-          settle: finish,
+        const fail = (err: unknown): void => {
+          a.signal?.removeEventListener('abort', onAbort);
+          reject(err);
         };
         if (a.signal?.aborted) {
           reject(a.signal.reason);
           return;
         }
-        a.signal?.addEventListener('abort', onAbort, { once: true });
-        waiting.set(requestId, w);
-        if (w.peerId !== null) index(w.peerId, requestId);
-        let went: string | null;
+        let peerId: string | null;
         try {
-          went = peers.route(a.surfaceId, frame, a.peerId);
+          peerId = a.peerId ?? peers.resolve(frame);
         } catch (err) {
-          drop(requestId);
-          a.signal?.removeEventListener('abort', onAbort);
           reject(err);
           return;
         }
-        if (went === null) {
-          drop(requestId);
-          finish({ kind: 'offline', peerId: w.peerId });
+        if (peerId === null) {
+          finish({ kind: 'offline', peerId: null });
+          return;
+        }
+        // Waiting under its peer before the frame goes, so an answer, or the peer's loss, inside `send` counts.
+        const w: Waiting<F> = {
+          peerId,
+          expects,
+          survivesUncertainDrop: a.survivesUncertainDrop === true,
+          ...(a.stream ? { stream: a.stream as unknown as Streaming<F> } : {}),
+          settle: finish,
+          fail,
+        };
+        a.signal?.addEventListener('abort', onAbort, { once: true });
+        waiting.set(requestId, w);
+        index(peerId, requestId);
+        let sent: boolean;
+        try {
+          sent = peers.send(a.surfaceId, frame, peerId);
+        } catch (err) {
+          if (waiting.get(requestId) === w) drop(requestId);
+          fail(err);
           return;
         }
         if (waiting.get(requestId) !== w) return;
-        w.peerId = went;
-        index(went, requestId);
-        const peerId = went;
+        if (!sent) {
+          drop(requestId);
+          finish({ kind: 'offline', peerId });
+          return;
+        }
         const { timeoutMs } = a;
         if (timeoutMs === null) return;
         w.rearm = () => {

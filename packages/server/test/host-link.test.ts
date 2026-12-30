@@ -109,18 +109,18 @@ describe('InboundHostLink', () => {
     expect(stays.frames().map((f) => f['type'])).toEqual(['patch.voice.turn_check_request']);
   });
 
-  it('says which host an unaddressed frame went to, and null when it went nowhere', () => {
+  it('says which host an unaddressed frame is for, sending nothing, and none when there is none', () => {
     const link = newLink();
     const ask = {
       type: 'patch.voice.turn_check_request',
       requestId: 'r1',
       audioBase64: 'AAEC',
     } as const;
-    expect(link.sendRouted('srf-1', ask)).toBeNull();
+    expect(link.hostFor(ask)).toEqual({ hostId: null });
     link.attach(fakeSocket() as unknown as WebSocket, 'd1', EPOCH);
     link.attach(fakeSocket() as unknown as WebSocket, 'd2', EPOCH);
-    expect(link.sendRouted('srf-1', ask)).toBe('d2');
-    expect(link.sendRouted('srf-1', { ...ask, hostId: 'd1' } as never)).toBe('d1');
+    expect(link.hostFor(ask)).toEqual({ hostId: 'd2' });
+    expect(link.hostFor({ ...ask, hostId: 'd1' } as never)).toEqual({ hostId: 'd1' });
   });
 
   it('tells the watcher each frame it puts on a socket, and none that did not go', () => {
@@ -788,6 +788,23 @@ describe('InboundHostLink', () => {
       });
       expect(inbox.pending('d-home')).toEqual([]);
       expect(inbox.pending('d-other')).toEqual([]);
+    });
+
+    it('says which host a frame is for without telling any surface or holding anything', () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({
+        inbox,
+        resolveChatHost: () => null,
+        registeredHostIds: () => ['d-home', 'd-other'],
+      });
+      const events: WireEvent[] = [];
+      link.onEvent((e) => void events.push(e));
+      expect(link.hostFor(input('L1', 'unknown-chat'))).toMatchObject({
+        hostId: null,
+        notice: expect.stringContaining('not known'),
+      });
+      expect(events).toEqual([]);
+      expect(inbox.pending('d-home')).toEqual([]);
     });
 
     it('tells the surface, naming the message, when no host is registered at all', () => {

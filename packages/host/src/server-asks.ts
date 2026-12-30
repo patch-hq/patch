@@ -64,7 +64,8 @@ export function createServerAsks(deps: {
   let onGone: (peerId: string, uncertain?: boolean) => void = () => undefined;
   const asks = createAsks<Frame, typeof SERVER_ANSWER_TO>(
     {
-      route: (_surfaceId, frame) => (deps.link.send(frame), SERVER),
+      resolve: () => SERVER,
+      send: (_surfaceId, frame) => (deps.link.send(frame), true),
       onFrame: (handler) => void (onFrame = handler),
       onGone: (handler) => void (onGone = handler),
     },
