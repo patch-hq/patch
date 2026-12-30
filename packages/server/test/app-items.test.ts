@@ -279,3 +279,40 @@ describe('app item routes', () => {
     }
   });
 });
+
+describe('app item routes, an unexpected failure', () => {
+  it('logs the Error itself, so a filed report carries its message and stack', async () => {
+    const { default: Fastify } = await import('fastify');
+    const { registerAppItemRoutes } = await import('../src/app-items/routes.js');
+    const logged: unknown[][] = [];
+    const logger = { error: (...a: unknown[]) => logged.push(a) } as unknown as pino.Logger;
+    const store = {
+      appOf: () => {
+        throw new Error('disk exploded');
+      },
+    } as unknown as AppItemStore;
+    const app = Fastify();
+    registerAppItemRoutes(app, {
+      logger,
+      store,
+      updates: {} as AppUpdates,
+      registry: {} as Registry,
+      roster: { get: async () => undefined },
+      hostLink: { send: () => undefined } as never,
+      publicUrl: () => '',
+      idGenerator: () => 'x',
+      now: () => 0,
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/app/items',
+      headers: { authorization: 'Bearer k' },
+    });
+    expect(res.statusCode).toBe(500);
+    const [fields, msg] = logged[0] as [{ err: unknown }, string];
+    expect(msg).toBe('app items');
+    expect(fields.err).toBeInstanceOf(Error);
+    expect((fields.err as Error).message).toBe('disk exploded');
+    await app.close();
+  });
+});
