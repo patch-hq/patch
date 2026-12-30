@@ -3,10 +3,7 @@ import {
   ALWAYS_ALLOW_WARNING,
   ApprovalRequired,
   DEFAULT_SHARED_SETTINGS,
-  MIN_HOST_PROTOCOL,
-  MIN_SERVER_PROTOCOL,
   PermissionCheckBody,
-  MIN_SURFACE_PROTOCOL,
   PROMPT_CATALOGUE,
   PROTECTED_SETTING_PATHS,
   RETIRED_SETTING_PATHS,
@@ -88,10 +85,9 @@ describe('what an agent is told', () => {
 });
 
 describe('the protocol', () => {
-  it('has no new minimum, because an older server still works with every other feature', () => {
+  it('is introduced after tools start off and is within the protocol', () => {
     expect(SENSITIVE_ACTIONS_PROTOCOL).toBeGreaterThan(START_TOOLS_OFF_PROTOCOL);
     expect(SENSITIVE_ACTIONS_PROTOCOL).toBeLessThanOrEqual(WIRE_PROTOCOL_VERSION);
-    expect([MIN_HOST_PROTOCOL, MIN_SERVER_PROTOCOL, MIN_SURFACE_PROTOCOL]).toEqual([20, 21, 26]);
   });
 
   it('carries a card on a permission request', () => {

@@ -31,6 +31,7 @@ describe('pickerProviders', () => {
       'elevenlabs',
       'deepgram',
       'openai',
+      'deepinfra',
     ]);
     expect(ids(pickerProviders('direct-tts', { where: 'device' }))).toEqual(['kokoro', 'android']);
   });

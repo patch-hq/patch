@@ -3334,10 +3334,10 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    deepinfraKokoroVoice: z.string().min(1).optional(),
-    deepinfraChatterboxVoice: z.string().min(1).optional(),
-    deepinfraOrpheusVoice: z.string().min(1).optional(),
-    deepinfraInworldVoice: z.string().min(1).optional(),
+    /** The DeepInfra voice: a model's named voice, `default`, or a voice cloned on the account. */
+    deepinfraVoice: z.string().min(1).optional(),
+    /** The DeepInfra speech model, any one DeepInfra lists. Absent until chosen. */
+    deepinfraModel: z.string().min(1).optional(),
     cartesiaVoice: z.string().min(1).optional(),
     googleNeural2Voice: z.string().min(1).optional(),
     googleChirp3Voice: z.string().min(1).optional(),
@@ -4656,10 +4656,10 @@ export const HostInfoEvent = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    deepinfraKokoroVoice: z.string().min(1).optional(),
-    deepinfraChatterboxVoice: z.string().min(1).optional(),
-    deepinfraOrpheusVoice: z.string().min(1).optional(),
-    deepinfraInworldVoice: z.string().min(1).optional(),
+    /** The DeepInfra voice: a model's named voice, `default`, or a voice cloned on the account. */
+    deepinfraVoice: z.string().min(1).optional(),
+    /** The DeepInfra speech model, any one DeepInfra lists. Absent until chosen. */
+    deepinfraModel: z.string().min(1).optional(),
     cartesiaVoice: z.string().min(1).optional(),
     googleNeural2Voice: z.string().min(1).optional(),
     googleChirp3Voice: z.string().min(1).optional(),

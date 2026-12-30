@@ -36,6 +36,7 @@ const KEPT = {
   defaultModel: 'optional',
   elevenLabsModel: 'optional',
   elevenLabsSpeechModel: 'optional',
+  deepinfraModel: 'optional',
   harnessSkills: 'optional',
   ...(Object.fromEntries(Object.values(TTS_VOICE_SETTING).map((k) => [k, 'optional'])) as {
     [K in (typeof TTS_VOICE_SETTING)[TtsBackendId]]: 'optional';

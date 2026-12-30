@@ -62,6 +62,9 @@ function TtsVoiceRowFor({ engine }: { engine: TtsBackendId }): JSX.Element {
         onChange={(e) => void saveSettings('voice', { [setting]: e.target.value })}
       >
         {shown === undefined ? <option value="">—</option> : null}
+        {shown !== undefined && voices !== undefined && !choices.some((v) => v.id === shown) ? (
+          <option value={shown}>{`${shown} (not offered)`}</option>
+        ) : null}
         {choices.map((v) => (
           <option key={v.id} value={v.id}>
             {v.label}

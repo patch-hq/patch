@@ -234,6 +234,10 @@ export const VOICE_ENTRIES = {
     default: 'kokoro',
   }),
   'tts-voice': custom({ label: 'Voice' }),
+  'tts-deepinfra-model': custom({
+    label: 'DeepInfra model',
+    when: (s) => s.ttsBackend === 'deepinfra',
+  }),
   'tts-elevenlabs-model': custom({
     label: 'ElevenLabs model',
     when: (s) => s.ttsBackend === 'elevenlabs',

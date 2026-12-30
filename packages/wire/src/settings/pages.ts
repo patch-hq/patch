@@ -262,7 +262,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
       },
       {
         title: 'Spoken alerts',
-        entries: ['tts-backend', 'tts-voice', 'tts-elevenlabs-model'],
+        entries: ['tts-backend', 'tts-deepinfra-model', 'tts-voice', 'tts-elevenlabs-model'],
       },
       { title: 'Voice-only app', entries: ['voice-only-app'] },
       { title: 'Usage', entries: ['voice-usage'] },
