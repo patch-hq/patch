@@ -125,11 +125,9 @@ export async function toggleDisabled(chatId: string): Promise<void> {
 
 /**
  * Manual session rotation (spec/06 § Session rotation), same route as web's
- * `ChatHeader.clearContext`: retire the special thread's Claude session and
- * start fresh, seeded with a handoff digest. No optimistic flip — there's no
- * boolean to show — the host posts its own "Session rotated" system message
- * into the transcript once it happens, and a refusal (mid-turn, digest
- * failure) is logged server-side rather than answered here.
+ * `ChatHeader.clearContext`: retire the special thread's session, so its
+ * next turn starts fresh. No optimistic flip — there's no boolean to show — the
+ * host posts its own "New session" line into the transcript once it happens.
  */
 export async function clearContext(chatId: string): Promise<void> {
   try {

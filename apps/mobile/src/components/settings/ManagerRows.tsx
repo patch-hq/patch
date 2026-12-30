@@ -1,5 +1,5 @@
 // The Manager's own rows on Settings → Manager: its home, finished chats and session
-// (spec/06 § Finished chats, § Bounded context).
+// (spec/06 § Finished chats, § Session rotation).
 
 import React from 'react';
 import { useRouter } from 'expo-router';
@@ -90,7 +90,7 @@ export function ManagerFinishedStatus(): React.ReactElement {
   );
 }
 
-/** Context → This session (spec/06 § Bounded context), with Clear. */
+/** Context → This session (spec/06 § Session rotation), with Clear. */
 export function ManagerSession(): React.ReactElement {
   const read = useScreenLoad('manager-session', async () => {
     const r = await api.getChat(SPECIAL_THREAD_IDS.manager);
@@ -133,7 +133,7 @@ export function ManagerSession(): React.ReactElement {
             disabled={session === null || session === undefined}
             onPress={() => {
               api
-                .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
+                .rotateChat(SPECIAL_THREAD_IDS.manager)
                 .then(load)
                 .catch((e: Error) => reportFailure('clear session', e));
             }}

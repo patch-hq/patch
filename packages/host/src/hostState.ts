@@ -82,12 +82,6 @@ const HostStateFile = z
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
-     * The Manager's bounded context window (`host.settings` →
-     * `managerContextWindow`, spec/06 § Bounded context). Absent means
-     * the host's own generous built-in default stands.
-     */
-    managerContextWindow: z.number().int().positive().optional(),
-    /**
      * The goal judge's settings (`shared` → `goalModel`,
      * spec/04 § Goals), kept so a host that restarts before the server's first
      * push still judges goals the way Settings says. Absent means the built-in

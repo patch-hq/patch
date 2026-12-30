@@ -236,18 +236,16 @@ export const ChatMeta = z
       .strict()
       .optional(),
     /**
-     * The seq of the turn the chat's current provider session began on. The
-     * Manager starts a fresh session once the current one has carried more
-     * than its window of messages (spec/06 § Bounded context).
+     * The seq of the turn the chat's current provider session began on, which
+     * its message count starts from (spec/06 § Session rotation).
      */
     sessionFromSeq: z.number().int().nonnegative().optional(),
     /**
-     * How many messages of the record the current provider session was handed
-     * in a `Handoff` note when it began; they count towards its window
-     * (spec/06 § Bounded context).
+     * How many messages a session was handed when it began, from when the
+     * Manager's session was bounded. Read from old meta, never written.
      */
     sessionCarried: z.number().int().nonnegative().optional(),
-    /** When the chat's current provider session began (spec/06 § Bounded context). */
+    /** When the chat's current provider session began (spec/06 § Session rotation). */
     sessionStartedAt: z.number().int().nonnegative().optional(),
     /**
      * The Manager folder last refused on this host because it is not a folder

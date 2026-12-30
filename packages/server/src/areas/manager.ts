@@ -69,7 +69,8 @@ export function buildManagerArea(
   const threadRotator = new ThreadRotator({
     chats: chatState,
     settings: () => settings.current(),
-    rotate: (chatId) => hostLink.send('thread-rotation', { type: 'chat.rotate_request', chatId }),
+    rotate: (chatId) =>
+      hostLink.send('thread-rotation', { type: 'chat.rotate_request', chatId, carry: false }),
     logger: log.child({ component: 'thread-rotation' }),
   });
   const rotationTick = setInterval(

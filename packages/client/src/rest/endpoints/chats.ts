@@ -169,10 +169,9 @@ export const chatsApi = {
       repeatable: true,
       body: { disabled },
     }),
-  rotateChat: (chatId: string, opts?: { carry: false }) =>
+  rotateChat: (chatId: string) =>
     request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/rotate`, {
       method: 'POST',
-      ...(opts ? { body: opts } : {}),
     }),
   // spec/04 § Snooze — `snoozedUntil` is an ABSOLUTE ms epoch (the preset is
   // resolved here so a slow request can't drift the wake time); null unsnoozes.

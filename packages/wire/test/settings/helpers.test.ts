@@ -137,7 +137,7 @@ describe('validateNumber', () => {
   const threshold = SETTINGS['direct-vad-threshold'] as NumberEntry;
   const cleanup = SETTINGS['archived-session-history-days'] as NumberEntry;
   const logprob = SETTINGS['stt-logprob'] as NumberEntry;
-  const window = SETTINGS['manager-context-window'] as NumberEntry;
+  const atLeastOne = { ...seconds, min: 1, max: undefined } as NumberEntry;
 
   it('accepts a value in range', () => {
     expect(validateNumber(seconds, ' 600 ')).toEqual({ ok: true, value: 600 });
@@ -161,9 +161,9 @@ describe('validateNumber', () => {
       ok: false,
       message: 'Word confidence must be a number of at most 0',
     });
-    expect(validateNumber(window, '0')).toEqual({
+    expect(validateNumber(atLeastOne, '0')).toEqual({
       ok: false,
-      message: 'Start fresh after must be a whole number of at least 1',
+      message: 'Expire after must be a whole number of at least 1',
     });
   });
 

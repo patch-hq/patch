@@ -4077,7 +4077,7 @@ const furniture: Furniture[] = [
     content: '',
     line: { type: 'note', label: 'Reminder', text: 'Keep the diff small.' },
   },
-  { role: 'system', content: '', line: { type: 'notice', text: 'Cleared · new session' } },
+  { role: 'system', content: '', line: { type: 'notice', text: 'New session' } },
 ];
 furniture.forEach((e, i) => {
   useChatStore.getState().applyEvent({

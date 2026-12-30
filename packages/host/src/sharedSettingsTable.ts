@@ -151,11 +151,6 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['trusted voice devices changed', 'voiceTrustedDevices'],
     },
     {
-      take: ['managerContextWindow'],
-      apply: () => daemon.specialThread.setContextWindow(s.managerContextWindow),
-      log: ['manager context window changed', 'managerContextWindow'],
-    },
-    {
       take: ['goalModel'],
       log: ['goal settings changed', 'goalModel'],
     },

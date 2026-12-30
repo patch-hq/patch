@@ -63,7 +63,7 @@ import { restoredNotice } from '../../src/mcpSupervisor.js';
 import { noteBlock } from '../../src/notes.js';
 import { openChatsNote } from '../../src/chat/preflight.js';
 import { skillRerunBlock } from '../../src/chat/prompt.js';
-import { handoffNote, managerFinishedNote } from '../../src/chat/specialThread.js';
+import { managerFinishedNote } from '../../src/chat/specialThread.js';
 import { voiceConversationNote } from '../../src/chat/voiceBridge.js';
 import { sendBackNote } from '../../src/chat/branchGraph.js';
 import { documentEditedNote } from '../../src/hostFiles/userEdits.js';
@@ -488,7 +488,6 @@ export function buildPromptGoldens(): Goldens {
     },
     Date.UTC(2026, 11, 17, 15, 31),
   );
-  g['note.handoff'] = handoffNote('Manager', 2, ['User: how is it going', 'Manager: well']);
   g['note.open-chats'] = openChatsNote('- Release (chat-9) in /work/app');
   g['note.skill-rerun'] = skillRerunBlock('deploy', '# Deploy\nRun the deploy.');
   g['note.voice-conversation'] = voiceConversationNote([
