@@ -67,9 +67,9 @@ describe('model catalogues', () => {
     asked = [];
     answer = () => undefined;
     logger = { warn: vi.fn(), error: vi.fn() };
-    const send = link.send.bind(link);
-    link.send = (surfaceId, event) => {
-      send(surfaceId, event);
+    const sendTo = link.sendTo.bind(link);
+    link.sendTo = (_hostId, surfaceId, event) => {
+      sendTo(_hostId, surfaceId, event);
       if (event.type !== 'patch.models.request') return true;
       asked.push({ hostId: event.hostId, requestId: event.requestId });
       setImmediate(() => {
@@ -183,7 +183,7 @@ describe('model catalogues', () => {
   it('an older ask answering after a newer one does not replace it', async () => {
     const catalogues = make();
     const held: Array<() => void> = [];
-    link.send = (_s, event) => {
+    link.sendTo = (_hostId, _s, event) => {
       if (event.type === 'patch.models.request') {
         const ids = held.length === 0 ? ['old'] : ['new'];
         held.push(() => void link.emit(good('h1', event.requestId, ids), 'h1'));

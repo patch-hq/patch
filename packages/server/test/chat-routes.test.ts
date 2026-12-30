@@ -216,9 +216,7 @@ describe('chat REST routes', () => {
   it('POST /api/chats with no model moves off a provider that is out of usage', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event) => {
-      const went = origSend(surfaceId, event);
+    const answer = (event: WireEvent): void => {
       void (async () => {
         if (event.type === 'patch.models.request') {
           await hostLink.emit({
@@ -241,6 +239,17 @@ describe('chat REST routes', () => {
           });
         }
       })();
+    };
+    const origSend = hostLink.send.bind(hostLink);
+    hostLink.send = (surfaceId, event) => {
+      const went = origSend(surfaceId, event);
+      answer(event);
+      return went;
+    };
+    const origSendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId, surfaceId, event) => {
+      const went = origSendTo(hostId, surfaceId, event);
+      answer(event);
       return went;
     };
     const built = await makeApp({ registry, hostLink });
@@ -2600,9 +2609,9 @@ describe('chat REST routes', () => {
     try {
       await seedStatsChat(hostLink, 'c-bgstats');
       let asked: string[] | undefined;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           asked = event.taskIds;
           setImmediate(async () => {
@@ -2644,9 +2653,9 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       await seedStatsChat(hostLink, 'c-bgnone');
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2679,9 +2688,9 @@ describe('chat REST routes', () => {
     try {
       await seedStatsChat(hostLink, 'c-bgempty');
       let hostHit = false;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') hostHit = true;
 
         return went;
@@ -2712,9 +2721,9 @@ describe('chat REST routes', () => {
     try {
       await seedStatsChat(hostLink, 'c-bgbad');
       let hostHit = false;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') hostHit = true;
 
         return went;
@@ -2760,9 +2769,9 @@ describe('chat REST routes', () => {
     try {
       await seedStatsChat(hostLink, 'c-bgcodes');
       let code: 'chat_not_found' | 'no_process_table' | 'internal' = 'chat_not_found';
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2827,9 +2836,9 @@ describe('chat REST routes', () => {
         ok: true,
         stats: [{ taskId: 'baiw888mq', cpuPercent: 1, rssBytes: 2048, processes: 1 }],
       });
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2862,9 +2871,9 @@ describe('chat REST routes', () => {
     try {
       let seenFolder: string | undefined;
       let seenHostId: string | undefined;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.skills.request') {
           seenFolder = event.folder;
           seenHostId = event.hostId;
@@ -2919,9 +2928,9 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       let complete = true;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.skills.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2971,9 +2980,9 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.backends.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -3015,9 +3024,9 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       let ok = false;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.models.request') {
           setImmediate(async () => {
             await hostLink.emit(
@@ -3083,9 +3092,9 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.models.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -3149,9 +3158,9 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       let code: 'folder_not_found' | 'internal' = 'folder_not_found';
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        const went = origSend(surfaceId, event);
+      const origSendTo = hostLink.sendTo.bind(hostLink);
+      hostLink.sendTo = (_hostId, surfaceId, event) => {
+        const went = origSendTo(_hostId, surfaceId, event);
         if (event.type === 'patch.skills.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -3860,8 +3869,9 @@ describe('chat REST routes', () => {
         return went;
       };
       hostLink.sendTo = (hostId, surfaceId, event) => {
-        origSendTo(hostId, surfaceId, event);
+        const went = origSendTo(hostId, surfaceId, event);
         intercept(event);
+        return went;
       };
 
       const hist = await built.app.inject({
@@ -3924,8 +3934,9 @@ describe('chat REST routes', () => {
         return went;
       };
       hostLink.sendTo = (hostId, surfaceId, event) => {
-        origSendTo(hostId, surfaceId, event);
+        const went = origSendTo(hostId, surfaceId, event);
         intercept(event);
+        return went;
       };
 
       const skills = await built.app.inject({
