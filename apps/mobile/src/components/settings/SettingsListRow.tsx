@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { fonts, space, textMin, useTheme } from '../../lib/theme';
+import { fonts, space, textMin, typography, useTheme } from '../../lib/theme';
 
 /** One full-width row of the Settings tab: a name, a line under it, and a › that opens a page. */
 export function SettingsListRow({
@@ -47,8 +47,7 @@ export function SettingsListRow({
           <Text
             style={{
               flexShrink: 1,
-              fontFamily: fonts.bodyMedium,
-              fontSize: 15,
+              ...typography.label,
               lineHeight: 21,
               color: colors.ink2,
             }}
