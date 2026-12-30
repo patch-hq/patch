@@ -5,7 +5,7 @@
 import type { Logger } from 'pino';
 import type { AppItemState } from '@patch/wire';
 import type { Roster } from '../roster.js';
-import { stateOf } from './state.js';
+import { isRestarting, stateOf } from './state.js';
 import type { AppItemStore } from './store.js';
 
 const LOOK_MS = 2_000;
@@ -98,6 +98,7 @@ export class AppUpdates {
         const items = this.o.store.itemsOfChat(row.chatId);
         for (const item of items) {
           const state = stateOf(item, row, { alone: items.length === 1, now: this.o.now() });
+          if (!isRestarting(row)) this.o.store.seen(item, state);
           if (this.states.get(item.ref) === state) continue;
           this.states.set(item.ref, state);
           this.changed(item.appId, item.id);

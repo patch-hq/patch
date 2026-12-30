@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { AppItemView } from '@patch/wire';
-import { RealStack, until } from './harness.js';
+import { RealStack, sleep, until } from './harness.js';
 
 const stack = new RealStack({ name: 'appitems' });
 const told: string[] = [];
@@ -79,6 +79,17 @@ it('a message reaches the agent, its post reaches the app, and activity follows 
   stack.release('more');
   await reads('t1', 'done');
   await until('the app to be told', 30_000, () => told.includes('t1'));
+
+  // Finished work is still finished while the computer comes back after a server restart.
+  told.length = 0;
+  await stack.restartServerHard();
+  const seen = new Set<string>();
+  await until('the app to be told after the restart', 30_000, () => told.includes('t1'));
+  for (let i = 0; i < 100; i++) {
+    seen.add((await call('GET', 't1')).state);
+    await sleep(100);
+  }
+  expect([...seen]).toEqual(['done']);
 
   await call('POST', 't1/messages', { message: 'A comment came in' });
   const auto = await until('the agent to read it', 30_000, () =>

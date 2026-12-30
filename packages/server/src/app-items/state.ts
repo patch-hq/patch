@@ -8,7 +8,7 @@ import type { StoredItem } from './store.js';
 /** How long a message counts as work before the chat shows it was taken. */
 export const TAKING_MS = 60_000;
 
-const WORKING: ReadonlySet<string> = new Set(['running', 'queued_offline', 'host_restarting']);
+const WORKING: ReadonlySet<string> = new Set(['running', 'queued_offline']);
 /** The chat itself is stopped on the person: a permission, a question, a sign-in. */
 const ASKING: ReadonlySet<string> = new Set(['waiting_for_user', 'waiting_for_sign_in']);
 const HALTED: ReadonlySet<string> = new Set(['host_offline', 'failed']);
@@ -34,6 +34,10 @@ function works(item: StoredItem, row: ChatSummary, now: number): boolean {
   return wake !== null || goal !== null || (watches ?? 0) > 0 || (agents ?? 0) > 0;
 }
 
+/** Its computer is on its way back, so the chat's own state is not known. */
+export const isRestarting = (row: ChatSummary): boolean =>
+  row.chatStatus?.state === 'host_restarting';
+
 export function stateOf(
   item: StoredItem,
   row: ChatSummary | undefined,
@@ -43,5 +47,7 @@ export function stateOf(
   const state = row.chatStatus?.state;
   if (state !== undefined && ASKING.has(state)) return 'pending';
   if (row.decisions.length > 0 || asks(item, row, alone)) return 'pending';
+  // A restart, the server's or the computer's, says nothing about the work: it is as it was.
+  if (isRestarting(row)) return item.was === 'done' ? 'done' : 'active';
   return works(item, row, now) ? 'active' : 'done';
 }
