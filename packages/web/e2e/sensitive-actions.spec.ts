@@ -113,6 +113,14 @@ async function ask(page: Page, card: SensitiveCard): Promise<void> {
   await page.goto(`/app/dev-harness.html?chat=${CHAT}`);
   await page.evaluate(
     ([chatId, sensitive]) => {
+      // A server from before the device check, which has its own spec: an approval is sent as it is pressed.
+      (
+        window as never as {
+          __presenceStore: { getState(): { setServerProtocol(n: number): void } };
+        }
+      ).__presenceStore
+        .getState()
+        .setServerProtocol(33);
       const store = (
         window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }
       ).__store.getState();

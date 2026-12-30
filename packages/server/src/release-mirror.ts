@@ -146,6 +146,7 @@ export const STABLE_ALIAS_ASSETS = new Set([
   'Patch-mac-arm64.zip',
   'Patch-mac-arm64.dmg',
   'Patch-linux-x86_64.AppImage',
+  'Patch-linux-amd64.deb',
   'Patch-android.apk',
 ]);
 const SERVER_RELEASE = /^(patch-server\.tar\.gz(\.sha256)?|install\.sh)$/;

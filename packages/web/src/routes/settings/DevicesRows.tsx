@@ -1,8 +1,14 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
-import { relativeTime, usePreferencesStore } from '@patch/client';
+import {
+  approvesWith,
+  loadCheckState,
+  relativeTime,
+  useCheckStore,
+  usePreferencesStore,
+} from '@patch/client';
 import type { JSX } from 'react';
-import { useState, Fragment } from 'react';
+import { useEffect, useState, Fragment } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 
@@ -69,8 +75,10 @@ export function DeviceRow({
   onRevoke: (surfaceId: string) => void;
   extra?: string;
 }): JSX.Element {
+  const check = useCheckStore((s) => s.server);
   const sub = [
     d.isCurrent ? 'This device' : (KIND_LABEL[d.surfaceKind] ?? d.surfaceKind),
+    approvesWith(d, check),
     extra ?? null,
     d.pushDead ? 'Notifications off' : null,
     d.presence ? presenceLine(d.presence) : null,
@@ -102,6 +110,11 @@ export function DeviceRow({
 /** The signed-in phones, browsers and desktops, with the way to link another (spec/10 § Surface linking). */
 export function DevicesListRows(): JSX.Element {
   const { devices, pushCount, revoke } = useDevices();
+  useEffect(() => {
+    loadCheckState().catch((e: Error) =>
+      useUiStore.getState().pushError(errorCopy.failed('permission'), { detail: e }),
+    );
+  }, []);
   const [linking, setLinking] = useState(false);
   const linked =
     devices?.filter(

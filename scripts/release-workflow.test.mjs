@@ -848,7 +848,7 @@ test('the sign job installs nothing and runs one script', () => {
 });
 
 /** Runs carry-apps.sh over a signed previous release, with `gh` reading it from a folder. */
-const carryApps = ({ tamper, built = 'false' } = {}) => {
+const carryApps = ({ tamper, built = 'false', deb = true } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'patch-carry-'));
   const [prev, assets, bin] = ['prev', 'assets', 'bin'].map((name) => join(root, name));
   for (const dir of [prev, assets, bin, join(root, 'scripts'), join(root, 'release')])
@@ -859,15 +859,25 @@ const carryApps = ({ tamper, built = 'false' } = {}) => {
   const zip = 'Patch-1.1.1-arm64-mac.zip';
   const dmg = 'Patch-1.1.1-arm64.dmg';
   const image = 'Patch-1.1.1-x86_64.AppImage';
+  const debName = 'Patch-1.1.1-amd64.deb';
   const contents = {
     'desktop-latest.json': JSON.stringify({ file: zip, dmg, release: '1.1.1' }),
-    'desktop-linux-latest.json': JSON.stringify({ file: image }),
+    'desktop-linux-latest.json': JSON.stringify(
+      deb ? { file: image, deb: debName } : { file: image },
+    ),
     'latest-mac.yml': `path: ${zip}\n`,
     'latest-linux.yml': `path: ${image}\n`,
   };
   const others =
     'patch-server.tar.gz install.sh install-host.sh web-bundle.json mobile-update.json';
-  for (const name of [zip, `${zip}.blockmap`, dmg, image, ...others.split(' ')])
+  for (const name of [
+    zip,
+    `${zip}.blockmap`,
+    dmg,
+    image,
+    ...(deb ? [debName] : []),
+    ...others.split(' '),
+  ])
     contents[name] = name;
   const files = Object.entries(contents).map(([name, body]) => {
     const sha256 = createHash('sha256').update(body).digest('hex');
@@ -919,6 +929,7 @@ test('a desktop app is carried into a release only as the last release was signe
   const { status, stderr, carried } = carryApps();
   assert.equal(status, 0, stderr);
   assert.deepEqual(Object.keys(carried).sort(), [
+    'Patch-1.1.1-amd64.deb',
     'Patch-1.1.1-arm64-mac.zip',
     'Patch-1.1.1-arm64-mac.zip.blockmap',
     'Patch-1.1.1-arm64.dmg',
@@ -929,12 +940,18 @@ test('a desktop app is carried into a release only as the last release was signe
     'latest-mac.yml',
   ]);
   assert.equal(JSON.parse(carried['desktop-latest.json']).release, '1.1.2');
+  // The last release came before the .deb: nothing to carry for it, and nothing fails.
+  const before = carryApps({ deb: false });
+  assert.equal(before.status, 0, before.stderr);
+  assert.ok(!Object.keys(before.carried).some((name) => name.endsWith('.deb')));
+  assert.ok('Patch-1.1.1-x86_64.AppImage' in before.carried);
   const macOnly = carryApps({ built: 'true' });
   assert.equal(macOnly.status, 0, macOnly.stderr);
   assert.ok(!Object.keys(macOnly.carried).some((name) => /linux|x86/.test(name)));
 
   for (const [tamper, refusal] of [
     ['Patch-1.1.1-x86_64.AppImage', /AppImage is not the file release\.json was signed over/],
+    ['Patch-1.1.1-amd64.deb', /deb is not the file release\.json was signed over/],
     ['Patch-1.1.1-arm64-mac.zip', /mac\.zip is not the file release\.json was signed over/],
     ['release.json', /incorrect signature/],
   ]) {

@@ -1,0 +1,54 @@
+// This phone's device check (spec/10 § Device check) for the shared flow: a Keystore key that signs with the
+// fingerprint or the screen lock, one key for each surface id (nativeDeviceCheck.ts).
+
+import { stopWords, usePresenceStore, type DeviceChecker } from '@patch/client';
+import { CheckError, keyStatus, makeKey, signCheck } from './nativeDeviceCheck';
+
+const surfaceId = (): string => {
+  const id = usePresenceStore.getState().surfaceId;
+  if (id === null) throw new Error('The server has not named this device yet');
+  return id;
+};
+
+const LOCKED_WORDS = 'Too many tries. Wait, then approve again';
+
+/** What a native refusal is to a person, for the ones the shared flow has no stop for. */
+function words(e: CheckError): Error {
+  if (e.code === 'check_invalidated') return new Error(stopWords('invalidated'));
+  if (e.code === 'check_locked') return new Error(LOCKED_WORDS);
+  return e;
+}
+
+export const androidChecker: DeviceChecker = {
+  kind: 'p256',
+
+  async status() {
+    const { state } = await keyStatus(surfaceId()).catch((e: unknown) => {
+      throw e instanceof CheckError ? words(e) : e;
+    });
+    if (state === 'invalidated') return 'invalidated';
+    if (state === 'no_lock') return 'no-lock';
+    if (state === 'unsupported') return 'unsupported';
+    return 'ready';
+  },
+
+  async prove(challenge, what, setUp) {
+    const device = surfaceId();
+    try {
+      if ((await keyStatus(device)).state === 'none') await makeKey(device);
+      const { signature, publicKey } = await signCheck(device, challenge.message, what);
+      return {
+        id: challenge.id,
+        kind: 'p256',
+        signature,
+        ...(setUp ? { publicKey } : {}),
+      };
+    } catch (e) {
+      if (e instanceof CheckError) {
+        if (e.code === 'check_cancelled') return 'cancelled';
+        throw words(e);
+      }
+      throw e;
+    }
+  },
+};

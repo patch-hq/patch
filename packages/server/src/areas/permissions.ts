@@ -1,8 +1,11 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import type { CheckedDecision } from '@patch/wire';
+import type { Subject } from '../check/subject.js';
 import { personsApp } from '../caller/caller.js';
 import { Allowances } from '../permissions/allowances.js';
-import { sensitiveAnswers, type SensitiveAnswers } from '../permissions/answers.js';
+import type { CheckGate } from '../check/gate.js';
+import { answerSubject, sensitiveAnswers, type SensitiveAnswers } from '../permissions/answers.js';
 import { Approvals } from '../permissions/approvals.js';
 import { Permissions } from '../permissions/permit.js';
 import { RestrictedTurns } from '../permissions/restricted-turns.js';
@@ -16,6 +19,8 @@ export interface PermissionsArea {
   allowances: Allowances;
   /** What a person answered on a card, taken before it goes to the host. */
   answers: SensitiveAnswers;
+  /** What the device check signs when this waiting card is approved. */
+  answerSubject: (requestId: string, decision: CheckedDecision) => Subject | undefined;
 }
 
 /** The one answer to "may this chat's agent do this?", and what it is decided from. */
@@ -23,6 +28,7 @@ export function buildPermissionsArea(
   app: FastifyInstance,
   core: CoreArea,
   settings: SharedSettingsService,
+  gate: CheckGate,
 ): PermissionsArea {
   const { registry, accountDir, chatState, hostLink, now } = core;
   const log = core.log.child({ component: 'permissions' });
@@ -60,6 +66,10 @@ export function buildPermissionsArea(
   return {
     permissions,
     allowances,
-    answers: sensitiveAnswers({ approvals, allowances, personsApp: appOf, log }),
+    answers: sensitiveAnswers({ approvals, allowances, personsApp: appOf, gate, log }),
+    answerSubject: (requestId, decision) => {
+      const open = approvals.waiting(requestId);
+      return open && answerSubject(open, decision);
+    },
   };
 }

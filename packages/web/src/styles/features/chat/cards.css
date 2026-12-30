@@ -96,6 +96,12 @@
   opacity: 0.5;
   pointer-events: none;
 }
+/* Why a sensitive card cannot be approved from here, or did not go through (the device check). */
+.check-note {
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
 /* An unreadable question offers only Cancel, which is not the answer to lead with. */
 :where(.permission:not(.question-card-broken)) .permission-buttons button:first-child {
   background: var(--accent);
@@ -104,6 +110,16 @@
 }
 :where(.permission:not(.question-card-broken)) .permission-buttons button:first-child:hover {
   background: var(--accent-strong);
+}
+/* Deny is never the filled button, alone or not. */
+.permission-buttons button[data-testid='sensitive-deny']:first-child {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.permission-buttons button[data-testid='sensitive-deny']:first-child .kbd-hint {
+  color: inherit;
+  border-color: currentColor;
 }
 /* spec/02 § Permission mode — the Plan Mode escape hatch sits apart from the
    ordinary Approve/Deny/Approve-all cluster, on the right, since it isn't

@@ -58,6 +58,7 @@ export * from './connection/index.js';
 export { answerChallenge, proofNow } from './lib/deviceProof.js';
 export * from './chat/index.js';
 export * from './permissions/index.js';
+export * from './check/index.js';
 export * from './screen/drive.js';
 export * from './stores/accountStore.js';
 export * from './stores/presenceStore.js';

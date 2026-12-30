@@ -39,7 +39,8 @@ if grep -qx desktop-latest.json <<<"$names"; then
   carry desktop-latest.json latest-mac.yml '.file, .file + ".blockmap", .dmg'
 fi
 if [ "$LINUX_BUILT" != true ]; then
-  carry desktop-linux-latest.json latest-linux.yml .file
+  # A release from before the .deb names none, and carries none.
+  carry desktop-linux-latest.json latest-linux.yml '.file, (.deb // empty)'
 fi
 [ -f release.json ] || { echo "no app to carry"; exit 0; }
 

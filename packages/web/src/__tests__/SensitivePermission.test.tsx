@@ -1,8 +1,8 @@
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { SensitiveCard } from '@patch/wire';
-import { outbox, useChatStore, type ChatEventEntry } from '@patch/client';
+import { CHECK_PROTOCOL, type SensitiveCard } from '@patch/wire';
+import { outbox, useChatStore, usePresenceStore, type ChatEventEntry } from '@patch/client';
 import { TimelineEntry } from '../chat/timeline/TimelineEntry.js';
 import { ApprovalSweepContext, isSweepablePermission } from '../chat/timeline/timelineShared.js';
 import { intersect, startOffScreen } from './setup.js';
@@ -48,7 +48,10 @@ const decisionOf = (requestId: string): unknown =>
     )
     .find((b) => b.requestId === requestId)?.decision;
 
-beforeEach(() => useChatStore.getState()._reset());
+beforeEach(() => {
+  useChatStore.getState()._reset();
+  usePresenceStore.getState().setServerProtocol(CHECK_PROTOCOL - 1);
+});
 afterEach(cleanup);
 
 describe('a sensitive action’s card', () => {

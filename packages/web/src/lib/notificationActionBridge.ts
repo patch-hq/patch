@@ -23,7 +23,7 @@ import { getDesktopBridge } from './desktopBridge.js';
 import { getActiveWs } from '../api/ws.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { sendMessage } from './outbox.js';
-import { changeNow } from '@patch/client';
+import { answerPermission, changeNow } from '@patch/client';
 
 function isConnected(): boolean {
   return usePresenceStore.getState().connection === 'connected' && getActiveWs() !== null;
@@ -44,13 +44,7 @@ function handleSend(payload: NotificationSendPayload): boolean {
   const ws = getActiveWs();
   if (!ws) return false;
   if (intent.kind === 'permission') {
-    changeNow('chat.answer', {
-      type: 'chat.permission_response',
-      chatId,
-      requestId: intent.requestId,
-      approve: intent.decision === 'approve',
-    });
-    useChatStore.getState().resolvePermission(chatId, intent.requestId, intent.decision);
+    void answerPermission({ chatId, requestId: intent.requestId }, intent.decision);
     return true;
   }
   const answers = { [intent.questionText]: intent.answer };

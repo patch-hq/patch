@@ -70,6 +70,10 @@ const frame = changeFrames.send;
 export const answerLane = (chatId: string | undefined, requestId: string): string =>
   `${chatId ?? 'chat'}/answer/${requestId}`;
 
+/** A deny has an id of its own: under the approval's, the server takes it for a repeat of an approval it already passed on. */
+export const answerId = (requestId: string, approve: boolean): string =>
+  approve ? requestId : `${requestId}/deny`;
+
 /** What a person sends to one side thread, in the order they sent it. */
 export const sideLane = (chatId: string, branchId: string): string => `${chatId}/side/${branchId}`;
 
@@ -91,7 +95,7 @@ export const changeKinds = {
    */
   'chat.answer': kind<ChatPermissionResponseEvent>({
     lane: (b) => answerLane(b.chatId, b.requestId),
-    idOf: (b) => b.requestId,
+    idOf: (b) => answerId(b.requestId, b.approve),
     send: async (b, signal, id) => {
       // Whatever ends this attempt stops waiting for the echo: a change held for the host must not leave one behind.
       const attempt = new AbortController();

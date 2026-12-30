@@ -59,6 +59,8 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   voiceLookup: Pick<ReturnType<typeof createChatLookup>, 'openChatsRoster'>;
   isDirectCall: (chatId: string) => boolean;
   meetings: () => Pick<MeetingManager, 'contextFor'> | undefined;
+  /** Screen control's mode was changed: the server is told in `host.host`. */
+  screenModeChanged: () => void;
 }
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
@@ -180,7 +182,10 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
         enabled: () => (hostState.get().screenControl ?? 'ask') !== 'disabled',
       }),
       mode: () => hostState.get().screenControl ?? 'ask',
-      setMode: (mode) => hostState.update({ screenControl: mode }),
+      setMode: (mode) => {
+        hostState.update({ screenControl: mode });
+        d.screenModeChanged();
+      },
       experimental: () => settings.experimentalComputerUse,
     },
     appBrowser: appBrowserLink({

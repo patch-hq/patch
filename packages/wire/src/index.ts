@@ -30,9 +30,10 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * account and can be answered with a card (`mayAsk`, 28); a message answers a decision card (`chat.input.answers`, 29); a host says what a file an agent names
  * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 30); an app
  * proves its device key as it connects (`auth.challenge`, 31); a host runs a job's command as the chat that wrote it
- * (`runAs` on `job.exec_request`, 32); a host reports and clears the provider's session data for a server that asks (`patch.session_history.request`, and `archivedSessionHistoryDays` in the shared settings, 33). A peer below the minimum is told to update and dropped.
+ * (`runAs` on `job.exec_request`, 32); a host reports and clears the provider's session data for a server that asks (`patch.session_history.request`, and `archivedSessionHistoryDays` in the shared settings, 33); an app checks itself before an approval while Computer use is on, and a host says its
+ * Screen control mode (`check`, `screenMode`, 34). A peer below the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 33;
+export const WIRE_PROTOCOL_VERSION = 34;
 /** The host protocol that reads `archivedSessionHistoryDays` and answers `patch.session_history.request`. An older host's snapshot is sent neither, and a request for it is refused. */
 export const SESSION_HISTORY_PROTOCOL = 33;
 /** The host protocol that reads `runAs` on `job.exec_request`. An older host would run a chat's command as a person's. */
@@ -249,6 +250,7 @@ export * from './desktop-app.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
+export * from './check.js';
 export * from './call-sound-volume.js';
 export * from './decisions.js';
 export * from './decisionForm.js';

@@ -18,6 +18,8 @@ import {
   fetchReleaseFile,
   type Fetch,
   fetchRelease,
+  DEB_REASON,
+  debName,
   diagnoseUpdater,
   conciseReason,
   shouldPollFeed,
@@ -123,6 +125,39 @@ test('on Linux the signature is not the gate: running from the AppImage is', () 
     null,
   );
   assert.match(String(diagnoseUpdater({ ...linux, platform: 'linux' })), /AppImage/);
+});
+
+test('an app installed from the .deb says so, and where the new one is, and never downloads', () => {
+  const linux = { isPackaged: true, hasUpdateConfig: true, version: '0.1.317', signed: false };
+  const why = diagnoseUpdater({ ...linux, platform: 'linux', packageType: 'deb' });
+  assert.equal(why, DEB_REASON);
+  assert.doesNotMatch(String(why), /AppImage/);
+  // Run from an AppImage it is still an AppImage, whatever else is on the disk.
+  assert.equal(
+    diagnoseUpdater({ ...linux, platform: 'linux', appImage: '/x.AppImage', packageType: 'deb' }),
+    null,
+  );
+  const url = `https://patch.test/api/desktop/${debName('1.2.3')}`;
+  assert.equal(url, 'https://patch.test/api/desktop/Patch-1.2.3-amd64.deb');
+  const s0 = initialUpdaterState({
+    currentVersion: '1.2.0',
+    gitSha: null,
+    builtAt: null,
+    feedUrl: 'https://patch.test/api/desktop/',
+    disabledReason: why,
+    persisted: emptyPersisted(),
+  });
+  const offered = reduceUpdater(s0, {
+    type: 'available',
+    version: '1.2.3',
+    at: '2026-01-01T00:00:00Z',
+    downloadUrl: url,
+  });
+  assert.equal(offered.availableVersion, '1.2.3');
+  assert.equal(offered.downloadUrl, url);
+  assert.equal(offered.restart, 'none');
+  assert.equal(offered.downloaded, false);
+  assert.equal(reduceUpdater(offered, { type: 'up-to-date', at: 'x' }).downloadUrl, null);
 });
 
 test('breakages are reported in the order a user hits them', () => {

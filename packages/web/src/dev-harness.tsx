@@ -31,6 +31,7 @@ import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { useSideThreadsStore } from './stores/sideThreadsStore.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { DeviceCheckPrompts } from './components/DeviceCheckPrompts.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { PromptModal } from './components/PromptModal.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
@@ -82,6 +83,9 @@ import {
   requirePreferences,
   useBatchWatcher,
   useSignInStore,
+  useCheckStore,
+  deviceRequested,
+  deviceResolved,
   useServerMoveStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
@@ -3519,6 +3523,8 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 // Exposed so specs can play `signin.requested` / `signin.resolved` (spec/10 §
 // Sign-in by approval) the way the server pushes them.
 (window as unknown as { __signInStore?: typeof useSignInStore }).__signInStore = useSignInStore;
+// Exposed so specs can play `check.device_requested` / `check.device_resolved` and seed the check's state.
+Object.assign(window, { __check: { store: useCheckStore, deviceRequested, deviceResolved } });
 // Exposed so specs can play a `settings.changed` (spec/03 § Settings) the way
 // the server pushes one, without a live server.
 (window as unknown as { __preferencesStore?: typeof usePreferencesStore }).__preferencesStore =
@@ -4992,6 +4998,7 @@ function Harness(): JSX.Element {
         <SideThreadsPanel floating />
         <ConfirmModal />
         <SignInApprovalPrompt />
+        <DeviceCheckPrompts />
         <PromptModal />
         <QuickOpen />
         <ChoiceModal />

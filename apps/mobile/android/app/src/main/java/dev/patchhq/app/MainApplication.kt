@@ -31,6 +31,7 @@ class MainApplication : Application(), ReactApplication {
           add(PatchHomeWidgetsPackage())
           add(PatchMediaKeyPackage())
           add(PatchApkInstallerPackage())
+          add(PatchDeviceCheckPackage())
           add(PatchVoiceHandoverPackage())
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // add(MyReactNativePackage())
@@ -45,6 +46,7 @@ class MainApplication : Application(), ReactApplication {
     // @generated end xml-fonts-init
     PatchCrashModule.install(this)
     PatchLog.init(this)
+    ActiveActivity.install(this)
     DefaultNewArchitectureEntryPoint.releaseLevel = try {
       ReleaseLevel.valueOf(BuildConfig.REACT_NATIVE_RELEASE_LEVEL.uppercase())
     } catch (e: IllegalArgumentException) {

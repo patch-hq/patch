@@ -13,6 +13,7 @@ const release = [
   'Patch-1.1.40-arm64-mac.zip.blockmap',
   'Patch-1.1.42-arm64.dmg',
   'Patch-1.1.42-x86_64.AppImage',
+  'Patch-1.1.42-amd64.deb',
   'latest-mac.yml',
   'latest-linux.yml',
   'patch-1.1.42.apk',
@@ -26,6 +27,7 @@ test('a stable release carries every download under its fixed name', () => {
     { from: 'Patch-1.1.42-x86_64.AppImage', to: 'Patch-linux-x86_64.AppImage' },
     { from: 'patch-1.1.42.apk', to: 'Patch-android.apk' },
     { from: 'install.sh', to: 'install.sh' },
+    { from: 'Patch-1.1.42-amd64.deb', to: 'Patch-linux-amd64.deb' },
     { from: 'Patch-1.1.42-arm64.dmg', to: 'Patch-mac-arm64.dmg' },
   ]);
 });
@@ -36,6 +38,13 @@ test('a release missing a download the website links to is not promoted', () => 
     /Patch-linux-x86_64\.AppImage/,
   );
   assert.throws(() => stableAliases(release.filter((n) => n !== 'install.sh')), /install\.sh/);
+});
+
+test('the .deb is optional too: the first release after it was added may have none', () => {
+  assert.equal(
+    stableAliases(release.filter((n) => !n.endsWith('.deb'))).some((a) => a.to.endsWith('.deb')),
+    false,
+  );
 });
 
 test('the disk image is optional, and two candidates for one name are refused', () => {
@@ -51,6 +60,7 @@ test('promoting an already-promoted file set does not alias the aliases', () => 
     ...release,
     'Patch-mac-arm64.zip',
     'Patch-linux-x86_64.AppImage',
+    'Patch-linux-amd64.deb',
     'Patch-android.apk',
   ];
   assert.deepEqual(

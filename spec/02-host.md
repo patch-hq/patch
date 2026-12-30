@@ -1356,7 +1356,8 @@ system authentication dialog) are the agent's to handle like anything else it
 cannot do itself.
 
 Mode. One setting per host, `screenControl` in `host.json`, changed from
-Settings → Computer use:
+Settings → Computer use. The host reports it as `screenMode` on `host.host` each
+time it connects and each time it changes:
 
 - `enabled` — Fully enabled: the tools act without asking.
 - `ask-when-in-use` — Ask when in use: the tools act without asking while

@@ -17,10 +17,12 @@ vi.mock('../lib/outbox.js', () => ({
 }));
 
 const permissionSend = vi.fn();
+const answerPermission = vi.fn();
 const resolvePermission = vi.fn();
 let connection: 'connected' | 'offline' = 'connected';
 vi.mock('@patch/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@patch/client')>()),
+  answerPermission: (...args: unknown[]) => answerPermission(...args),
   changeNow: (_name: string, ...args: unknown[]) => permissionSend(...args),
   useChatStore: { getState: () => ({ resolvePermission }) },
   usePresenceStore: { getState: () => ({ connection }), setState: () => undefined },
@@ -106,7 +108,7 @@ describe('notificationActionBridge', () => {
     expect(result).toHaveBeenCalledWith('r1', true);
   });
 
-  it('a permission decision sends chat.permission_response and resolves it locally', () => {
+  it('a permission decision is answered as the card answers it', () => {
     const { send, result } = installBridge();
     initNotificationActionBridge();
     send({
@@ -114,13 +116,7 @@ describe('notificationActionBridge', () => {
       chatId: 'c1',
       intent: { kind: 'permission', requestId: 'req-9', decision: 'deny' },
     });
-    expect(permissionSend).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c1',
-      requestId: 'req-9',
-      approve: false,
-    });
-    expect(resolvePermission).toHaveBeenCalledWith('c1', 'req-9', 'deny');
+    expect(answerPermission).toHaveBeenCalledWith({ chatId: 'c1', requestId: 'req-9' }, 'deny');
     expect(result).toHaveBeenCalledWith('r1', true);
   });
 

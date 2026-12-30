@@ -236,6 +236,14 @@ export function registerCallerAuthority(
     if (caller.kind !== 'public' && !stillIn(caller, registry)) {
       return reply.code(401).send({ error: 'unauthenticated' });
     }
+    if (!access) return;
+    const { check } = withStance(access);
+    const asked = req.caller;
+    if (check !== undefined && asked.kind === 'surface' && isPersonsApp(asked)) {
+      if (!internal.check) throw new Error(`nothing checks ${req.method} ${route}`);
+      const refusal = await internal.check(req, asked, check, routeKey(req.method, route));
+      if (refusal) return reply.code(403).send(refusal);
+    }
   });
   return internal;
 }

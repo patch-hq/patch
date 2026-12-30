@@ -38,7 +38,10 @@ function Banner({ chatId, request }: { chatId: string; request: PendingPermissio
     return () => clearTimeout(settled);
   }, []);
   const respond = (answer: PermissionAnswer): void =>
-    answerPermission({ chatId, requestId: request.requestId }, answer);
+    void answerPermission(
+      { chatId, requestId: request.requestId, what: request.sensitive?.title },
+      answer,
+    );
 
   return (
     <div
@@ -49,7 +52,7 @@ function Banner({ chatId, request }: { chatId: string; request: PendingPermissio
       inert={fresh}
     >
       {request.sensitive ? (
-        <SensitiveCard card={request.sensitive} onAnswer={respond} />
+        <SensitiveCard card={request.sensitive} requestId={request.requestId} onAnswer={respond} />
       ) : (
         <>
           <CardTexts value={onText}>

@@ -54,6 +54,9 @@ mac:
     # a Core Audio tap, and noticing which apps have the mic open. macOS only.
     - from: build/native/patch-audio
       to: bin/patch-audio
+    # The device check's Secure Enclave helper (native/patch-check).
+    - from: build/native/patch-check
+      to: bin/patch-check
   category: public.app-category.developer-tools
   # App icon = the web favicon (build/icon.png, rendered 1024² from
   # packages/web/public/favicon.svg). electron-builder generates the .icns.
@@ -87,6 +90,7 @@ mac:
   # or hardened runtime and notarization refuse it.
   binaries:
     - Contents/Resources/bin/patch-audio
+    - Contents/Resources/bin/patch-check
   # The system-audio permission prompt's wording (Meeting mode hears the call).
   extendInfo:
     NSAudioCaptureUsageDescription: Patch hears your meetings' audio so it can take notes.
@@ -125,6 +129,8 @@ linux:
     - '!node_modules/sherpa-onnx-darwin-*/**'
     - '!node_modules/sherpa-onnx-win32-*/**'
   # One x86_64 AppImage: electron-updater replaces it in place from latest-linux.yml.
+  # The .deb is built by scripts/dist.cjs in a run of its own, so that it cannot touch the
+  # AppImage or latest-linux.yml; it exists to install the polkit policy the device check needs.
   target:
     - target: AppImage
       arch: [x64]
@@ -132,4 +138,18 @@ linux:
   category: Development
   executableName: patch
   artifactName: Patch-${version}-x86_64.${ext}
+  maintainer: Patch <hello@patchhq.dev>
+deb:
+  artifactName: Patch-${version}-amd64.${ext}
+  # Not `patch`, which is Debian's own package for GNU patch.
+  packageName: patchhq
+  # The default scripts link the app as /usr/bin/patch, which would take GNU patch's place.
+  afterInstall: build/linux/after-install.sh
+  afterRemove: build/linux/after-remove.sh
+  # The device check asks for the password through polkit (spec/10 § Device check). Installing
+  # this file is the only reason the package exists; dpkg removes it with the package.
+  fpm:
+    - build/linux/dev.patchhq.app.check.policy=/usr/share/polkit-1/actions/dev.patchhq.app.check.policy
+  recommends:
+    - polkitd | policykit-1
 # Windows stays deferred.

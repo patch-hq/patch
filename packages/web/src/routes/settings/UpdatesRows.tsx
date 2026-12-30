@@ -107,7 +107,7 @@ export function UpdatesStatusRows(): JSX.Element {
   const read = useVersionReport();
   const { data: report, error, isFetching, refetch } = read;
   const { view, retry } = useQueryView(read, ['version']);
-  const { checkShell } = useShell();
+  const { shell, checkShell } = useShell();
   const behind = useBehind();
   const autoUpdate = usePreference((p) => p.autoUpdateHosts);
   const [requested, setRequested] = useState(false);
@@ -164,6 +164,7 @@ export function UpdatesStatusRows(): JSX.Element {
   else if (anyFailed) status = 'Update failed';
   else if (updating || newer || hostsBehind) status = 'Updating…';
   else if (drift.length > 0) status = 'Needs attention';
+  const onlyDownloadLeft = status === 'Up to date' && shell?.downloadUrl != null;
 
   return (
     <>
@@ -180,12 +181,20 @@ export function UpdatesStatusRows(): JSX.Element {
           </button>
         </Row>
       ) : null}
+      {shell?.downloadUrl ? (
+        <Row title="Available" testid="shell-download">
+          <span className="set-val set-val-available">{shell.availableVersion}</span>
+          <a className="set-link" href={shell.downloadUrl} data-testid="shell-download-link">
+            Download
+          </a>
+        </Row>
+      ) : null}
       {newer && !autoUpdate ? (
         <Row title="Available" testid="version-available">
           <span className="set-val set-val-available">{available}</span>
         </Row>
       ) : null}
-      {anyFailed || !offerUpdateAll ? (
+      {anyFailed || (!offerUpdateAll && !onlyDownloadLeft) ? (
         <Row title="Status" sub={statusSub} testid="version-status">
           <span className="set-val" data-testid="update-status">
             {status}

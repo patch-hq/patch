@@ -319,6 +319,11 @@ jobs:
           # server's Node) loads must carry the same Team ID: load each one to prove it.
           NODE="$APP/Contents/Resources/node/bin/node"
           codesign --verify --strict "$NODE"
+          # The device check's helper must be signed with the app's own Team ID, or the app
+          # cannot run it under hardened runtime.
+          CHECK="$APP/Contents/Resources/bin/patch-check"
+          codesign --verify --strict "$CHECK"
+          [ "$(codesign -dv "$CHECK" 2>&1 | sed -n 's/^TeamIdentifier=//p')" = "$(codesign -dv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')" ]
           # The server's modules carry other platforms' addons too, which no Mac loads.
           loaded=0
           while IFS= read -r -d '' addon; do

@@ -19,6 +19,7 @@ import {
   type HostTtsVoices,
   type HostUpdateStatus,
   type SandboxState,
+  type ScreenMode,
   type UserEnvState,
   type TtsBackendId,
   type Open,
@@ -130,6 +131,8 @@ export interface HostDescriptionInput {
   awsProfiles?: AwsProfileInfo[] | undefined;
   /** Where each fixed-id chat runs on this host by default. */
   chatFolders?: Record<string, string> | undefined;
+  /** Screen control's mode (spec/02 § Screen control). */
+  screenMode: ScreenMode;
 }
 
 /** Assemble this host's `host.host` self-description. */
@@ -144,6 +147,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.gitSha !== undefined ? { gitSha: input.gitSha } : {}),
     ...(input.builtAt !== undefined ? { builtAt: input.builtAt } : {}),
     callMoves: true,
+    screenMode: input.screenMode,
     updateAvailable: input.updateAvailable,
     ...(input.updatePending ? { updatePending: true } : {}),
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),

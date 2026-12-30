@@ -1357,7 +1357,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        await deps.accountSettings.update(parsed.data, { person: isPerson(auth) });
+        await deps.accountSettings.update(parsed.data, {
+          person: isPerson(auth),
+          asked: isAgents(auth),
+        });
         return reply.code(200).send({ preferences: settingsFor(auth)?.settings });
       } catch (e) {
         if (e instanceof SettingsError) {

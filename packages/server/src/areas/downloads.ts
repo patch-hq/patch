@@ -161,7 +161,7 @@ export function buildDownloadsArea(
         name === 'latest-linux.yml' ||
         name === 'desktop-latest.json' ||
         name === 'desktop-linux-latest.json' ||
-        /^Patch-[A-Za-z0-9._-]+\.(zip|dmg|AppImage)(\.blockmap)?$/.test(name);
+        /^Patch-[A-Za-z0-9._-]+\.(zip|dmg|AppImage|deb)(\.blockmap)?$/.test(name);
       if (!allowed) return reply.code(404).send({ error: 'not found' });
       const artifact = join(dir, name);
       if (!existsSync(artifact)) {

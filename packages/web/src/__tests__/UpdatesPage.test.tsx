@@ -353,6 +353,37 @@ describe('UpdatesPage', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ autoUpdateHosts: false }));
   });
 
+  it('offers a download link for an app that cannot update itself, and none otherwise', async () => {
+    stubFetch(null);
+    installBridge(
+      shellState({
+        disabledReason: 'installed from a .deb',
+        availableVersion: '0.1.400',
+        downloadUrl: 'https://patch.test/api/desktop/patch_0.1.400_amd64.deb',
+      }),
+    );
+    renderPage();
+    await loaded();
+    const row = await screen.findByTestId('shell-download');
+    expect(row).toHaveTextContent('Available');
+    expect(row).toHaveTextContent('0.1.400');
+    expect(screen.getByTestId('shell-download-link')).toHaveAttribute(
+      'href',
+      'https://patch.test/api/desktop/patch_0.1.400_amd64.deb',
+    );
+    expect(screen.getByTestId('shell-download-link')).toHaveTextContent('Download');
+    expect(screen.queryByText('Up to date')).toBeNull();
+  });
+
+  it('shows no download row when nothing is offered', async () => {
+    stubFetch(null);
+    installBridge(shellState({ downloadUrl: null }));
+    renderPage();
+    await loaded();
+    expect(screen.queryByTestId('shell-download')).toBeNull();
+    expect(screen.getByTestId('update-status')).toHaveTextContent('Up to date');
+  });
+
   it('Check now checks the shell too', async () => {
     const fetchMock = stubFetch(null);
     const { check } = installBridge(shellState());

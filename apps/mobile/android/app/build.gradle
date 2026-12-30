@@ -95,7 +95,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((findProperty('PATCH_VERSION_CODE') ?: '1').toInteger())
-        versionName "0.3.36"
+        versionName "0.3.37"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -189,6 +189,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // org.json is a stub in JVM tests; CallFramesTest needs the real one.
     testImplementation("org.json:json:20240303")
+
+    // The prompt the device check key signs through (spec/10 § Device check).
+    implementation("androidx.biometric:biometric:1.1.0")
 
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";

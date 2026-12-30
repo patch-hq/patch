@@ -2,7 +2,7 @@ import type { ChatForkRequestEvent } from '@patch/wire';
 import { outbox } from '../delivery/outbox.js';
 import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { changeFrames } from './frames.js';
-import { answerLane, changeKinds, type ChangeBody, type ChangeName } from './kinds.js';
+import { answerId, answerLane, changeKinds, type ChangeBody, type ChangeName } from './kinds.js';
 
 /**
  * Make a change. It is stored before this resolves, shows at once, survives the app being killed and is
@@ -34,7 +34,9 @@ export function changeNow<N extends ChangeName>(name: N, body: ChangeBody<N>): v
 
 /** The host echoed an answer: it is done, whichever surface sent it and whether or not this run was waiting on it. */
 export function answerEchoed(chatId: string | undefined, requestId: string): void {
-  if (!changeFrames.echoed(requestId)) outbox.ack(answerLane(chatId, requestId), requestId);
+  if (changeFrames.echoed(requestId)) return;
+  for (const approve of [true, false])
+    outbox.ack(answerLane(chatId, requestId), answerId(requestId, approve));
 }
 
 /**

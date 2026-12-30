@@ -34,6 +34,7 @@ import { openUntappedLink } from '../src/lib/openLink';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
+import { DeviceAskSheet } from '../src/components/DeviceAskSheet';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
 import { TaskSheets } from '../src/components/TaskSheets';
@@ -391,6 +392,7 @@ function RootLayout(): React.ReactElement | null {
             )}
             <TimeZoneOffer />
             <SignInApprovalSheet />
+            <DeviceAskSheet />
             <VoiceNoteOverlay />
             <ChatLongPressSheet />
             <TaskSheets />

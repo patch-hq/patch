@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Build the native audio helper (native/patch-audio) into build/native/patch-audio.
-// macOS only: it is a Core Audio tap (14.4+). The packaged app carries it as
-// Contents/Resources/bin/patch-audio (electron-builder.yml extraResources).
+// Build the native helpers into build/native/. macOS only. The packaged app carries each as
+// Contents/Resources/bin/<name> (electron-builder.yml extraResources):
+//   patch-audio  native/patch-audio: a Core Audio tap (14.4+)
+//   patch-check  native/patch-check: the device check's Secure Enclave key (13+)
 //
 // NO FALLBACK: no Swift toolchain, or a compile error, stops the build here.
 //
@@ -13,20 +14,24 @@ const path = require('node:path');
 
 const DESKTOP_DIR = path.resolve(__dirname, '..');
 
-function buildNative({ desktopDir = DESKTOP_DIR } = {}) {
+const HELPERS = { 'patch-audio': '14.4', 'patch-check': '13.0' };
+
+function buildHelper(
+  name,
+  { desktopDir = DESKTOP_DIR, outDir = path.join(desktopDir, 'build', 'native') } = {},
+) {
   if (process.platform !== 'darwin') {
-    throw new Error('The audio helper is macOS only; build it on a Mac.');
+    throw new Error(`The ${name} helper is macOS only; build it on a Mac.`);
   }
-  const out = path.join(desktopDir, 'build', 'native');
-  mkdirSync(out, { recursive: true });
-  const binary = path.join(out, 'patch-audio');
+  mkdirSync(outDir, { recursive: true });
+  const binary = path.join(outDir, name);
   execFileSync(
     'swiftc',
     [
       '-O',
       '-target',
-      'arm64-apple-macos14.4',
-      path.join(desktopDir, 'native', 'patch-audio', 'main.swift'),
+      `arm64-apple-macos${HELPERS[name]}`,
+      path.join(desktopDir, 'native', name, 'main.swift'),
       '-o',
       binary,
     ],
@@ -35,8 +40,12 @@ function buildNative({ desktopDir = DESKTOP_DIR } = {}) {
   return binary;
 }
 
-if (require.main === module) {
-  console.log(`[build-native] ${buildNative()}`);
+function buildNative(options) {
+  return Object.keys(HELPERS).map((name) => buildHelper(name, options));
 }
 
-module.exports = { buildNative };
+if (require.main === module) {
+  console.log(`[build-native] ${buildNative().join(', ')}`);
+}
+
+module.exports = { buildNative, buildHelper };

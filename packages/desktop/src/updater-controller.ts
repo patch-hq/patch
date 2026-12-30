@@ -21,6 +21,7 @@ import {
   createCheckRunner,
   diagnoseUpdater,
   APP_DESCRIPTION,
+  debName,
   downloadVerifiedUpdate,
   fetchReleaseFile,
   emptyPersisted,
@@ -243,6 +244,10 @@ async function restart(deps: UpdaterDeps): Promise<void> {
   }
 }
 
+function readPackageType(file: string): string | undefined {
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined;
+}
+
 export function startUpdater(deps: UpdaterDeps): void {
   const build = readDesktopBuildInfo();
   const updateConfig = join(process.resourcesPath, 'app-update.yml');
@@ -253,6 +258,7 @@ export function startUpdater(deps: UpdaterDeps): void {
     ? 'this app runs its own server on this Mac, which publishes no desktop build — install a newer Patch app to update'
     : null;
   const origin = deps.serverUrl ? serverOrigin(deps.serverUrl) : null;
+  const packageType = readPackageType(join(process.resourcesPath, 'package-type'));
   const feedUrl =
     app.isPackaged && origin && noFeedReason === null ? `${origin}/api/desktop/` : null;
 
@@ -275,6 +281,7 @@ export function startUpdater(deps: UpdaterDeps): void {
       noFeedReason,
       platform: process.platform,
       appImage: process.env['APPIMAGE'],
+      packageType,
     }),
     persisted,
   });
@@ -374,6 +381,16 @@ export function startUpdater(deps: UpdaterDeps): void {
     };
     if (process.platform === 'darwin') squirrel.on('update-downloaded', staged);
     autoUpdater.on('update-available', (info: { version: string }) => {
+      // An app installed from the .deb is never replaced by Patch: it says what is new and where it is.
+      if (packageType === 'deb' && !process.env['APPIMAGE']) {
+        apply({
+          type: 'available',
+          version: info.version,
+          at: now(),
+          downloadUrl: `${origin}/api/desktop/${debName(info.version)}`,
+        });
+        return;
+      }
       apply({ type: 'available', version: info.version, at: now() });
       if (handedOver === info.version) return;
       handedOver = info.version;
