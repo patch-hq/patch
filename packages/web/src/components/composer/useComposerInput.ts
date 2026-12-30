@@ -8,6 +8,7 @@ import { useVoiceStore } from '../../stores/voiceStore.js';
 import { useComposerAttachments } from './useComposerAttachments.js';
 import { useDictation, type DictationSeams } from './useDictation.js';
 import { useDraftText, type DraftTextOptions } from './useDraftText.js';
+import { useFileMenu } from './FileMenu.js';
 import { useJobMenu } from './JobMenu.js';
 import { useMicMenu } from './MicMenu.js';
 import type { SubmitOptions } from './useSendPipeline.js';
@@ -42,7 +43,7 @@ interface Options extends DictationSeams {
 
 export type ComposerInput = ReturnType<typeof useComposerInput>;
 
-/** The state behind a composer's text box: draft text, caret, dictation, `/` and `#` menus, attachments and focus. Shared by the main composer and the message editor. */
+/** The state behind a composer's text box: draft text, caret, dictation, `/`, `#` and `@` menus, attachments and focus. Shared by the main composer and the message editor. */
 export function useComposerInput({
   chatId,
   newChatDraftId,
@@ -172,7 +173,7 @@ export function useComposerInput({
     isEdit: !!edit,
   });
 
-  // Menu picks write back into the draft and park the caret; `/` and `#` menus share it.
+  // Menu picks write back into the draft and park the caret; every menu shares it.
   function applyBody(text: string, cursor: number): void {
     setBody(text);
     pendingCursorRef.current = cursor;
@@ -189,6 +190,20 @@ export function useComposerInput({
   });
   const jobs = useJobMenu({ body, cursorPos, formRef, applyBody });
   const { chipTokens } = skills;
+  const files = useFileMenu({
+    body,
+    cursorPos,
+    chips: chipTokens,
+    hostId,
+    folder: folder ?? '',
+    formRef,
+    applyBody,
+  });
+  function reopenMenus(): void {
+    skills.reopen();
+    jobs.reopen();
+    files.reopen();
+  }
 
   const composerRestore = useVoiceStore((s) => s.composerRestore);
   useEffect(() => {
@@ -297,6 +312,10 @@ export function useComposerInput({
     att,
     skills,
     jobs,
+    files,
+    reopenMenus,
+    hostId,
+    folder,
     micMenu,
     showChipMirror,
     showLivePreview,

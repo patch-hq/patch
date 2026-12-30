@@ -2,13 +2,12 @@ import React from 'react';
 import {
   errorCopy,
   providerBuiltinCommands,
-  activeBangToken,
+  activeToken,
   filterJobs,
   removeBangToken,
 } from '@patch/wire';
 import { api } from '../../api/rest';
 import {
-  activeSlashToken,
   chipEndingAt,
   findChipTokens,
   getLastUsedSkill,
@@ -19,7 +18,7 @@ import {
   jobsCopy,
   resolveSkillEditTarget,
 } from '@patch/client';
-import { useOpenFile } from '../../lib/workspace';
+import { useOpenFile, useOpenReference } from '../../lib/workspace';
 import { SLASH_COMMANDS } from '../../lib/slashCommands';
 import { useSkillFiles } from '../../lib/useSkillFiles';
 import { useUiStore } from '../../stores/uiStore';
@@ -35,8 +34,8 @@ function pushLoadError(title: Parameters<typeof errorCopy.title>[0], e: unknown)
 }
 
 /**
- * The `/` skill list, the `#` job list and the chips a completed `/<skill>`
- * becomes. The skills come from the shared `useSkillFiles` entry for the
+ * The `/` skill list, the `#` job list and the chips completed
+ * `/<skill>`s and files become. The skills come from the shared `useSkillFiles` entry for the
  * folder, read again each time `/` opens: the list lives on the host's
  * filesystem. A failed read is shown, never an empty list.
  */
@@ -56,11 +55,12 @@ export function useSlashMenu({
   const { body, cursorPos } = d;
   const trimmedFolder = (folder ?? '').trim();
   const openFile = useOpenFile();
+  const openReference = useOpenReference();
   const pressed = React.useRef(false);
 
-  const activeToken = d.selecting ? null : activeSlashToken(body, cursorPos);
-  const slashQuery = activeToken?.query ?? null;
-  const slashActive = activeToken !== null;
+  const slashToken = d.selecting ? null : activeToken(body, cursorPos, '/');
+  const slashQuery = slashToken?.query ?? null;
+  const slashActive = slashToken !== null;
 
   // A draft with no `/` has no chip to draw and no menu to offer, so the host is not asked.
   const needsSkills = d.draft.includes('/');
@@ -105,7 +105,7 @@ export function useSlashMenu({
         ]
       : [];
 
-  const bangToken = activeBangToken(body, cursorPos);
+  const bangToken = activeToken(body, cursorPos, '#');
   const bangActive = bangToken !== null;
   const jobsHeld = jobsCopy().use((c) => c.value);
   React.useEffect(() => {
@@ -114,7 +114,9 @@ export function useSlashMenu({
   const jobList = jobsHeld === undefined ? null : (jobsHeld.jobs as Job[]);
   const jobs = bangToken !== null && jobList !== null ? filterJobs(jobList, bangToken.query) : [];
 
-  /** Backspace right after a chip removes the whole `/<skill> `. */
+  const chips = React.useMemo(() => findChipTokens(body, knownChipNames), [body, knownChipNames]);
+
+  /** Backspace right after a chip removes it whole. */
   function backspace(): void {
     const { start, end } = d.selectionRef.current;
     if (start !== end) return;
@@ -130,6 +132,7 @@ export function useSlashMenu({
     isBlocked: (name: string): boolean => skillNames.has(name) && providerCommands.has(name),
     providerCommands,
     chipNames: knownChipNames,
+    chips,
     jobs,
     showJobs: bangActive && jobs.length > 0,
     /**
@@ -147,18 +150,20 @@ export function useSlashMenu({
       pressed.current = false;
       if (key === 'Backspace') backspace();
     },
-    /** The caret the input just reported: a press that put it strictly inside a chip opens the skill. */
+    /** The caret the input just reported: a press that put it strictly inside a chip opens the skill or file. */
     caretMoved(start: number, end: number): void {
       if (!pressed.current) return;
       pressed.current = false;
       if (start !== end) return;
-      const chip = findChipTokens(body, knownChipNames).find(
-        (c) => c.start < start && start < c.end,
-      );
+      const chip = chips.find((c) => c.start < start && start < c.end);
       if (!chip) return;
       // Past the chip's closing space, so the caret is not left in a token that reopens the `/` menu,
       // and the next tap on the chip moves it again.
       d.moveCaret(chip.end + 1);
+      if (chip.kind === 'file') {
+        if (hostId !== null) openReference(hostId, trimmedFolder, chip.path);
+        return;
+      }
       const target = resolveSkillEditTarget({
         skill: chip.name,
         paths: files?.paths,
@@ -173,8 +178,8 @@ export function useSlashMenu({
     },
     complete(name: string): void {
       if (skillNames.has(name) && providerCommands.has(name)) return;
-      if (activeToken === null) return;
-      const { text, cursor } = spliceCompletion(body, activeToken.start, cursorPos, name);
+      if (slashToken === null) return;
+      const { text, cursor } = spliceCompletion(body, slashToken.start, cursorPos, `/${name}`);
       d.setBody(text);
       d.placeCaret(cursor);
       setLastUsedSkill(trimmedFolder, name);

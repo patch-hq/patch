@@ -1,24 +1,18 @@
-import { useEffect, useState, type JSX, type RefObject } from 'react';
+import type { JSX, RefObject } from 'react';
 import { useJobs } from '../../lib/jobs.js';
-import { errorCopy, activeBangToken, filterJobs, removeBangToken } from '@patch/wire';
+import { errorCopy, activeToken, filterJobs, removeBangToken } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { type MenuKeys, useMenuState } from './useMenuState.js';
 
 type Job = { id: string; name: string };
 
-export interface JobMenuState {
+export interface JobMenuState extends MenuKeys {
   jobs: Job[];
-  size: number;
   noJobs: boolean;
-  activeIndex: number;
   error: string | null;
-  setIndex(i: number): void;
-  move(delta: number): void;
-  /** Runs the highlighted job. */
-  pick(): void;
   run(job: Job): void;
-  dismiss(): void;
 }
 
 interface Options {
@@ -32,40 +26,31 @@ interface Options {
 /** The `#` menu: picking a job runs it now and removes the token; no chat turn is sent. */
 export function useJobMenu({ body, cursorPos, formRef, applyBody }: Options) {
   const pushError = useUiStore((s) => s.pushError);
-  const token = activeBangToken(body, cursorPos);
-  const [dismissed, setDismissed] = useState(false);
-  const [index, setIndex] = useState(0);
-  useEffect(() => setIndex(0), [token?.query]);
-  const { data, error } = useJobs<Job>(undefined, token !== null && !dismissed);
+  const token = activeToken(body, cursorPos, '#');
+  const { open, keys, dismiss, reopen } = useMenuState(token?.query ?? null);
+  const { data, error } = useJobs<Job>(undefined, open);
 
   let menu: JobMenuState | null = null;
-  if (token !== null && !dismissed && (data !== undefined || error !== null)) {
+  if (token !== null && open && (data !== undefined || error !== null)) {
     const jobs = filterJobs(data?.jobs ?? [], token.query);
-    const activeIndex = Math.min(index, Math.max(0, jobs.length - 1));
-    const active = jobs[activeIndex];
     const run = (job: Job): void => {
       const { text, cursor } = removeBangToken(body, token, cursorPos);
       applyBody(text, cursor);
-      setDismissed(true);
+      dismiss();
       void api.runJob(job.id).catch((err) => {
         pushError(errorCopy.title('jobNotRun'), { detail: err as Error });
       });
     };
     menu = {
+      ...keys(jobs, run),
       jobs,
-      size: jobs.length,
       noJobs: data?.jobs.length === 0,
-      activeIndex,
       error: error ? (error as Error).message : null,
-      setIndex,
-      move: (delta) => setIndex((i) => (i + delta + jobs.length) % jobs.length),
-      dismiss: () => setDismissed(true),
-      pick: () => active && run(active),
       run,
     };
   }
-  useDismissOnClickOff(menu !== null, [formRef], () => setDismissed(true));
-  return { menu, reopen: () => setDismissed(false) };
+  useDismissOnClickOff(menu !== null, [formRef], dismiss);
+  return { menu, reopen };
 }
 
 export function JobMenu({ menu }: { menu: JobMenuState }): JSX.Element {

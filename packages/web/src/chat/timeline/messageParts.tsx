@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type ChatBranch, count, errorCopy, splitQuoteLines } from '@patch/wire';
 import {
   type ChatEventEntry,
-  linkSkillTokens,
+  linkChipTokens,
   ownThreadEvents,
   useChatStore,
   useExperimental,
@@ -38,8 +38,8 @@ export function MessageMarkdown({
   content: string;
   streaming: boolean;
 }): JSX.Element {
-  if (role === 'user' && /(^|\s)\/[A-Za-z]/.test(content)) {
-    return <UserSkillMarkdown chatId={chatId} content={content} streaming={streaming} />;
+  if (role === 'user') {
+    return <UserMarkdown chatId={chatId} content={content} streaming={streaming} />;
   }
   return (
     <SkillRefChatContext.Provider value={chatId}>
@@ -48,7 +48,8 @@ export function MessageMarkdown({
   );
 }
 
-function UserSkillMarkdown({
+/** A message the user sent: the skills and files it names are drawn as chips. */
+function UserMarkdown({
   chatId,
   content,
   streaming,
@@ -59,12 +60,13 @@ function UserSkillMarkdown({
 }): JSX.Element {
   const folder = useChatStore((st) => st.chats[chatId]?.folder ?? '');
   const hostId = useChatStore((st) => st.chats[chatId]?.hostId ?? '');
+  const mayNameSkill = /(^|\s)\/[A-Za-z]/.test(content);
   const { data } = useQuery({
     queryKey: ['skills', folder, hostId],
     queryFn: () => api.skills(folder, hostId),
-    enabled: folder.trim() !== '' && hostId.trim() !== '',
+    enabled: mayNameSkill && folder.trim() !== '' && hostId.trim() !== '',
   });
-  const linked = data ? linkSkillTokens(content, new Set(data.skills ?? [])) : content;
+  const linked = linkChipTokens(content, new Set(data?.skills ?? []));
   return (
     <SkillRefChatContext.Provider value={chatId}>
       <Markdown content={linked} streaming={streaming} />

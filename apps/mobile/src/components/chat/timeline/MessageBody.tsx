@@ -7,11 +7,13 @@ import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/turnF
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { SkillChipChatContext } from '../../SkillChip';
-import { useChatSkillFiles } from '../../../lib/useSkillFiles';
-import { linkSkillTokens } from '@patch/client';
+import { useSkillFiles } from '../../../lib/useSkillFiles';
+import { linkChipTokens, useChatStore } from '@patch/client';
 import { Composer } from '../../Composer';
 import { MessageLongPress, type QueuedActions } from '../../MessageActions';
 import { MessageAttachments } from './MessageAttachments';
+
+const NO_SKILLS: ReadonlySet<string> = new Set();
 
 /** The words of one message: the user's in a tinted bubble, the assistant's as plain text at full width. */
 export function MessageBody({
@@ -136,9 +138,8 @@ export function MessageBody({
 }
 
 /**
- * A sent message's words, with each skill it names drawn as a chip (spec/15 §
- * Skill chips in sent messages). The skills list is only asked for when the
- * text has a `/word` in it at all.
+ * A sent message's words, with each skill and file it names drawn as a chip (spec/15 § Skill chips in
+ * sent messages). The skills list is only asked for when the text has a `/word` in it at all.
  */
 function UserMarkdown({
   chatId,
@@ -150,27 +151,16 @@ function UserMarkdown({
   color: string;
 }): React.ReactElement {
   const mayNameSkill = /(^|\s)\/[A-Za-z]/.test(content);
-  return mayNameSkill ? (
-    <SkilledMarkdown chatId={chatId} content={content} color={color} />
-  ) : (
-    <ChatMarkdown content={content} color={color} selectable={false} />
-  );
-}
-
-function SkilledMarkdown({
-  chatId,
-  content,
-  color,
-}: {
-  chatId: string;
-  content: string;
-  color: string;
-}): React.ReactElement {
-  const { files } = useChatSkillFiles(chatId);
-  const linked = files ? linkSkillTokens(content, files.names) : content;
+  const folder = useChatStore((s) => s.chats[chatId]?.folder ?? '');
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
+  const { files } = useSkillFiles(mayNameSkill ? hostId : '', folder);
   return (
     <SkillChipChatContext.Provider value={chatId}>
-      <ChatMarkdown content={linked} color={color} selectable={false} />
+      <ChatMarkdown
+        content={linkChipTokens(content, files?.names ?? NO_SKILLS)}
+        color={color}
+        selectable={false}
+      />
     </SkillChipChatContext.Provider>
   );
 }

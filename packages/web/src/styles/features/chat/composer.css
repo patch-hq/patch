@@ -136,6 +136,43 @@
 .composer-skill-slash {
   color: var(--accent);
 }
+.composer-file-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-file-option.active {
+  background: var(--bg-soft);
+}
+.composer-file-option svg {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+}
+.composer-file-name,
+.composer-file-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-file-name mark {
+  background: none;
+  color: var(--accent);
+}
+.composer-file-folder {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
 /* The row's second, muted line (spec/14 § Skill autocomplete). */
 .composer-skill-desc {
   color: var(--ink-3);
@@ -432,6 +469,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ink);
+}
+.composer-chip-quote {
+  color: transparent;
 }
 .composer-chip {
   /* `pointer-events: auto` against the mirror's own `none` — only the boxed

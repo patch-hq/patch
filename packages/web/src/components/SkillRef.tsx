@@ -17,9 +17,6 @@ import { openFile } from '../files/openFile.js';
 /** The chat whose folder resolves skill names; Markdown rendered outside a chat has none. */
 export const SkillRefChatContext = createContext<string | null>(null);
 
-/** `[/name](patch-skill:name)` — the href a user message's skill token is rewritten to. */
-export const SKILL_HREF_PREFIX = 'patch-skill:';
-
 export function useSkillTarget(
   chatId: string,
   skillName: string,
