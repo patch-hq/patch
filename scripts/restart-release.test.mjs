@@ -91,8 +91,5 @@ test('the job that can cancel runs installs nothing', () => {
   );
   assert.deepEqual(yml.match(/run: .*/g), ['run: node scripts/restart-release.mjs']);
   const script = readFileSync(new URL('./restart-release.mjs', import.meta.url), 'utf8');
-  assert.deepEqual(
-    script.match(/^import .*/gm).filter((l) => !l.includes("'node:")),
-    [],
-  );
+  assert.deepEqual(script.match(/from '.*'/g), ["from './lib/is-main.mjs'"]);
 });
