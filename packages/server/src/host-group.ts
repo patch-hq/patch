@@ -6,6 +6,7 @@ import type { ChatStateEvent, HostChatFacts } from '@patch/wire';
 import {
   AT_REST,
   factsOnHostSnapshot,
+  isInterruptible,
   isMidTurn,
   type AwayHost,
   type ChatStatusFacts,
@@ -177,11 +178,12 @@ export class HostGroup {
     }
   }
 
-  /** The chats an outage interrupted: a turn in flight or a message held. */
+  /** The chats an outage interrupted: a turn in flight or about to start, or a message held. */
   async touchedByOutage(hostId: string): Promise<string[]> {
-    const ids = new Set(this.midTurn(hostId));
+    const ids = new Set<string>();
     for (const [chatId, entry] of this.s.entries()) {
-      if (entry.hostId === hostId && this.s.owed(chatId)) ids.add(chatId);
+      if (entry.hostId !== hostId) continue;
+      if (isInterruptible(entry.facts) || this.s.owed(chatId)) ids.add(chatId);
     }
     for await (const rows of (await this.s.roster()).busyOnHost(hostId)) {
       for (const row of rows) if (this.s.owed(row.chatId)) ids.add(row.chatId);

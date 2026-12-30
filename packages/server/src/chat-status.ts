@@ -146,6 +146,16 @@ export function isMidTurn(facts: ChatStatusFacts): boolean {
   return facts.host.turns.length > 0 || facts.host.requests.length > 0;
 }
 
+/** True when the host accepted work it has not begun; a chat it holds for credit is waiting, not about to start. */
+function isAboutToStart(host: HostFacts): boolean {
+  return host.pending > 0 && host.owed === null;
+}
+
+/** True when the host going away interrupts the chat: mid-turn, or about to start one. */
+export function isInterruptible(facts: ChatStatusFacts): boolean {
+  return isMidTurn(facts) || isAboutToStart(facts.host);
+}
+
 /**
  * The one status the facts give. `owed` is work the server itself holds for
  * the chat (a queued message it is about to release), which keeps a chat
@@ -232,8 +242,7 @@ function stateOf(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
-  // A chat the host holds for credit is waiting, whatever its session still counts as owed.
-  if (owed || (host.pending > 0 && host.owed === null)) return { state: 'running' };
+  if (owed || isAboutToStart(host)) return { state: 'running' };
   if (host.waitingForConnection) return { state: 'paused', reason: 'no_connection' };
   if (host.retrying) {
     const { cause, attempt, of, retryAt, provider, unreachable } = host.retrying;

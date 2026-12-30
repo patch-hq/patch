@@ -918,6 +918,21 @@ export function mentioning(entries: Array<Record<string, unknown>>, needle: RegE
     .filter((j) => needle.test(j));
 }
 
+/** Start a turn the provider holds open until `st.release(hold)`, and wait until the provider has it. */
+export async function startHeldTurn(
+  st: RealStack,
+  s: Surface,
+  chat: string,
+  hold: string,
+  localId: string,
+): Promise<void> {
+  const message = `[hold:${hold}] busy`;
+  s.send(chat, message, localId);
+  await until(`the provider to hold ${hold}`, 30_000, () =>
+    st.received().some((r) => r.text.includes(message)),
+  );
+}
+
 /** Wait for the server to report `state` for a chat, on this surface. */
 export async function waitStatus(
   s: Surface,
