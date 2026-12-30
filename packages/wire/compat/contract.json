@@ -846,6 +846,8 @@
     "chat.history:entries[]": {"kind":"object"},
     "chat.history:entries[].type": {"kind":"string"},
     "chat.history:more": {"kind":"boolean"},
+    "chat.history:open": {"kind":"array","optional":true},
+    "chat.history:open[]": {"kind":"string"},
     "chat.history:pending": {"kind":"array"},
     "chat.history:pending[]": {"kind":"object"},
     "chat.history:pending[].type": {"kind":"string"},

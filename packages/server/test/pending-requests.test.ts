@@ -5,7 +5,8 @@ import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { chatHistory, peekChat } from '../src/agent-reads.js';
 import type { ChatSummary } from '@patch/wire';
-import { pendingRequests } from '../src/pending-requests.js';
+import { emptyFacts } from '../src/chat-status.js';
+import { openRequestIds, pendingRequests } from '../src/pending-requests.js';
 import { openStore } from './records/fixture.js';
 
 const MAIN = 'c1-b0';
@@ -73,6 +74,27 @@ describe('pendingRequests', () => {
     const { store } = await openStore();
     expect(await pendingRequests(store, 'nobody', undefined)).toEqual([]);
   });
+});
+
+describe('openRequestIds', () => {
+  const facts = (over: object = {}) => ({ host: { ...emptyFacts().host, ...over } });
+  const one = { requests: [{ id: 'p1', question: false }] };
+  const at = (state: string, held = facts()) =>
+    openRequestIds({ chatStatus: { state, since: 0 } } as unknown as ChatSummary, held);
+
+  it('is what the host says it holds open', () => {
+    expect(at('waiting_for_user', facts(one))).toEqual(['p1']);
+    expect(at('idle')).toEqual([]);
+    expect(at('waiting_for_user', facts({ declaredQuestion: true }))).toEqual([]);
+  });
+
+  it.each(['host_offline', 'host_restarting', 'queued_offline'])(
+    'is not said while the host is away: %s',
+    (state) => expect(at(state, facts(one))).toBeUndefined(),
+  );
+
+  it('is not said of a chat kept as waiting that its host has not reported since the server started', () =>
+    expect(at('waiting_for_user')).toBeUndefined());
 });
 
 describe('what an agent reads of a chat that is waiting', () => {

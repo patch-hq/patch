@@ -11858,6 +11858,11 @@ export const ChatHistoryEvent = z
     through: z.number().int().gte(-1),
     /** Every question still unresolved on the chat, whatever range was asked. */
     pending: z.array(z.object({ type: z.string().min(1) }).passthrough()),
+    /**
+     * The id of every request the chat's host holds open, on any branch. Absent while the server cannot say (the
+     * host is away, or has not reported since the server started) and from an older server.
+     */
+    open: z.array(z.string().min(1)).optional(),
     /** The chat's waiting messages. */
     queued: z.array(z.object({ type: z.string().min(1) }).passthrough()),
     /**

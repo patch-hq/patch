@@ -99,7 +99,13 @@ export async function proveAnswer(
   if (typeof checker === 'string') return stop(checker);
   const waits = notAllowed(state);
   if (waits) return stop(waits);
-  const challenge = await api.checkChallenge({ for: 'answer', requestId, decision });
+  const challenge = await api
+    .checkChallenge({ for: 'answer', requestId, decision })
+    .catch((e: unknown) => {
+      if (e instanceof ApiError && e.code === 'not_found') return 'ended' as const;
+      throw e;
+    });
+  if (challenge === 'ended') return stop('ended');
   if (!challenge.required) return { ok: true };
   return prove(checker, challenge, what, !state.enrolled);
 }

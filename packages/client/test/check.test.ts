@@ -119,6 +119,16 @@ describe('proving an answer', () => {
     expect(prove).not.toHaveBeenCalled();
   });
 
+  it('says a request that is over is over, and asks for no fingerprint', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      new URL(url).pathname === '/api/check/state'
+        ? json(server.state)
+        : json({ error: 'not_found', message: 'x' }, 404),
+    );
+    expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'ended' });
+    expect(prove).not.toHaveBeenCalled();
+  });
+
   it('reports a cancelled check as cancelled, with no proof', async () => {
     prove.mockResolvedValueOnce('cancelled');
     expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'cancelled' });

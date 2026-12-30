@@ -6,6 +6,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { decode, type WireEvent } from '@patch/wire';
+import { emptyFacts } from '../src/chat-status.js';
 import type { ChatSummary } from '@patch/wire';
 import { ChatHistory } from '../src/ws/history.js';
 import { openStore } from './records/fixture.js';
@@ -43,7 +44,7 @@ async function setup() {
   } as unknown as ChatSummary;
   const history = new ChatHistory({
     logger: { error: (...a: unknown[]) => void console.error(...a) },
-    chatState: { open: async () => row, held: () => row },
+    chatState: { open: async () => row, held: () => row, factsOf: emptyFacts },
     records: store,
   });
   const sent: WireEvent[] = [];

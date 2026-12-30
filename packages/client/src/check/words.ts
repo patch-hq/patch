@@ -13,6 +13,7 @@ export type CheckStop =
   | 'locked'
   | 'invalidated'
   | 'expired'
+  | 'ended'
   | 'update';
 
 /** The server would not take the answer, and why. */
@@ -30,6 +31,8 @@ export function stopWords(stop: CheckStop | CheckRefused, kind?: CheckKind): str
       return 'Not approved: the check did not hold';
     case 'expired':
       return 'Not approved: the check took too long';
+    case 'ended':
+      return 'Not approved: this request is over';
     case 'unknown-device':
       return 'This device cannot approve yet';
     case 'nobody-left':
