@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
-import { builtPackages } from '../../scripts/vitest/built-packages';
+import { builtProtocol } from '../../scripts/vitest/built-packages';
 
 // Full unit-test surface: pure logic AND screen/component rendering.
 //
@@ -31,7 +31,7 @@ export default defineConfig({
     },
   ],
   test: {
-    server: { deps: { external: builtPackages } },
+    server: { deps: { external: builtProtocol } },
     globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
