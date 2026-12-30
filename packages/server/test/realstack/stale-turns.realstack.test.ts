@@ -1,25 +1,17 @@
 // A turn start whose end was lost must not wedge the chat: the host owns the
 // turn facts and states them whole when it reattaches, so stale turns written
-// into the server's saved index are not read back (spec/12 § Chat status).
+// into the server's database are not read back (spec/12 § Chat status).
 import { expect } from 'vitest';
-import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import pino from 'pino';
+import type { WireEvent } from '@patch/wire';
+import { openStore } from '../../src/store.js';
 import { check, TODOIST } from './checklist.js';
 import { messages, userCount, until, waitStatus, sendAndSettle, sleep } from './harness.js';
 
-const find = (dir: string, name: string): string | undefined => {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, e.name);
-    if (e.isDirectory()) {
-      const r = find(full, name);
-      if (r) return r;
-    } else if (e.name === name) return full;
-  }
-  return undefined;
-};
-
 check(
-  'S1',
+  'H6',
   'a turn start whose end was lost, then a host restart: the chat leaves running within seconds and a queued message is delivered once',
   TODOIST.hostRestart,
   async (c) => {
@@ -28,23 +20,34 @@ check(
     await sendAndSettle(s, chat, 'warm up', 'L0');
     await st.killHost();
     await st.killServer();
-    // Two turns that started and never ended are written into the saved index.
-    const index = find(st.serverData, 'chat-index.jsonl');
-    expect(index && existsSync(index), 'the server saved its chat index').toBe(true);
-    const lines = readFileSync(index!, 'utf8').split('\n').filter(Boolean);
-    const last = lines
-      .map((l) => JSON.parse(l) as { f?: [string, Record<string, unknown>] })
-      .filter((e) => e.f?.[0] === chat)
-      .at(-1);
-    expect(last?.f, 'the chat has saved facts').toBeDefined();
-    const stale = {
-      ...last!.f![1],
-      openTurns: ['stale-turn-b0', 'stale-turn-b1'],
-      openTurnBranches: { 'stale-turn-b0': `${chat}-b0`, 'stale-turn-b1': `${chat}-b1` },
-      lastEnd: null,
-    };
-    appendFileSync(index!, `${JSON.stringify({ f: [chat, stale] })}\n`);
-    c.note('stale turns written', ['stale-turn-b0', 'stale-turn-b1']);
+    // Two turns that started and never ended are written into the server's database.
+    const accounts = join(st.serverData, 'accounts');
+    const store = await openStore({
+      accountDir: join(accounts, readdirSync(accounts)[0]!),
+      logger: pino({ level: 'silent' }),
+    });
+    const stale = ['stale-turn-b0', 'stale-turn-b1'];
+    const since = Date.now();
+    await store.records.append(
+      stale.map(
+        (turnId, i): WireEvent => ({
+          type: 'chat.turn_started',
+          chatId: chat,
+          turnId,
+          seq: -1,
+          at: since + i,
+          branchId: `${chat}-b${i}`,
+        }),
+      ),
+    );
+    await store.roster.patch(chat, {
+      chatStatus: { state: 'running', turnId: stale[0]!, since },
+      runningSince: since,
+    });
+    expect((await store.records.facts(chat)).openTurn, 'the stale turn is saved').toBeTruthy();
+    expect((await store.roster.get(chat))?.chatStatus?.state).toBe('running');
+    await store.close();
+    c.note('stale turns written', stale);
     await st.startServer();
     await st.startHost();
     await s.reconnect();

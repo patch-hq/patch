@@ -9,7 +9,7 @@ import { check, TODOIST } from './checklist.js';
 import { messages, until, sendAndSettle } from './harness.js';
 
 check(
-  'R2',
+  'R5',
   'an entry in the host log that never reached the outbox is re-offered at host start: the server record has no gap',
   TODOIST.record,
   async (c) => {

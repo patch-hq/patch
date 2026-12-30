@@ -5,7 +5,7 @@ import { check, TODOIST, type Ctx } from './checklist.js';
 import { messages, userCount, until, waitStatus, sendAndSettle, sleep } from './harness.js';
 
 check(
-  'O1',
+  'W1',
   'Continue on a session the provider no longer has: the chat says so at once and stops, nothing is re-sent',
   TODOIST.interrupted,
   async (c: Ctx) => {
@@ -38,7 +38,7 @@ check(
 );
 
 check(
-  'O2',
+  'W2',
   'a stated limit, a host restart, then the limit lifts: the chat stays paused (never idle or failed) and the turn runs once',
   TODOIST.interrupted,
   async (c: Ctx) => {
