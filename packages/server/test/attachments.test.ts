@@ -72,7 +72,8 @@ describe('composer attachments', () => {
     opts: { hostOk?: boolean; hostReply?: boolean; logger?: object; dir?: string } = {},
   ) {
     const dataDir = opts.dir ?? dir;
-    const hostOk = opts.hostOk ?? true;
+    // Flipped by a test to change how the host answers from then on.
+    const host = { ok: opts.hostOk ?? true };
     const hostReply = opts.hostReply ?? true;
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dataDir);
@@ -94,7 +95,7 @@ describe('composer attachments', () => {
       if (event.type === 'patch.attachment.store_request' && sent) storeRequests.push(event);
       if (event.type === 'patch.attachment.store_request' && sent && hostReply) {
         void hostLink.emit(
-          hostOk
+          host.ok
             ? {
                 type: 'patch.attachment.store_response',
                 requestId: event.requestId,
@@ -131,6 +132,7 @@ describe('composer attachments', () => {
       credential,
       registry,
       hostLink,
+      host,
       storeRequests,
       attachmentsDir: join(dataDir, 'attachments'),
     };
@@ -235,6 +237,37 @@ describe('composer attachments', () => {
           other.ref.id,
         ]);
         expect(storeRequests.filter((r) => r.id === a.ref.id)).toHaveLength(2);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('a retry the host refuses leaves the copy an earlier attempt completed, and no stray file', async () => {
+      const { built, credential, host, attachmentsDir } = await makeApp();
+      try {
+        const a = (await upload(built, credential, '/api/chats/c1/attachment', 'k-1')).json() as {
+          ref: { id: string; url: string };
+        };
+        host.ok = false;
+        const mp = multipart('shot.png', 'image/png', Buffer.from('other bytes'), undefined, 'k-1');
+        const retry = await built.app.inject({
+          method: 'POST',
+          url: '/api/chats/c1/attachment',
+          headers: { authorization: `Bearer ${credential}`, ...mp.headers },
+          payload: mp.payload,
+        });
+        expect(retry.statusCode).not.toBe(200);
+        const get = await built.app.inject({
+          method: 'GET',
+          url: a.ref.url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
+        expect(get.statusCode).toBe(200);
+        expect(get.rawPayload.equals(PNG)).toBe(true);
+        expect(readdirSync(join(attachmentsDir, 'c1')).sort()).toEqual([
+          a.ref.id,
+          `${a.ref.id}.json`,
+        ]);
       } finally {
         await built.app.close();
       }
