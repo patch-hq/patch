@@ -65,8 +65,8 @@ export type Need = Pick<Request, 'lineage'> & {
   /** What a person is asked about. Empty: nothing, unless the body holds something `shows` does not account for. */
   uses: readonly SensitiveUse[];
   /**
-   * It says something a chat will read. A turn outside content started may not: its host's own tools mark
-   * what they send, start and write as that content's, and this way would lose the mark.
+   * It says something a chat will read. A turn outside content started is asked, however small it is: its host's
+   * own tools mark what they send as that content's, and this way loses the mark.
    */
   tells?: true;
   /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
@@ -105,11 +105,16 @@ export const tells =
     if (wants === 'open') return { uses: [], shows: 'all', showsQuery: 'all', tells: true };
     return wants === 'never' || 'refusal' in wants ? wants : { ...wants, tells: true };
   };
-/** The subject, for what a subagent leaves to the chat that started it, whoever would allow it. */
-export const parentsOnly =
+/** The subject, for what is the parent's to do: a subagent is held to the setting for it, however near the chat is to it. */
+export const parents =
   (subject: Subject): Subject =>
-  async (req, look) =>
-    (await look.chat(req.chatId))?.subagentOf === undefined ? subject(req, look) : 'never';
+  async (req, look) => {
+    const wants = await subject(req, look);
+    const own = (await look.chat(req.chatId))?.subagentOf === undefined;
+    return own || typeof wants === 'string' || 'refusal' in wants
+      ? wants
+      : { ...wants, lineage: 'not-enough' };
+  };
 export const need = (
   action: ActionId,
   subject: unknown,

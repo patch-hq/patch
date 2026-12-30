@@ -15,6 +15,7 @@ import {
   textField,
   timeOf,
   use,
+  without,
   wordsOf,
   type AgentRequest,
   type Subject,
@@ -228,6 +229,14 @@ export const askInterface: Subject = ({ method, url, body }) =>
     'account.interface',
     { method, path: url, body: wordsOf(body) },
     { shows: 'all', showsQuery: 'all', ...(method === 'GET' ? {} : { tells: true }) },
+  );
+
+/** The person speaking or answering, asked about every time. */
+export const asPerson: Subject = ({ method, url, body }) =>
+  need(
+    'account.as-person',
+    { method, path: url, body: wordsOf(without(body, ['pin'])) },
+    { shows: 'all', showsQuery: 'all', tells: true },
   );
 
 const templateNow = ({ templateId, name, owner, updatedAt }: Template) => ({

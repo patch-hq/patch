@@ -20,8 +20,9 @@ import { endpointKeysFor, replaceEndpointKeys } from './credentials.js';
 
 /**
  * Takes the patch's input shape: it is parsed here, which fills in a field's default. `person`: someone asked for
- * this on their own app, which is what changing the protected settings takes. `asked`: an agent whose request was let
- * through; any other caller is a credential on its own, which cannot end the device check by turning Computer use off.
+ * this on their own app, which is what changing the protected settings takes. `asked`: an agent whose request a person
+ * let through; any other caller is a credential on its own, which can neither change those nor end the device check by
+ * turning Computer use off.
  */
 export function update(
   store: SettingsStore,
@@ -37,7 +38,8 @@ export function update(
   }
   const endsCheck =
     store.settings.experimentalComputerUse && patch.experimentalComputerUse === false && !by.asked;
-  if (!by.person && (endsCheck || PROTECTED_SETTING_PATHS.some((path) => path in patch))) {
+  const saysWho = PROTECTED_SETTING_PATHS.some((path) => path in patch) && !by.asked;
+  if (!by.person && (endsCheck || saysWho)) {
     const { error, message } = needsPerson('change what agents may do');
     throw new SettingsError(403, error, message);
   }

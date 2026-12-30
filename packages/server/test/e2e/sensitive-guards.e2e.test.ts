@@ -126,19 +126,23 @@ describe('an agent', () => {
     }
   });
 
-  it('never changes the setting, alone or inside a larger change', async () => {
-    const shown = w.app.cards().length;
+  it('changes the setting only on a card the person answers each time, alone or inside a larger change', async () => {
+    const setting = async () =>
+      (await w.app.rest('GET', '/api/settings/shared')).body['settings'] as object;
     for (const changes of [
       { sensitiveActions: 'always' },
       { questionExpiry: false, sensitiveActions: 'always' },
-      { agentsControlChats: true },
     ]) {
-      await expectNever(w.server(agent, 'PATCH', '/api/settings', changes));
+      const asked = w.server(agent, 'PATCH', '/api/settings', changes);
+      const { request } = await w.app.answers('deny');
+      expect(request.sensitive).toMatchObject({ area: 'account', canAlways: false });
+      expect((await asked.answer).body['error']).toBe('approval_denied');
+      expect(await setting()).toMatchObject({ sensitiveActions: 'ask' });
     }
-    const asked = rename('Allowed itself');
-    await w.app.answers('deny');
-    expect((await asked.answer).status).toBe(403);
-    expect(w.app.cards()).toHaveLength(shown + 1);
+    const allowed = w.server(agent, 'PATCH', '/api/settings', { sensitiveActions: 'always' });
+    await w.app.answers('approve');
+    expect((await allowed.answer).status).toBe(200);
+    expect(await setting()).toMatchObject({ sensitiveActions: 'always' });
   });
 
   it('never answers a card, with its own tools or with the sign-in of a terminal', async () => {
@@ -146,12 +150,9 @@ describe('an agent', () => {
     const card = await w.app.card();
     const { requestId: approvalId } = card;
     const uses = [{ action: 'computer.rename', subject: { computer: HOST, name: 'Any' } }];
-    const allowance = `/api/permissions/allowances/${agent}/computers`;
     for (const request of [
       ['POST', '/api/permissions/check', { chatId: agent, uses, digest: 'a'.repeat(64) }],
       ['POST', '/api/permissions/cancel', { approvalId }],
-      ['GET', '/api/permissions/allowances'],
-      ['DELETE', allowance],
     ] as [string, string, object?][]) {
       await expectNever(w.server(agent, ...request));
     }
