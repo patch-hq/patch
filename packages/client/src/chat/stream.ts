@@ -124,6 +124,7 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface)
     },
     settled(event) {
       chats().setReplaying(event.chatId, false);
+      chats().dropClosedApprovals(event);
       if (event.turnEnds?.length && isResident(event.chatId))
         chats().noteHistoryTurnEnds(event.chatId, event.turnEnds);
     },

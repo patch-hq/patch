@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { decode, rootBranch, rootBranchId, type WireEvent } from '@patch/wire';
+import { emptyFacts } from '../src/chat-status.js';
 import type { ConnectedSurface } from '../src/areas/connections.js';
 import type { ChatSummary } from '@patch/wire';
 import { CATCH_UP_BUFFER, ChatHistory, HISTORY_PAGE_BYTES } from '../src/ws/history.js';
@@ -48,7 +49,7 @@ async function world() {
   };
   const history = new ChatHistory({
     logger: { error: () => undefined },
-    chatState: { open: async () => row, held: () => row },
+    chatState: { open: async () => row, held: () => row, factsOf: emptyFacts },
     records: slow,
   });
   return { history, release };
@@ -90,7 +91,7 @@ describe('watching a chat', () => {
     const errors: unknown[] = [];
     const history = new ChatHistory({
       logger: { error: (...a: unknown[]) => void errors.push(a) },
-      chatState: { open: async () => row, held: () => row },
+      chatState: { open: async () => row, held: () => row, factsOf: emptyFacts },
       records: {
         page: () => Promise.reject(new Error('disk gone')),
         openRequests: async () => [],
@@ -170,7 +171,7 @@ describe('a page on its way to a surface', () => {
     );
     const history = new ChatHistory({
       logger: { error: () => undefined },
-      chatState: { open: async () => row, held: () => row },
+      chatState: { open: async () => row, held: () => row, factsOf: emptyFacts },
       records,
     });
     const { conn, sent } = surface();

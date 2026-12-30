@@ -6,7 +6,7 @@ import type { ChatState } from '../chat-state.js';
 import type { RecordStore } from '../record-store.js';
 import { onSurfaceTrack } from '../surface-entry.js';
 import { branchesEventOf } from '../chat-row.js';
-import { pendingRequests } from '../pending-requests.js';
+import { openRequestIds, pendingRequests } from '../pending-requests.js';
 import type { QueueTracker } from '../queue-tracker.js';
 
 export const HISTORY_PAGE_DEFAULT = 100;
@@ -20,7 +20,7 @@ export const CATCH_UP_BUFFER = 1000;
 
 export interface HistoryDeps {
   logger: Pick<Logger, 'error'>;
-  chatState: Pick<ChatState, 'open' | 'held'>;
+  chatState: Pick<ChatState, 'open' | 'held' | 'factsOf'>;
   records: Pick<RecordStore, 'page' | 'openRequests'>;
   queueTracker?: Pick<QueueTracker, 'snapshot'>;
 }
@@ -115,6 +115,7 @@ export class ChatHistory {
       }),
       pendingRequests(this.deps.records, ask.chatId, row, track?.branchId),
     ]);
+    const open = row && openRequestIds(row, this.deps.chatState.factsOf(ask.chatId));
     // Before the history, so a surface knows the active branch when it folds the pending requests.
     if (row) conn.socket.send(encode(branchesEventOf(row)));
     conn.socket.send(
@@ -127,6 +128,7 @@ export class ChatHistory {
         more: page.more,
         through: page.through,
         pending: row ? pending.map((r) => onSurfaceTrack(r, row.activeBranchId)) : pending,
+        ...(open ? { open } : {}),
         queued: this.deps.queueTracker?.snapshot(ask.chatId) ?? [],
         turnEnds: page.turnEnds,
       }),

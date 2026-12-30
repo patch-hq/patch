@@ -82,6 +82,54 @@ describe('the chat stream', () => {
     expect(device.transcripts.get('c1')?.events).toHaveLength(2);
   });
 
+  describe('an approval that ended while this device was away', () => {
+    const asks = (requestId: string, seq: number, tool = 'Change a job') => ({
+      type: 'chat.permission_request',
+      chatId: 'c1',
+      requestId,
+      seq,
+      request: { tool, args: {} },
+    });
+    const cards = () =>
+      store()
+        .timelines['c1']!.filter((e) => e.kind === 'permission')
+        .map((e) => e.requestId);
+    /** What the device holds: a dead card, a question, one still open, and one asked after the page was read. */
+    const answered = (more: object = {}) => {
+      const socket = h.greeted();
+      h.conn.requestHistory('c1');
+      for (const e of [
+        message('c1', 1),
+        asks('dead', 2),
+        asks('question', 3, 'AskUserQuestion'),
+        asks('open', 4),
+        asks('newer', 10),
+      ])
+        socket.receive(e);
+      vi.advanceTimersByTime(STORE_BATCH_MS);
+      const asked = page(requests()[0]!.requestId as string, 'c1', []);
+      socket.receive({ ...asked, open: ['open'], ...more });
+    };
+
+    it('leaves the chat when the server no longer lists it', () => {
+      answered();
+      expect(cards()).toEqual(['question', 'open', 'newer']);
+    });
+
+    it('stays while the server cannot say what is open', () => {
+      answered({ open: undefined });
+      expect(cards()).toEqual(['dead', 'question', 'open', 'newer']);
+    });
+
+    it('comes back when the server lists it again', () => {
+      answered();
+      h.conn.requestHistory('c1');
+      const again = page(requests().at(-1)!.requestId as string, 'c1', []);
+      h.socket().receive({ ...again, pending: [asks('dead', 2)], open: ['dead', 'open'] });
+      expect(cards()).toEqual(['dead', 'question', 'open', 'newer']);
+    });
+  });
+
   describe('the cards a chat.state names', () => {
     const state = (lastUpdated: number, ...open: string[]) =>
       ({

@@ -1,6 +1,6 @@
 import { applyEvents, editEntry, editTimeline, type PermissionEnd } from '@patch/wire/rows';
 import { chatPlatform } from './persistence.js';
-import type { WireEvent } from '@patch/wire';
+import { ASK_USER_QUESTION, type ChatHistoryEvent, type WireEvent } from '@patch/wire';
 import type { ChatRow, PendingPermission } from './row.js';
 import type { ChatEventEntry } from './types.js';
 import type { CommitRows } from './optimistic.js';
@@ -30,6 +30,8 @@ export interface PermissionActions {
   ): void;
   /** Drop pending permissions before a history read: the replay is the authoritative resync. */
   clearPendingPermissions(chatId: string): void;
+  /** Take away the approvals a history page says are no longer open: they ended while this surface was away, and the record keeps no approvals. */
+  dropClosedApprovals(page: Pick<ChatHistoryEvent, 'chatId' | 'open' | 'through'>): void;
 }
 
 export function permissionActions(
@@ -111,6 +113,26 @@ export function permissionActions(
       const row = get().chats[chatId];
       if (!row || row.pendingPermissions.length === 0) return;
       commit({ [chatId]: { ...row, pendingPermissions: [] } });
+    },
+
+    dropClosedApprovals({ chatId, open, through }) {
+      const held = get().timelines[chatId];
+      if (!held || !open) return;
+      // One asked after the page was read is not on it.
+      const closed = held.filter(
+        (e) =>
+          e.kind === 'permission' &&
+          e.tool !== ASK_USER_QUESTION &&
+          e.permissionResolved === undefined &&
+          e.seq !== undefined &&
+          e.seq <= through &&
+          !open.includes(e.requestId!),
+      );
+      if (closed.length === 0) return;
+      const next = editTimeline(held, (rows) =>
+        closed.reduce((r, e) => editEntry(r, `p${e.requestId}`, () => null), rows),
+      );
+      set({ timelines: { ...get().timelines, [chatId]: next } });
     },
   };
 }

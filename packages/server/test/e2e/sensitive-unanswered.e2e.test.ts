@@ -1,9 +1,9 @@
 // A card nobody answers in time: it runs out, the agent goes away first, or the host restarts under it.
 
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { PROMPT_CATALOGUE } from '@patch/wire';
+import { PROMPT_CATALOGUE, type WireEvent } from '@patch/wire';
 import type * as Policy from '../../../host/src/chat/permissionPolicy.js';
-import { until } from './harness.js';
+import { record, until } from './harness.js';
 import { HOST, startWhole, type Whole } from './whole-host.js';
 
 const HOUR = 3_600_000;
@@ -94,6 +94,27 @@ it('runs nothing for an agent that has gone, tells the chat, and lets it repeat 
   await w.app.answers('deny');
   expect((await third.answer).status).toBe(403);
 });
+
+it('a page of the chat says which cards are open, and leaves out one a restart ended', async () => {
+  type Page = Extract<WireEvent, { type: 'chat.history' }>;
+  const pages = record(w.app.client, ['chat.history']) as Page[];
+  const openNow = async (): Promise<string[] | undefined> => {
+    const requestId = `page-${pages.length}`;
+    w.app.client.send({ type: 'chat.history_request', requestId, chatId: agent });
+    const mine = () => pages.find((p) => p.requestId === requestId);
+    await until(() => mine() !== undefined, 5000, 'the page is answered');
+    return mine()!.open;
+  };
+  const says = (ids: string[]) =>
+    vi.waitFor(async () => expect(await openNow()).toEqual(ids), { timeout: 10_000 });
+
+  const asked = rename('On a page').answer.catch(() => undefined);
+  const { requestId } = await w.app.card();
+  await says([requestId]);
+  await w.restartHost();
+  await asked;
+  await says([]);
+}, 30_000);
 
 it('a restart takes the open card with it, and a yes to that one is worth nothing after', async () => {
   const asked = rename('Around a restart').answer.catch(() => undefined);
