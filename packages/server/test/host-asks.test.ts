@@ -417,4 +417,37 @@ describe('what a route sends in place of an answer', () => {
       refusal: { error: 'internal', message: 'skills error' },
     });
   });
+
+  it('passes on only error and message, and the fields the route names', () => {
+    const { asks } = setup();
+    const refused = {
+      kind: 'answer',
+      peerId: 'h2',
+      answer: {
+        ok: false,
+        error: { code: 'boom', message: 'bad', retryAfterMs: 5, hostId: 'x', secret: 1 },
+      },
+    } as never;
+    expect(asks.unwrap(refused, words)).toEqual({
+      status: 502,
+      refusal: { error: 'boom', message: 'bad' },
+    });
+    expect(asks.unwrap(refused, { ...words, keep: ['retryAfterMs', 'absent'] })).toEqual({
+      status: 502,
+      refusal: { error: 'boom', message: 'bad', retryAfterMs: 5 },
+    });
+  });
+
+  it('does not let a kept field replace error or message', () => {
+    const { asks } = setup();
+    const refused = {
+      kind: 'answer',
+      peerId: 'h2',
+      answer: { ok: false, error: { code: 'boom', message: 'bad' } },
+    } as never;
+    expect(asks.unwrap(refused, { ...words, keep: ['error', 'message'] })).toEqual({
+      status: 502,
+      refusal: { error: 'boom', message: 'bad' },
+    });
+  });
 });

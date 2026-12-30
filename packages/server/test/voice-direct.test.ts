@@ -120,7 +120,7 @@ class FakeDirectHost extends InProcessHostLink {
               type: 'patch.voice.direct_speak_response',
               requestId: event.requestId,
               ok: false,
-              error: { code: 'engine_failed', message: 'HTTP 429' },
+              error: { code: 'engine_failed', message: 'HTTP 429', retryAfterMs: 1500 },
             },
       );
     }
@@ -271,7 +271,11 @@ describe('direct call routes', () => {
         payload: body,
       });
       expect(failed.statusCode).toBe(424);
-      expect(failed.json()).toEqual({ error: 'engine_failed', message: 'HTTP 429' });
+      expect(failed.json()).toEqual({
+        error: 'engine_failed',
+        message: 'HTTP 429',
+        retryAfterMs: 1500,
+      });
       hostLink.answer = 'silent';
       const timeout = await built.app.inject({
         method: 'POST',

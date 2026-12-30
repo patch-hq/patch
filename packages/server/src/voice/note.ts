@@ -420,6 +420,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     what: `${what} failed`,
     statuses: { key_missing: 409 },
     otherStatus: DIRECT_FAILED_STATUS,
+    keep: ['retryAfterMs'],
     timeout: {
       status: DIRECT_FAILED_STATUS,
       message: `the chat's host did not answer the ${what} — it may be offline or need updating`,
