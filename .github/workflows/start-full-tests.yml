@@ -1,6 +1,7 @@
 # Starts the full tests (full-tests.yml) on main's newest commit, about once an hour, when it is
-# one they have not run on (scripts/start-full-tests.mjs). GitHub starts a schedule late and
-# sometimes not at all, so it asks four times an hour and the script keeps the hour.
+# one they have not run on (scripts/start-full-tests.mjs). GitHub starts a schedule late, and for
+# hours not at all, so each merge and each finished release or Mac app asks too, and the script
+# keeps the hour.
 #
 # Its token can start runs. It installs nothing and runs that one script, which
 # imports nothing from outside this repository.
@@ -8,6 +9,12 @@
 name: start full tests
 
 on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [release, mac app]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '7,22,37,52 * * * *'
 

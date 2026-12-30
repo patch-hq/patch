@@ -33,6 +33,23 @@ test('a run that was cancelled tested nothing', () => {
   assert.equal(ask([run('new', 55, 'cancelled')]), null);
 });
 
+test('they do not wait for GitHub to keep a schedule', () => {
+  const yml = readFileSync(
+    new URL('../.github/workflows/start-full-tests.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(yml, /\n  push:\n    branches: \[main\]\n/);
+  const [, names] = /\n  workflow_run:\n    workflows: \[(.*)\]\n/.exec(yml);
+  // A workflow_run names a workflow by its title, and one that no longer exists is never missed.
+  const titles = ['release', 'mac-app'].map(
+    (file) =>
+      /^name: (.*)$/m.exec(
+        readFileSync(new URL(`../.github/workflows/${file}.yml`, import.meta.url), 'utf8'),
+      )[1],
+  );
+  assert.deepEqual(names.split(', '), titles);
+});
+
 test('the job that can start runs installs nothing', () => {
   const yml = readFileSync(
     new URL('../.github/workflows/start-full-tests.yml', import.meta.url),
