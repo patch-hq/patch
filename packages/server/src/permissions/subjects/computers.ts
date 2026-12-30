@@ -141,6 +141,7 @@ export const changeScreen =
       {
         computer: params['hostId'],
         change: [change, wordsOf(body)].filter(Boolean).join(': '),
+        ...(field(body, 'mode') === 'disabled' ? { off: true } : {}),
       },
       { shows: 'all' },
     );

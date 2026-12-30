@@ -211,6 +211,16 @@ describe('the list of sensitive actions', () => {
     expect(asks('account.commands', { runs: ['hooks', 'disableAllHooks'] })).toBe(false);
     expect(asks('account.commands', { runs: ['hooks', 'statusLine'] })).toBe(true);
     expect(asks('computer.screen', { patch: true })).toBe(true);
+    expect(asks('computer.screen', { off: true })).toBe(true);
+    const computerUse = (value: string) =>
+      asks('account.settings', {
+        changes: [
+          { path: 'addressWord', value: 'w' },
+          { path: 'experimentalComputerUse', value },
+        ],
+      });
+    expect(computerUse('false')).toBe(true);
+    expect(computerUse('true')).toBe(false);
   });
 
   it('offers no always for a request with any part that asks every time', () => {

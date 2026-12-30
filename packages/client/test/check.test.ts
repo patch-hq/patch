@@ -405,4 +405,14 @@ describe('answering a card', () => {
     expect(outbox.list().map((e) => e.localId)).toEqual(['r1/deny']);
     expect(useCheckStore.getState().answering['r1']).toBeUndefined();
   });
+
+  it('lets the card be pressed again when the device could not keep the answer', async () => {
+    const submit = vi.spyOn(outbox, 'submit').mockRejectedValueOnce(new Error('disk full'));
+    await answerPermission(card('r1'), 'approve');
+    await vi.waitFor(() => expect(useCheckStore.getState().answering['r1']).toBeUndefined());
+    expect(answers()).toEqual([]);
+    submit.mockRestore();
+    await answerPermission(card('r1'), 'approve');
+    await vi.waitFor(() => expect(answers()).toHaveLength(1));
+  });
 });

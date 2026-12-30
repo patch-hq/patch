@@ -385,7 +385,9 @@ What this does not stop:
 - Before the first setup, an agent that controls a signed-in browser can enrol a passkey of its own as the first device (a virtual authenticator needs no person).
 - An agent that runs as the server's own user can delete `check-devices.json` and so start setup again, as it can change any file the server holds (§ What approvals do not protect against).
 - On Linux the server believes the app, and an unlocked keyring answers any program of the same person.
-- A person turning Computer use off in an app ends the requirement, with no check: the screen tools stop with it, and what a shell can still send to the app is an existing limit. A credential on its own (a terminal's) is refused `needs_person`; an agent asks, as for any setting.
+- A person turning Computer use off in an app ends the requirement, with no check: the screen tools stop with it, and what a shell can still send to the app is an existing limit. A credential on its own (a terminal's) is refused `needs_person`; an agent asks every time, whatever is always allowed.
+- A device is named by what it called itself when it signed in, so one an agent drives can carry the name of another. Allow only a device you are holding.
+- A passkey belongs to the server's address: moved to another one, a browser asks to be allowed again.
 - Revoking a device needs no check, and removing the last one does not reopen setup.
 - Android keys are not attested; the server cannot tell a Keystore key from a software one.
 
@@ -451,6 +453,7 @@ Some things still ask under Always allow and in a chat always allowed the area. 
 - Giving a job or subscription full access to outside content.
 - Making every computer run a command: a settings write that adds a plugin, where plugins come from, or a key that holds a command to the Claude Code settings text. A hook there, or hooks turned back on, follows the setting. The text is compared as parsed, piece by piece, so a write that only takes one away, or changes something else, is an ordinary settings change. `env` in that text is not counted.
 - A settings write that lets a phone answer an agent's call by itself (one that leaves `agentsCanCall` and `agentCallAutoAnswer` both on when they were not, whichever it changes), which opens its microphone with nobody pressing anything, or that sets or changes the address Patch Voice connects to (`voiceAppAddress`), which decides where its credential goes. Turning either off, clearing the address, or writing the value it already has is an ordinary settings change.
+- Ending the device check (§ Device check): turning Computer use off, or setting a computer's Screen control to `disabled`.
 - Changing a TV's bedtime, by a tool, over the API or on a call with the Manager. While the bedtime lock is up an agent cannot change it at all, and it can never set the PIN (`16-voice-device.md` § TV).
 - What a person does in their app that others act on: seeing or turning away a device that waits to sign in, reporting a bug, and switching automatic bug reports on or off. The card shows the whole report, or the device. A report an agent files says on GitHub that an agent wrote it.
 - Input to the Patch app on a host's screen, its global shortcuts included, and opening, acting in, or reading or writing the stored sign-in of the account's own Patch in the agent browser (`02-host.md` § Screen control — The Patch app).

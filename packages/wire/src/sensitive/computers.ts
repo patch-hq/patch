@@ -104,8 +104,14 @@ export const COMPUTER_ACTIONS = {
     area: 'computers',
     title: "Control a computer's screen",
     // `patch`: what it operates is Patch itself, where cards are answered and settings changed.
-    subject: strict({ ...on, change: str, patch: z.literal(true).optional() }),
-    everyTime: (s) => s.patch === true,
+    // `off`: with every computer's Screen control off, approvals no longer need the device check.
+    subject: strict({
+      ...on,
+      change: str,
+      patch: z.literal(true).optional(),
+      off: z.literal(true).optional(),
+    }),
+    everyTime: (s) => s.patch === true || s.off === true,
     details: (s, n) => [
       ...onComputer(s, n),
       ...text('Action', s.patch ? `In the Patch app: ${s.change}` : s.change),
