@@ -9,8 +9,6 @@
 
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
-import type { WireEvent } from '@patch/wire';
-import { PatchPadResponseEvent } from '@patch/wire';
 import {
   ownFile,
   pinFile,
@@ -19,8 +17,7 @@ import {
   readPinned,
   type ChatFileRoots,
 } from './chatFiles.js';
-import type { LinkPort } from './linkPort.js';
-import { PendingRequests } from './pendingRequests.js';
+import type { ServerAsks } from './server-asks.js';
 
 export class PadInputError extends Error {
   override readonly name = 'PadInputError';
@@ -88,42 +85,25 @@ export interface PadRequestInput {
 /** What `control.ts` calls; resolves with the server's `result`. */
 export type PadRequest = (input: PadRequestInput) => Promise<unknown>;
 
-export interface PadClientOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
-  requestTimeoutMs?: number;
-  idGen?: () => string;
-}
-
 export class PadClient {
-  private readonly pending: PendingRequests;
+  constructor(
+    private readonly asks: ServerAsks,
+    private readonly requestTimeoutMs = 60_000,
+  ) {}
 
-  constructor(opts: PadClientOptions) {
-    this.pending = new PendingRequests({
-      emit: opts.emit,
-      isLinkOnline: opts.isLinkOnline,
-      timeoutMs: opts.requestTimeoutMs ?? 60_000,
-      idGen: opts.idGen,
-    });
-  }
-
-  /** Feed a `patch.pad.response` in. True when it matched a waiting request. */
-  handleResponse(event: WireEvent): boolean {
-    if (event.type !== 'patch.pad.response') return false;
-    const parsed = PatchPadResponseEvent.safeParse(event);
-    if (!parsed.success) return false;
-    return this.pending.settle(parsed.data.requestId, () => {
-      if (parsed.data.ok) return parsed.data.result;
-      throw new Error(parsed.data.error?.message ?? 'the pad request failed on the server');
-    });
-  }
-
-  request: PadRequest = (input) =>
-    this.pending.send(
-      (requestId) => ({ type: 'patch.pad.request', requestId, ...input }) as WireEvent,
-      {
+  request: PadRequest = async (input) => {
+    const answer = await this.asks.ask({
+      frame: (requestId) => ({ type: 'patch.pad.request', requestId, ...input }),
+      timeoutMs: this.requestTimeoutMs,
+      failures: {
         offline: () => new Error('pad: host→server link is offline'),
+        lost: () => new Error('pad: host→server link dropped during the request'),
         timeout: (ms) => new Error(`pad request timed out after ${ms}ms`),
       },
-    );
+    });
+    if (answer.ok) return answer.result;
+    throw new Error(answer.error?.message ?? 'the pad request failed on the server');
+  };
 }
 
 export interface SavedCapture {

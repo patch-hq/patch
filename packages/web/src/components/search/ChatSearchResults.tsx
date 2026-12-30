@@ -9,14 +9,16 @@ import { SearchHitRow } from './SearchHitRow.js';
 import { useChatSearch } from './useChatSearch.js';
 
 /**
- * The sidebar while searching: the group chips, then one ranked list of every
- * match. `query` is already trimmed and long enough to send — the caller
+ * The sidebar while searching: the group chips, the order, then one list
+ * of every match. `query` is already trimmed and long enough to send — the caller
  * decides when search is on.
  */
 export function ChatSearchResults({ query }: { query: string }): JSX.Element {
   const exclude = useUiStore((s) => s.searchExclude);
   const toggle = useUiStore((s) => s.toggleSearchExclude);
-  const { response, loading, error, retry: ask } = useChatSearch(query, exclude);
+  const sort = useUiStore((s) => s.searchSort);
+  const setSort = useUiStore((s) => s.setSearchSort);
+  const { response, loading, error, retry: ask } = useChatSearch(query, exclude, sort);
   const { view, retry } = useRetryView(
     { hasValue: response !== null, pending: loading, error },
     ask,
@@ -25,7 +27,13 @@ export function ChatSearchResults({ query }: { query: string }): JSX.Element {
   const held = searchNote(error, useLinkDown(), loading);
   return (
     <>
-      <SearchFilterChips counts={response?.counts ?? null} exclude={exclude} onToggle={toggle} />
+      <SearchFilterChips
+        counts={response?.counts ?? null}
+        exclude={exclude}
+        onToggle={toggle}
+        sort={sort}
+        onSort={setSort}
+      />
       {response !== null && response.indexing !== null ? (
         <div className="sr-note" data-testid="chat-search-indexing">
           Still indexing: some messages not searched yet

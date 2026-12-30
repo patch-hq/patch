@@ -1,4 +1,5 @@
 import { Daemon } from '../chatRunner.js';
+import type { SessionHistory } from '../chat/sessionHistory.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { FolderRegistry } from '../folders.js';
@@ -238,5 +239,37 @@ export async function handleFoldersBrowseRequest(
       ok: false,
       error: { code, message: (err as Error).message },
     });
+  }
+}
+
+/** Reports or clears the provider session data this host keeps (spec/02 § Session history). */
+export async function handleSessionHistoryRequest(
+  event: import('@patch/wire').PatchSessionHistoryRequestEvent,
+  history: Pick<SessionHistory, 'sizes' | 'clear'>,
+  sender: (e: WireEvent) => void,
+  logger: Logger,
+  hostId: string,
+): Promise<void> {
+  const reply = (rest: Record<string, unknown>) =>
+    sender({
+      type: 'patch.session_history.response',
+      requestId: event.requestId,
+      hostId,
+      ...(event.forSurfaceId !== undefined ? { forSurfaceId: event.forSurfaceId } : {}),
+      ...rest,
+    } as WireEvent);
+  if (event.op === 'clear' && event.scope === undefined) {
+    reply({ ok: false, error: { code: 'invalid', message: 'clear needs a scope' } });
+    return;
+  }
+  try {
+    if (event.op === 'sizes') {
+      reply({ ok: true, sizes: await history.sizes() });
+    } else {
+      reply({ ok: true, cleared: await history.clear(event.scope!) });
+    }
+  } catch (err) {
+    logger.error({ err, op: event.op }, 'patch.session_history.request failed');
+    reply({ ok: false, error: { code: 'internal', message: (err as Error).message } });
   }
 }

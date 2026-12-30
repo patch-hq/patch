@@ -53,6 +53,7 @@ export function InboxDecisionCard({
       text,
       picks: chosen,
       ...(now.draft !== undefined ? { draft: now.draft } : {}),
+      ...(now.form !== undefined ? { form: now.form } : {}),
     });
     if (id !== null) setText('');
   };

@@ -47,7 +47,9 @@
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATE_URL" android:value="https://u.expo.dev/07ef948a-199a-4689-ad8b-24d6b87300c4"/>
     <meta-data android:name="expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY" android:value="{&quot;expo-channel-name&quot;:&quot;preview&quot;}"/>
-    <service android:name="dev.patchhq.app.UnreadRowsService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false"/>
+    <service android:name="dev.patchhq.app.ChatRowsService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false"/>
+    <service android:name="dev.patchhq.app.NoticeRowsService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false"/>
+    <service android:name="dev.patchhq.app.HomeActionService" android:exported="false"/>
     <service android:name="dev.patchhq.app.VoiceAudioService" android:foregroundServiceType="microphone|phoneCall" android:exported="false"/>
     <service android:name="dev.patchhq.app.PatchMessagingService" android:exported="false">
       <intent-filter>
@@ -83,6 +85,8 @@
       </intent-filter>
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
     </activity>
+    <activity android:name="dev.patchhq.app.HomeActionActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay"/>
+    <activity android:name="dev.patchhq.app.HomeReplyActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/HomeReplySheet" android:windowSoftInputMode="adjustResize|stateAlwaysVisible"/>
     <activity android:name="dev.patchhq.app.IncomingCallActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
     <receiver android:name="dev.patchhq.app.CallWidgetProvider" android:exported="true" android:label="@string/shortcut_call_manager">
       <intent-filter>
@@ -95,6 +99,35 @@
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/unread_widget_info"/>
+    </receiver>
+    <receiver android:name="dev.patchhq.app.NewChatWidgetProvider" android:exported="true" android:label="@string/shortcut_new_chat">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/new_chat_widget_info"/>
+    </receiver>
+    <receiver android:name="dev.patchhq.app.ChatsWidgetProvider" android:exported="true" android:label="@string/chats_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/chats_widget_info"/>
+    </receiver>
+    <receiver android:name="dev.patchhq.app.OneChatWidgetProvider" android:exported="true" android:label="@string/one_chat_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/one_chat_widget_info"/>
+    </receiver>
+    <receiver android:name="dev.patchhq.app.NotificationsWidgetProvider" android:exported="true" android:label="@string/notifications_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/notifications_widget_info"/>
+    </receiver>
+    <receiver android:name="dev.patchhq.app.PatchNotificationsService" android:exported="false">
+      <intent-filter>
+        <action android:name="expo.modules.notifications.NOTIFICATION_EVENT"/>
+      </intent-filter>
     </receiver>
   </application>
 </manifest>

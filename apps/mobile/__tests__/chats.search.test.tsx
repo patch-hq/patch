@@ -319,6 +319,34 @@ describe('server search — request', () => {
   });
 });
 
+describe('server search — sort', () => {
+  it('asks again in the order picked, keeps it for the next query, and resets on close', async () => {
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'one');
+    await settle();
+    expect(searchSpy.mock.lastCall![1].sort).toEqual({ by: 'relevance', dir: 'desc' });
+    expect(textOf(findHost(r.root, byTestId('chat-search-sort')))).toBe('Relevance');
+    press(r, 'chat-search-sort');
+    expect(queryHost(r.root, byTestId('sort-dir-asc'))).toBeNull();
+    press(r, 'sort-name');
+    press(r, 'sort-dir-desc');
+    press(r, 'sheet-done');
+    await settle();
+    expect(queryHost(r.root, byTestId('sort-sheet'))).toBeNull();
+    expect(searchSpy.mock.lastCall![1].sort).toEqual({ by: 'name', dir: 'desc' });
+    expect(textOf(findHost(r.root, byTestId('chat-search-sort')))).toBe('Name, z to a');
+    type(r, 'ones');
+    await settle();
+    expect(searchSpy.mock.lastCall![1].sort).toEqual({ by: 'name', dir: 'desc' });
+    actSync(() => __emitTabPress());
+    openSearch(r);
+    type(r, 'one');
+    await settle();
+    expect(searchSpy.mock.lastCall![1].sort).toEqual({ by: 'relevance', dir: 'desc' });
+  });
+});
+
 describe('server search — chips', () => {
   it('shows a chip per group with its count, and tapping one refetches without that group', async () => {
     searchSpy.mockResolvedValue(answer([hit({ chatId: 'c1', name: 'One' })]));
@@ -327,7 +355,7 @@ describe('server search — chips', () => {
     type(r, 'one');
     await settle();
     expect(textOf(findHost(r.root, byTestId('chat-search-chips')))).toBe(
-      'Active 5Snoozed 2Archived 7Hidden 1',
+      'Active 5Snoozed 2Archived 7Hidden 1Relevance',
     );
     press(r, 'chat-search-chip-archived');
     await settle(0);

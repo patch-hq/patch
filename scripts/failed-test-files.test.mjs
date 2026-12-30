@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { failedFiles, failedSpecs } from './failed-test-files.mjs';
+import { failedFiles, failedPackage, failedSpecs } from './failed-test-files.mjs';
 
 const report = {
   testResults: [
@@ -44,4 +44,39 @@ test('names no spec when they are not the whole of what went wrong', () => {
     ended(one.replace('[chromium]', '[load-targets]'), '  1 failed\n  4 passed (1.0m)'),
   ])
     assert.deepEqual(failedSpecs(log), [], log);
+});
+
+// As turbo prints the packages of a slice, each one's output whole.
+const turbo = (
+  fails,
+  count,
+  error = '##[error]@patch/mobile#test: command (/r) pnpm run test exited (1)',
+) =>
+  [
+    ' Test Files  188 passed (188)',
+    ...fails.map((file) => ` FAIL  ${file} > bubbles > renders`),
+    `\x1b[2m Test Files \x1b[22m ${count} failed | 393 passed | 1 skipped (395)`,
+    error,
+  ].join('\n');
+
+test('names the package that failed among several, and its files', () => {
+  const log = turbo(['__tests__/a.test.tsx', '__tests__/a.test.tsx', '__tests__/b.test.ts'], 2);
+  assert.deepEqual(failedPackage(log), {
+    name: '@patch/mobile',
+    files: ['__tests__/a.test.tsx', '__tests__/b.test.ts'],
+  });
+});
+
+test('names no package when that is not the whole of what went wrong', () => {
+  const one = ['__tests__/a.test.tsx'];
+  for (const log of [
+    '',
+    turbo(one, 2),
+    turbo(one, 1, ''),
+    `${turbo(one, 1)}\n@patch/wire#test: command (/r) pnpm run test exited (1)`,
+    `${turbo(one, 1)}\n Test Files  1 failed (3)`,
+    `${turbo(one, 1)}\nUnhandled Rejection`,
+    '@patch/desktop#test: command (/r) pnpm run test exited (1)',
+  ])
+    assert.equal(failedPackage(log), null, log);
 });

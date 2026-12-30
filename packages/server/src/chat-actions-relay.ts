@@ -6,6 +6,7 @@
 // The server owns the facts a caller cannot know: which host owns a chat, whether
 // it is archived, and whether its host is away. The owning host owns execution.
 
+import { lostChatText, type LostChats } from './lost-chats.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { SentMessage, SentMessages } from './sent-messages.js';
 import type { Logger } from 'pino';
@@ -48,12 +49,13 @@ export interface ChatActionRelayDeps {
   refuseAway: RefuseAway;
   /** Told of each message a chat's host took from another chat. */
   sentMessages: SentMessages;
+  lostChats: Pick<LostChats, 'entry'>;
 }
 
 interface Route {
   fromHostId: string;
   /** The message a send carries. */
-  message?: SentMessage | undefined;
+  message?: (SentMessage & { text: string }) | undefined;
   /** Set on a send that woke an archived chat; stated back to the caller by the server. */
   targetWasArchived: boolean;
   /** Set on a start a restricted turn asked for. */
@@ -95,7 +97,16 @@ const startElsewhere = (event: PatchSpawnEvent): Uses => {
 };
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
-  const { logger, hostLink, chatState, registry, permissions, refuseAway, sentMessages } = deps;
+  const {
+    logger,
+    hostLink,
+    chatState,
+    registry,
+    permissions,
+    refuseAway,
+    sentMessages,
+    lostChats,
+  } = deps;
 
   /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
   const routes = new Map<string, Route>();
@@ -309,7 +320,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       { ...said, source, ...(restricted ? { restricted: true as const } : {}) },
       fromHostId,
       ownerId,
-      { targetWasArchived, message: sent },
+      { targetWasArchived, message: { ...sent, text: message } },
     );
   };
 
@@ -421,7 +432,22 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       );
       return;
     }
-    if (event.ok && route.message) sentMessages.add(route.message);
+    if (event.type === 'patch.send_to.response' && route.message) {
+      const { text, ...sent } = route.message;
+      if (event.ok) sentMessages.add(sent);
+      else if (event.error?.code === 'chat_not_found' && fromHostId !== null) {
+        const { targetChatId: chatId, localId } = sent;
+        lostChats
+          .entry({ chatId, localId, text })
+          .then((entry) => hostLink.injectHostEvent(entry))
+          .catch((err: unknown) =>
+            logger.error({ err, chatId }, 'a message to a lost chat could not be written in it'),
+          );
+        const message = lostChatText(registry.hostLabel(fromHostId));
+        answer(route.fromHostId, { ...event, error: { ...event.error, message } });
+        return;
+      }
+    }
     if (route.startedRestricted && 'chatId' in event && event.chatId !== undefined) {
       permissions.startedRestricted(event.chatId);
     }

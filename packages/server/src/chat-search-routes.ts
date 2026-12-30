@@ -1,11 +1,12 @@
 // Chat search REST (spec/01 § Endpoints, spec/03 § Chat search).
 //
-//   GET /api/chats/search?q=<query>&exclude=<filters>&limit=<n>&offset=<n>
+//   GET /api/chats/search?q=<query>&exclude=<filters>&sort=<key>&dir=<asc|desc>&limit=<n>&offset=<n>
 //
 // Searches every chat on every host — names and the full text of what was said
 // — from the database's search, so a chat on an offline host is found like any other.
 // Past the first CHAT_SEARCH_MAX_DEPTH hits there is no next page. `exclude` leaves whole filter groups
-// out of the hits; `counts` always says how many each group holds. Auth is
+// out of the hits; `counts` always says how many each group holds. `sort` orders
+// the hits by a chat query sort key; without it they are ranked. Auth is
 // exactly the other chat routes': a live surface credential.
 
 import type { FastifyInstance } from 'fastify';
@@ -15,6 +16,7 @@ import {
   CHAT_SEARCH_MAX_LIMIT,
   CHAT_SEARCH_MIN_QUERY,
   ChatSearchFilter,
+  ChatSort,
   parseSearchQuery,
   type ChatSearchResponse,
   type ChatSection,
@@ -33,6 +35,8 @@ interface SearchQuery {
   limit?: string;
   offset?: string;
   exclude?: string;
+  sort?: string;
+  dir?: string;
 }
 
 class BadQuery extends Error {}
@@ -60,6 +64,14 @@ function excludedOf(q: SearchQuery): Set<ChatSearchFilter> {
   );
 }
 
+/** The order asked for; undefined leaves the hits ranked. */
+function sortOf({ sort, dir }: SearchQuery): ChatSort | undefined {
+  if (sort === undefined && dir === undefined) return undefined;
+  const parsed = ChatSort.safeParse({ by: sort, dir });
+  if (!parsed.success) throw new BadQuery('sort must be a chat sort key, and dir asc or desc');
+  return parsed.data;
+}
+
 const FILTERS = [
   'active',
   'snoozed',
@@ -83,10 +95,12 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
       let limit: number;
       let offset: number;
       let excluded: Set<ChatSearchFilter>;
+      let sort: ChatSort | undefined;
       try {
         limit = intParam(q.limit, 'limit', CHAT_SEARCH_DEFAULT_LIMIT, CHAT_SEARCH_MAX_LIMIT);
         offset = intParam(q.offset, 'offset', 0, CHAT_SEARCH_MAX_DEPTH - 1);
         excluded = excludedOf(q);
+        sort = sortOf(q);
       } catch (err) {
         if (!(err instanceof BadQuery)) throw err;
         return reply.code(400).send({ error: 'invalid_query', message: err.message });
@@ -98,7 +112,7 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
           ? { chats: [], total: 0, totalCapped: false, nextCursor: null, hits: new Map() }
           : await runQuery(
               deps,
-              { section: shown, text: query },
+              { section: shown, text: query, ...(sort === undefined ? {} : { sort }) },
               { limit: end - offset, skip: offset },
             );
       if ('error' in found) throw new Error(found.error);

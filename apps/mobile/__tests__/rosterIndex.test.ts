@@ -120,9 +120,9 @@ describe('sections and order', () => {
 });
 
 describe('streaming', () => {
-  const all = ['structure', 'status', 'titles', 'recent', 'ready'] as const;
+  const all = ['structure', 'status', 'titles', 'recent', 'home'] as const;
 
-  it('tells nobody when only a seq, preview or update time moves on a chat that is not ready', () => {
+  it('tells nobody when only a seq, preview or update time moves on a chat', () => {
     seed([row('a'), row('b')]);
     const heard = vi.fn();
     const off = all.map((c) => subscribe(c, heard));
@@ -142,15 +142,17 @@ describe('streaming', () => {
     off.forEach((f) => f());
   });
 
-  it("tells the ready channel when a ready chat's preview or time moves, and when it stops being ready", () => {
-    seed([row('a', { lastSeq: 6, lastMessageSeq: 6 })]);
+  it('tells the home channel when what a widget says moves, but not as a running chat streams', () => {
+    seed([row('a')]);
     const heard = vi.fn();
-    const off = subscribe('ready', heard);
-    put(row('a', { lastSeq: 7, lastMessageSeq: 7, preview: 'more', lastUpdated: 3 }));
+    const off = subscribe('home', heard);
+    put(row('a', { lastReply: 'done' }));
     expect(heard).toHaveBeenCalledTimes(1);
-    put(row('a', { lastSeq: 7, lastMessageSeq: 7, readSeq: 7, preview: 'more', lastUpdated: 3 }));
+    const running = { chatStatus: { state: 'running', since: 0 } } as const;
+    put(row('a', { ...running, lastReply: 'done' }));
     expect(heard).toHaveBeenCalledTimes(2);
-    put(row('a', { lastSeq: 8, lastMessageSeq: 8, readSeq: 8, preview: 'x', lastUpdated: 4 }));
+    put(row('a', { ...running, lastReply: 'mo', lastUpdated: 3 }));
+    put(row('a', { ...running, lastReply: 'more', lastUpdated: 4 }));
     expect(heard).toHaveBeenCalledTimes(2);
     off();
   });
@@ -162,7 +164,7 @@ describe('streaming', () => {
     put(row('a', { lastSeq: 6, lastMessageSeq: 6 }));
     expect(roster.attention().has('a')).toBe(true);
     expect(heard['status']).toHaveBeenCalledTimes(1);
-    expect(heard['ready']).toHaveBeenCalledTimes(1);
+    expect(heard['home']).toHaveBeenCalledTimes(1);
     expect(heard['structure']).not.toHaveBeenCalled();
     put(row('a', { lastSeq: 6, lastMessageSeq: 6, pinned: true, pinnedAt: 1 }));
     expect(roster.pinned()).toEqual(['a']);
@@ -332,6 +334,9 @@ describe('the index agrees with working it out from scratch', () => {
       expect(roster.folders()).toEqual(want.folders);
       expect([...roster.attention()].sort()).toEqual(want.attention);
       expect(roster.ready()).toEqual(want.ready);
+      expect(roster.home().sort()).toEqual(
+        [...want.pinned, ...want.folders.flatMap(([, ids]) => ids)].sort(),
+      );
       const order = [...want.pinned, ...want.folders.flatMap(([, ids]) => ids)];
       expect(roster.order()).toEqual(order);
       for (let k = 0; k < 4 && order.length > 0; k++) {

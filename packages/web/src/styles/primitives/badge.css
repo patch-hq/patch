@@ -76,6 +76,7 @@
    background job that needs no attention until it reports back would make it
    compete with `working` for the eye instead of sitting calmly below it. */
 .badge.badge-paused,
+.badge.badge-waiting,
 .badge.badge-away,
 .badge.badge-interrupted,
 .badge.badge-signin,

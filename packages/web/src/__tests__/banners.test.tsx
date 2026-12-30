@@ -66,7 +66,7 @@ describe('OfflineLine', () => {
     usePresenceStore.setState({ hasInternet: true, updating: true });
     rerender(<OfflineLine chatId={null} />);
     expect(screen.queryByTestId('offline-diagnose')).toBeNull();
-    expect(screen.getByTestId('offline-line').textContent).toBe('Updating');
+    expect(screen.getByTestId('offline-line').textContent).toBe('Server updating…');
   });
 
   it('says nothing while a redial is in flight and none has failed', () => {
@@ -92,7 +92,7 @@ describe('OfflineLine', () => {
       updating: true,
     });
     render(<OfflineLine chatId={null} />);
-    expect(screen.getByTestId('offline-line').textContent).toBe('Updating');
+    expect(screen.getByTestId('offline-line').textContent).toBe('Server updating…');
   });
 
   describe('the open chat', () => {
@@ -110,7 +110,7 @@ describe('OfflineLine', () => {
       );
     });
 
-    it('says Updating for a host that is restarting, naming no host', () => {
+    it('names a host that is updating', () => {
       usePresenceStore.setState({ connection: 'connected' });
       away({
         state: 'host_restarting',
@@ -120,7 +120,7 @@ describe('OfflineLine', () => {
         hostName: 'Mac',
       });
       render(<OfflineLine chatId="c1" />);
-      expect(screen.getByTestId('offline-line').textContent).toBe('Updating');
+      expect(screen.getByTestId('offline-line').textContent).toBe('Mac updating…');
     });
 
     it('lets a link that is down win over the chat’s host', () => {

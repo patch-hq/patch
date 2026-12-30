@@ -15,9 +15,9 @@ import type { Logger } from 'pino';
 import type {
   HookAgentResponseCheckRequestEvent,
   HookCheckRequestEvent,
-  HookCheckResultEvent,
   WireEvent,
 } from '@patch/wire';
+import type { HostAsks } from '../host-asks.js';
 import type { HostLink } from '../host-link.js';
 import { hookMatches } from './gate.js';
 import {
@@ -34,9 +34,9 @@ const HOOK_CHECK_SURFACE_ID = 'hooks-check';
 export interface HookRunnerOptions {
   hooks: HooksInterface;
   hostLink: HostLink;
+  hostAsks: HostAsks;
   refuseAway: RefuseAway;
   logger: Logger;
-  idGenerator?: () => string;
   nowMs?: () => number;
 }
 
@@ -48,47 +48,19 @@ export interface HookCheckResult {
 export class HookRunner {
   private readonly hooks: HooksInterface;
   private readonly hostLink: HostLink;
+  private readonly hostAsks: HostAsks;
   private readonly refuseAway: RefuseAway;
   private readonly logger: Logger;
-  private readonly idGenerator: () => string;
   private readonly nowMs: () => number;
-  private readonly pending = new Map<
-    string,
-    {
-      hookId: string;
-      hostId: string;
-      startedAt: number;
-      resolve: (ev: HookCheckResultEvent) => void;
-    }
-  >();
 
   constructor(opts: HookRunnerOptions) {
     this.hooks = opts.hooks;
     this.hostLink = opts.hostLink;
+    this.hostAsks = opts.hostAsks;
     this.refuseAway = opts.refuseAway;
     this.logger = opts.logger;
-    this.idGenerator = opts.idGenerator ?? ((): string => Math.random().toString(36).slice(2));
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
     this.hostLink.onEvent((event: WireEvent, fromHostId) => {
-      if (event.type === 'hook.check_result') {
-        const waiter = this.pending.get(event.requestId);
-        if (!waiter) return;
-        if (waiter.hostId !== fromHostId) {
-          this.logger.error(
-            {
-              requestId: event.requestId,
-              hookId: waiter.hookId,
-              fromHostId,
-              sentTo: waiter.hostId,
-            },
-            'hook: check result from a host the check was not sent to; dropped',
-          );
-          return;
-        }
-        this.pending.delete(event.requestId);
-        waiter.resolve(event);
-        return;
-      }
       if (event.type === 'hook.agent_response_check_request' && fromHostId !== null) {
         void this.handleAgentResponseCheckRequest(event, fromHostId);
       }
@@ -170,80 +142,73 @@ export class HookRunner {
     return Promise.all(matches.map((hook) => this.runOne(hook, ctx)));
   }
 
-  private runOne(hook: Hook, ctx: HookCheckContext): Promise<HookRunResult> {
+  private async runOne(hook: Hook, ctx: HookCheckContext): Promise<HookRunResult> {
     const startedAt = this.nowMs();
     const base = { hookId: hook.id, hookName: hook.name };
-    if (!this.hostLink.isOnline(ctx.hostId)) {
-      return Promise.resolve({
+    let asked;
+    try {
+      asked = await this.hostAsks.ask({
+        peerId: ctx.hostId,
+        surfaceId: HOOK_CHECK_SURFACE_ID,
+        timeoutMs: hook.timeoutMs,
+        frame: (requestId): HookCheckRequestEvent => ({
+          type: 'hook.check_request',
+          hostId: ctx.hostId,
+          requestId,
+          hookId: hook.id,
+          kind: hook.kind,
+          ...(hook.script !== undefined ? { script: hook.script } : {}),
+          ...(hook.prompt !== undefined ? { prompt: hook.prompt } : {}),
+          timeoutMs: hook.timeoutMs,
+          context: {
+            message: ctx.message,
+            // Only a prompt hook can look at an image; a script's stdin is text.
+            ...(ctx.images !== undefined && hook.kind === 'prompt' ? { images: ctx.images } : {}),
+            chatId: ctx.chatId,
+            folder: ctx.folder,
+            hostId: ctx.hostId,
+            specialThread: ctx.specialThread,
+            ...(ctx.toolCallsSummary !== undefined
+              ? { toolCallsSummary: ctx.toolCallsSummary }
+              : {}),
+          },
+        }),
+      });
+    } catch (err) {
+      return {
         ...base,
-        status: 'failed' as const,
+        status: 'failed',
+        error: `could not reach ${ctx.hostId}: ${(err as Error).message}`,
+        durationMs: this.nowMs() - startedAt,
+      };
+    }
+    if (asked.kind === 'offline') {
+      return {
+        ...base,
+        status: 'failed',
         error: this.refuseAway(ctx.hostId).message,
         durationMs: 0,
-      });
+      };
     }
-    const requestId = this.idGenerator();
-    const event: HookCheckRequestEvent = {
-      type: 'hook.check_request',
-      hostId: ctx.hostId,
-      requestId,
-      hookId: hook.id,
-      kind: hook.kind,
-      ...(hook.script !== undefined ? { script: hook.script } : {}),
-      ...(hook.prompt !== undefined ? { prompt: hook.prompt } : {}),
-      timeoutMs: hook.timeoutMs,
-      context: {
-        message: ctx.message,
-        // Only a prompt hook can look at an image; a script's stdin is text.
-        ...(ctx.images !== undefined && hook.kind === 'prompt' ? { images: ctx.images } : {}),
-        chatId: ctx.chatId,
-        folder: ctx.folder,
-        hostId: ctx.hostId,
-        specialThread: ctx.specialThread,
-        ...(ctx.toolCallsSummary !== undefined ? { toolCallsSummary: ctx.toolCallsSummary } : {}),
-      },
+    if (asked.kind === 'timeout') {
+      return { ...base, status: 'timeout', durationMs: this.nowMs() - startedAt };
+    }
+    const ev = asked.answer;
+    if (ev.status !== 'ok') {
+      return {
+        ...base,
+        status: ev.status,
+        error: ev.error ?? 'hook failed',
+        durationMs: ev.durationMs,
+      };
+    }
+    return {
+      ...base,
+      status: 'ok',
+      decision: ev.decision,
+      ...(ev.analysis !== undefined ? { analysis: ev.analysis } : {}),
+      ...(ev.suggestion !== undefined ? { suggestion: ev.suggestion } : {}),
+      durationMs: ev.durationMs,
     };
-    return new Promise<HookRunResult>((resolve) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        resolve({ ...base, status: 'timeout', durationMs: this.nowMs() - startedAt });
-      }, hook.timeoutMs);
-      this.pending.set(requestId, {
-        hookId: hook.id,
-        hostId: ctx.hostId,
-        startedAt,
-        resolve: (ev) => {
-          clearTimeout(timer);
-          if (ev.status !== 'ok') {
-            resolve({
-              ...base,
-              status: ev.status,
-              error: ev.error ?? 'hook failed',
-              durationMs: ev.durationMs,
-            });
-            return;
-          }
-          resolve({
-            ...base,
-            status: 'ok',
-            decision: ev.decision,
-            ...(ev.analysis !== undefined ? { analysis: ev.analysis } : {}),
-            ...(ev.suggestion !== undefined ? { suggestion: ev.suggestion } : {}),
-            durationMs: ev.durationMs,
-          });
-        },
-      });
-      try {
-        this.hostLink.sendTo(ctx.hostId, HOOK_CHECK_SURFACE_ID, event);
-      } catch (err) {
-        clearTimeout(timer);
-        this.pending.delete(requestId);
-        resolve({
-          ...base,
-          status: 'failed',
-          error: `could not reach ${ctx.hostId}: ${(err as Error).message}`,
-          durationMs: this.nowMs() - startedAt,
-        });
-      }
-    });
   }
 }

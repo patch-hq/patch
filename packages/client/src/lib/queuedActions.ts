@@ -3,6 +3,7 @@
 
 import type { ChatEventEntry } from '../chat/types.js';
 import { changeNow } from '../changes/submit.js';
+import type { DeliveryState } from '../delivery/state.js';
 
 /**
  * Cancel a queued turn. Nothing is removed here: the message leaves the list when the server's
@@ -10,6 +11,15 @@ import { changeNow } from '../changes/submit.js';
  */
 export function unqueueMessage(chatId: string, localId: string): void {
   changeNow('chat.unqueue', { chatId, localId });
+}
+
+/**
+ * Whether Send now can do anything: not while the link or the host is away or the host is short of
+ * memory. An approval only pauses the running turn, which Send now interrupts.
+ */
+export function canSendNow(entry: ChatEventEntry, delivery: DeliveryState | null): boolean {
+  const held = entry.delivery?.when === 'held' && entry.delivery.reason !== 'approval';
+  return !held && delivery?.phase !== 'waiting';
 }
 
 /** Interrupt the running turn so the queue starts draining now. Never reorders the queue (spec/04 § Promote). */

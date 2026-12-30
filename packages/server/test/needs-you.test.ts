@@ -351,6 +351,49 @@ describe('an answer given on a notification', () => {
   });
 });
 
+describe('what the waiting chats ask', () => {
+  const request = {
+    type: 'chat.permission_request',
+    chatId: 'c1',
+    requestId: 'r1',
+    request: { tool: 'Bash', args: { command: 'ls -la' } },
+  } as unknown as WireEvent;
+
+  it('is each one asked first, in words an approval is taken on', async () => {
+    const t = await rigWith(() => 30, undefined, [request]);
+    await t.tell('c1', { declaredQuestion: true }, { name: 'Shop' });
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    const [ask] = await t.notifier.waitingAsks();
+    expect(ask).toEqual({
+      chatId: 'c1',
+      line: 'Permission: Bash · ls -la',
+      notice: 'Shop needs you: Permission: Bash · ls -la',
+      actions: { kind: 'permission', requestId: 'r1' },
+    });
+    const row = t.rig.state.held('c1')!;
+    expect(
+      noticeAllows(ask!.notice, { requestId: 'r1', decision: 'approve' }, row, [request]),
+    ).toBe(true);
+  });
+
+  it('offers no approval when the name would change how the request reads', async () => {
+    const link = { ...request, request: { tool: 'Bash', args: { command: 'echo ](rm)' } } };
+    const t = await rigWith(() => 30, undefined, [link as unknown as WireEvent]);
+    await t.tell('c1', { declaredQuestion: true }, { name: '[' });
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    expect((await t.notifier.waitingAsks())[0]).not.toHaveProperty('actions');
+  });
+
+  it('leaves out a chat that no longer waits', async () => {
+    const t = await rigWith(() => 30);
+    await t.asks('c1', list);
+    await t.asks('c2', list);
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(2));
+    await t.answered('c1');
+    expect((await t.notifier.waitingAsks()).map((a) => a.chatId)).toEqual(['c2']);
+  });
+});
+
 describe('many chats at once', () => {
   it('each get one push, in order, from one timer', async () => {
     const t = await rigWith(() => 30);

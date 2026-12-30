@@ -1,6 +1,7 @@
 // What a chat's token needs a person's leave for on the control routes that name no chat, and what its
 // listings are scoped to; a person's own terminal is held to neither (spec/02 § Control IPC).
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -304,15 +305,15 @@ describe('the relay of a REST call to the server', () => {
     const t = await setup();
     const body = { error: 'file_host_too_old', message: 'Not run: that computer is too old.' };
     expect(SensitiveRefusal.safeParse(body).success).toBe(false);
-    const client: ServerApiClient = new ServerApiClient({
-      isLinkOnline: () => true,
-      emit: (sent) => {
+    const rig = serverAsksRig({
+      onSend: (sent) => {
         if (sent.type !== 'patch.api.request') return;
         const { requestId } = sent;
         const frame = { type: 'patch.api.response', requestId, status: 403, body } as const;
-        client.handleResponse(decode(encode(frame)));
+        rig.asks.hear(decode(encode(frame)));
       },
     });
+    const client: ServerApiClient = new ServerApiClient(rig.asks);
     t.answerWith(client.request);
     const path = '/api/hosts/other/files/content?path=/repo/notes';
     const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'GET', path });

@@ -71,9 +71,21 @@ describe('draft attachments', () => {
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
       origSend(surfaceId, event);
-      if (event.type === 'patch.attachment.store_request') {
+      if (event.type === 'patch.attachment.delete_request') {
+        deleteRequests.push(event);
+        await hostLink.emit({
+          type: 'patch.attachment.delete_response',
+          requestId: event.requestId,
+          ok: true,
+        });
+      }
+    };
+    const origSendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId: string, surfaceId: string, event: WireEvent): boolean => {
+      const sent = origSendTo(hostId, surfaceId, event);
+      if (event.type === 'patch.attachment.store_request' && sent) {
         storeRequests.push(event);
-        await hostLink.emit(
+        void hostLink.emit(
           hostOk
             ? {
                 type: 'patch.attachment.store_response',
@@ -87,16 +99,10 @@ describe('draft attachments', () => {
                 ok: false,
                 error: { code: 'internal', message: 'disk full' },
               },
+          hostId,
         );
       }
-      if (event.type === 'patch.attachment.delete_request') {
-        deleteRequests.push(event);
-        await hostLink.emit({
-          type: 'patch.attachment.delete_response',
-          requestId: event.requestId,
-          ok: true,
-        });
-      }
+      return sent;
     };
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });

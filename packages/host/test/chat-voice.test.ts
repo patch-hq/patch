@@ -3,6 +3,7 @@ import { DEFAULT_VOICE_RELAY_HANDOFF_ANSWER, DEFAULT_VOICE_RELAY_UNPROMPTED } fr
 // glue between open voice sessions and their chats, against a real chat
 // host (mock SDK backend, real history log).
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1003,10 +1004,9 @@ describe('chat voice glue', () => {
   );
 
   it('asks the server to move a call as a restricted one when its chat or the asker is', () => {
-    const sent: WireEvent[] = [];
+    const { asks, sent } = serverAsksRig();
     const remote = createRemoteHost({
-      emit: (e) => void sent.push(e),
-      isLinkOnline: () => true,
+      asks,
       hostId: 'h1',
       configuredServerUrl: 'https://patch.example',
       logger: silent,

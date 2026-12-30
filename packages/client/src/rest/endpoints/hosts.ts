@@ -4,6 +4,9 @@ import {
   type ServerInfo,
   type ServerMovePreflight,
   type ServerMoveRecord,
+  type SessionHistoryCleared,
+  type SessionHistoryScope,
+  type SessionHistorySizes,
 } from '@patch/wire';
 import { request } from '../request.js';
 
@@ -105,6 +108,17 @@ export const hostsApi = {
       `/api/folders/browse?hostId=${encodeURIComponent(hostId)}${
         dir ? `&dir=${encodeURIComponent(dir)}` : ''
       }`,
+    ),
+  // Provider session data a host keeps (spec/02 § Session history): sizes by chat status, and a clear by scope.
+  // 409 `host_too_old`, 503 offline and 504 no answer are refused as they are, never as zero bytes.
+  sessionHistorySizes: (hostId: string) =>
+    request<SessionHistorySizes & { hostId: string }>(
+      `/api/hosts/${encodeURIComponent(hostId)}/session-history`,
+    ),
+  clearSessionHistory: (hostId: string, scope: SessionHistoryScope) =>
+    request<SessionHistoryCleared & { hostId: string }>(
+      `/api/hosts/${encodeURIComponent(hostId)}/session-history/clear`,
+      { method: 'POST', body: { scope } },
     ),
   // Make a folder (and missing parents) on the host; returns its listing.
   createFolder: (hostId: string, dir: string) =>

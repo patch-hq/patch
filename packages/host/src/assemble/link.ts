@@ -24,7 +24,7 @@ import type { AudioRelayBridge } from '../audio-relay-bridge.js';
 import type { AudioServerHandle } from '../audio/server.js';
 import type { createRecordImports } from '../recordImport.js';
 import type { createRemoteHost } from '../link/remoteHost.js';
-import type { createServerAsk } from '../serverAsk.js';
+import type { ServerAsks } from '../server-asks.js';
 import type { createSessions } from '../link/sessions.js';
 import type { createSpecialThreadsHost } from '../specialThreadsHost.js';
 import type { createSnapshotHost } from '../snapshotHost.js';
@@ -71,7 +71,7 @@ export interface LinkDeps {
   hostStateStore: HostStateStore;
   recordImports: ReturnType<typeof createRecordImports>;
   remote: ReturnType<typeof createRemoteHost>;
-  serverAsk: ReturnType<typeof createServerAsk>;
+  serverAsks: ServerAsks;
   sessions: ReturnType<typeof createSessions>;
   snapshot: ReturnType<typeof createSnapshotHost>;
   broker: CredentialBroker;
@@ -97,7 +97,7 @@ export function assembleLink(d: LinkDeps) {
     settings,
     claudeAccounts,
   } = d;
-  const { recordImports, remote, serverAsk, sessions, meetings } = d;
+  const { recordImports, remote, sessions, meetings } = d;
   const { audioRelayBridge, serverApiClient, hostStateStore } = d;
   const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
@@ -107,12 +107,12 @@ export function assembleLink(d: LinkDeps) {
   const { codexAccounts, acp, accountService, modelCatalog, routedBackend } = d.accounts;
   const { accounts: acpAccounts } = acp;
   // Job data lives on the server; the host's job tools relay through this store.
-  const jobs = new RemoteJobsStore(port);
+  const jobs = new RemoteJobsStore(d.serverAsks);
   // Webhooks, groups and the request log live there too.
-  const webhooks = new RemoteWebhooks(port);
+  const webhooks = new RemoteWebhooks(d.serverAsks);
 
   // Published pages: the host owns the file, the server the public origin.
-  const artifactPublisher = new ArtifactPublisher(port);
+  const artifactPublisher = new ArtifactPublisher(d.serverAsks);
   const artifactAutoRepublisher = new ArtifactAutoRepublisher({
     rootsOf: (chatId) => daemon.chatFileRoots(chatId),
     publish: artifactPublisher.publish,
@@ -127,9 +127,9 @@ export function assembleLink(d: LinkDeps) {
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
-  const padClient = new PadClient(port);
+  const padClient = new PadClient(d.serverAsks);
   // The shared accounts, asked of the server over the same link.
-  const accountsClient = new AccountsClient(port);
+  const accountsClient = new AccountsClient(d.serverAsks);
   const serverEventsClient = new ServerEventsClient(port);
 
   const spawnServices = {
@@ -163,12 +163,9 @@ export function assembleLink(d: LinkDeps) {
     recordImports,
     memories,
     openFiles,
-    failPending: () => {
+    failPending: (drop) => {
       serverEventsClient.endAll('host→server link dropped');
-      remote.failReplies('the link to the Patch server dropped before the reply came');
-      artifactPublisher.failAll(
-        'artifact publish: host→server link dropped before the server answered',
-      );
+      d.serverAsks.gone(drop);
     },
   });
   const hostAdmin = createHostAdmin({
@@ -216,9 +213,6 @@ export function assembleLink(d: LinkDeps) {
       ...requestFrames.open,
       'credential.response': (event) => d.broker.answer(event),
       ...voiceFrames.frames.open,
-      'patch.jobs.response': (event) => jobs.handleResponse(event),
-      'patch.webhooks.response': (event) => webhooks.handleResponse(event),
-      'patch.artifact.publish_response': (event) => artifactPublisher.handleResponse(event),
       'host.record_import_ack': (event) => {
         greeting.recordImportAck(event.chatId);
       },
@@ -226,10 +220,7 @@ export function assembleLink(d: LinkDeps) {
       'chat.queue_held': (event) =>
         daemon.pending.setQueueHeld(event.chats, event.complete === true),
       'memory.changes': (event) => memories.apply(event),
-      'patch.api.response': (event) => serverApiClient.handleResponse(event),
       'patch.events.event': (event) => serverEventsClient.handleEvent(event),
-      'patch.accounts.response': (event) => accountsClient.handleResponse(event),
-      'patch.pad.response': (event) => padClient.handleResponse(event),
       ...sessions.frames,
       'chat.focus_change': (event) => {
         // A voice call stays on the chat it started on.
@@ -242,8 +233,7 @@ export function assembleLink(d: LinkDeps) {
       'patch.diag.inject_permission': (event) =>
         daemon.permissions.inject(event.chatId, event.tool, event.description),
       'chat.moved': (event) => specialThreads.handleMoved(event),
-      ...serverAsk.frames,
-      ...remote.frames,
+      ...d.serverAsks.frames,
       ...rows(['host.online', 'host.offline'], (event) => {
         // A cross-chat call to a down host must fail inside the turn, so down hosts are tracked.
         if (event.type === 'host.online') greeting.onlineHosts.add(event.hostId);

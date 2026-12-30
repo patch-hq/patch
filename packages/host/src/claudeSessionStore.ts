@@ -13,7 +13,7 @@
 // Code resumes.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { copyUserConfigInto } from './claudeUserConfig.js';
@@ -22,6 +22,54 @@ import { encodeFolder } from './history.js';
 /** `~/.patch/chats/<chatId>/claude` — the chat's own `CLAUDE_CONFIG_DIR`. */
 export function chatClaudeDir(chatDir: string): string {
   return join(chatDir, 'claude');
+}
+
+/**
+ * What Claude Code keeps per session inside its config dir: transcripts, and the todo lists, shell snapshots, file
+ * history and environment captured with them. Its settings and credentials sit beside these and are never listed.
+ */
+export const CLAUDE_SESSION_SUBDIRS = [
+  'projects',
+  'todos',
+  'shell-snapshots',
+  'file-history',
+  'session-env',
+] as const;
+
+/** Bytes under `path` (symlinks are counted as themselves, never followed); 0 when it does not exist. */
+async function treeBytes(path: string): Promise<number> {
+  let info;
+  try {
+    info = await lstat(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    throw err;
+  }
+  if (!info.isDirectory()) return info.size;
+  let total = 0;
+  for (const name of await readdir(path)) total += await treeBytes(join(path, name));
+  return total;
+}
+
+/** Bytes of session data Claude Code keeps for the chat. */
+export async function claudeSessionDataBytes(chatDir: string): Promise<number> {
+  const dir = chatClaudeDir(chatDir);
+  let total = 0;
+  for (const sub of CLAUDE_SESSION_SUBDIRS) total += await treeBytes(join(dir, sub));
+  return total;
+}
+
+/** Removes the session data and returns the bytes freed. Settings and credentials files are left where they are. */
+export async function clearClaudeSessionData(chatDir: string): Promise<number> {
+  const dir = chatClaudeDir(chatDir);
+  let freed = 0;
+  for (const sub of CLAUDE_SESSION_SUBDIRS) {
+    const path = join(dir, sub);
+    const bytes = await treeBytes(path);
+    await rm(path, { recursive: true, force: true, maxRetries: 3 });
+    freed += bytes;
+  }
+  return freed;
 }
 
 /**

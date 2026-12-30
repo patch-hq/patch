@@ -99,16 +99,16 @@ describe('OfflineLine', () => {
     expect(hasText(findHost(r.root, byTestId('offline-waiting')), '2 waiting to send')).toBe(true);
   });
 
-  it('says Updating, and no version, for a restart the server announced', () => {
+  it('names the server, and no version, for a restart the server announced', () => {
     usePresenceStore.getState().setConnection('reconnecting', { updating: true });
     const r = renderRN(<OfflineLine />);
-    expect(textOf(findHost(r.root, byTestId('offline-line')))).toBe('Updating');
+    expect(textOf(findHost(r.root, byTestId('offline-line')))).toBe('Server updating…');
   });
 
-  it('says Updating for the open chat’s host restarting, in the same word', () => {
+  it('names the open chat’s host while it updates', () => {
     open({ state: 'host_restarting', since: 0, away: 'restarting', awaySince: 1, hostName: 'Mac' });
     const r = renderRN(<OfflineLine />);
-    expect(textOf(findHost(r.root, byTestId('offline-line')))).toBe('Updating');
+    expect(textOf(findHost(r.root, byTestId('offline-line')))).toBe('Mac updating…');
   });
 
   it('names the open chat’s host and when it was last seen when it is offline', () => {

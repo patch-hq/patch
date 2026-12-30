@@ -24,6 +24,7 @@ import {
   handleRecurrenceTranslateRequest,
   handleGoalDraftRequest,
   handleFoldersBrowseRequest,
+  handleSessionHistoryRequest,
 } from './surfaceRequests.js';
 import { handleAttachmentStore, handleAttachmentDelete } from './attachments.js';
 
@@ -136,6 +137,8 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleGoalDraftRequest(event, daemon, sender, logger),
       'patch.folders.browse.request': (event, sender) =>
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
+      'patch.session_history.request': (event, sender) =>
+        void handleSessionHistoryRequest(event, daemon.sessionHistory, sender, logger, selfHostId),
       'patch.host_files.request': (event, sender) =>
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
           patchHome,

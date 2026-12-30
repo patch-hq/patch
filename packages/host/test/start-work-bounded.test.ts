@@ -110,14 +110,15 @@ describe('cleanup with many chats', () => {
     daemon.startup.hydrate();
     expect(daemon.chatState.list()).toHaveLength(0);
 
-    const blockMs = await longestBlockMs(() => daemon.cleanup.cleanupOldData(0));
+    const blockMs = await longestBlockMs(() => daemon.cleanup.sweepWorktrees(1));
 
     const opened = daemon.chatState.list().length;
     console.info(
       `cleanup over ${CHATS} chats: opened ${opened}, meta reads ${metaReads}, longest block ${blockMs.toFixed(1)} ms`,
     );
     expect(opened).toBe(0);
-    expect(metaReads).toBeLessThanOrEqual(CHATS);
+    // Once to read it, and once more to ask an idle one whether it owes work.
+    expect(metaReads).toBeLessThanOrEqual(CHATS * 2);
     daemon.shutdown();
   }, 300_000);
 
@@ -126,13 +127,13 @@ describe('cleanup with many chats', () => {
     const daemon = host();
     daemon.startup.hydrate();
     let walks = 0;
-    const real = daemon.cleanup.cleanupOldData.bind(daemon.cleanup);
-    daemon.cleanup.cleanupOldData = (cutoff) => {
+    const real = daemon.cleanup.sweepWorktrees.bind(daemon.cleanup);
+    daemon.cleanup.sweepWorktrees = (days) => {
       walks += 1;
-      return real(cutoff);
+      return real(days);
     };
     // The once-per-process guard lives in the snapshot host (index-main.test.ts drives it).
-    await daemon.cleanup.cleanupOldData(0);
+    await daemon.cleanup.sweepWorktrees(1);
     expect(walks).toBe(1);
     daemon.shutdown();
   }, 300_000);

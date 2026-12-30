@@ -13,6 +13,7 @@ export type DisplayBadge =
   | 'signin'
   | 'done'
   | 'paused'
+  | 'waiting'
   | 'away'
   | 'agents'
   | 'background'
@@ -29,6 +30,7 @@ export const BADGE_TONE: Record<DisplayBadge, BadgeTone> = {
   errored: 'danger',
   away: 'muted',
   paused: 'muted',
+  waiting: 'muted',
   agents: 'muted',
   background: 'muted',
   monitoring: 'muted',
@@ -77,7 +79,9 @@ export function deriveBadge(row: BadgeRow): DisplayBadge {
 
 /** The badge once no turn needs the user or is running: also what a chat had left when its host went away. */
 export function badgeAtRest(row: BadgeRow): DisplayBadge {
-  // A chat that does not need the user (settled above) but has a goal still open is still working.
+  // A chat that does not need the user (settled above) but has a goal still open is still working,
+  // unless the goal's last check found it waiting on something outside the chat.
+  if (row.goalSet?.phase === 'waiting') return 'waiting';
   if (goalSetOpen(row.goalSet)) return 'working';
   // Only a positive count is work in flight; null is "nobody measured". A chat
   // whose sub-agents are still going has not finished, so it is not unread yet.

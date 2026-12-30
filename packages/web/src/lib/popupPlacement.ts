@@ -77,8 +77,8 @@ function clipTop(el: HTMLElement): number {
 
 /**
  * Measure the space around `anchorRef` and decide which way its pop-up should
- * open. Re-measures on open, on resize and on scroll — the anchor moves with
- * the transcript.
+ * open. Re-measures on every render, on resize and on scroll — the anchor moves
+ * with the transcript and with whatever is laid out before it.
  */
 export function usePopupPlacement(
   anchorRef: RefObject<HTMLElement | null>,
@@ -117,7 +117,7 @@ export function usePopupPlacement(
       window.removeEventListener('resize', onChange);
       window.removeEventListener('scroll', onChange, true);
     };
-  }, [anchorRef, open]);
+  });
 
   return placement;
 }

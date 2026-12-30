@@ -858,4 +858,14 @@ describe('ServerQueue', () => {
       expect(refusals()).toMatchObject([{ action: 'edit', reason: 'unknown' }]);
     });
   });
+
+  test('a sender waiting on a host that goes away hears that the message waits', async () => {
+    const queue = make();
+    const message = input('L1');
+    const outcome = queue.outcomeOf(message, () => queue.enqueue('srf', message));
+    online = false;
+    queue.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
+    expect(await outcome).toBe('waiting');
+    expect(queue.owes('c1')).toBe(true);
+  });
 });

@@ -3,12 +3,12 @@
 // the first LIST_CHATS_DEFAULT_LIMIT chats and no `next`.
 import {
   LIST_CHATS_DEFAULT_LIMIT,
+  pendingWork,
   type ChatQuery,
   type ChatSummary,
   type PatchListChatsRequestEvent,
   type PatchListChatsResponseEvent,
 } from '@patch/wire';
-import { pendingWork } from './pending-work.js';
 import { runQuery, type QueryDeps } from './chat-query-run.js';
 
 const SCOPES: Record<NonNullable<PatchListChatsRequestEvent['scope']> | 'current', ChatQuery> = {

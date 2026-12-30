@@ -116,6 +116,36 @@ describe('a message that answers a card', () => {
     });
   });
 
+  it("takes a form's answers together, and refuses one with a required question blank", async () => {
+    await withRig(async (t) => {
+      const id = await card(t, {
+        kind: 'form',
+        title: 'GP form',
+        questions: [
+          { kind: 'yesno', question: 'New problem?' },
+          { kind: 'number', question: 'How bad?' },
+          { kind: 'text', question: 'Anything else?', optional: true },
+        ],
+      });
+      const submit = vi.spyOn(t.daemon.admission, 'submitInput').mockResolvedValue();
+      const blank = await input(t, {
+        localId: 'f1',
+        answers: { decisionId: id, form: [['Yes'], [], []] },
+      });
+      expect(blank.find((e) => e.type === 'chat.error')).toMatchObject({ rejectedLocalId: 'f1' });
+      expect(status(t, id)?.status).toBe('open');
+      await input(t, {
+        localId: 'f2',
+        message: 'thanks',
+        answers: { decisionId: id, form: [['Yes'], ['6'], []] },
+      });
+      expect(submit.mock.calls[0]![0].message).toBe(
+        '[Decision] GP form\nAnswers:\nQ: New problem?\nA: Yes\nQ: How bad?\nA: 6\nQ: Anything else?\nA: Skipped\nNote: thanks',
+      );
+      expect(status(t, id)).toMatchObject({ status: 'answered', answeredBy: 'f2' });
+    });
+  });
+
   it('is delivered again, as the same turn, when the same message is delivered twice, so the agent hears it', async () => {
     await withRig(async (t) => {
       const id = await card(t, { kind: 'text', title: 'Name?' });

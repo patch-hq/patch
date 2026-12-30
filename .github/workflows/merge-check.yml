@@ -1,0 +1,46 @@
+# Do two changes still compile together? A PR's own check tests it with the main of the
+# moment it started. When main then gains a commit that changed one of the PR's files, whoever
+# merges the PR pushes GitHub's trial merge of the two to merge-check/<number>, and merges
+# only once this is green (deploy.md). A repository nobody does that for never runs it.
+#
+# A push, not a run on main: what the PR's code saves in a cache stays with its branch.
+
+name: merge check
+
+on:
+  push:
+    branches: ['merge-check/*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
+jobs:
+  compile:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &code
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck

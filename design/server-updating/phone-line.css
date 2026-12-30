@@ -1,0 +1,2 @@
+.p-line { display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--bg-soft, #f4f0e4);
+  border-bottom: 1px solid var(--line-soft); color: var(--ink3); font-size: 14px; }

@@ -45,15 +45,15 @@ describe('POST /api/jobs/recurrence/translate', () => {
     return { registry, jwt };
   }
 
-  /** Wire `hostLink.send` to answer every translate request with `rrule` (or `error` if given). */
+  /** Wire `hostLink.sendTo` to answer every translate request with `rrule` (or `error` if given). */
   function stubHostAnswer(
     hostLink: InProcessHostLink,
     answer: { rrule: string } | { error: string },
   ): void {
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event) => {
-      origSend(surfaceId, event);
-      if (event.type !== 'patch.recurrence.translate.request') return;
+    const origSendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId, surfaceId, event) => {
+      const sent = origSendTo(hostId, surfaceId, event);
+      if (event.type !== 'patch.recurrence.translate.request') return sent;
       setImmediate(async () => {
         await hostLink.emit(
           'rrule' in answer
@@ -71,8 +71,10 @@ describe('POST /api/jobs/recurrence/translate', () => {
                 ok: false,
                 error: answer.error,
               },
+          hostId,
         );
       });
+      return sent;
     };
   }
 

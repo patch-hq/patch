@@ -9,6 +9,8 @@ import android.net.Uri
 /** The `patch://` links the home-screen widgets open; JS resolves them in src/lib/deepLink.ts. */
 object HomeLinks {
   const val CALL_MANAGER = "patch://call?chat=thread_manager"
+  const val CHATS = "patch://home"
+  const val NEW_CHAT = "patch://new-chat"
   const val UNREAD = "patch://chats?view=unread"
 
   fun chat(id: String) = "patch://chats/$id"

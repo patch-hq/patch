@@ -1,5 +1,5 @@
-// QuickMessageBox — a text input and Send, pinned under an open artifact or
-// Pad on the phone so a message can go to the chat without leaving the page.
+// QuickMessageBox — a text input and Send, pinned under an open artifact
+// on the phone so a message can go to the chat without leaving the page.
 // Deliberately bare: no model, attachments or other composer options.
 
 import { sendMessage } from '../lib/outbox';

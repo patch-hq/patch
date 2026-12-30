@@ -14,7 +14,7 @@ export const useLink = (): Link => usePresenceStore((s) => linkOf(s.connection))
 /** True while the link is down: the one fact the Offline indicator shows. */
 export const useLinkDown = (): boolean => useLink() === 'down';
 
-/** What the one status line says (spec/12 § Offline). `host-offline` is the only kind that names a host. */
+/** What the one status line says (spec/12 § Offline). */
 export type StatusLine =
   | { kind: 'offline' | 'updating' | 'cant-reach'; text: string }
   | { kind: 'host-offline'; text: string; hostName: string; lastSeenAt: number };
@@ -39,11 +39,11 @@ export function statusLine(
       return null;
     case 'down':
       if (!link.hasInternet) return { kind: 'offline', text: STATUS_LINE_WORDS.offline };
-      if (link.updating) return { kind: 'updating', text: STATUS_LINE_WORDS.updating };
+      if (link.updating) return { kind: 'updating', text: STATUS_LINE_WORDS.serverUpdating };
       return link.dialFailed ? { kind: 'cant-reach', text: STATUS_LINE_WORDS.cantReach } : null;
     case 'up':
       if (chat?.away === 'restarting')
-        return { kind: 'updating', text: STATUS_LINE_WORDS.updating };
+        return { kind: 'updating', text: hostAwayPhrase(chat.hostName, 'restarting') };
       if (chat?.away === 'offline')
         return {
           kind: 'host-offline',

@@ -14,6 +14,7 @@ import { ThreadRotator } from '../src/thread-rotation.js';
 import { DEFAULT_SETTINGS, type AccountSettings } from '../src/settings.js';
 import { SharedSettingsService } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -144,6 +145,7 @@ describe('ThreadRotator against the real settings store', () => {
     new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => {},

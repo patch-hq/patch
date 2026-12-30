@@ -6,13 +6,13 @@
 
 import { goalHarness, until, verdict as verdictArgs } from './support/goalHarness.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { chatDirOf, createMetaStore } from '../src/meta.js';
+import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
@@ -108,21 +108,5 @@ describe('soft-deleting a chat', () => {
     expect(daemon.chatState.get(chatId)?.status).toBe('deleted');
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(prompts.filter((p) => p.includes('queued behind'))).toHaveLength(0);
-  });
-});
-
-describe('removing a chat past the retention period', () => {
-  it('takes its whole directory, Claude session transcripts included', async () => {
-    const backend: SdkBackend = withSessions({ async *run() {} });
-    const { daemon, folder } = setup(backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-    const dir = chatDirOf(daemon.metaStore, chatId);
-    mkdirSync(join(dir, 'claude', 'projects', 'p'), { recursive: true });
-    writeFileSync(join(dir, 'claude', 'projects', 'p', 's.jsonl'), '{}\n');
-
-    const { chats } = await daemon.cleanup.cleanupOldData(Date.now() + 60_000);
-
-    expect(chats).toContain(chatId);
-    expect(existsSync(dir)).toBe(false);
   });
 });

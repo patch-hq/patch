@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../rest/request.js';
 
 export type PadHostReply =
-  | { type: 'pad:host'; send: true }
+  /** This surface sends, and passes on the message typed to go with the changes. */
+  | { type: 'pad:host'; send: true; message: true }
   | { type: 'pad:sent'; batch: string; ok: true }
   /** No `status` when the server did not answer: the editor keeps the batch and asks again. */
   | { type: 'pad:sent'; batch: string; ok: false; status?: number; error: string };
@@ -19,13 +20,20 @@ export type PadHostReply =
 export function answerPadEditor(
   padId: string,
   message: unknown,
-  send: (padId: string, batch: string) => Promise<unknown>,
+  send: (padId: string, batch: string, message?: string) => Promise<unknown>,
 ): Promise<PadHostReply> | null {
-  const m = message as { type?: unknown; id?: unknown; batch?: unknown } | null;
-  if (m?.type === 'pad:state') return Promise.resolve({ type: 'pad:host', send: true });
+  const m = message as {
+    type?: unknown;
+    id?: unknown;
+    batch?: unknown;
+    message?: unknown;
+  } | null;
+  if (m?.type === 'pad:state')
+    return Promise.resolve({ type: 'pad:host', send: true, message: true });
   if (m?.type !== 'pad:send' || m.id !== padId || typeof m.batch !== 'string') return null;
-  const batch = m.batch;
-  return send(padId, batch).then(
+  const { batch, message: typed } = m;
+  if (typed !== undefined && typeof typed !== 'string') return null;
+  return send(padId, batch, typed).then(
     () => ({ type: 'pad:sent', batch, ok: true }),
     (err: Error) => ({
       type: 'pad:sent',

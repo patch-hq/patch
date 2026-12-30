@@ -70,6 +70,7 @@ import {
   changeComponents,
   changeFolders,
   changeScreen,
+  clearSessionHistory,
   createFile,
   createFolder,
   deleteFile,
@@ -298,6 +299,8 @@ export const ROUTES = {
   'GET /api/padx/:id/:link/editor.js': 'public',
   'GET /api/padx/:id/:link/editor.css': 'public',
   'GET /api/padx/:id/:link/queue.js': 'public',
+  'GET /api/padx/:id/:link/dictation.js': 'public',
+  'GET /api/padx/:id/:link/message-bar.js': 'public',
   'GET /api/padx/:id/:link/pad-view.js': 'public',
   'GET /api/padx/:id/:link/marks.css': 'public',
   'GET /api/padx/:id/:link/frame-link.js': 'public',
@@ -398,6 +401,8 @@ export const ROUTES = {
   'POST /api/folders/remove': agent(['account', 'host'], changeFolders('remove')),
   'POST /api/hosts/update': agent(['account', 'host'], updateComputer),
   'POST /api/hosts/rename': agent(['account'], renameComputer),
+  'GET /api/hosts/:hostId/session-history': agent(['account', 'host'], ordinaryRead),
+  'POST /api/hosts/:hostId/session-history/clear': agent(['account', 'host'], clearSessionHistory),
   'GET /api/folders': agent(['account', 'host'], askInterface),
   'GET /api/folders/browse': agent(['account', 'host'], browseFolder),
   'POST /api/folders/create': agent(['account', 'host'], createFolder),
@@ -593,6 +598,7 @@ export const ROUTES = {
 
   // Notifications and the Manager
   'GET /api/notifications': ['account'],
+  'GET /api/chats/asks': ['account'],
   'POST /api/notifications/read': ['account'],
   'POST /api/manager/finished/send-now': agent(['account', 'host'], askInterface),
   'GET /api/manager/finished': agent(['account', 'host'], ordinaryRead),

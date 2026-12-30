@@ -152,33 +152,48 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     applySpeechEngine: () => voice.speech()?.stt.repick(),
     logVoiceGaps: voice.logGaps,
   });
-  // Once per host start, on the first settings snapshot (which carries the period).
-  const runStartupCleanup = (cleanupPeriodDays: number): void => {
+  // Once per host start, on the first settings snapshot (which carries the periods).
+  const runStartupCleanup = (settings: {
+    cleanupPeriodDays: number;
+    archivedSessionHistoryDays: number;
+  }): void => {
+    const { cleanupPeriodDays, archivedSessionHistoryDays } = settings;
+    const valid = (days: number): boolean => Number.isInteger(days) && days >= 1;
     if (cleanupPeriodDays === 0) {
       logger.info('startup cleanup off: cleanupPeriodDays is 0 (never)');
-      return;
-    }
-    if (!Number.isInteger(cleanupPeriodDays) || cleanupPeriodDays < 1) {
+    } else if (!valid(cleanupPeriodDays)) {
       logger.error(
         { period: cleanupPeriodDays },
         'startup cleanup skipped: server sent no valid cleanupPeriodDays',
       );
-      return;
+    } else {
+      void d
+        .daemon()
+        .cleanup.sweepWorktrees(cleanupPeriodDays)
+        .then((r) =>
+          logger.info({ worktrees: r.removed.length, kept: r.kept.length }, 'startup cleanup done'),
+        )
+        .catch((err) => logger.error({ err }, 'startup cleanup failed'));
     }
-    void d
-      .daemon()
-      .cleanup.cleanupOldData(cutoffMs(Date.now(), cleanupPeriodDays))
-      .then((r) =>
-        logger.info(
-          {
-            chats: r.chats.length,
-            worktrees: r.worktrees.removed.length,
-            kept: r.worktrees.kept.length,
-          },
-          'startup cleanup done',
-        ),
-      )
-      .catch((err) => logger.error({ err }, 'startup cleanup failed'));
+    if (archivedSessionHistoryDays === 0) {
+      logger.info('startup session history clear off: archivedSessionHistoryDays is 0 (forever)');
+    } else if (!valid(archivedSessionHistoryDays)) {
+      logger.error(
+        { period: archivedSessionHistoryDays },
+        'startup session history clear skipped: server sent no valid archivedSessionHistoryDays',
+      );
+    } else {
+      void d
+        .daemon()
+        .sessionHistory.clearArchivedBefore(cutoffMs(Date.now(), archivedSessionHistoryDays))
+        .then((r) =>
+          logger.info(
+            { bytesFreed: r.bytesFreed, chats: r.chatsCleared, skipped: r.skipped.length },
+            'startup session history clear done',
+          ),
+        )
+        .catch((err) => logger.error({ err }, 'startup session history clear failed'));
+    }
   };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
     const { held } = snapshot;
@@ -234,7 +249,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     await part('settings', () => applySharedHostSettings(snapshot.settings));
     if (!cleanupRan) {
       cleanupRan = true;
-      await part('startup cleanup', () => runStartupCleanup(snapshot.settings.cleanupPeriodDays));
+      await part('startup cleanup', () => runStartupCleanup(snapshot.settings));
     }
     claudeAccounts.noteHeldElsewhere(snapshot.claudeHeldElsewhere);
     const applyAccounts = <K extends ProviderAccountsKey>(key: K): void | Promise<void> =>

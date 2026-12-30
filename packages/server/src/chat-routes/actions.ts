@@ -57,6 +57,22 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
     };
   };
 
+  /** Sends the message and answers with what became of it: a host's refusal reaches whoever sent it. */
+  const sendInput = async (
+    reply: FastifyReply,
+    frame: ChatInputEvent,
+    sender: string,
+    named: object = {},
+  ): Promise<FastifyReply> => {
+    const outcome = await deps.outcomeOf(frame, () => deps.hostLink.send(sender, frame));
+    if (outcome === null) return reply.code(503).send(NOT_TAKEN);
+    if (typeof outcome === 'object') {
+      const { code, message } = outcome.refused;
+      return reply.code(code === 'chat_not_found' ? 404 : 502).send({ error: code, message });
+    }
+    return reply.code(200).send({ ok: true, queued: true, ...named, localId: frame.localId });
+  };
+
   // A message into a chat over the host link. An unknown chat is refused, not queued: a misrouted message would
   // be accepted and dropped on the host.
   app.post(
@@ -68,8 +84,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const frame = await inputFrame(req.params.id, parsed.data, auth);
-      if (!deps.hostLink.send(senderOf(auth), frame)) return reply.code(503).send(NOT_TAKEN);
-      return reply.code(200).send({ ok: true, queued: true, localId: frame.localId });
+      return sendInput(reply, frame, senderOf(auth));
     }),
   );
 
@@ -87,8 +102,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       const chatId = `thread_${req.params.thread}`;
       const frame = await inputFrame(chatId, parsed.data, auth);
-      if (!deps.hostLink.send(senderOf(auth), frame)) return reply.code(503).send(NOT_TAKEN);
-      return reply.code(200).send({ ok: true, queued: true, chatId, localId: frame.localId });
+      return sendInput(reply, frame, senderOf(auth), { chatId });
     }),
   );
 

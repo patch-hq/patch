@@ -9,6 +9,7 @@ export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
 export { oneLine, stripMarkdown } from './strip-markdown.js';
 export * from './archive-cancelled.js';
+export * from './chat-in-flight.js';
 export { pickHost, type NamedHost } from './pick-host.js';
 
 /**
@@ -28,9 +29,11 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * account and can be answered with a card (`mayAsk`, 28); a message answers a decision card (`chat.input.answers`, 29); a host says what a file an agent names
  * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 30); an app
  * proves its device key as it connects (`auth.challenge`, 31); a host runs a job's command as the chat that wrote it
- * (`runAs` on `job.exec_request`, 32). A peer below the minimum is told to update and dropped.
+ * (`runAs` on `job.exec_request`, 32); a host reports and clears the provider's session data for a server that asks (`patch.session_history.request`, and `archivedSessionHistoryDays` in the shared settings, 33). A peer below the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 32;
+export const WIRE_PROTOCOL_VERSION = 33;
+/** The host protocol that reads `archivedSessionHistoryDays` and answers `patch.session_history.request`. An older host's snapshot is sent neither, and a request for it is refused. */
+export const SESSION_HISTORY_PROTOCOL = 33;
 /** The host protocol that reads `runAs` on `job.exec_request`. An older host would run a chat's command as a person's. */
 export const COMMAND_CHAT_PROTOCOL = 32;
 /** The surface protocol that answers `auth.challenge`. An older app would drop it, so it is sent none. */
@@ -247,6 +250,7 @@ export * from './delay.js';
 export * from './events.js';
 export * from './call-sound-volume.js';
 export * from './decisions.js';
+export * from './decisionForm.js';
 export * from './screen-control.js';
 export * from './credential-verdict.js';
 export * from './chat-search-view.js';
@@ -325,6 +329,7 @@ export * from './job-describe.js';
 export * from './recurrence-describe.js';
 export * from './background-task.js';
 export * from './ask-pairs.js';
+export * from './peer-asks.js';
 export * from './goals.js';
 export * from './goal-editor.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14

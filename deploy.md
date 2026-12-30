@@ -8,17 +8,22 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    cheap layers plus the unit, contract and integration tests its diff can
    affect (`scripts/affected-tests.mjs` follows the imports; a change to what
    every test runs on, such as the lockfile, runs them all) and the browser tests it adds or
-   changes, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
+   changes, or that open a file it changes by its path, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
    Kotlin and runs its JVM tests and the release lint when the diff can reach them, builds the
    Linux desktop app and checks that it starts and is within its size when the diff changes how
    that app is packaged, and is merged,
    rebased onto main, as soon as that is green: no
-   other run is needed. Pull requests, and the browser runs below, share 14 of the account's 20 runners and
+   other run is needed. The one exception is a PR whose file main has changed since its checks
+   started: GitHub's trial merge of the two goes on a branch, `merge-check/<number>`, and the PR
+   is merged once `.github/workflows/merge-check.yml` has compiled it. Pull requests, and the browser runs below, share 14 of the account's 20 runners and
    take turns on them (`PR_LANES`), each job joining the shortest queue, so a release never waits behind them all.
    To run the browser layer on a branch before it merges,
    `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
 scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    first run the same way, once GitHub has a Mac free.
+   A test runner installs its system packages from copies a run on main saved, so a slow
+   Ubuntu mirror cannot hold up a release, and only after checking each against Ubuntu's
+   signature (spec/11 § Release verification).
    There is no merge queue. Every push to `main` runs the whole gate, inside
    its release run (step 1): every package and the browser layer. The desktop
    app's first run on a Mac is part of the Mac app's own run. Main's runs queue, and only the newest waiting
@@ -54,7 +59,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    and only the newest waiting is kept; the next build starts while the last app is
    being signed and checked. While it is checked, a job that holds no key uploads the
    large files to a draft release, as a release's own does. That job and the publishing one
-   can write to the repository. If it fails, the release stands and the app stays on the
+   can write to the repository. Nothing but these two workflows and `promote.yml` publishes a
+   build. If it fails, the release stands and the app stays on the
    last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with

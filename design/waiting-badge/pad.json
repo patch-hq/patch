@@ -1,0 +1,19 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Chat list",
+   "path": "index.html"
+  },
+  {
+   "id": "options",
+   "name": "Options",
+   "path": "options.html"
+  },
+  {
+   "id": "phone",
+   "name": "Phone",
+   "path": "phone.html"
+  }
+ ]
+}

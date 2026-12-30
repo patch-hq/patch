@@ -4,6 +4,7 @@ import type { Daemon } from '../chatRunner.js';
 import type { FolderRegistry } from '../folders.js';
 import type { OpenFiles } from '../hostFiles/openFiles.js';
 import type { HostStateStore } from '../hostState.js';
+import type { LinkDrop } from '../linkDropCause.js';
 import type { MemorySync } from '../memorySync.js';
 import type { RecordImport } from '../recordImport.js';
 import type { Sender } from './router.js';
@@ -24,7 +25,7 @@ export interface GreetingServices {
   /** What is watched for open editors; the server says it again once the link is back. */
   openFiles: Pick<OpenFiles, 'clear'>;
   /** Everything waiting on the server for an answer, told the link dropped. */
-  failPending: () => void;
+  failPending: (drop: LinkDrop) => void;
 }
 
 /** What the host says when the link comes up and undoes when it drops; owns link-up state and which hosts are online. */
@@ -90,11 +91,11 @@ export class LinkGreeting {
     });
   };
 
-  readonly onDisconnected = (): void => {
+  readonly onDisconnected = (drop: LinkDrop): void => {
     const s = this.services;
     this.online = false;
     for (const imp of s.recordImports) imp.stop();
     s.openFiles.clear();
-    s.failPending();
+    s.failPending(drop);
   };
 }

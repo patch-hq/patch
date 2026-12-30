@@ -21,7 +21,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, normalize } from 'node:path/posix';
 
-/** The suites worth splitting: where each lives, its test files, and its product source. */
+/**
+ * The suites worth splitting: where each lives, its test files, and its product source. A package
+ * whose tests read another package's files off disk has to be one, however small: turbo's
+ * --affected cannot see that, so such a test would not run for the change that breaks it.
+ */
 export const SUITES = {
   '@patch/host': { dir: 'packages/host', tests: /^test\/.*\.test\.ts$/, source: /^src\// },
   '@patch/server': {
@@ -39,6 +43,7 @@ export const SUITES = {
     tests: /^__tests__\/.*\.test\.tsx?$/,
     source: /^(src|app)\//,
   },
+  '@patch/client': { dir: 'packages/client', tests: /^test\/.*\.test\.ts$/, source: /^src\// },
 };
 
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -289,6 +294,20 @@ export function affectedTests(graph, changed) {
     result[name] = run.map((f) => f.slice(suite.dir.length + 1));
   }
   return result;
+}
+
+/** The tests that read another package's files, in packages that are not suites. There may be none. */
+export function unseenReaders({ files, packages }) {
+  const dirs = [...packages.values()].map(({ dir }) => dir);
+  const suites = Object.values(SUITES).map(({ dir }) => dir);
+  return [...files]
+    .filter(([f, text]) => {
+      const own = dirs.find((dir) => f.startsWith(`${dir}/`));
+      if (!own || suites.includes(own) || !TEST.test(f) || !readsRepo(text)) return false;
+      const code = text.replace(COMMENT, '$1');
+      return dirs.some((dir) => dir !== own && code.includes(`${dir}/`));
+    })
+    .map(([f]) => f);
 }
 
 /** How many test files each suite has. */

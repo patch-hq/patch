@@ -26,9 +26,8 @@ import {
   type JobManualRun,
   type JobPatchBody,
 } from '@patch/wire/jobs';
-import { PatchJobsResponseEvent, type PatchJobsOp, type WireEvent } from '@patch/wire';
-import type { LinkPort } from './linkPort.js';
-import { PendingRequests } from './pendingRequests.js';
+import type { PatchJobsOp, ServerRequest } from '@patch/wire';
+import type { ServerAsks } from './server-asks.js';
 
 export {
   CronTrigger,
@@ -92,49 +91,12 @@ export class JobsInvalidInputError extends Error {
 // ---------------------------------------------------------------------------
 // RemoteJobsStore — production host implementation.
 
-export interface RemoteJobsStoreOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
-  /** Per-request timeout. Tests shorten. Default 10_000ms. */
-  requestTimeoutMs?: number;
-  /** Test hook: deterministic requestId. */
-  idGen?: () => string;
-}
-
 export class RemoteJobsStore implements JobsStore {
-  private readonly pending: PendingRequests;
-
-  constructor(opts: RemoteJobsStoreOptions) {
-    this.pending = new PendingRequests({
-      emit: opts.emit,
-      isLinkOnline: opts.isLinkOnline,
-      timeoutMs: opts.requestTimeoutMs ?? 10_000,
-      idGen: opts.idGen,
-    });
-  }
-
-  /**
-   * Feed a `patch.jobs.response` from the upstream WS into the matching
-   * pending request. Host's `handleServerEvent` routes responses here.
-   */
-  handleResponse(event: WireEvent): boolean {
-    if (event.type !== 'patch.jobs.response') return false;
-    const parsed = PatchJobsResponseEvent.safeParse(event);
-    if (!parsed.success) return false;
-    return this.pending.settle(parsed.data.requestId, () => {
-      if (parsed.data.ok) return parsed.data.result;
-      const err = new Error(parsed.data.error?.message ?? 'jobs response error') as Error & {
-        code?: string;
-      };
-      const code = parsed.data.error?.code;
-      err.code = code;
-      err.name =
-        code === 'not_found'
-          ? 'JobNotFoundError'
-          : code === 'invalid_input'
-            ? 'JobInvalidInputError'
-            : 'JobsResponseError';
-      throw err;
-    });
-  }
+  constructor(
+    private readonly asks: ServerAsks,
+    /** Per-request timeout. Tests shorten. */
+    private readonly requestTimeoutMs = 10_000,
+  ) {}
 
   private call<T>(
     op: PatchJobsOp,
@@ -150,19 +112,35 @@ export class RemoteJobsStore implements JobsStore {
     }));
   }
 
-  private request<T>(
+  private async request<T>(
     op: string,
-    frame: (requestId: string) => WireEvent,
-    timeoutMs?: number,
+    frame: (
+      requestId: string,
+    ) => ServerRequest & { type: 'patch.jobs.request' | 'patch.jobs.run.request' },
+    timeoutMs = this.requestTimeoutMs,
   ): Promise<T> {
-    return this.pending.send<T>(
+    const answer = await this.asks.ask({
       frame,
-      {
+      timeoutMs,
+      failures: {
         offline: () => new JobsLinkOfflineError(),
+        lost: () => new Error(`jobs: the link to the server dropped during ${op}`),
         timeout: (ms) => new Error(`jobs: ${op} timed out after ${ms}ms`),
       },
-      timeoutMs,
-    );
+    });
+    if (answer.ok) return answer.result as T;
+    const err = new Error(answer.error?.message ?? 'jobs response error') as Error & {
+      code?: string;
+    };
+    const code = answer.error?.code;
+    err.code = code;
+    err.name =
+      code === 'not_found'
+        ? 'JobNotFoundError'
+        : code === 'invalid_input'
+          ? 'JobInvalidInputError'
+          : 'JobsResponseError';
+    throw err;
   }
 
   list(): Promise<Job[]> {

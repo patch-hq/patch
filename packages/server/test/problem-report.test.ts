@@ -251,16 +251,19 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
     deviceLogs,
     hostLog: {
       registry: { isRegisteredHost: () => true, hostLabel: () => 'studio-host' } as never,
-      hostLink: { isOnline: () => opts.hostOnline !== false },
-      refuseAway: makeRefuseAway(
-        { hostLabel: () => 'studio-host' },
-        { hostAwayKind: () => 'offline' },
-      ),
       hostFiles: {
-        request: async (_h: string, _s: string, op: { op: string }) =>
-          op.op === 'list'
-            ? { ok: true, path: '/home/u' }
-            : { ok: true, content: `${hostLines.join('\n')}\n` },
+        ask: async (_h: string, _s: string, op: { op: string }) =>
+          opts.hostOnline === false
+            ? {
+                status: 503,
+                refusal: makeRefuseAway(
+                  { hostLabel: () => 'studio-host' },
+                  { hostAwayKind: () => 'offline' },
+                )('h1'),
+              }
+            : op.op === 'list'
+              ? { ok: true, path: '/home/u' }
+              : { ok: true, content: `${hostLines.join('\n')}\n` },
       } as never,
     },
     hosts: () => [

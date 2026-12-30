@@ -11,7 +11,7 @@ import type { Permissions } from '../src/permissions/permit.js';
 
 const logger = pino({ level: 'silent' });
 
-type Request = Parameters<HostFilesClient['request']>[2];
+type Request = Parameters<HostFilesClient['ask']>[2];
 
 const refusal = { error: 'sensitive_off', message: 'Not allowed.' } as const;
 
@@ -25,9 +25,16 @@ function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {})
   ];
   const online = new Set(opts.online === false ? [] : ['host-a', 'host-b']);
   const asked: { hostId: string; body: Request }[] = [];
-  const hostFiles: Pick<HostFilesClient, 'request'> = {
-    request: async (hostId, _surface, body) => {
+  const registry = {
+    isRegisteredHost: (id: string) => hosts.some((h) => h.hostId === id),
+    hostLabel: (id: string) => hosts.find((h) => h.hostId === id)?.hostName ?? id,
+    namedHosts: () => hosts,
+  } as never;
+  const refuseAway = makeRefuseAway(registry, { hostAwayKind: () => 'offline' });
+  const hostFiles: Pick<HostFilesClient, 'ask'> = {
+    ask: async (hostId, _surface, body) => {
       asked.push({ hostId, body });
+      if (!online.has(hostId)) return { status: 503, refusal: refuseAway(hostId) };
       return (
         body.op === 'list'
           ? { ok: true, path: '/home/u/' }
@@ -39,11 +46,6 @@ function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {})
       ) as never;
     },
   };
-  const registry = {
-    isRegisteredHost: (id: string) => hosts.some((h) => h.hostId === id),
-    hostLabel: (id: string) => hosts.find((h) => h.hostId === id)?.hostName ?? id,
-    namedHosts: () => hosts,
-  } as never;
   const sent: { hostId: string; event: WireEvent }[] = [];
   let handler: ((e: WireEvent, from: string | null) => void) | undefined;
   const hostLink = {
@@ -58,14 +60,12 @@ function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {})
     get: async (id: string) =>
       id === 'c1' ? { hostId: 'host-a' } : id === 'c2' ? { hostId: 'host-b' } : undefined,
   } as never;
-  const refuseAway = makeRefuseAway(registry, { hostAwayKind: () => 'offline' });
   attachHostLogRelay({
     logger,
     registry,
     hostLink,
     hostFiles,
     roster,
-    refuseAway,
     permissions: { permit },
   });
   const ask = async (request: Record<string, unknown>) => {
@@ -81,7 +81,7 @@ function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {})
     await new Promise((r) => setTimeout(r, 0));
     return sent.at(-1)!.event as Extract<WireEvent, { type: 'patch.host_log.response' }>;
   };
-  return { asked, ask, sent, permit, deps: { registry, hostLink, hostFiles, refuseAway } };
+  return { asked, ask, sent, permit, deps: { registry, hostFiles } };
 }
 
 describe('readHostLog', () => {

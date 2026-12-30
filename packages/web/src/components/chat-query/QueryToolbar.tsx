@@ -1,7 +1,7 @@
 // Search, filter and sort for a lifecycle view, with the filters in force as
 // chips and how many chats the query matches (spec/14 § Lifecycle views).
 import type { JSX } from 'react';
-import { SECTION_VIEWS, type ChatQuery, type ViewKind } from '@patch/wire';
+import { SECTION_VIEWS, sortOfView, type ChatQuery, type ViewKind } from '@patch/wire';
 import { FilterChips } from './FilterChips.js';
 import { FilterMenu } from './FilterMenu.js';
 import { SortMenu } from './SortMenu.js';
@@ -35,7 +35,11 @@ export function QueryToolbar({
           }}
         />
         <FilterMenu view={SECTION_VIEWS[kind]} query={query} onChange={onChange} />
-        <SortMenu kind={kind} query={query} onChange={onChange} />
+        <SortMenu
+          sorts={SECTION_VIEWS[kind].sorts}
+          sort={sortOfView(kind, query)}
+          onChange={(sort) => onChange({ ...query, sort })}
+        />
         {total === null ? null : (
           <span className="cq-total" data-testid="cq-total">
             {total.toLocaleString('en-GB')} {total === 1 ? 'chat' : 'chats'}

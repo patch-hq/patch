@@ -1,0 +1,24 @@
+{
+ "screens": [
+  {
+   "id": "server",
+   "name": "Server updating, desktop",
+   "path": "index.html"
+  },
+  {
+   "id": "phone-server",
+   "name": "Server updating, phone",
+   "path": "phone-server.html"
+  },
+  {
+   "id": "host",
+   "name": "The chat’s computer updating, desktop",
+   "path": "host.html"
+  },
+  {
+   "id": "phone-host",
+   "name": "The chat’s computer updating, phone",
+   "path": "phone-host.html"
+  }
+ ]
+}

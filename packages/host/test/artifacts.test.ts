@@ -7,6 +7,7 @@
 // escaping path, wrong extension, missing file, oversize, link down) is a loud
 // error and publishes nothing.
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -293,12 +294,8 @@ describe('POST /internal/artifact (patch_artifact)', () => {
 
 describe('ArtifactPublisher (host→server RPC)', () => {
   it('emits a publish_request and resolves with the URL the server replies', async () => {
-    const emitted: WireEvent[] = [];
-    const pub = new ArtifactPublisher({
-      emit: (e) => emitted.push(e),
-      isLinkOnline: () => true,
-      idGen: () => 'req-1',
-    });
+    const { asks, sent: emitted, deliver } = serverAsksRig({ ids: ['req-1'] });
+    const pub = new ArtifactPublisher(asks);
     const p = pub.publish({
       chatId: 'c1',
       artifactId: 'abc',
@@ -307,7 +304,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
       html: '<p>x</p>',
     });
     expect(emitted[0]!.type).toBe('patch.artifact.publish_request');
-    pub.handleResponse({
+    deliver({
       type: 'patch.artifact.publish_response',
       requestId: 'req-1',
       ok: true,
@@ -317,7 +314,8 @@ describe('ArtifactPublisher (host→server RPC)', () => {
   });
 
   it('fails in-flight publishes at once when the link drops', async () => {
-    const pub = new ArtifactPublisher({ emit: () => undefined, isLinkOnline: () => true });
+    const { asks, drop } = serverAsksRig();
+    const pub = new ArtifactPublisher(asks);
     const p = pub.publish({
       chatId: 'c1',
       artifactId: 'abc',
@@ -325,16 +323,13 @@ describe('ArtifactPublisher (host→server RPC)', () => {
       path: 'a.html',
       html: 'x',
     });
-    pub.failAll('link dropped');
-    await expect(p).rejects.toThrow('link dropped');
+    drop();
+    await expect(p).rejects.toThrow('link dropped before the server answered');
   });
 
   it('rejects on a server error and when the link is offline (no silent success)', async () => {
-    const pub = new ArtifactPublisher({
-      emit: () => undefined,
-      isLinkOnline: () => true,
-      idGen: () => 'req-2',
-    });
+    const { asks, deliver } = serverAsksRig({ ids: ['req-2'] });
+    const pub = new ArtifactPublisher(asks);
     const p = pub.publish({
       chatId: 'c1',
       artifactId: 'abc',
@@ -342,7 +337,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
       path: 'a.html',
       html: '<p>x</p>',
     });
-    pub.handleResponse({
+    deliver({
       type: 'patch.artifact.publish_response',
       requestId: 'req-2',
       ok: false,
@@ -350,7 +345,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
     });
     await expect(p).rejects.toThrow(/disk full/);
 
-    const offline = new ArtifactPublisher({ emit: () => undefined, isLinkOnline: () => false });
+    const offline = new ArtifactPublisher(serverAsksRig({ online: false }).asks);
     await expect(
       offline.publish({
         chatId: 'c1',
@@ -363,12 +358,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
   });
 
   it('times out rather than hanging when no response ever arrives', async () => {
-    const pub = new ArtifactPublisher({
-      emit: () => undefined,
-      isLinkOnline: () => true,
-      idGen: () => 'req-3',
-      requestTimeoutMs: 20,
-    });
+    const pub = new ArtifactPublisher(serverAsksRig({ ids: ['req-3'] }).asks, 20);
     await expect(
       pub.publish({
         chatId: 'c1',
@@ -383,12 +373,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
   it('gives a large payload longer to publish than the base timeout', async () => {
     vi.useFakeTimers();
     try {
-      const pub = new ArtifactPublisher({
-        emit: () => undefined,
-        isLinkOnline: () => true,
-        idGen: () => 'req-big',
-        requestTimeoutMs: 15_000,
-      });
+      const pub = new ArtifactPublisher(serverAsksRig({ ids: ['req-big'] }).asks, 15_000);
       let settled = false;
       const p = pub
         .publish({
@@ -414,12 +399,8 @@ describe('ArtifactPublisher (host→server RPC)', () => {
   // `raw` (a view_file image) travels the same RPC as `html` — served
   // byte-for-byte with its own content-type instead of wrapped as a page.
   it('emits a raw publish_request and resolves with the URL the server replies', async () => {
-    const emitted: WireEvent[] = [];
-    const pub = new ArtifactPublisher({
-      emit: (e) => emitted.push(e),
-      isLinkOnline: () => true,
-      idGen: () => 'req-4',
-    });
+    const { asks, sent: emitted, deliver } = serverAsksRig({ ids: ['req-4'] });
+    const pub = new ArtifactPublisher(asks);
     const p = pub.publish({
       chatId: 'c1',
       artifactId: 'img1',
@@ -431,7 +412,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
     expect(sent.type).toBe('patch.artifact.publish_request');
     expect(sent.raw).toEqual({ contentType: 'image/png', base64: 'Zm9v' });
     expect(sent.html).toBeUndefined();
-    pub.handleResponse({
+    deliver({
       type: 'patch.artifact.publish_response',
       requestId: 'req-4',
       ok: true,
@@ -443,7 +424,7 @@ describe('ArtifactPublisher (host→server RPC)', () => {
   // NO FALLBACK: giving both or neither is a caller bug, not a 50/50 guess at
   // which one was meant.
   it('rejects when zero or both of html/raw are given', async () => {
-    const pub = new ArtifactPublisher({ emit: () => undefined, isLinkOnline: () => true });
+    const pub = new ArtifactPublisher(serverAsksRig().asks);
     await expect(
       pub.publish({ chatId: 'c1', artifactId: 'abc', title: 'T', path: 'a.html' }),
     ).rejects.toThrow(/exactly one of html\/raw/);

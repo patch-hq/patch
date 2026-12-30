@@ -265,6 +265,14 @@ jobs:
           if [ -n "${PATCH_BROWSER_SHARD-}" ]; then
             files=$(node scripts/failed-test-files.mjs --browser "$RUNNER_TEMP/gate.log")
             [ -z "$files" ] || args+=(--browser-files="$files")
+          elif [ -n "$PACKAGES" ] && [ -z "$UNIT_SHARD$PATCH_UNIT_TESTS" ]; then
+            # Several packages: the rest are asked for again, and turbo has the results of those that passed.
+            files=$(node scripts/failed-test-files.mjs --packages "$RUNNER_TEMP/gate.log")
+            others=$(tr ',' '\n' <<<"$PACKAGES" | grep -vxF "${files%% *}" | paste -sd, -)
+            if [ -n "$files" ] && [ -n "$others" ]; then
+              export PATCH_UNIT_TESTS="${files#* }"
+              args=(--layers="$LAYERS" --packages="$others")
+            fi
           else
             files=$(node scripts/failed-test-files.mjs "$PATCH_UNIT_REPORT" "$RUNNER_TEMP/gate.log")
             [ -z "$files" ] || args+=(--unit-files="$files")
