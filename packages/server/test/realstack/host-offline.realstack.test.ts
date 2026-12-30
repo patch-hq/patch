@@ -1,7 +1,7 @@
 // Todoist 6j4P6px5fjGhH4cj — Host offline everywhere (D21, D33–35).
 import { expect } from 'vitest';
 import { check, TODOIST } from './checklist.js';
-import { mentioning, until, waitStatus, sendAndSettle, sleep } from './harness.js';
+import { mentioning, until, waitStatus, sendAndSettle, sleep, startHeldTurn } from './harness.js';
 
 check(
   'O1',
@@ -13,8 +13,7 @@ check(
     await sendAndSettle(s, idleChat, 'warm up', 'L0');
     const busyChat = await st.spawnChat();
     s.follow(busyChat);
-    s.send(busyChat, '[hold:o1] busy', 'L1');
-    await waitStatus(s, busyChat, 'running');
+    await startHeldTurn(st, s, busyChat, 'o1', 'L1');
     const t0 = Date.now();
     st.freezeHost(); // SIGSTOP: the socket stays open and says nothing, like a shut laptop lid
     try {
@@ -45,8 +44,7 @@ check(
   async (c) => {
     const { st } = c;
     const { s, chat } = await c.newChat();
-    s.send(chat, '[hold:o2] working through the restart', 'L1');
-    await waitStatus(s, chat, 'running');
+    await startHeldTurn(st, s, chat, 'o2', 'L1');
     await st.stopHostGraceful();
     await waitStatus(s, chat, 'host_restarting', 10_000);
     await sleep(8_000); // well inside the two-minute restart window
@@ -73,14 +71,14 @@ check(
     await sendAndSettle(s, idleChat, 'warm up', 'L0');
     const busyChat = await st.spawnChat();
     s.follow(busyChat);
-    s.send(busyChat, '[hold:o3] busy', 'L1');
-    await waitStatus(s, busyChat, 'running');
+    await startHeldTurn(st, s, busyChat, 'o3', 'L1');
     await st.killHost();
     await waitStatus(s, busyChat, 'host_offline', 30_000);
     await sleep(65_000); // a drop under a minute writes no line (O3c)
     await st.startHost();
+    st.release('o3');
     await waitStatus(s, idleChat, 'idle', 45_000);
-    await waitStatus(s, busyChat, ['idle', 'failed'], 45_000);
+    await waitStatus(s, busyChat, 'idle', 45_000);
     await sleep(1_500);
     const busyLines = mentioning((await s.history(busyChat)).entries, /"hostOffline"/);
     const idleLines = mentioning((await s.history(idleChat)).entries, /"hostOffline"/);
@@ -121,13 +119,13 @@ check(
   async (c) => {
     const { st } = c;
     const { s, chat } = await c.newChat();
-    s.send(chat, '[hold:o3c] busy', 'L0');
-    await waitStatus(s, chat, 'running');
+    await startHeldTurn(st, s, chat, 'o3c', 'L0');
     await st.killHost();
     await waitStatus(s, chat, 'host_offline', 30_000);
     await sleep(3_000);
     await st.startHost();
-    await waitStatus(s, chat, ['idle', 'failed'], 45_000);
+    st.release('o3c');
+    await waitStatus(s, chat, 'idle', 45_000);
     await sleep(1_500);
     const page = await s.history(chat);
     const offlineLines = mentioning(page.entries, /"hostOffline"/);

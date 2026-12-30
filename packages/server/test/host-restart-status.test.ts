@@ -394,9 +394,12 @@ describe('host restart statuses', () => {
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     spawn(h.ws, 'busy');
+    spawn(h.ws, 'accepted');
     h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'quiet', folder: '/p' }));
     send(h.ws, running('busy'));
+    h.ws.send(snapshot([facts('accepted', { pending: 1 })]));
     await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
+    await s.log.until(() => s.log.statuses('accepted').includes('running'), 'accepted running');
     h.ws.close();
     await s.log.until(() => s.log.statuses('busy').at(-1) === 'host_offline', 'offline');
 
@@ -413,7 +416,7 @@ describe('host restart statuses', () => {
       from: number;
       to: number;
     }>;
-    expect(lines.map((l) => l.chatId)).toEqual(['busy']);
+    expect(lines.map((l) => l.chatId).sort()).toEqual(['accepted', 'busy']);
     expect(lines[0]!.from).toBeLessThan(lines[0]!.to);
     expect(lines[0]!.hostName.length).toBeGreaterThan(0);
     back.ws.close();
