@@ -77,6 +77,7 @@ export class SurfaceConnections {
    */
   private readonly bySurface = new Map<string, Set<ConnectedSurface>>();
   private readonly taps = new Set<(event: WireEvent) => void>();
+  private readonly goneHandlers = new Set<(surfaceId: string) => void>();
   /** Which calls each surface holds, for holding a call-only credential to them. */
   readonly surfaceCalls = new SurfaceCalls({ now: () => Date.now() });
 
@@ -130,11 +131,17 @@ export class SurfaceConnections {
   /** Remove one socket. Returns true when it was the surface's LAST one. */
   removeConn(conn: ConnectedSurface): boolean {
     const conns = this.bySurface.get(conn.surfaceId);
-    if (!conns) return false;
-    conns.delete(conn);
-    if (conns.size > 0) return false;
+    conns?.delete(conn);
+    if (conns && conns.size > 0) return false;
     this.bySurface.delete(conn.surfaceId);
-    return true;
+    for (const handler of this.goneHandlers) handler(conn.surfaceId);
+    return conns !== undefined;
+  }
+
+  /** Told, from the close of a socket, that a surface has none left: what it was asked will never be answered. */
+  onSurfaceGone(handler: (surfaceId: string) => void): () => void {
+    this.goneHandlers.add(handler);
+    return () => this.goneHandlers.delete(handler);
   }
 
   *allConns(): Generator<ConnectedSurface> {

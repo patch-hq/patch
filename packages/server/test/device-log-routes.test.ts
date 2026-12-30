@@ -38,6 +38,7 @@ async function setup(opts: { developerLogging: boolean; phoneOpen?: boolean; ans
   const presence = new PresenceTracker();
   presence.online(accountId, 'phone', 'mobile', 1000);
   const sent: WireEvent[] = [];
+  const goneHandlers: Array<(surfaceId: string) => void> = [];
   const app = Fastify();
   registerCallerAuthority(app, registry);
   registerDeviceLogRoutes(app, {
@@ -50,6 +51,7 @@ async function setup(opts: { developerLogging: boolean; phoneOpen?: boolean; ans
         sent.push(event);
         return true;
       },
+      onSurfaceGone: (h: (surfaceId: string) => void) => (goneHandlers.push(h), () => undefined),
     } as never,
     settings: { current: () => ({ developerLogging: opts.developerLogging }) as never },
     idGenerator: () => 'req1',
@@ -63,7 +65,8 @@ async function setup(opts: { developerLogging: boolean; phoneOpen?: boolean; ans
       headers: { authorization: `Bearer ${bearer}` },
       payload: payload as never,
     });
-  return { sent, post, cli, phone };
+  const gone = (surfaceId: string): void => goneHandlers.forEach((h) => h(surfaceId));
+  return { sent, post, cli, phone, gone };
 }
 
 describe('device log pull', () => {
@@ -102,6 +105,17 @@ describe('device log pull', () => {
     const r = await t.post('/api/devices/log-pull', t.cli, { device: 'Pixel', sinceMs: 0 });
     expect(r.statusCode).toBe(504);
     expect(r.json().error).toBe('device_timeout');
+  });
+
+  it('ends at once, not at the timeout, when the device closes its connection', async () => {
+    const t = await setup({ developerLogging: true, answerMs: 60_000 });
+    const pull = t.post('/api/devices/log-pull', t.cli, { device: 'Pixel', sinceMs: 0 });
+    await waitFor(() => t.sent.length === 1);
+    t.gone('other-surface');
+    t.gone('phone');
+    const r = await pull;
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe('device_offline');
   });
 
   it('404s an unknown device and refuses an upload from another surface', async () => {

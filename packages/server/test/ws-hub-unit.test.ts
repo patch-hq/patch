@@ -209,6 +209,49 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
     });
   });
 
+  it("says a surface is gone from the close of its last socket, not of one of its windows'", async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(93));
+    const registry = Registry.load(makeDir());
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({ surfaceId: 'srf-win', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-win',
+      surfaceKind: 'web',
+      label: 'browser',
+    });
+    const pieces = newPieces({
+      logger: silentLogger,
+      registry,
+      presence: new PresenceTracker(),
+      hostLink: new InProcessHostLink(),
+      idGenerator: () => 'id-1',
+    });
+    const gone: string[] = [];
+    pieces.connections.onSurfaceGone((surfaceId) => gone.push(surfaceId));
+    const hello = Buffer.from(
+      encode({
+        type: 'hello',
+        protocol: WIRE_PROTOCOL_VERSION,
+        clientType: 'surface-web',
+        deviceId: 'd1',
+        deviceName: 'Test',
+        clientVersion: '0.0.0-test',
+        auth: jwt,
+      } satisfies WireEvent),
+    );
+    const windows = [new FakeSocket(), new FakeSocket()];
+    for (const [i, w] of windows.entries()) {
+      connectSocket(pieces.hub, w, `req-win-${i}`);
+      w.emit('message', hello);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    windows[0]!.emit('close', 1000, Buffer.from(''));
+    expect(gone).toEqual([]);
+    windows[1]!.emit('close', 1000, Buffer.from(''));
+    expect(gone).toEqual(['srf-win']);
+  });
+
   it('the auth-error catch path fires when an unexpected internal error is thrown mid-hello', async () => {
     const dir = makeDir();
     const user = generateUserKeypair(() => new Uint8Array(32).fill(91));

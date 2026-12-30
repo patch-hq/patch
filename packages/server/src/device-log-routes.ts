@@ -8,9 +8,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { DeviceLogRequestEvent } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import { called, surfaceAuthed } from './http/authed.js';
+import { createSurfaceAsks } from './surface-asks.js';
 import type { PresenceTracker } from './presence.js';
 import type { Registry } from './registry.js';
 import type { SharedSettingsService } from './shared-settings/index.js';
@@ -27,13 +27,6 @@ const UploadBody = z
   .object({ content: z.string().max(DEVICE_LOG_MAX_BYTES) })
   .strict()
   .or(z.object({ error: z.string().min(1) }).strict());
-
-type Upload = { content: string } | { error: string };
-
-interface Waiting {
-  surfaceId: string;
-  resolve: (u: Upload) => void;
-}
 
 export interface DeviceLogRoutesDeps {
   logger: Logger;
@@ -70,9 +63,13 @@ export function registerDeviceLogRoutes(
   app: FastifyInstance,
   deps: DeviceLogRoutesDeps,
 ): DeviceLogPuller {
-  const waiting = new Map<string, Waiting>();
-  const answerMs = deps.answerMs ?? DEVICE_LOG_ANSWER_MS;
   let seq = 0;
+  const { asks, answer } = createSurfaceAsks({
+    connections: deps.connections,
+    idGenerator: () => (deps.idGenerator ? deps.idGenerator() : `devlog-${Date.now()}-${seq++}`),
+    logger: deps.logger,
+  });
+  const answerMs = deps.answerMs ?? DEVICE_LOG_ANSWER_MS;
 
   const enabled = (): boolean => deps.settings.current().developerLogging === true;
   const live = (accountId: string, surfaceId: string): boolean =>
@@ -88,24 +85,13 @@ export function registerDeviceLogRoutes(
     sinceMs: number,
   ): Promise<DeviceLogOutcome> {
     if (!enabled()) return LOGGING_OFF;
-    const requestId = deps.idGenerator ? deps.idGenerator() : `devlog-${Date.now()}-${seq++}`;
-    const request: DeviceLogRequestEvent = { type: 'device.log_request', requestId, sinceMs };
-    const answer = new Promise<Upload | 'timeout'>((resolve) => {
-      const timer = setTimeout(() => {
-        waiting.delete(requestId);
-        resolve('timeout');
-      }, answerMs);
-      waiting.set(requestId, {
-        surfaceId,
-        resolve: (u) => {
-          clearTimeout(timer);
-          waiting.delete(requestId);
-          resolve(u);
-        },
-      });
+    const result = await asks.ask({
+      peerId: surfaceId,
+      surfaceId: 'server',
+      timeoutMs: answerMs,
+      frame: (requestId) => ({ type: 'device.log_request', requestId, sinceMs }),
     });
-    if (!deps.connections.sendToSurface(surfaceId, request)) {
-      waiting.get(requestId)?.resolve({ error: `${label} has no open connection` });
+    if (result.kind === 'offline') {
       return {
         ok: false,
         status: 409,
@@ -113,8 +99,7 @@ export function registerDeviceLogRoutes(
         message: `${label} has no open connection`,
       };
     }
-    const result = await answer;
-    if (result === 'timeout') {
+    if (result.kind === 'timeout') {
       return {
         ok: false,
         status: 504,
@@ -122,16 +107,17 @@ export function registerDeviceLogRoutes(
         message: `${label} did not upload its log within ${answerMs / 1000}s (is it on a build with developer logging?)`,
       };
     }
-    if ('error' in result) {
+    const { upload } = result.answer;
+    if ('error' in upload) {
       return {
         ok: false,
         status: 502,
         error: 'device_failed',
-        message: `${label}: ${result.error}`,
+        message: `${label}: ${upload.error}`,
       };
     }
-    deps.logger.info({ surfaceId, bytes: result.content.length }, 'device log pulled');
-    return { ok: true, content: result.content };
+    deps.logger.info({ surfaceId, bytes: upload.content.length }, 'device log pulled');
+    return { ok: true, content: upload.content };
   }
 
   app.post(
@@ -181,11 +167,10 @@ export function registerDeviceLogRoutes(
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const w = waiting.get(req.params.requestId);
-      if (!w || w.surfaceId !== auth.surfaceId) {
+      const { requestId } = req.params;
+      if (!answer({ type: 'device.log_upload', requestId, upload: parsed.data }, auth.surfaceId)) {
         return reply.code(404).send({ error: 'no_such_request' });
       }
-      w.resolve(parsed.data);
       return reply.code(200).send({ ok: true });
     }),
   );
