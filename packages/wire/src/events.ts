@@ -3388,7 +3388,7 @@ export const SharedSettings = z
      * configuration and writes nothing for a setting that is absent.
      */
     providerSettings: z.record(z.string(), z.record(z.string(), z.number())),
-    /** Days of inactivity after which a host deletes a chat's log and removes its clean, fully pushed agent worktrees, at startup. Patch's own, separate from Claude Code's setting. 0 means never: nothing is deleted. */
+    /** Days of inactivity after which a host removes clean, fully pushed agent worktrees at startup, three at most. A host from before chats were kept forever also deletes chats idle this long. 0 means never. */
     cleanupPeriodDays: z.number().int().min(0).max(3650),
     /** Days an archived chat keeps the provider's own session data (its memory of the chat) before a host clears it, at startup. Patch's record of the chat is always kept. 0 means forever: nothing is cleared. */
     archivedSessionHistoryDays: z.number().int().min(0).max(3650).default(0),

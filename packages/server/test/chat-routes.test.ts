@@ -1229,6 +1229,7 @@ describe('chat REST routes', () => {
   it('POST /api/chats/:id/send-to forwards chat.input to host-link', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
+    hostLink.takesInput = true;
     const built = await makeApp({ registry, hostLink });
     try {
       // The chat must exist in the registry first (H1-d3): send-to an unknown
@@ -2071,6 +2072,7 @@ describe('chat REST routes', () => {
   it('POST /api/threads/:thread/send-to forwards chat.input to thread_<name>', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
+    hostLink.takesInput = true;
     const built = await makeApp({ registry, hostLink });
     try {
       const res = await built.app.inject({
@@ -2550,6 +2552,7 @@ describe('chat REST routes', () => {
   it('POST /api/chats/:id/send-to defaults localId when omitted', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
+    hostLink.takesInput = true;
     const built = await makeApp({ registry, hostLink });
     try {
       await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });

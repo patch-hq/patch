@@ -717,7 +717,13 @@ async function handleServerEvent(
     const message = err instanceof Error ? err.message : String(err);
     const chatId = evChatId ?? (event.type === 'chat.spawn_request' ? 'pending-spawn' : 'unknown');
     const seq = daemon.events.allocErrorSeq(chatId);
-    send({ type: 'chat.error', chatId, error: { code, message }, seq });
+    send({
+      type: 'chat.error',
+      chatId,
+      error: { code, message },
+      seq,
+      ...(event.type === 'chat.input' ? { rejectedLocalId: event.localId } : {}),
+    });
   }
 }
 

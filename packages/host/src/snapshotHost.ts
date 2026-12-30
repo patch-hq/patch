@@ -166,6 +166,14 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
         { period: cleanupPeriodDays },
         'startup cleanup skipped: server sent no valid cleanupPeriodDays',
       );
+    } else {
+      void d
+        .daemon()
+        .cleanup.sweepWorktrees(cleanupPeriodDays)
+        .then((r) =>
+          logger.info({ worktrees: r.removed.length, kept: r.kept.length }, 'startup cleanup done'),
+        )
+        .catch((err) => logger.error({ err }, 'startup cleanup failed'));
     }
     if (archivedSessionHistoryDays === 0) {
       logger.info('startup session history clear off: archivedSessionHistoryDays is 0 (forever)');
@@ -174,42 +182,18 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
         { period: archivedSessionHistoryDays },
         'startup session history clear skipped: server sent no valid archivedSessionHistoryDays',
       );
-    }
-    const oldChats = valid(cleanupPeriodDays);
-    const history = valid(archivedSessionHistoryDays);
-    if (!oldChats && !history) return;
-    // One after the other: a chat the first removes has no session data left for the second to visit.
-    void (async () => {
-      const daemon = d.daemon();
-      if (oldChats) {
-        try {
-          const r = await daemon.cleanup.cleanupOldData(cutoffMs(Date.now(), cleanupPeriodDays));
-          logger.info(
-            {
-              chats: r.chats.length,
-              worktrees: r.worktrees.removed.length,
-              kept: r.worktrees.kept.length,
-            },
-            'startup cleanup done',
-          );
-        } catch (err) {
-          logger.error({ err }, 'startup cleanup failed');
-        }
-      }
-      if (history) {
-        try {
-          const r = await daemon.sessionHistory.clearArchivedBefore(
-            cutoffMs(Date.now(), archivedSessionHistoryDays),
-          );
+    } else {
+      void d
+        .daemon()
+        .sessionHistory.clearArchivedBefore(cutoffMs(Date.now(), archivedSessionHistoryDays))
+        .then((r) =>
           logger.info(
             { bytesFreed: r.bytesFreed, chats: r.chatsCleared, skipped: r.skipped.length },
             'startup session history clear done',
-          );
-        } catch (err) {
-          logger.error({ err }, 'startup session history clear failed');
-        }
-      }
-    })();
+          ),
+        )
+        .catch((err) => logger.error({ err }, 'startup session history clear failed'));
+    }
   };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
     const { held } = snapshot;

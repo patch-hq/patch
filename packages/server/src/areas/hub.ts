@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { CallCommandEvent, heldMessageExpiredText } from '@patch/wire';
+import { CallCommandEvent, heldMessageExpiredText, type WireEvent } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import { senderOf } from '../caller/caller.js';
 import type { BuildOptions } from '../app.js';
@@ -9,6 +9,7 @@ import { registerCrossHostBridge } from '../cross-host.js';
 import { attachEventsRpcBridge } from '../events-rpc-bridge.js';
 import { HostHealthTracker } from '../host-health.js';
 import { InboundHostLink } from '../host-link.js';
+import { LostChats } from '../lost-chats.js';
 import { OrphanLifecycle } from '../orphan-lifecycle.js';
 import { QueueTracker } from '../queue-tracker.js';
 import { ServerQueue } from '../server-queue.js';
@@ -158,6 +159,18 @@ export function buildHubArea(
     heldFields: (hostId, chatId, applied) => core.hostInbox.heldFields(hostId, chatId, applied),
   });
   chatState.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
+  const lostChats = new LostChats({
+    records: core.store.records,
+    hostName: (chatId) => registry.hostLabel(chatState.held(chatId)?.hostId ?? ''),
+  });
+  /** A message refused by a host that no longer has its chat: written in the chat, with its words, before they leave the queue. */
+  const keepingWords = async (event: WireEvent, from: string | null): Promise<WireEvent> => {
+    if (event.type !== 'chat.error' || event.error.code !== 'chat_not_found') return event;
+    const { chatId, rejectedLocalId: localId } = event;
+    if (localId === undefined || chatState.held(chatId)?.hostId !== from) return event;
+    const text = serverQueue.sentText(chatId, localId);
+    return text === undefined ? event : lostChats.entry({ chatId, localId, text });
+  };
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
   // the server's status, never a host's.
@@ -167,7 +180,7 @@ export function buildHubArea(
     if (event.type === 'chat.state' && fromHostId !== null)
       await chatState.factsApplied(fromHostId);
     const gated = chatState.gate(event);
-    const out = serverQueue.gate(gated);
+    const out = serverQueue.gate(await keepingWords(gated, fromHostId));
     chatState.markApplied(gated, out);
     return out;
   });
@@ -301,6 +314,7 @@ export function buildHubArea(
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
     permissions: permissions.permissions,
+    lostChats,
     refuseAway: core.refuseAway,
     hostLink,
     chatState,
