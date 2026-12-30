@@ -5,6 +5,7 @@ import React from 'react';
 import { Animated, Easing, View } from 'react-native';
 import {
   Bot,
+  Ellipsis,
   Clock,
   Hourglass,
   KeyRound,
@@ -119,13 +120,13 @@ export function StatusBadge({ badge, size = 12, statusKind }: Props): React.Reac
       ? KeyRound
       : badge === 'paused'
         ? Hourglass
-        : badge === 'away'
-          ? statusKind === 'updating'
-            ? RefreshCw
-            : statusKind === 'waiting'
-              ? Clock
+        : badge === 'waiting'
+          ? Ellipsis
+          : badge === 'away'
+            ? statusKind === 'updating'
+              ? RefreshCw
               : Unplug
-          : null;
+            : null;
   if (Held) {
     return (
       <View
@@ -140,7 +141,7 @@ export function StatusBadge({ badge, size = 12, statusKind }: Props): React.Reac
         <Held
           size={size + 2}
           color={badge === 'away' && statusKind === 'updating' ? colors.waiting : color}
-          strokeWidth={2.5}
+          strokeWidth={badge === 'waiting' ? 4 : 2.5}
         />
       </View>
     );

@@ -26,6 +26,9 @@ import {
   AUTH_CLOSE_REASONS,
   DEVICE_ANSWER_TO,
   SPECIAL_THREAD_IDS,
+  createAsks,
+  plainDeadline,
+  type AskPeers,
   type DeviceFrame,
 } from '@patch/wire';
 import {
@@ -43,7 +46,6 @@ import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
 import { authed } from './http/authed.js';
-import { createAsks, type AskPeers } from './peer-asks.js';
 import {
   allowFrames,
   CLOSE_PRE_SIGN_IN_OVERFLOW,
@@ -120,7 +122,7 @@ export function createDeviceAsks(deps: {
     DEVICE_ANSWER_TO,
     {
       ...deps,
-      away: () => ({ error: 'device_offline', message: 'The device is offline' }),
+      deadline: plainDeadline,
     },
   );
   return {

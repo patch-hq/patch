@@ -1,0 +1,44 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop: the card as posted, nothing answered",
+   "path": "index.html"
+  },
+  {
+   "id": "desktop-dropdown",
+   "name": "Desktop: part answered, a dropdown open",
+   "path": "desktop-dropdown.html"
+  },
+  {
+   "id": "desktop-ready",
+   "name": "Desktop: every required answer given, Send on",
+   "path": "desktop-ready.html"
+  },
+  {
+   "id": "desktop-settled",
+   "name": "Desktop: after sending",
+   "path": "desktop-settled.html"
+  },
+  {
+   "id": "phone-empty",
+   "name": "Phone: the card as posted",
+   "path": "phone-empty.html"
+  },
+  {
+   "id": "phone-sheet",
+   "name": "Phone: part answered, a dropdown opens as a sheet",
+   "path": "phone-sheet.html"
+  },
+  {
+   "id": "phone-ready",
+   "name": "Phone: ready to send",
+   "path": "phone-ready.html"
+  },
+  {
+   "id": "phone-settled",
+   "name": "Phone: after sending",
+   "path": "phone-settled.html"
+  }
+ ]
+}

@@ -64,6 +64,7 @@ export function buildChatsArea(
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
     heldMessages: (chatId) => serverQueue.held(chatId),
+    outcomeOf: (message, send) => serverQueue.outcomeOf(message, send),
     heldRefusal: {
       spawns: heldSpawns,
       newChatDrafts: drafts.newChatDrafts,

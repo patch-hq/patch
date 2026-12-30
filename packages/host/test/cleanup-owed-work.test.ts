@@ -17,7 +17,6 @@ import { fakeAccountService, withAvailability } from '../src/testingAccountServi
 import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
-const FAR_FUTURE = NOW + 365 * 24 * 3_600_000;
 const idle: SdkBackend = withSessions({
   run: async function* () {
     yield { type: 'result', sessionId: 'sess-1' };
@@ -64,14 +63,13 @@ function setup() {
 }
 
 describe('clean-up leaves a chat that owes work, even when the live list misses it', () => {
-  it('cleanupOldData removes the old quiet chat and keeps the old one with an owed message', async () => {
+  it('the start-up sweep keeps every chat, however long idle', async () => {
     const { store, twoChatsOneOwing } = setup();
     const { daemon, quiet, owing } = await twoChatsOneOwing();
 
-    const { chats } = await daemon.cleanup.cleanupOldData(FAR_FUTURE);
+    await daemon.cleanup.sweepWorktrees(1);
 
-    expect(chats).toEqual([quiet]);
-    expect(existsSync(chatDirOf(store, owing))).toBe(true);
+    for (const id of [quiet, owing]) expect(existsSync(chatDirOf(store, id))).toBe(true);
     expect(daemon.chatState.loaded(owing)).toBeUndefined();
     daemon.shutdown();
   });
@@ -87,7 +85,7 @@ describe('clean-up leaves a chat that owes work, even when the live list misses 
     git('worktree', 'add', '-q', tree, '--detach');
     store.update(owing, (m) => ({ ...m, folder: tree }));
 
-    const { worktrees } = await daemon.cleanup.cleanupOldData(FAR_FUTURE);
+    const worktrees = await daemon.cleanup.sweepWorktrees(1);
 
     expect(worktrees.kept).toMatchObject([{ path: tree, reason: 'chat still active' }]);
     expect(existsSync(tree)).toBe(true);

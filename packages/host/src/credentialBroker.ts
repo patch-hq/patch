@@ -6,10 +6,9 @@
 // While the server cannot be reached an ask waits and goes out on reconnect, so
 // a turn that starts in an outage runs late rather than on a stored credential.
 
-import { randomUUID } from 'node:crypto';
-import type { CredentialKind, CredentialResponseEvent, WireEvent } from '@patch/wire';
+import type { CredentialKind, CredentialResponseEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { deadline } from './deadline.js';
+import type { ServerAsks } from './server-asks.js';
 
 /** How long a connected server has to answer, from the ask going out. */
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -38,29 +37,33 @@ export interface Credential {
 }
 
 interface Pending {
-  request: WireEvent;
+  kind: CredentialKind;
+  id: string;
+  use: CredentialUse;
   resolve: (credential: Credential) => void;
   reject: (err: Error) => void;
-  /** Stops the deadline; set once the ask is out to the server. */
-  cancel?: () => void;
   /** Out to the server, so it holds one of the places. */
   sent: boolean;
-  /** For the log when it fails: what it is, when it joined the queue and when it last went out. */
-  about: { kind: CredentialKind; purpose: string; queuedAt: number; sentAt?: number };
+  /** For the log when it fails: when it joined the queue and when it last went out. */
+  queuedAt: number;
+  sentAt?: number;
 }
 
+/** The link dropped under an ask: it is asked again when the link is back. */
+class LinkDropped extends Error {}
+
 export class CredentialBroker {
-  private readonly pending = new Map<string, Pending>();
+  private readonly pending = new Set<Pending>();
   /** Standing reads the server left unanswered, until it is next heard from. */
   private unanswered: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+  private readonly shutdown = new AbortController();
   private closed = false;
   private inFlight = 0;
 
   constructor(
     private readonly o: {
       hostId: string;
-      send: (event: WireEvent) => void;
-      isOnline: () => boolean;
+      asks: ServerAsks;
       logger: Pick<Logger, 'info' | 'warn'>;
       /** The server answered an ask, with a credential or a refusal. */
       answered?: () => void;
@@ -70,22 +73,9 @@ export class CredentialBroker {
 
   get(kind: CredentialKind, id: string, use: CredentialUse): Promise<Credential> {
     if (this.closed) return Promise.reject(new Error('The host is shutting down'));
-    const requestId = randomUUID();
-    const request: WireEvent = {
-      type: 'credential.request',
-      requestId,
-      hostId: this.o.hostId,
-      kind,
-      id,
-      purpose: use.purpose,
-      ...(use.chatId !== undefined ? { chatId: use.chatId } : {}),
-      ...(use.renew ? { renew: true } : {}),
-    };
     return new Promise((resolve, reject) => {
-      const about = { kind, purpose: use.purpose, queuedAt: Date.now() };
-      const entry: Pending = { request, resolve, reject, sent: false, about };
-      this.pending.set(requestId, entry);
-      if (this.o.isOnline()) this.drain();
+      this.pending.add({ kind, id, use, resolve, reject, sent: false, queuedAt: Date.now() });
+      if (this.o.asks.isOnline()) this.drain();
       else
         this.o.logger.warn(
           { kind, id, purpose: use.purpose },
@@ -117,83 +107,104 @@ export class CredentialBroker {
    * The server has this long, from the ask going out, to answer. A place in the queue is not part of
    * it: every ask ahead holds a place only until its own deadline, so a queued ask is always reached.
    */
-  private arm(requestId: string, entry: Pending): void {
-    entry.cancel?.();
-    entry.cancel = deadline(this.o.timeoutMs ?? ANSWER_TIMEOUT_MS, () => {
-      // Offline by now: it goes out again on reconnect.
-      if (!this.o.isOnline()) return;
-      this.release(requestId, entry);
-      const now = Date.now();
-      // Whether the server was slow, the queue was long, or the host was held up: the three look the same to the caller.
-      this.o.logger.warn(
-        {
-          kind: entry.about.kind,
-          purpose: entry.about.purpose,
-          queuedMs: (entry.about.sentAt ?? now) - entry.about.queuedAt,
-          sentMs: now - (entry.about.sentAt ?? now),
-          inFlight: this.inFlight,
-          queued: [...this.pending.values()].filter((p) => !p.sent).length,
+  private async send(entry: Pending): Promise<void> {
+    entry.sent = true;
+    entry.sentAt = Date.now();
+    this.inFlight++;
+    const timeoutMs = this.o.timeoutMs ?? ANSWER_TIMEOUT_MS;
+    try {
+      const answer = await this.o.asks.ask({
+        frame: (requestId) => ({
+          type: 'credential.request',
+          requestId,
+          hostId: this.o.hostId,
+          kind: entry.kind,
+          id: entry.id,
+          purpose: entry.use.purpose,
+          ...(entry.use.chatId !== undefined ? { chatId: entry.use.chatId } : {}),
+          ...(entry.use.renew ? { renew: true } : {}),
+        }),
+        timeoutMs,
+        drop: 'fail',
+        signal: this.shutdown.signal,
+        failures: {
+          offline: () => new LinkDropped(),
+          lost: () => new LinkDropped(),
+          timeout: () => new CredentialUnanswered(),
         },
-        'credential ask unanswered',
-      );
-      entry.reject(new CredentialUnanswered());
-    });
+      });
+      this.release(entry);
+      if (answer.value === undefined) {
+        entry.reject(new Error(answer.error ?? 'The server gave no credential'));
+        return;
+      }
+      entry.resolve({
+        value: answer.value,
+        ...(answer.chatgptAccountId ? { chatgptAccountId: answer.chatgptAccountId } : {}),
+      });
+    } catch (err) {
+      if (this.closed) return;
+      if (err instanceof LinkDropped) {
+        // It goes out again once the link is up.
+        this.inFlight--;
+        entry.sent = false;
+        this.drain();
+        return;
+      }
+      this.release(entry);
+      if (err instanceof CredentialUnanswered) this.logUnanswered(entry);
+      entry.reject(err as Error);
+    }
   }
 
-  private release(requestId: string, entry: Pending): void {
-    this.pending.delete(requestId);
-    entry.cancel?.();
-    if (entry.sent) this.inFlight--;
+  private logUnanswered(entry: Pending): void {
+    const now = Date.now();
+    // Whether the server was slow, the queue was long, or the host was held up: the three look the same to the caller.
+    this.o.logger.warn(
+      {
+        kind: entry.kind,
+        purpose: entry.use.purpose,
+        queuedMs: (entry.sentAt ?? now) - entry.queuedAt,
+        sentMs: now - (entry.sentAt ?? now),
+        inFlight: this.inFlight,
+        queued: [...this.pending].filter((p) => !p.sent).length,
+      },
+      'credential ask unanswered',
+    );
+  }
+
+  private release(entry: Pending): void {
+    this.pending.delete(entry);
+    this.inFlight--;
     this.drain();
   }
 
   private drain(): void {
-    if (!this.o.isOnline()) return;
-    for (const [requestId, entry] of this.pending) {
+    if (!this.o.asks.isOnline()) return;
+    for (const entry of this.pending) {
       if (this.inFlight >= MAX_IN_FLIGHT) return;
-      if (entry.sent) continue;
-      entry.sent = true;
-      this.inFlight++;
-      entry.about.sentAt = Date.now();
-      this.arm(requestId, entry);
-      this.o.send(entry.request);
+      if (!entry.sent) void this.send(entry);
     }
   }
 
   /** The link is up: everything still waiting is asked (again). */
   connected(): void {
-    this.inFlight = 0;
-    for (const entry of this.pending.values()) {
-      entry.cancel?.();
-      entry.sent = false;
-    }
     this.drain();
     this.heard();
   }
 
+  /** The server answered an ask: say so, and hand the answer to the ask that waits for it. */
   answer(event: CredentialResponseEvent): void {
     // An answer too late for its ask still says the server is answering.
     this.o.answered?.();
     this.heard();
-    const entry = this.pending.get(event.requestId);
-    if (!entry) return;
-    this.release(event.requestId, entry);
-    if (event.value === undefined) {
-      entry.reject(new Error(event.error ?? 'The server gave no credential'));
-      return;
-    }
-    entry.resolve({
-      value: event.value,
-      ...(event.chatgptAccountId ? { chatgptAccountId: event.chatgptAccountId } : {}),
-    });
+    this.o.asks.hear(event);
   }
 
   close(): void {
     this.closed = true;
-    for (const entry of this.pending.values()) {
-      entry.cancel?.();
-      entry.reject(new Error('The host is shutting down'));
-    }
+    this.shutdown.abort();
+    for (const entry of this.pending) entry.reject(new Error('The host is shutting down'));
     this.pending.clear();
     for (const waiting of this.unanswered.splice(0)) {
       waiting.reject(new Error('The host is shutting down'));

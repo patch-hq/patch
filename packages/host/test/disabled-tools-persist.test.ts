@@ -14,11 +14,12 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { handleSpawn, handleSpawnRequest, type SpawnServices } from '../src/link/spawnRequest.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { createRemoteSpawnCoordinator } from '../src/remote-spawn.js';
+import { createRemoteHost } from '../src/link/remoteHost.js';
 import type { SendInputOptions } from '../src/sendOptions.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
 import { testGate } from './helpers/gate.js';
+import { serverAsksRig } from './helpers/server-asks.js';
 import { withSessions } from './support/sessions.js';
 
 const logger = pino({ level: 'silent' });
@@ -90,13 +91,24 @@ describe('a chat’s switched-off tools', () => {
   it('are named to the host it spawns a chat on', async () => {
     const { daemon, folder, chatId } = await setup();
     const frames: WireEvent[] = [];
-    const coordinator = createRemoteSpawnCoordinator({
-      emit: (e) => {
+    const rig = serverAsksRig({
+      onSend: (e) => {
         frames.push(e);
         if (e.type === 'patch.spawn')
-          coordinator.resolve({ requestId: e.requestId, ok: true, chatId: 'far' });
+          rig.deliver({
+            type: 'patch.spawn.response',
+            requestId: e.requestId,
+            ok: true,
+            chatId: 'far',
+          });
       },
-      onUnknownResponse: () => undefined,
+    });
+    const remote = createRemoteHost({
+      asks: rig.asks,
+      hostId: 'd1',
+      configuredServerUrl: 'https://patch.example',
+      logger,
+      isRestricted: () => false,
     });
     const app = await buildControl(
       testControlDeps({
@@ -104,7 +116,7 @@ describe('a chat’s switched-off tools', () => {
         daemon,
         gate: testGate('approve'),
         jobs: new MemoryJobsStore({ now: () => 0 }),
-        spawnViaServer: (req) => coordinator.spawn(req),
+        spawnViaServer: remote.spawnViaServer,
       }),
     );
     try {

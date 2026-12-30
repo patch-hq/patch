@@ -8,9 +8,18 @@
 //   draw it as a decision record rather than a user bubble.
 
 import { z } from 'zod';
+import {
+  DecisionQuestionView,
+  DecisionQuestions,
+  FormAnswers,
+  formProblem,
+  formTurnLines,
+  parseFormLines,
+  type FormRecordAnswer,
+} from './decisionForm.js';
 import { openEnum, type Open } from './openEnum.js';
 
-export const DECISION_KINDS = ['yesno', 'choice', 'text', 'answer', 'todo'] as const;
+export const DECISION_KINDS = ['yesno', 'choice', 'text', 'answer', 'todo', 'form'] as const;
 export type DecisionKind = (typeof DECISION_KINDS)[number];
 
 export const DECISION_LIMITS = {
@@ -85,6 +94,7 @@ const cardFields = {
       z.string().min(1).max(DECISION_LIMITS.label),
     ])
     .optional(),
+  questions: DecisionQuestions.optional(),
 };
 
 /** One card as the agent passes it. Kind-specific fields are refused on the wrong kind. */
@@ -108,6 +118,9 @@ export const DecisionCardInput = z
     if (c.kind === 'choice' && c.options && new Set(c.options).size !== c.options.length) {
       bad('options must be different from each other');
     }
+    if (c.kind === 'form' && c.questions === undefined) bad('a form card needs questions');
+    if (c.kind !== 'form' && c.questions !== undefined) bad('questions are only for a form card');
+    if (c.kind === 'form' && c.draft !== undefined) bad('a form card has no draft');
   });
 export type DecisionCardInput = z.infer<typeof DecisionCardInput>;
 
@@ -142,6 +155,7 @@ export const DecisionView = z.object({
     .array(z.object({ id: z.string().min(1), text: z.string(), done: z.boolean() }))
     .optional(),
   labels: z.tuple([z.string(), z.string()]).optional(),
+  questions: z.array(DecisionQuestionView).optional(),
   images: z.array(DecisionImage).optional(),
   /** An offer to switch a feature on (spec/09 § Offering a feature that is off): Turn on switches it on. */
   offer: z.string().optional(),
@@ -169,6 +183,8 @@ export const DecisionAction = z
     text: z.string().max(DECISION_LIMITS.note).optional(),
     note: z.string().max(DECISION_LIMITS.note).optional(),
     draft: z.string().min(1).max(DECISION_LIMITS.draft).optional(),
+    /** A form card's answers, one per question. */
+    form: FormAnswers.optional(),
   })
   .strict();
 export type DecisionAction = z.infer<typeof DecisionAction>;
@@ -179,11 +195,15 @@ export const DecisionAnswer = z
     decisionId: z.string().min(1),
     picks: z.array(z.string().min(1)).max(DECISION_LIMITS.options.max).optional(),
     draft: z.string().min(1).max(DECISION_LIMITS.draft).optional(),
+    form: FormAnswers.optional(),
   })
   .strict();
 export type DecisionAnswer = z.infer<typeof DecisionAnswer>;
 
-type Answerable = Pick<DecisionView, 'kind' | 'options' | 'multi' | 'labels' | 'draft' | 'items'>;
+type Answerable = Pick<
+  DecisionView,
+  'kind' | 'options' | 'multi' | 'labels' | 'draft' | 'items' | 'questions'
+>;
 
 /** The two button labels a yesno card shows. */
 export function decisionLabels(card: Pick<DecisionView, 'labels'>): [string, string] {
@@ -202,6 +222,8 @@ export function decisionAnswerProblem(
   if (a.action === 'dismiss') return null;
   if (card.kind === 'todo') return todoProblem(card, a, attached);
   if (a.action === 'tick') return 'only a todo card has items to tick';
+  if (card.kind === 'form') return formProblem(card.questions ?? [], a.form ?? []);
+  if (a.form !== undefined) return 'only a form card has questions to answer';
   const picks = a.picks ?? [];
   const text = a.text?.trim() ?? '';
   // A note or a file on its own is always an answer: none of the options fit.
@@ -255,11 +277,12 @@ export function decisionSendsTurn(
   return true;
 }
 
-/** What the user did on a card: the composer's text, what they picked, the draft as edited, and whether files go with it. */
+/** What the user did on a card: the composer's text, what they picked, the draft as edited, a form's answers, and whether files go with it. */
 export interface DecisionTyped {
   text: string;
   picks?: readonly string[];
   draft?: string;
+  form?: readonly (readonly string[])[];
   attached?: boolean;
 }
 
@@ -288,6 +311,7 @@ export function decisionAnswer(card: AnswerCard, typed: DecisionTyped): Decision
     decisionId: card.id,
     ...(picks.length > 0 ? { picks: [...picks] } : {}),
     ...(typed.draft !== undefined ? { draft: typed.draft } : {}),
+    ...(typed.form !== undefined ? { form: typed.form.map((a) => [...a]) } : {}),
   };
   const action = decisionActionOf(card, answers, message);
   const problem = decisionAnswerProblem(card, action, attached);
@@ -305,12 +329,13 @@ function decisionActionOf(
     ...(answers.picks ? { picks: answers.picks } : {}),
     ...(card.kind === 'text' ? { text: message } : { note: message }),
     ...(answers.draft !== undefined ? { draft: answers.draft } : {}),
+    ...(answers.form !== undefined ? { form: answers.form } : {}),
   };
 }
 
 /** The turn a message answering `card` becomes, which a surface draws as the decision record while the host has not settled it. */
 export function decisionTurnText(
-  card: Pick<DecisionView, 'kind' | 'title' | 'draft' | 'context' | 'options'>,
+  card: Pick<DecisionView, 'kind' | 'title' | 'draft' | 'context' | 'options' | 'questions'>,
   answers: DecisionAnswer,
   message: string,
 ): string {
@@ -328,6 +353,7 @@ export function answerPlaceholder(kind: DecisionViewKind): string {
     case 'answer':
       return 'Reply';
     case 'todo':
+    case 'form':
       return 'Add a note';
     default:
       return 'Type another answer';
@@ -364,7 +390,7 @@ export function formatTodoReplyTurn(
  * approved) ahead of the user's answer, so it stands alone after the agent's context is compacted.
  */
 export function formatDecisionTurn(
-  card: Pick<DecisionView, 'kind' | 'title' | 'draft' | 'context' | 'options'>,
+  card: Pick<DecisionView, 'kind' | 'title' | 'draft' | 'context' | 'options' | 'questions'>,
   a: DecisionAction,
 ): string {
   const note = a.note?.trim() ?? '';
@@ -379,6 +405,11 @@ export function formatDecisionTurn(
     lines.push(
       `Draft (${edited ? 'edited' : 'as written'}) - ${card.draft.label}:\n${edited ? a.draft : card.draft.text}`,
     );
+  }
+  if (card.kind === 'form') {
+    lines.push(...formTurnLines(card.questions ?? [], a.form ?? []));
+    if (note !== '') lines.push(`Note: ${note}`);
+    return [`${DECISION_TAG}${card.title}`, ...lines].join('\n');
   }
   const picks = a.picks ?? [];
   const answer =
@@ -398,6 +429,8 @@ export interface DecisionRecord {
   answer: string | null;
   draft: string | null;
   note: string | null;
+  /** A form card's questions with what was answered to each. */
+  form?: FormRecordAnswer[];
 }
 
 /** Read an answer turn back for drawing, or null when `text` is not one. */
@@ -425,7 +458,7 @@ export function parseDecisionTurn(text: string): DecisionRecord | null {
     return { kind: 'answer', title, answer: null, draft: null, note: rest.slice(i + 7) };
   }
   const i = at('Answer: ');
-  if (i === -1) return null;
+  if (i === -1) return parseFormTurn(title, rest);
   const card = rest.slice(0, i);
   const m = /^Answer: ([\s\S]*?)(?:\nDraft \(edited\):\n([\s\S]*?))?(?:\nNote: ([\s\S]*))?$/.exec(
     rest.slice(i),
@@ -442,6 +475,14 @@ export function parseDecisionTurn(text: string): DecisionRecord | null {
     draft: m[2] ?? restated?.[1] ?? null,
     note: m[3] ?? null,
   };
+}
+
+/** A form card's turn read back: its questions and answers, and the note when one was sent. */
+function parseFormTurn(title: string, rest: string): DecisionRecord | null {
+  const read = parseFormLines(rest);
+  return read === null
+    ? null
+    : { kind: 'decision', title, answer: null, draft: null, note: read.note, form: read.form };
 }
 
 /** The notice line a card settled without a turn leaves (spec/09 § `patch_decide`). */

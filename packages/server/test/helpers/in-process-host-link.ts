@@ -126,12 +126,19 @@ export class InProcessHostLink implements HostLink {
     this.inbox = inbox;
   }
 
+  /** Test helper: the host acknowledges each message sent to it, as a real one does; off for a test that answers itself. */
+  takesInput = false;
+
   /** Test helper: false makes the link answer, as a real one does for a host that is not linked, that nothing went. */
   reachable = true;
 
   send(surfaceId: string, event: WireEvent): boolean {
     if (!this.reachable) return false;
     this.sent.push({ surfaceId, event });
+    if (event.type === 'chat.input' && this.takesInput) {
+      const { chatId, localId } = event;
+      void this.emit({ type: 'chat.input_ack', chatId, localId });
+    }
     if (this.inbox && isInboxEvent(event))
       this.inbox.append(this.routedTo(event), surfaceId, event);
     return true;

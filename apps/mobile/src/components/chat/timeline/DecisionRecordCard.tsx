@@ -1,11 +1,12 @@
 // An answer turn (spec/09 § `patch_decide`) drawn as a decision record, not a user bubble:
-// kind label and title on one line, the answer under it, then any edited draft and note.
+// kind label and title on one line, the answer (or a form's questions and answers) under it, then any edited draft
+// and note.
 
 import React from 'react';
 import { Text, View } from 'react-native';
-import type { DecisionRecord } from '@patch/wire';
+import { QUESTION_SKIPPED, type DecisionRecord } from '@patch/wire';
 import { ContextDisclosure } from '../../ContextDisclosure';
-import { fonts, radii, space, textMin, useTheme } from '../../../lib/theme';
+import { fonts, radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 
 const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
   answer: 'Answer',
@@ -46,7 +47,7 @@ export function DecisionRecordCard({
           testID="decision-record-kind"
           style={{ color: colors.permission, fontSize: textMin, fontFamily: fonts.bodyBold }}
         >
-          {KIND_LABEL[record.kind]}
+          {record.form ? 'Answers' : KIND_LABEL[record.kind]}
         </Text>
         {'  '}
         <Text testID="decision-record-title" style={{ fontFamily: fonts.bodyBold }}>
@@ -62,6 +63,27 @@ export function DecisionRecordCard({
         <Text testID="decision-record-answer" style={{ ...body, color: colors.ink }}>
           {record.answer}
         </Text>
+      ) : null}
+      {record.form ? (
+        <View testID="decision-record-form">
+          {record.form.map(({ question, answer }, i) => (
+            <View
+              key={i}
+              style={{
+                paddingVertical: space.xs + 1,
+                borderTopWidth: 1,
+                borderTopColor: colors.lineSoft,
+              }}
+            >
+              <Text style={{ ...typography.secondary, color: colors.ink2 }}>{question}</Text>
+              <Text
+                style={{ ...body, color: answer === QUESTION_SKIPPED ? colors.ink3 : colors.ink }}
+              >
+                {answer}
+              </Text>
+            </View>
+          ))}
+        </View>
       ) : null}
       {record.draft !== null ? (
         <Text testID="decision-record-draft" style={body}>

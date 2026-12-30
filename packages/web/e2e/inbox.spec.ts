@@ -206,8 +206,11 @@ for (const [label, size] of [
       const email = page.locator('.inbox-card', { has: page.getByTestId('inbox-report-r-email') });
       // Every chat of the harness unfolds in full on this page: ten seconds of drawing on a CI runner.
       await expect(email.locator('.md li')).toHaveCount(3, { timeout: 40_000 });
-      const decision = page.getByTestId('decision-card').first();
-      await expect(decision.getByTestId('inbox-title')).toHaveText('christmas shopping list');
+      // The harness holds other decision cards (a form's); this one is the shopping list's.
+      const decision = page
+        .getByTestId('decision-card')
+        .filter({ has: page.getByTestId('inbox-title').filter({ hasText: 'christmas shopping list' }) });
+      await expect(decision).toHaveCount(1);
       // A decision lines up with the other cards, and nothing spills out of either.
       const [a, b] = [(await email.boundingBox())!, (await decision.boundingBox())!];
       expect([b.x, b.width]).toEqual([a.x, a.width]);

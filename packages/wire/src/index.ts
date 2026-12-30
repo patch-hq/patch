@@ -251,6 +251,7 @@ export * from './delay.js';
 export * from './events.js';
 export * from './call-sound-volume.js';
 export * from './decisions.js';
+export * from './decisionForm.js';
 export * from './screen-control.js';
 export * from './credential-verdict.js';
 export * from './chat-search-view.js';
@@ -329,6 +330,7 @@ export * from './job-describe.js';
 export * from './recurrence-describe.js';
 export * from './background-task.js';
 export * from './ask-pairs.js';
+export * from './peer-asks.js';
 export * from './goals.js';
 export * from './goal-editor.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14

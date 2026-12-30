@@ -1,0 +1,7 @@
+{"screens":[
+{"id":"desktop","name":"Desktop: links in a message","path":"index.html"},
+{"id":"hover","name":"Desktop: icon hovered","path":"hover.html"},
+{"id":"dark","name":"Desktop: dark","path":"dark.html"},
+{"id":"long","name":"Narrow window, long URL","path":"long.html"},
+{"id":"phone","name":"Phone: links in a message","path":"phone-chat.html"}
+]}

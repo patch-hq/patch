@@ -11,6 +11,7 @@ import { ZoomableImageViewer } from '../timeline/ZoomableImageViewer';
 import { TodoItems } from '../TodoItems';
 import { DecisionDraft } from './DecisionDraft';
 import { DecisionRefs } from './DecisionRefs';
+import { FormQuestions } from './FormQuestions';
 import { settleCard } from './settle';
 
 export function DecisionBody({
@@ -66,6 +67,7 @@ export function DecisionBody({
       ) : null}
       {card.items ? <TodoItems items={card.items} ticking={ticking} onTick={tick} /> : null}
       {card.refs && card.refs.length > 0 ? <DecisionRefs refs={card.refs} /> : null}
+      {card.questions ? <FormQuestions chatId={chatId} card={card} /> : null}
       {card.draft ? <DecisionDraft chatId={chatId} cardId={card.id} draft={card.draft} /> : null}
       {viewer ? (
         <ZoomableImageViewer url={viewer.url} name={viewer.name} onClose={() => setViewer(null)} />

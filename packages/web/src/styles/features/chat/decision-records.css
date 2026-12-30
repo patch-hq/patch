@@ -52,3 +52,32 @@
   color: var(--ink-3);
   font-size: var(--text-min);
 }
+.dc-record .r-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px var(--space-lg);
+  margin: var(--space-xs) 0 0;
+}
+.dc-record .r-form-row {
+  display: contents;
+}
+.dc-record .r-form dt {
+  color: var(--ink-2);
+}
+.dc-record .r-form dd {
+  margin: 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.dc-record .r-form dd.skipped {
+  color: var(--ink-3);
+}
+@media (max-width: 640px) {
+  .dc-record .r-form {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .dc-record .r-form dd {
+    margin-bottom: var(--space-sm);
+  }
+}
