@@ -24,12 +24,12 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    A test runner installs its system packages from copies a run on main saved, so a slow
    Ubuntu mirror cannot hold up a release, and only after checking each against Ubuntu's
    signature (spec/11 § Release verification).
-   There is no merge queue. Every push to `main` runs the whole gate, inside
-   its release run (step 1): every package and the browser layer. The desktop
-   app's first run on a Mac is part of the Mac app's own run. Main's runs queue, and only the newest waiting
-   push is kept, so one run covers everything merged while the last one ran; a
-   commit skipped that way is superseded and not released.
-   A red main stops releases, not merges, until a fix lands.
+   There is no merge queue. The whole gate, every package and the browser layer, runs on `main`
+   about once an hour (`full-tests.yml`, started by `start-full-tests.yml` on the newest commit it has
+   not run on). It stops neither merges nor dev releases, so what a PR's own tests missed can be out on the
+   dev channel for up to an hour or so before it is found; the fix goes out like any other
+   change. A stable release and the public relay do wait for it. The desktop app's first run on a
+   Mac is part of the Mac app's own run.
    Merging and failures are handled outside the repository, by a GitHub App the
    maintainer installs on the repo: it merges an eligible PR (the maintainer's
    own, not a draft, into `main`) once every check on it has passed, and sends
@@ -37,9 +37,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    the maintainer's own agents to fix. A fork or a self-hosted copy needs its
    own equivalent, or merges by hand; nothing in `.github/` merges anything.
 1. **GitHub Actions** (`.github/workflows/release.yml`) starts on each push to
-   main and runs that commit's tests (test.yml) and its builds side by side, so
-   a release does not wait for the tests to finish before building, and is never
-   published or deployed until they pass, nor signed with the release key; releases are one at a time,
+   main and builds that commit. It is never published until the last release has updated to it
+   (`update-proof.yml`), and does not wait for the full tests; releases are one at a time,
    and those that queue meanwhile collapse into one for the newest commit (one that lands within six minutes
    of a release starting cancels it and goes at once, `restart-release.yml`): the
    server and web release, the Linux and macOS hosts, the Linux desktop app, the
@@ -48,11 +47,12 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    as the prerelease `dev-<version>` (spec/11 § Release verification), onto
    the tag `.github/workflows/tag.yml` pushed as the commit landed. That job
    is the only one that sees the release keys, and it installs no dependencies.
-   While the tests run, another job, which holds no key, uploads the large files to a
+   While the last checks run, another job, which holds no key, uploads the large files to a
    draft release; the signing job compares each with what it signed before making the
    draft visible. The draft of a release that fails stays hidden until the next release
-   removes it. The public relay is deployed when its code changed, and then tried at its live
-   address in a run of its own (`relay-check.yml`), which no release waits for.
+   removes it. The public relay is deployed by `full-tests.yml` when its code
+   changed and every test passed, and then tried at its live address in a run of its own
+   (`relay-check.yml`).
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, and publishes the
@@ -86,8 +86,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    over-the-air update — or, when a release needs a new APK, gets one push
    and installs it in place (spec/11 § Mobile updates).
 
-A merge is published in about 15 minutes, the longer of main's tests and the
-builds plus signing, and longer when main's previous release is still going. A
+A merge is published once it has built and been signed, and later when main's previous
+release is still going. A
 changed Mac app follows in its own time (step 1).
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
@@ -120,16 +120,19 @@ patch-server channel stable    # only promoted releases (the default)
 patch-server channel off       # follow nothing
 ```
 
-To mark a dev build stable — the same files, published again and signed as stable, no rebuild:
+To mark a dev build stable — the same files, published again and signed as stable, no rebuild.
+Every test has to have passed on its commit. The hourly run was often on another one, so start
+one on the tag, and promote when it is green:
 
 ```sh
 v=1.1.42 api=repos/patch-hq/patch/git
 gh api $api/refs -f ref=refs/tags/v$v -f sha="$(gh api $api/ref/tags/dev-$v --jq .object.sha)"
+gh workflow run full-tests.yml -R patch-hq/patch --ref v$v   # and wait for it
 gh workflow run promote.yml -R patch-hq/patch -f version=$v
 ```
 
 Then approve the run: it waits for the `stable` environment's reviewer. By then it has
-checked the build, that the tag is on the build's commit, that it is newer than the stable
+checked the build, that every test passed on its commit, that the tag is on that commit, that it is newer than the stable
 release already out, and the settings under Secrets below. Its page shows the commit, the
 digest of what will be signed (the signing job prints the same one), and every change to the
 promotion itself since the commit of the last release the stable key signed, or the whole of

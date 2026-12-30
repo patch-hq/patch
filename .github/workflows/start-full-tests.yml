@@ -1,0 +1,36 @@
+# Starts the full tests (full-tests.yml) on main's newest commit, about once an hour, when it is
+# one they have not run on (scripts/start-full-tests.mjs). GitHub starts a schedule late and
+# sometimes not at all, so it asks four times an hour and the script keeps the hour.
+#
+# Its token can start runs. It installs nothing and runs that one script, which
+# imports nothing from outside this repository.
+
+name: start full tests
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: start-full-tests
+
+jobs:
+  start:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/start-full-tests.mjs

@@ -53,6 +53,7 @@ jobs:
           bash scripts/gh-retry.sh release download "$tag" --dir assets --clobber
           bash scripts/check-release.sh assets "$VERSION"
           bash scripts/check-promotion.sh assets "$VERSION"
+          bash scripts/check-tested.sh assets "$VERSION"
           node scripts/promote.mjs manifest assets "$VERSION" > stable.json
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "manifest=$(base64 < stable.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
@@ -75,7 +76,7 @@ jobs:
             since="the beginning: none has been signed before this one"
           fi
           changes=$(git diff "$last" HEAD -- .github/workflows/promote.yml release scripts/promote.mjs scripts/check-promotion.sh \
-            scripts/check-release.sh scripts/check-github.sh scripts/gh-retry.sh scripts/lib/is-main.mjs)
+            scripts/check-tested.sh .github/workflows/full-tests.yml .github/workflows/test.yml scripts/check-release.sh scripts/check-github.sh scripts/gh-retry.sh scripts/lib/is-main.mjs)
           {
             echo "## Approving signs Patch $VERSION as stable"
             jq -r '"\nCommit \(.gitSha), built \(.builtAt), \(.files | length) files."' stable.json

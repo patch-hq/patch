@@ -6,11 +6,10 @@
 #                 diff can affect (scripts/affected-tests.mjs), in slices of
 #                 about the same length. The `tests` check a PR needs to merge, and all
 #                 it needs: no other run has to pass first
-#   push to main  the release gate: everything above for every package, plus
-#                 the slow layer no PR waits on: the browser layer in shards.
-#                 release.yml calls this workflow for each push to main and
-#                 builds alongside it, and publishes only when this run is
-#                 green, so a failure here stops the release, not the merges.
+#   hourly        on main's newest commit (full-tests.yml): everything above for every
+#                 package, plus the slow layer no PR waits on: the browser layer in
+#                 shards. It stops neither merges nor dev releases. A stable release
+#                 needs it green on its own commit.
 #
 # Run by hand on a branch it runs the browser layer, which the branch's PR leaves
 # out (`scope: all` runs the whole gate). The desktop app's first run is part of
@@ -19,10 +18,8 @@
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
-# busy day backed up for hours. Main is tested instead, inside its release run
-# (release.yml § concurrency: one at a time, the newest waiting push covers
-# every PR merged meanwhile). A red main stops releases until a fix lands
-# (deploy.md: who fixes it).
+# busy day backed up for hours. Main is tested instead, about once an hour
+# (deploy.md: who fixes it when it is red).
 #
 # scripts/ci-plan.mjs decides the slices, longest first: one or more for each big
 # suite, the browser shards, one for the cheap layers, one for the remaining
@@ -53,7 +50,7 @@ permissions:
 
 # A newer push to a PR makes the older run pointless, so it is cancelled, and so
 # is an older browser run of the same branch. Every other run has a group of its
-# own; main's runs are ordered by release.yml.
+# own.
 concurrency:
   group: test-${{ github.event_name == 'pull_request' && github.ref || inputs.scope == 'browser' && format('browser-{0}', github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.scope == 'browser' }}
@@ -235,6 +232,7 @@ jobs:
           PATCH_UNIT_TESTS: ${{ matrix.slice.tests }}
           SYSTEM: ${{ matrix.slice.system }}
           SLICE: ${{ matrix.slice.name }}
+          FULL: ${{ inputs.scope == 'all' }}
           # Logs who sends any SIGKILL or group kill (scripts/ci-killtrace.cjs).
           NODE_OPTIONS: --require=${{ github.workspace }}/scripts/ci-killtrace.cjs
           PATCH_UNIT_REPORT: ${{ runner.temp }}/unit-report.json
@@ -261,7 +259,7 @@ jobs:
           ulimit -Sc 0
           set -o pipefail
           gate 2>&1 | tee "$RUNNER_TEMP/gate.log" && exit 0
-          [ "$GITHUB_EVENT_NAME" = push ] || exit 1
+          [ "$FULL" = true ] || exit 1
           if [ -n "${PATCH_BROWSER_SHARD-}" ]; then
             files=$(node scripts/failed-test-files.mjs --browser "$RUNNER_TEMP/gate.log")
             [ -z "$files" ] || args+=(--browser-files="$files")
