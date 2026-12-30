@@ -70,7 +70,6 @@ export class HostFrames {
     };
     this.intake = {
       'patch.call_switch': callMoves,
-      'call.take.response': callMoves,
       'patch.call_action': callMoves,
       'patch.call_action.response': callMoves,
       'call.record': (event, from) => relayCalls(event, from),

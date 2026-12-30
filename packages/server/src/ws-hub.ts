@@ -21,6 +21,7 @@ import type { ComposerDraftStore } from './composer-drafts.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { HostAwayTimers } from './host-away.js';
 import type { HostIngest } from './host-ingest.js';
+import type { HostAsks } from './host-asks.js';
 import type { HostLink } from './host-link.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
@@ -59,6 +60,8 @@ export interface WsHubDeps {
   registry: Registry;
   presence: PresenceTracker;
   hostLink: HostLink;
+  /** What the hub asks a host and waits for (a call moving to it). */
+  hostAsks: Pick<HostAsks, 'ask'>;
   /**
    * Server-side mirror of chat activity. On host-link loss the hub asks it for
    * the chats that were mid-turn, whose completion will never arrive.

@@ -34,6 +34,7 @@ export const ANSWER_TO = {
   'hook.check_request': 'hook.check_result',
   'patch.browser_use.request': 'patch.browser_use.response',
   'patch.screen_control.request': 'patch.browser_use.response',
+  'call.take': 'call.take.response',
 } as const;
 
 export type AskRequestType = keyof typeof ANSWER_TO;

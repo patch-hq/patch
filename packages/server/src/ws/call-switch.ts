@@ -7,7 +7,6 @@
 // (`spoken`, set only by a host's voice session, never by its tool routes) is the user choosing a chat
 // by voice, so it may move a call that host runs to any chat; its note is the agent's, and is asked about. A restricted chat's voice is driven by what the chat read, so it gets no such pass.
 
-import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   folderName,
@@ -24,6 +23,7 @@ import { wordsFor } from '../permissions/answer.js';
 import type { Permissions } from '../permissions/permit.js';
 import { use } from '../permissions/stance.js';
 import type { RefuseAway } from '../host-away-refusal.js';
+import type { HostAsks } from '../host-asks.js';
 import type { CallRelay } from './call-relay.js';
 
 /** How long the target host has to take a call; under the 15 seconds the asking host waits. */
@@ -58,6 +58,7 @@ export interface CallSwitcherDeps {
   hostDescribed(hostId: string): boolean;
   hostLabel(hostId: string): string;
   refuseAway: RefuseAway;
+  hostAsks: Pick<HostAsks, 'ask'>;
   sendToHost(hostId: string, event: WireEvent): boolean;
   sendToSurface(surfaceId: string, event: WireEvent): boolean;
   takeTimeoutMs?: number;
@@ -79,7 +80,6 @@ const notAllowed = (sensitive: Sensitive) => ({
 });
 
 export class CallSwitcher {
-  private readonly takes = new Map<string, (r: CallTakeResponseEvent) => void>();
   /** Calls with a move under way: a second one waits for the user to ask again. */
   private readonly moving = new Set<string>();
   /** Actions sent on, by `target request`: only the host asked may answer. */
@@ -92,9 +92,6 @@ export class CallSwitcher {
     switch (event.type) {
       case 'patch.call_switch':
         await this.asked(event, hostId);
-        return true;
-      case 'call.take.response':
-        this.takes.get(`${hostId} ${event.requestId}`)?.(event);
         return true;
       case 'patch.call_action':
         await this.act(event, hostId);
@@ -301,43 +298,34 @@ export class CallSwitcher {
       restricted?: true;
       holder?: Surface | undefined;
     },
-  ): Promise<CallTakeResponseEvent> {
+  ): Promise<Pick<CallTakeResponseEvent, 'ok' | 'record' | 'error'>> {
     const { d } = this;
-    const requestId = randomUUID();
     const { callId } = req.record;
     const { holder, ...rest } = req;
     d.calls.takeBegins(callId, hostId);
     try {
-      return await new Promise<CallTakeResponseEvent>((resolve) => {
-        const key = `${hostId} ${requestId}`;
-        const done = (r: CallTakeResponseEvent): void => {
-          clearTimeout(timer);
-          this.takes.delete(key);
-          resolve(r);
-        };
-        const fail = (message: string): void =>
-          done({
-            type: 'call.take.response',
-            requestId,
-            ok: false,
-            error: { code: 'daemon_unavailable', message },
-          });
-        const timer = setTimeout(() => {
-          // It may have taken the call and its answer been lost: it must not go on running it too.
-          if (d.calls.find({ callId })?.hostId !== hostId) d.calls.giveUp(hostId, callId);
-          fail(`${d.hostLabel(hostId)} did not answer, so the call stays where it is.`);
-        }, d.takeTimeoutMs ?? CALL_TAKE_TIMEOUT_MS);
-        this.takes.set(key, done);
-        const sent = d.sendToHost(hostId, {
+      const result = await d.hostAsks.ask({
+        peerId: hostId,
+        surfaceId: 'server',
+        timeoutMs: d.takeTimeoutMs ?? CALL_TAKE_TIMEOUT_MS,
+        frame: (requestId) => ({
           type: 'call.take',
           requestId,
           ...rest,
           ...(holder !== undefined
             ? { holder: { surfaceId: holder.surfaceId, surfaceKind: holder.surfaceKind } }
             : {}),
-        });
-        if (!sent) fail(`${d.hostLabel(hostId)} cannot be reached, so the call stays where it is.`);
+        }),
       });
+      if (result.kind === 'answer') return result.answer;
+      // It may have taken the call and its answer been lost: it must not go on running it too.
+      if (d.calls.find({ callId })?.hostId !== hostId) d.calls.giveUp(hostId, callId);
+      const label = d.hostLabel(hostId);
+      const message =
+        result.kind === 'timeout'
+          ? `${label} did not answer, so the call stays where it is.`
+          : `${label} cannot be reached, so the call stays where it is.`;
+      return { ok: false, error: { code: 'daemon_unavailable', message } };
     } finally {
       d.calls.takeEnds(callId);
     }

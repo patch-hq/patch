@@ -40,7 +40,7 @@ export interface WsPieces {
 
 export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const { connections, networks } = ports;
-  const { logger, registry, presence, hostLink, chatState } = deps;
+  const { logger, registry, presence, hostLink, hostAsks, chatState } = deps;
 
   const reports = new HostReports({
     registry,
@@ -81,6 +81,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     hostDescribed: (hostId) => reports.hostDescribed(hostId),
     hostLabel: (hostId) => registry.hostLabel(hostId),
     refuseAway,
+    hostAsks,
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, 'server', event),
     sendToSurface: (surfaceId, event) => connections.sendToSurface(surfaceId, event),
   });
