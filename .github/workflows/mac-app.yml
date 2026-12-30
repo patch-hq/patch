@@ -1,6 +1,6 @@
-# The Mac app of a release, and its place in that release. release.yml starts this
-# once the host the app carries is built, and publishes without waiting for it;
-# until the app lands the release carries the last one, which the server reports as
+# The desktop apps of a release, for the Mac and for Linux, and their place in that release.
+# release.yml starts this once the hosts they carry are built, and publishes without waiting for
+# it; until they land the release carries the last ones, and the server reports the Mac's as
 # pending (packages/server/src/version-report.ts).
 #
 #   build     refuses a commit that is not on main, or is not the one that run is for:
@@ -8,6 +8,7 @@
 #             app, unsigned, around that run's unsigned host, and its first run through
 #             both answers to "where should your agents run?". Runs dependency code, so
 #             it holds no secret
+#   linux     the Linux app, started and within its size. Holds no secret
 #   host      waits for release.yml's `mac-sign` to have signed that host
 #   sign      puts the signed host in the app; the Developer ID signature and Apple's
 #             notarisation. With `mac-sign`, the only job that holds the certificate; it
@@ -15,9 +16,9 @@
 #   verify    a stranger's first run of the result, with no secret
 #   released  beside `verify`, waits for the commit's own release to be published: an app
 #             whose release never was goes no further
-#   stage     beside `verify`, uploads the app and the newest release to a draft. Holds a
+#   stage     beside `verify`, uploads the apps and the newest release to a draft. Holds a
 #             write token and no key, and installs nothing
-#   publish   puts the app into a copy of the newest release, signs that copy's manifest
+#   publish   puts both apps into a copy of the newest release, signs that copy's manifest
 #             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
 #             release key and a write token, and installs nothing
 #
@@ -175,6 +176,69 @@ jobs:
             ${{ runner.temp }}/shots
             packages/desktop/test-results
           if-no-files-found: ignore
+
+  # The Linux desktop app: one x86_64 AppImage carrying the server release and that run's
+  # linux-x64 host, so "On this computer" works with nothing installed, as on the Mac.
+  # electron-updater reads latest-linux.yml from the server the app is connected to and
+  # replaces the AppImage in place. Holds no secret.
+  linux:
+    # `build` first: it refuses a commit that is not on main, and a newer app may take its place.
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      app: ${{ steps.app.outputs.artifact-id }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &linux-code
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *linux-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      - run: pnpm install --frozen-lockfile
+      # The linux-x64 host that release published.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: host-linux-x64
+          path: dist/host
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Build the AppImage and the .deb, start the AppImage and check its size
+        run: |
+          set -euo pipefail
+          mv dist/host/host-latest-linux-x64.json dist/host/host-latest.json
+          bash scripts/build-linux-app.sh dist/host
+      - name: Collect the Linux desktop release
+        run: |
+          set -euo pipefail
+          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
+          REL=packages/desktop/release
+          IMAGE="Patch-$VERSION-x86_64.AppImage"
+          DEB="Patch-$VERSION-amd64.deb"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$REL/latest-linux.yml" "$REL/$IMAGE" "$REL/deb/$DEB" "$RUNNER_TEMP/out/"
+          grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
+          # The .deb is not in the feed, which only AppImages read to update.
+          if grep -q "$DEB" "$RUNNER_TEMP/out/latest-linux.yml"; then exit 1; fi
+          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","deb":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" "$DEB" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: app
+        with:
+          name: linux-app
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/*
 
   host:
     if: github.repository == 'patch-hq/patch'
@@ -473,7 +537,7 @@ jobs:
   # `publish` has little left to send and holds the lock for well under a minute. Like release.yml's
   # `stage` it holds no key and installs nothing, and `publish` trusts nothing in the draft.
   stage:
-    needs: [sign, released]
+    needs: [sign, linux, released]
     if: needs.released.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -498,7 +562,7 @@ jobs:
         with: *stage-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: ${{ needs.sign.outputs.app }}
+          artifact-ids: ${{ needs.sign.outputs.app }},${{ needs.linux.outputs.app }}
           merge-multiple: true
           path: app
       - name: Upload the newest release with this app to a draft
@@ -508,12 +572,12 @@ jobs:
           set -euo pipefail
           newest=$(bash scripts/newest-release.sh)
           bash scripts/gh-retry.sh release download "${newest% *}" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
-          rm -f assets/Patch-*-mac.zip assets/Patch-*-mac.zip.blockmap assets/Patch-*.dmg
+          rm -f assets/Patch-*-mac.zip assets/Patch-*-mac.zip.blockmap assets/Patch-*.dmg assets/Patch-*.AppImage assets/Patch-*.deb
           cp app/* assets/
           bash scripts/publish-release.sh stage "$(jq -re .version app/desktop-latest.json)-mac" assets
 
   publish:
-    needs: [sign, verify, released, stage]
+    needs: [sign, linux, verify, released, stage]
     if: needs.released.outputs.published == 'true'
     environment:
       name: release
@@ -552,7 +616,7 @@ jobs:
         with:
           # What `sign` uploaded. `verify` runs dependency code, and could upload another
           # artifact under the same name.
-          artifact-ids: ${{ needs.sign.outputs.app }}
+          artifact-ids: ${{ needs.sign.outputs.app }},${{ needs.linux.outputs.app }}
           merge-multiple: true
           path: app
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -586,7 +650,7 @@ jobs:
           printf '%s\n' "$RELEASE_KEY" > "$keys/release.key"
           unset RELEASE_KEY
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
-            node scripts/sign-release.mjs assets --mac-app app
+            node scripts/sign-release.mjs assets --apps app
       - name: Verify the signature and every file against the committed key
         run: bash scripts/check-release.sh assets "$VERSION"
       - name: Publish the release

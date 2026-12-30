@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Puts the desktop apps a release has no new build of into its folder: the ones in the
-# last release, each file checked against that release's signature.
+# Puts the desktop apps into a release's folder: the ones in the last release, each file
+# checked against that release's signature.
 #
-#   MAC_CHANGED=true|false LINUX_BUILT=true|false \
-#     bash scripts/carry-apps.sh <assets-dir> <version being released>
+#   MAC_CHANGED=true|false bash scripts/carry-apps.sh <assets-dir> <version being released>
 #
-# The Mac app follows in a run of its own (mac-app.yml), so the last one is always
-# carried. It is complete for this release only when nothing inside it changed; the
+# New ones follow in a run of their own (mac-app.yml), so the last are always
+# carried. The Mac's is complete for this release only when nothing inside it changed; the
 # server reports it as pending until then.
 set -euf -o pipefail
 assets=$(cd "$1" && pwd) version=$2
@@ -38,7 +37,7 @@ carry() {
 if grep -qx desktop-latest.json <<<"$names"; then
   carry desktop-latest.json latest-mac.yml '.file, .file + ".blockmap", .dmg'
 fi
-if [ "$LINUX_BUILT" != true ]; then
+if grep -qx desktop-linux-latest.json <<<"$names"; then
   # A release from before the .deb names none, and carries none.
   carry desktop-linux-latest.json latest-linux.yml '.file, (.deb // empty)'
 fi

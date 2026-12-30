@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Signs a built release (spec/11 § Release verification). Run by the `sign` job of
 // release.yml over the folder of files about to be published, and by the `publish` job of
-// mac-app.yml to put a Mac app into a release already signed; by nothing else.
+// mac-app.yml to put the desktop apps into a release already signed; by nothing else.
 //
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
 //   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
-//   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir>
+//   node scripts/sign-release.mjs <assets-dir> --apps <app-dir>
 //                                 (needs no key but the release one)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
@@ -273,26 +273,30 @@ export async function signRelease({
   return { files: Object.keys(files).length, hosts: hosts.length };
 }
 
-/** The Mac app's files in a release: the zip, its block map, the disk image and their feed. */
-const MAC_APP =
-  /^(?:Patch-[\d.]+-arm64(?:-mac\.zip(?:\.blockmap)?|\.dmg)|latest-mac\.yml|desktop-latest\.json)$/;
+/** The desktop apps' files in a release: what installs and updates each, and what says which it is. */
+const APPS =
+  /^(?:Patch-[\d.]+-(?:arm64-mac\.zip(?:\.blockmap)?|arm64\.dmg|x86_64\.AppImage|amd64\.deb)|latest-(?:mac|linux)\.yml|desktop-(?:linux-)?latest\.json)$/;
 
 /**
- * Swap the Mac app in a signed release for the one in `appDir` and sign its manifest
+ * Swap the desktop apps in a signed release for the ones in `appDir` and sign its manifest
  * again. Every other file must still be exactly what the manifest was signed over: the
- * version, the commit and what is said of them do not change. An app older than the one
- * the release has is refused: two can be on their way at once, and a failed one run again.
+ * version, the commit and what is said of them do not change. Apps older than those
+ * the release has are refused: two can be on their way at once, and a failed one run again.
  */
-export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = REPO_ROOT }) {
+export async function replaceApps({ dir, appDir, releaseKeyPath, repoRoot = REPO_ROOT }) {
   const key = releaseKey(releaseKeyPath, repoRoot);
   const app = readdirSync(appDir).sort();
-  const stray = app.filter((name) => !MAC_APP.test(name));
-  if (stray.length > 0) throw new Error(`not part of a Mac app: ${stray.join(', ')}`);
-  const { version, file, dmg } = JSON.parse(
-    readFileSync(join(appDir, 'desktop-latest.json'), 'utf8'),
-  );
-  for (const name of [file, `${file}.blockmap`, dmg, 'latest-mac.yml']) {
-    if (!app.includes(name)) throw new Error(`the Mac app has no ${name}`);
+  const stray = app.filter((name) => !APPS.test(name));
+  if (stray.length > 0) throw new Error(`not part of a desktop app: ${stray.join(', ')}`);
+  const about = (name) => JSON.parse(readFileSync(join(appDir, name), 'utf8'));
+  const { version, file, dmg } = about('desktop-latest.json');
+  const linux = about('desktop-linux-latest.json');
+  if (linux.version !== version)
+    throw new Error(`the Mac app is ${version} and the Linux app ${linux.version}`);
+  const whole = [file, `${file}.blockmap`, dmg, 'latest-mac.yml'];
+  whole.push(linux.file, linux.deb, 'latest-linux.yml');
+  for (const name of whole) {
+    if (!app.includes(name)) throw new Error(`the desktop apps have no ${name}`);
   }
 
   const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
@@ -301,12 +305,12 @@ export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = RE
     if (version.localeCompare(has, 'en', { numeric: true }) < 0)
       throw new Error(`the release already has a newer Mac app: ${has}, not ${version}`);
   }
-  const kept = Object.entries(manifest.files).filter(([name]) => !MAC_APP.test(name));
+  const kept = Object.entries(manifest.files).filter(([name]) => !APPS.test(name));
   for (const [name, { sha256 }] of kept) {
     if ((await sha256File(join(dir, name))) !== sha256)
       throw new Error(`${name} is not the file the release was signed over`);
   }
-  for (const name of readdirSync(dir)) if (MAC_APP.test(name)) rmSync(join(dir, name));
+  for (const name of readdirSync(dir)) if (APPS.test(name)) rmSync(join(dir, name));
   for (const name of app) {
     copyFileSync(join(appDir, name), join(dir, name));
     kept.push([
@@ -323,10 +327,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, ...rest] = process.argv.slice(2);
   const arg = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
   const releaseKeyPath = process.env.PATCH_RELEASE_SIGNING_KEY;
-  const appDir = arg('--mac-app');
+  const appDir = arg('--apps');
   try {
     if (appDir) {
-      const done = await replaceMacApp({ dir, appDir, releaseKeyPath });
+      const done = await replaceApps({ dir, appDir, releaseKeyPath });
       process.stdout.write(`sign-release: ${done.version} signed again with ${done.app}\n`);
       process.exit(0);
     }

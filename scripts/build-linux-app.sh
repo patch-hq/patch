@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Linux desktop app on a CI runner, starts it and checks its size. A release runs
-# it (release.yml § linux-desktop), and so does a pull request that changes how the app is
+# it (mac-app.yml § linux), and so does a pull request that changes how the app is
 # packaged (test.yml § desktop), so that what would fail the release fails there first.
 #
 #   bash scripts/build-linux-app.sh <dir>
