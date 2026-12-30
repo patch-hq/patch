@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { fonts, radii, space, useTheme } from '../../lib/theme';
+import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
 import { Marked } from '../ui/Marked';
 import { SettingsListRow } from './SettingsListRow';
 
@@ -51,8 +51,8 @@ export function SettingsSearchField({
           minHeight: 46,
           paddingVertical: 0,
           color: colors.ink,
+          ...typography.label,
           fontFamily: fonts.body,
-          fontSize: 15,
         }}
       />
       {query === '' ? null : (
@@ -82,9 +82,7 @@ export function SettingsSearchResults({ query }: { query: string }): React.React
         testID="settings-search-none"
         accessibilityLiveRegion="polite"
         style={{
-          fontFamily: fonts.body,
-          fontSize: 15,
-          lineHeight: 21,
+          ...typography.secondary,
           color: colors.ink3,
           marginTop: space.lg,
           marginHorizontal: space.xs,
