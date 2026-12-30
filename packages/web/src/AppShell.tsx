@@ -130,6 +130,7 @@ import { initNotificationActionBridge } from './lib/notificationActionBridge.js'
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { useFilesUiStore } from './files/filesUiStore.js';
+import { NewFileDialog } from './files/NewFileDialog.js';
 import { QuickOpen } from './files/QuickOpen.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
@@ -668,6 +669,7 @@ export function AppShell(): JSX.Element {
       <VoicePickerModal />
       <PromptModal />
       <QuickOpen />
+      <NewFileDialog />
       <ChoiceModal />
       <TooltipHost />
     </div>

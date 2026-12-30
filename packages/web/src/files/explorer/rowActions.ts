@@ -10,7 +10,6 @@ import {
 import { errorCopy, type ErrorTitle } from '@patch/wire';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { openFile } from '../openFile.js';
 
 const ui = () => useUiStore.getState();
 const join = (folder: string, name: string): string => `${folder === '/' ? '' : folder}/${name}`;
@@ -33,20 +32,6 @@ export const markFavourite = (
 
 const favouritesFollow = (hostId: string, from: string, to: string | null): Promise<void> =>
   attempt(errorCopy.title('favouritesNotSaved'), () => pathMoved(hostId, from, to));
-
-/** Ask for a name and make a file in `folder`; the new file opens. */
-export async function newFile(hostId: string, folder: string): Promise<void> {
-  const name = await ui().prompt({
-    title: 'New file',
-    placeholder: 'name',
-    confirmLabel: 'Create',
-  });
-  if (!name) return;
-  await attempt(errorCopy.failed('create'), async () => {
-    const { path } = await api.hostFileCreate(hostId, join(folder, name));
-    openFile(hostId, path);
-  });
-}
 
 export async function newFolder(hostId: string, folder: string): Promise<void> {
   const name = await ui().prompt({

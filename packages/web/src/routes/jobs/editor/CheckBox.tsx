@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { gateElsewhere, withGateCommand, withGatePlace } from '@patch/client';
 import { CommandCard } from './CommandCard.js';
-import { HostFolderPicker } from './HostFolderPicker.js';
+import { HostFolderPicker } from '../../../components/HostFolderPicker.js';
 import { useCheckTest } from './useCheckTest.js';
 import type { SectionProps } from './Field.js';
 

@@ -66,6 +66,14 @@ export async function fakeHost(page: Page, seed: Record<string, string>): Promis
       if (text === undefined) return json(route, { error: 'not_found', message: path }, 404);
       return json(route, { path, content: text, size: text.length, version: version(path) });
     }
+    if (op === 'create') {
+      const { path: made } = route.request().postDataJSON() as { path: string };
+      if (files.has(made))
+        return json(route, { error: 'exists', message: `already exists: ${made}` }, 409);
+      files.set(made, '');
+      versions.set(made, 1);
+      return json(route, { path: made });
+    }
     if (op === 'delete') {
       const { path: gone } = route.request().postDataJSON() as { path: string };
       files.delete(gone);

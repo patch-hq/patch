@@ -14,10 +14,11 @@ import { ContextMenu, useContextMenu, type ContextMenuItem } from '../../compone
 import { LoadState } from '../../components/LoadState.js';
 import { focusedRef } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
+import { useFilesUiStore } from '../filesUiStore.js';
 import { openFile } from '../openFile.js';
 import { favouriteItem } from './favouriteItem.js';
 import { useEditingPaths } from './useExplorer.js';
-import { newFile, newFolder, remove, rename } from './rowActions.js';
+import { newFolder, remove, rename } from './rowActions.js';
 import { toggleFolder, useExpanded, useTreeRows, type TreeRow } from './useTreeRows.js';
 
 const ROW_HEIGHT = 28;
@@ -57,7 +58,9 @@ function rowMenu(hostId: string, row: TreeRow, favourite: boolean): ContextMenuI
     ...(row.type === 'dir' || row.type === 'file'
       ? [favouriteItem(hostId, row.path, row.type, favourite)]
       : []),
-    item('new-file', 'New file', () => void newFile(hostId, folder)),
+    item('new-file', 'New file', () =>
+      useFilesUiStore.getState().askNewFile({ place: { hostId, folder } }),
+    ),
     item('new-folder', 'New folder', () => void newFolder(hostId, folder)),
     item('rename', 'Rename', () => void rename(hostId, row.path)),
     item('delete', 'Delete', () => void remove(hostId, row.path), true),

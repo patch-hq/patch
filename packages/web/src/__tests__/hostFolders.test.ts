@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFolderGroups, mostRecentPair } from '../editor/pickers.js';
+import { buildFolderGroups, mostRecentPair } from '../lib/hostFolders.js';
 
 // Recent-folder selection rule on the job editor (spec/04 § Folders,
 // spec/14 § Jobs view). The editor's folder select and its MRU seed both read

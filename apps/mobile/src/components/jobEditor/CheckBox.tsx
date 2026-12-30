@@ -7,7 +7,7 @@ import { gateElsewhere, withGateCommand, withGatePlace, type GateTestView } from
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
 import { CodeBox } from './CodeBox';
 import { Field, SmallButton } from './fields';
-import { FolderButton } from './FolderField';
+import { FolderButton } from '../FolderButton';
 import { useForm } from './formContext';
 
 /** The words of the strip: a one-off that would not run now would wait, a repeating job would skip. */

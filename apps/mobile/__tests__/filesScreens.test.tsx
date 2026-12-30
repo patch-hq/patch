@@ -1,6 +1,7 @@
 // The Files screens (spec/15 § Files): the tab's top level, a folder, and a file.
 
 import {
+  ApiError,
   api,
   useChangesStore,
   useDirStore,
@@ -254,6 +255,80 @@ describe('the Files tab', () => {
     const r = renderRN(<FilesTab />);
     await flush();
     expect(textOf(r)).toContain('No host online');
+  });
+});
+
+describe('a new file', () => {
+  const press = (r: ReturnType<typeof renderRN>, id: string) =>
+    actSync(() => findHost(r.root, byTestId(id)).props.onPress());
+  const type = (r: ReturnType<typeof renderRN>, name: string) =>
+    actSync(() => findHost(r.root, byTestId('new-file-input')).props.onChangeText(name));
+  const blocked = (r: ReturnType<typeof renderRN>) =>
+    findHost(r.root, byTestId('new-file-submit')).props.disabled;
+
+  it('from the top of Files goes in the home folder and opens as a tab', async () => {
+    const create = vi.spyOn(api, 'hostFileCreate').mockResolvedValue({ path: '' });
+    const r = renderRN(<FilesTab />);
+    await flush();
+    press(r, 'files-new');
+    expect(blocked(r)).toBe(true);
+    type(r, 'ideas.md');
+    press(r, 'new-file-submit');
+    await flush();
+    expect(create).toHaveBeenCalledWith(H, '/home/tom/ideas.md');
+    expect(openFiles(FILES_SUBJECT)).toEqual([
+      { kind: 'file', hostId: H, path: '/home/tom/ideas.md' },
+    ]);
+  });
+
+  it('from a folder’s ⋯ starts in that folder', async () => {
+    const create = vi.spyOn(api, 'hostFileCreate').mockResolvedValue({ path: '' });
+    const made = vi.fn();
+    const r = renderRN(<FolderMenu hostId={H} path="/p" onCreated={made} />);
+    press(r, 'folder-menu');
+    press(r, 'folder-menu-file');
+    type(r, 'a.md');
+    press(r, 'new-file-submit');
+    await flush();
+    expect(create).toHaveBeenCalledWith(H, '/p/a.md');
+    expect(made).toHaveBeenCalledWith(H, '/p/a.md', 'file');
+  });
+
+  it('goes in another folder when one is picked', async () => {
+    const create = vi.spyOn(api, 'hostFileCreate').mockResolvedValue({ path: '' });
+    vi.spyOn(api, 'browseFolders').mockResolvedValue({ dir: '/etc', parent: '/', entries: [] });
+    const r = renderRN(<FolderMenu hostId={H} path="/p" onCreated={() => {}} />);
+    press(r, 'folder-menu');
+    press(r, 'folder-menu-file');
+    type(r, 'a.md');
+    press(r, 'new-file-folder');
+    actSync(() => findHost(r.root, byTestId('folder-sheet-search')).props.onChangeText('/etc'));
+    press(r, 'folder-sheet-use-typed');
+    press(r, 'new-file-submit');
+    await flush();
+    expect(create).toHaveBeenCalledWith(H, '/etc/a.md');
+  });
+
+  it('says why it could not be made and stays open, until the name changes', async () => {
+    vi.spyOn(api, 'hostFileCreate').mockRejectedValue(
+      new ApiError(409, 'exists: already exists: /p/a.md', { error: 'exists' }),
+    );
+    const r = renderRN(<FolderMenu hostId={H} path="/p" onCreated={() => {}} />);
+    press(r, 'folder-menu');
+    press(r, 'folder-menu-file');
+    type(r, 'a.md');
+    press(r, 'new-file-submit');
+    await flush();
+    expect(textOf(r)).toContain('a.md already exists');
+    type(r, 'b.md');
+    expect(textOf(r)).not.toContain('already exists');
+  });
+
+  it('is not offered with no host online', async () => {
+    resetHosts();
+    const r = renderRN(<FilesTab />);
+    await flush();
+    expect(queryHost(r.root, byTestId('files-new'))).toBeNull();
   });
 });
 

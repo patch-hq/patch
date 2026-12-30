@@ -72,6 +72,7 @@ export function FileMenu({
           title="Rename"
           action="Rename"
           initial={baseName(path)}
+          renaming
           onClose={() => setStep(null)}
           onSubmit={async (name) => {
             const to = childPath(parentOf(path), name);
