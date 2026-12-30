@@ -123,6 +123,7 @@ function run(steps, { version = '1.1.9', releases = [published], failures = [] }
       encoding: 'utf8',
       env: {
         PATH: `${join(cwd, 'bin')}:${process.env.PATH}`,
+        HOME: process.env.HOME,
         FAKE_GH: github,
         GITHUB_REPOSITORY: 'o/r',
       },

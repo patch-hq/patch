@@ -286,6 +286,7 @@ test('mac-app.yml runs only a commit on main', () => {
     const { status } = spawnSync('bash', ['-c', script], {
       env: {
         PATH: `${dir}:${process.env.PATH}`,
+        HOME: process.env.HOME,
         RUN: '7',
         SHA,
         GITHUB_REPOSITORY: 'o/r',
@@ -328,6 +329,7 @@ test('the Mac app goes once its release is out, and not at all when that run end
       encoding: 'utf8',
       env: {
         PATH: `${dir}:${process.env.PATH}`,
+        HOME: process.env.HOME,
         GITHUB_REPOSITORY: 'o/r',
         GITHUB_OUTPUT: 'said',
         RUN: '7',
@@ -488,6 +490,7 @@ test('the relay is deployed when it changed since the full tests last passed, an
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
+        HOME: process.env.HOME,
         GITHUB_SHA: sha,
         GITHUB_REPOSITORY: 'o/r',
         GITHUB_OUTPUT: join(dir, 'out'),
@@ -600,6 +603,7 @@ test(
         encoding: 'utf8',
         env: {
           PATH: process.env.PATH,
+          HOME: process.env.HOME,
           TMPDIR: dir,
           GITHUB_OUTPUT: join(dir, 'out'),
           MANIFEST: Buffer.from(manifest).toString('base64'),
@@ -635,7 +639,7 @@ test('a build is promoted only onto its own commit, and only past the release ne
       `case "$2" in */tags/v1.1.10) echo ${tagged} ;; */releases/latest) echo ${latest} ;; esac\n`,
     );
     const { status } = spawnSync('bash', [script, dir, '1.1.10'], {
-      env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_REPOSITORY: 'o/r' },
     });
     rmSync(dir, { recursive: true });
     return status === 0;
@@ -719,6 +723,7 @@ test('the approval shows every change to the promotion since the last one the st
         cwd: repo,
         env: {
           PATH: process.env.PATH,
+          HOME: process.env.HOME,
           VERSION: '1.1.2',
           GITHUB_REPOSITORY: 'o/r',
           GITHUB_STEP_SUMMARY: join(root, 'page'),
@@ -801,7 +806,12 @@ test('settings on GitHub that would give away a key fail the check, and one that
     const script = new URL('check-github.sh', import.meta.url).pathname;
     const { status, stdout, stderr } = spawnSync('bash', [script, ...args], {
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, ANSWERS: dir, GITHUB_REPOSITORY: 'o/r' },
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        HOME: process.env.HOME,
+        ANSWERS: dir,
+        GITHUB_REPOSITORY: 'o/r',
+      },
     });
     rmSync(dir, { recursive: true });
     return [status, stdout + stderr];
@@ -924,6 +934,7 @@ esac
     encoding: 'utf8',
     env: {
       PATH: `${bin}:${process.env.PATH}`,
+      HOME: process.env.HOME,
       PREV: prev,
       GITHUB_REPOSITORY: 'o/r',
       MAC_CHANGED: 'false',
@@ -1096,7 +1107,7 @@ test('the release files are every artifact expected, and none brings a file anot
     const { status, stderr } = spawnSync('bash', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME },
     });
     const files = status === 0 ? readdirSync(join(dir, 'assets')).length : undefined;
     rmSync(dir, { recursive: true });
@@ -1142,7 +1153,7 @@ test('a build is promoted only from a commit every test passed on', () => {
       `case "$2" in repos/o/r/actions/workflows/full-tests.yml/runs\\?head_sha=${built}\\&status=success\\&*) ${passed} ;; *) exit 9 ;; esac\n`,
     );
     const { status } = spawnSync('bash', [join(dir, 'check-tested.sh'), dir, '1.1.10'], {
-      env: { PATH: process.env.PATH, GITHUB_REPOSITORY: 'o/r' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_REPOSITORY: 'o/r' },
     });
     rmSync(dir, { recursive: true });
     return status === 0;
@@ -1173,7 +1184,12 @@ const loadAddons = (addons) => {
   tool('node', 'grep -q Mach-O "$3"');
   const loop = /\n( +loaded=0\n[\s\S]*?test "\$loaded" -gt 0\n)/.exec(macJobs.verify)[1];
   const run = spawnSync('bash', ['-euo', 'pipefail', '-c', loop], {
-    env: { APP: app, NODE: join(dir, 'node'), PATH: `${dir}:${process.env.PATH}` },
+    env: {
+      APP: app,
+      NODE: join(dir, 'node'),
+      PATH: `${dir}:${process.env.PATH}`,
+      HOME: process.env.HOME,
+    },
     encoding: 'utf8',
   });
   rmSync(dir, { recursive: true });

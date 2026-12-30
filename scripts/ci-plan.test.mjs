@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
+  CHECKS,
   PR_LANES,
   allSlices,
   browserSlices,
@@ -176,6 +177,13 @@ test('only the runners that test the phone app, or check every package, install 
     s.filter((x) => x.phone).map((x) => x.name),
     ['unit rest', 'checks'],
   );
+});
+
+test("verify --quick runs the layers of CI's checks job", () => {
+  const plan = (arg) =>
+    execFileSync('node', ['scripts/verify.mjs', arg, '--plan'], { encoding: 'utf8' });
+  assert.equal(plan('--quick'), plan(`--layers=${CHECKS.layers}`));
+  assert.notEqual(plan('--quick'), plan('--layers=lint'));
 });
 
 test('a suite on one runner still names its shard, so its failed files can run alone', () => {

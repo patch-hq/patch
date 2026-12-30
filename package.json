@@ -22,6 +22,8 @@
     "smoke:android": "node scripts/mobile-surface-smoke.mjs",
     "// verify": "THE gate (spec/19-testing.md § Verification) — every test layer that runs unattended, in one command. `pnpm test` stays the fast inner loop; this is what has to be green to release, and the release workflow runs it first.",
     "verify": "node scripts/verify.mjs",
+    "// verify:quick": "What CI's checks job runs (CHECKS in scripts/ci-plan.mjs), for before a push. Installs first, so it works in a fresh worktree; the typecheck builds the packages it needs.",
+    "verify:quick": "pnpm install --frozen-lockfile && node scripts/verify.mjs --quick",
     "dev:server": "pnpm --filter @patch/server dev",
     "dev:daemon": "pnpm --filter @patch/host dev",
     "dev:web": "pnpm --filter @patch/web dev",
