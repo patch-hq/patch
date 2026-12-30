@@ -5,12 +5,14 @@ import { test } from 'node:test';
 import {
   CHECKS,
   PR_LANES,
+  WIDE,
   allSlices,
   browserSlices,
   buckets,
   changedSpecSlices,
   inLanes,
   prSlices,
+  roomToSpread,
 } from './ci-plan.mjs';
 
 const SIZES = {
@@ -135,6 +137,44 @@ test('most of a suite is run as the whole suite, beside the files of the others'
   assert.deepEqual(names(s), ['unit web', 'unit rest', 'unit affected', 'checks']);
   assert.equal(s[1].packages, '@patch/mobile,@patch/wire');
   assert.equal(s[2].packages, '');
+});
+
+test('spread wide, a PR runs the same tests in more slices', () => {
+  const rest = ['@patch/auth', '@patch/wire'];
+  const all = prSlices(ALL, SIZES, rest, WIDE);
+  assert.deepEqual(names(all), [
+    'unit server 1/3',
+    'unit server 2/3',
+    'unit server 3/3',
+    'unit web 1/2',
+    'unit web 2/2',
+    'unit host 1/2',
+    'unit host 2/2',
+    'unit mobile',
+    'unit rest',
+    'checks',
+  ]);
+  const packages = (slices) => [...new Set(slices.flatMap((x) => x.packages.split(',')))].sort();
+  assert.deepEqual(packages(all), packages(prSlices(ALL, SIZES, rest)));
+  assert.equal(all.find((x) => x.name === 'unit mobile').phone, true);
+
+  const affected = { ...NONE, '@patch/server': files(250), '@patch/web': files(200) };
+  const some = (spread) => prSlices(affected, SIZES, rest, spread).filter((x) => x.tests);
+  assert.ok(some(WIDE).length > some().length);
+  for (const suite of ['@patch/server', '@patch/web'])
+    assert.deepEqual(
+      some(WIDE).flatMap((x) => JSON.parse(x.tests)[suite] ?? []),
+      affected[suite],
+    );
+  assert.equal(some(WIDE).filter((x) => x.packages === rest.join(',')).length, 1);
+});
+
+test('a PR spreads only while the lanes have room', () => {
+  const lanes = (n) => Array(PR_LANES).fill(n);
+  assert.equal(roomToSpread(10, lanes(0)), true);
+  assert.equal(roomToSpread(PR_LANES, lanes(1)), true);
+  assert.equal(roomToSpread(PR_LANES + 1, lanes(1)), false);
+  assert.equal(roomToSpread(10, lanes(2)), false);
 });
 
 test('a PR joins the shortest lanes, and counts its own slices as it goes', () => {

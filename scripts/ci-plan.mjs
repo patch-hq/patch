@@ -22,7 +22,8 @@
 // tsconfig or this gate, runs everything. Main always runs everything, before it publishes.
 //
 // Runners are what a busy day runs out of (the account has 20 at once), and each one spends
-// a minute setting up. So a suite fills one runner with workers before it is given a second.
+// a minute setting up. So a suite fills one runner with workers before it is given a second,
+// and a PR spreads the same tests over more runners only while the lanes have room (WIDE).
 //
 // The big suites come first, then the browser slices: a run is as long as its last
 // slice to finish, so the longest take the first free runners and the short ones fill
@@ -46,12 +47,25 @@ const OWN_RUNNERS = {
   '@patch/host': { shards: 1, system: true },
 };
 
+/** How a run's unit tests are shared out: the runners of the big suites, and how long a runner's share is. */
+const PACKED = { runners: OWN_RUNNERS, seconds: 420 };
+/** The same tests in shares of about four minutes, for a PR that finds room (roomToSpread). */
+export const WIDE = {
+  runners: {
+    '@patch/server': { shards: 3, system: true },
+    '@patch/web': { shards: 2, system: false },
+    '@patch/host': { shards: 2, system: true },
+    '@patch/mobile': { shards: 1, system: false, phone: true },
+  },
+  seconds: 270,
+};
+
 /** Split the packages to test into runner-sized groups: {name, packages, shards, system}. */
-export function buckets(packages) {
-  const own = Object.keys(OWN_RUNNERS).filter((p) => packages.includes(p));
-  const rest = packages.filter((p) => !(p in OWN_RUNNERS)).sort();
+export function buckets(packages, runners = OWN_RUNNERS) {
+  const own = Object.keys(runners).filter((p) => packages.includes(p));
+  const rest = packages.filter((p) => !(p in runners)).sort();
   return [
-    ...own.map((p) => ({ name: p.replace('@patch/', ''), packages: p, ...OWN_RUNNERS[p] })),
+    ...own.map((p) => ({ name: p.replace('@patch/', ''), packages: p, ...runners[p] })),
     ...(rest.length ? [{ name: 'rest', packages: rest.join(','), shards: 1, system: false }] : []),
   ];
 }
@@ -110,17 +124,17 @@ export function changedSpecSlices(changed, specs, read) {
   ];
 }
 
-export function unitSlices(packages) {
-  return buckets(packages).flatMap((b) => {
+export function unitSlices(packages, { runners } = PACKED) {
+  return buckets(packages, runners).flatMap((b) => {
     const unit = { layers: 'unit', packages: b.packages, system: b.system };
     if (b.name === 'rest') return [slice({ ...unit, name: 'unit rest' })];
-    // These suites run nothing of the phone app's, which is a quarter of what is installed.
+    // Only the phone app's own suite runs anything of its, which is a quarter of what is installed.
     // A suite on one runner is shard 1/1: a slice that names its shard can run its failed
     // files alone the second time.
     return shardsOf(b.shards).map((unitShard) =>
       slice({
         ...unit,
-        phone: false,
+        phone: b.phone ?? false,
         name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${unitShard}`,
         unitShard,
       }),
@@ -142,7 +156,6 @@ const SUITE_SECONDS = {
   '@patch/client': 120,
 };
 const REST_SECONDS = 120;
-const SLICE_SECONDS = 420;
 
 /**
  * What a PR waits for: the unit tests its diff reaches and the cheap layers.
@@ -150,8 +163,9 @@ const SLICE_SECONDS = 420;
  * @param {Record<string, 'all' | string[]>} affected the big suites (affected-tests.mjs)
  * @param {Record<string, number>} sizes how many test files each of them has
  * @param {string[]} rest the small packages to test
+ * @param spread PACKED or WIDE
  */
-export function prSlices(affected, sizes, rest) {
+export function prSlices(affected, sizes, rest, spread = PACKED) {
   const whole = [];
   const files = [];
   for (const [suite, seconds] of Object.entries(SUITE_SECONDS)) {
@@ -160,13 +174,13 @@ export function prSlices(affected, sizes, rest) {
     if (tests === 'all' || tests.length > 0.8 * sizes[suite]) whole.push(suite);
     else for (const file of tests) files.push({ suite, file, seconds: seconds / sizes[suite] });
   }
-  if (files.length === 0) return [...unitSlices([...whole, ...rest]), CHECKS];
+  if (files.length === 0) return [...unitSlices([...whole, ...rest], spread), CHECKS];
 
   // The small packages ride with a suite that is on the shared runner, or else with the files.
-  const shared = whole.some((suite) => !(suite in OWN_RUNNERS));
+  const shared = whole.some((suite) => !(suite in spread.runners));
   const extra = shared || rest.length === 0 ? 0 : REST_SECONDS;
   const total = files.reduce((sum, f) => sum + f.seconds, extra);
-  const n = Math.ceil(total / SLICE_SECONDS);
+  const n = Math.ceil(total / spread.seconds);
   const mixed = Array.from({ length: n }, (_, i) => ({
     packages: i === n - 1 && extra > 0 ? rest.join(',') : '',
     tests: {},
@@ -178,7 +192,7 @@ export function prSlices(affected, sizes, rest) {
     at += seconds;
   }
   return [
-    ...unitSlices(shared ? [...whole, ...rest] : whole),
+    ...unitSlices(shared ? [...whole, ...rest] : whole, spread),
     ...mixed.map(({ packages, tests }, i) =>
       slice({
         name: n === 1 ? 'unit affected' : `unit affected ${i + 1}/${n}`,
@@ -215,6 +229,13 @@ export function inLanes(slices, runNumber, queued) {
   });
 }
 
+/**
+ * Whether a PR may spread its tests over the `count` runners WIDE wants: the lanes then hold no more
+ * than two jobs each on average. Past that, every extra minute of setting up is one another PR waits.
+ */
+export const roomToSpread = (count, queued) =>
+  queued.reduce((a, b) => a + b, count) <= 2 * queued.length;
+
 /** The concurrency group a lane is (test.yml § verify). */
 const laneName = (lane) => `pr-tests-${lane}`;
 
@@ -246,7 +267,7 @@ function turboLs(extraArgs, env) {
   return json.packages.items.map((i) => i.name);
 }
 
-/** The slices for the diff from `base`, and why. */
+/** Why the diff from `base` runs what it does, and its slices: packed, and spread wide. */
 function planFor(base) {
   const changed = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], {
     encoding: 'utf8',
@@ -271,15 +292,22 @@ function planFor(base) {
   const read = (path) => readFileSync(path, 'utf8');
   return [
     `${cause ? `everything, for ${cause}` : `${changed.length} changed file(s)`}: ${counts.join(', ')}; whole: ${rest.join(', ') || 'none'}`,
-    [...changedSpecSlices(changed, browserSpecs(E2E), read), ...prSlices(affected, sizes, rest)],
+    ...[PACKED, WIDE].map((spread) => [
+      ...changedSpecSlices(changed, browserSpecs(E2E), read),
+      ...prSlices(affected, sizes, rest, spread),
+    ]),
   ];
 }
 
-async function printInLanes(why, slices) {
+async function printInLanes(why, packed, wide = packed) {
   const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
   if (!Number.isInteger(run)) throw new Error('ci-plan: lanes need GITHUB_RUN_NUMBER');
   const queued = await Promise.all(Array.from({ length: PR_LANES }, (_, i) => jobsInLane(i)));
-  print(`${why}; jobs in each lane: ${queued.join(' ')}`, inLanes(slices, run, queued));
+  const slices = roomToSpread(wide.length, queued) ? wide : packed;
+  print(
+    `${why}; ${slices.length} jobs (${packed.length} packed, ${wide.length} wide); jobs in each lane: ${queued.join(' ')}`,
+    inLanes(slices, run, queued),
+  );
 }
 
 function print(why, slices) {
