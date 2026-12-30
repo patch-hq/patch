@@ -235,6 +235,7 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
         sent.push({ surfaceId, event });
         return true;
       },
+      onSurfaceGone: () => () => undefined,
     } as never,
     settings: { current: () => ({ developerLogging: opts.developerLogging }) as never },
     idGenerator: () => 'req1',
