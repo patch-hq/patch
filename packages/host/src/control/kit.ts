@@ -30,7 +30,7 @@ type Prepare<D extends RouteDef> = (
 interface ToolCall<D extends RouteDef> {
   /** What a restricted turn asks about, and any turn if it asks every time. Absent, the call as it was sent. */
   use?: SensitiveUse;
-  /** This call reaches nothing beyond the calling chat, so a restricted turn makes it unasked too. */
+  /** This call reaches nothing beyond the calling chat and the items apps tied to it, so a restricted turn makes it unasked too. */
   own?: boolean;
   run: () => Answer<D>;
 }
