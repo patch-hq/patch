@@ -21,20 +21,22 @@ function Probe({ query, folder = '/work/app' }: { query: string | null; folder?:
   shown = useFileChoices('h1', folder, query);
   return null;
 }
-const type = (query: string | null, folder?: string): void =>
+const type = (query: string | null, folder?: string): void => {
   act(() => {
     const el = createElement(Probe, { query, ...(folder ? { folder } : {}) });
     if (tree) tree.update(el);
     else tree = create(el);
   });
+};
 const asked = () => sent.filter((e) => e.type === 'patch.host_search.request');
-const answer = (files: string[], folders: string[] = [], done = true): void =>
+const answer = (files: string[], folders: string[] = [], done = true): void => {
   act(() => {
     const { searchId } = asked().at(-1)!;
     const { ingest } = useSearchStore.getState();
     ingest({ type: 'patch.host_search.result', searchId, files, folders });
     if (done) ingest({ type: 'patch.host_search.done', searchId, ok: true });
   });
+};
 const paths = () => shown?.items.map((i) => i.path);
 
 beforeEach(() => {
