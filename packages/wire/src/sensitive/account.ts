@@ -142,6 +142,14 @@ export const ACCOUNT_ACTIONS = {
       ...quote('Also says', s.also),
     ],
   }),
+  /** Its key can speak as the person from then on, with nothing more asked. */
+  'account.app-as-user': action({
+    area: 'account',
+    everyTime: () => true,
+    title: 'Connect an app that can send messages as you',
+    subject: strict({ app: str, updates: optStr }),
+    details: (s) => [...quote('App', s.app), ...text('Sends updates to', s.updates)],
+  }),
   'account.interface': action({
     area: 'account',
     title: (s) => interfaceTitle(s.method, s.path),

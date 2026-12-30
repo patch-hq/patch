@@ -139,6 +139,9 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     '/api/app/items/:id/messages',
     byKey(async (from, req) => {
       const body = parse(AppItemMessage, req.body);
+      if (body.byUser === true && from.sendsAsUser !== true) {
+        throw new AppItemError(403, `${from.name} may not send messages as the user`);
+      }
       const item = store.item(from.id, req.params.id);
       const row = await deps.roster.get(item.chatId);
       if (!row || row.status === 'deleted') throw new AppItemError(410, 'the chat is gone');
@@ -180,6 +183,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       id: a.id,
       name: a.name,
       ...(a.updateUrl !== undefined ? { updateUrl: a.updateUrl } : {}),
+      ...(a.sendsAsUser === true ? { sendsAsUser: true } : {}),
       createdAt: a.createdAt,
       ...(a.lastUsedAt !== undefined ? { lastUsedAt: a.lastUsedAt } : {}),
       items: store.items(a.id).length,

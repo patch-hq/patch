@@ -7,6 +7,7 @@ import { relativeTime } from '@patch/client';
 import { errorCopy, type ConnectedApp } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useQueryView } from '../../lib/useQueryView.js';
+import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CopyIcon } from '../webhooks/CopyIcon.js';
 import { Group, LoadNote, Note, Row } from './ui.js';
@@ -17,6 +18,7 @@ const lineOf = (a: ConnectedApp): string =>
   [
     `${a.items} ${a.items === 1 ? 'item' : 'items'}`,
     a.lastUsedAt === undefined ? 'Never used' : `Used ${relativeTime(a.lastUsedAt)}`,
+    a.sendsAsUser === true ? 'Sends messages as you' : null,
     a.updateError === undefined ? null : `Updates failing: ${a.updateError}`,
   ]
     .filter((x) => x !== null)
@@ -30,6 +32,7 @@ export function ConnectedAppsGroup(): JSX.Element {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [updateUrl, setUpdateUrl] = useState('');
+  const [sendsAsUser, setSendsAsUser] = useState(false);
   const [made, setMade] = useState<{ name: string; key: string } | null>(null);
   const refresh = (): void => void qc.invalidateQueries({ queryKey: KEY });
 
@@ -38,12 +41,14 @@ export function ConnectedAppsGroup(): JSX.Element {
       api.connectApp({
         name: name.trim(),
         ...(updateUrl.trim() === '' ? {} : { updateUrl: updateUrl.trim() }),
+        ...(sendsAsUser ? { sendsAsUser } : {}),
       }),
     onSuccess: ({ app, key }) => {
       setMade({ name: app.name, key });
       setAdding(false);
       setName('');
       setUpdateUrl('');
+      setSendsAsUser(false);
       refresh();
     },
     onError: (e) => pushError(errorCopy.failed('save'), { detail: e as Error }),
@@ -146,6 +151,9 @@ export function ConnectedAppsGroup(): JSX.Element {
               onChange={(e) => setUpdateUrl(e.target.value)}
             />
           </label>
+          <Row title="Can send messages as you">
+            <Toggle checked={sendsAsUser} testid="app-sends-as-user" onChange={setSendsAsUser} />
+          </Row>
           <div className="set-inline">
             <button type="button" className="btn" onClick={() => setAdding(false)}>
               Cancel
