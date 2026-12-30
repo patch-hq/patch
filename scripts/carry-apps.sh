@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the desktop apps into a release's folder: the ones in the last release, each file
+# Puts the apps into a release's folder: the ones in the last release, each file
 # checked against that release's signature.
 #
 #   MAC_CHANGED=true|false bash scripts/carry-apps.sh <assets-dir> <version being released>
@@ -25,22 +25,20 @@ fetch() {
   bash "$root/scripts/gh-retry.sh" release download "$prev" --repo "$GITHUB_REPOSITORY" --clobber "${patterns[@]}"
   for name in "$@"; do test -f "$name"; done
 }
-# carry <the app's json> <its update feed> <jq for the files that json names, the app first>
+# carry <the app's json> <jq for the files that json names, the app first> [its update feed]
 carry() {
   local files
-  fetch release.json release.json.sig "$1" "$2"
-  files=$(jq -re "$3" "$1")
+  grep -qx "$1" <<<"$names" || return 0
+  fetch release.json release.json.sig "$1" ${3+"$3"}
+  files=$(jq -re "$2" "$1")
   # One name to a word; `set -f` keeps them literal.
   fetch $files
-  grep -qF "$(head -1 <<<"$files")" "$2"
+  [ -z "${3-}" ] || grep -qF "$(head -1 <<<"$files")" "$3"
 }
-if grep -qx desktop-latest.json <<<"$names"; then
-  carry desktop-latest.json latest-mac.yml '.file, .file + ".blockmap", .dmg'
-fi
-if grep -qx desktop-linux-latest.json <<<"$names"; then
-  # A release from before the .deb names none, and carries none.
-  carry desktop-linux-latest.json latest-linux.yml '.file, (.deb // empty)'
-fi
+carry desktop-latest.json '.file, .file + ".blockmap", .dmg' latest-mac.yml
+# A release from before the .deb names none, and carries none.
+carry desktop-linux-latest.json '.file, (.deb // empty)' latest-linux.yml
+for app in android android-voice tv; do carry "$app-latest.json" .file; done
 [ -f release.json ] || { echo "no app to carry"; exit 0; }
 
 (cd "$root" && bash scripts/check-release.sh "$carried" "${newest#* }")
@@ -49,4 +47,5 @@ if [ "$MAC_CHANGED" = false ]; then
   jq -c --arg release "$version" '.release = $release' desktop-latest.json > stamped
   mv stamped desktop-latest.json
 fi
+bash "$root/scripts/name-phone-apps.sh" . "$version"
 cp -a . "$assets/"

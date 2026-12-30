@@ -8,7 +8,7 @@
 // (plugins/withVoiceFlavor.js); naming both builds them in one gradle run, which configures the
 // project and compiles everything the two share once.
 //
-// Run by the GitHub release workflow (.github/workflows/release.yml).
+// Run by .github/workflows/mac-app.yml.
 //
 // `boxBuildCommand` below wraps it for a capped local run: a systemd scope with a memory and CPU ceiling, at nice 19 / idle IO,
 // with gradle held to a 3g heap and two workers (the caps bin/publish uses on

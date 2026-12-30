@@ -384,7 +384,7 @@ test('only a release the stable key signed is stable', async () => {
   assert.ok(verifyRelease(files()[0], first, signer.publicKey));
 });
 
-/** The desktop apps of `version` in `dir`, the Mac's complete for `release`. */
+/** The apps of `version` in `dir`, for a release of VERSION, the Mac's complete for `release`. */
 function apps(dir, version, release) {
   mkdirSync(dir, { recursive: true });
   const file = `Patch-${version}-arm64-mac.zip`;
@@ -403,9 +403,17 @@ function apps(dir, version, release) {
   writeFileSync(join(dir, linux.deb), `deb ${version}`);
   writeFileSync(join(dir, 'latest-linux.yml'), `path: ${linux.file}\n`);
   writeFileSync(join(dir, 'desktop-linux-latest.json'), JSON.stringify(linux));
+  for (const [json, file] of [
+    ['android-latest.json', `patch-${VERSION}.apk`],
+    ['android-voice-latest.json', `patch-voice-${VERSION}.apk`],
+    ['tv-latest.json', `patch-tv-${version}.apk`],
+  ]) {
+    writeFileSync(join(dir, file), `${json} ${version}`);
+    writeFileSync(join(dir, json), JSON.stringify({ version, file }));
+  }
 }
 
-test('desktop apps that land later replace the carried ones, and nothing else said of the release changes', async () => {
+test('apps that land later replace the carried ones, and nothing else said of the release changes', async () => {
   const r = built();
   apps(r.dir, '1.1.40', '1.1.40');
   await signRelease(r.args);
@@ -430,7 +438,7 @@ test('desktop apps that land later replace the carried ones, and nothing else sa
   assert.ok(names.includes(`Patch-${VERSION}-x86_64.AppImage`));
   assert.ok(!names.some((n) => n.includes('1.1.40')));
   for (const name of names) checkReleaseFile(after, name, sha256(read(r, name)));
-  const isApp = (n) => /^Patch-|^latest-|^desktop-/.test(n);
+  const isApp = (n) => /^Patch-|^latest-|-latest\.json$|\.apk$/.test(n);
   const others = (m) => Object.entries(m.files).filter(([n]) => !isApp(n));
   assert.deepEqual(others(after), others(before));
   assert.deepEqual({ ...after, files: 0 }, { ...before, files: 0 });
@@ -453,25 +461,30 @@ test('an older Mac app never replaces a newer one', async () => {
   assert.equal((await app(VERSION)).app, `Patch-${VERSION}-arm64-mac.zip`);
 });
 
-test('desktop apps are refused when not whole, of two versions, or with anything else beside them', async () => {
+test('apps are refused when not whole, of two versions, or with anything else beside them', async () => {
   const r = built();
   await signRelease(r.args);
   const appDir = join(r.root, 'app');
   apps(appDir, VERSION, VERSION);
   const args = { dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
   writeFileSync(join(appDir, 'install.sh'), 'x');
-  await assert.rejects(replaceApps(args), /not part of a desktop app: install.sh/);
+  await assert.rejects(replaceApps(args), /not part of an app: install.sh/);
   rmSync(join(appDir, 'install.sh'));
   rmSync(join(appDir, `Patch-${VERSION}-arm64.dmg`));
-  await assert.rejects(replaceApps(args), /the desktop apps have no Patch-1\.1\.42-arm64\.dmg/);
+  await assert.rejects(replaceApps(args), /the apps have no Patch-1\.1\.42-arm64\.dmg/);
   apps(appDir, VERSION, VERSION);
   rmSync(join(appDir, `Patch-${VERSION}-x86_64.AppImage`));
+  await assert.rejects(replaceApps(args), /the apps have no Patch-1\.1\.42-x86_64\.AppImage/);
+  const linux = JSON.parse(readFileSync(join(appDir, 'desktop-linux-latest.json'), 'utf8'));
+  writeFileSync(join(appDir, linux.file), 'image');
+  writeFileSync(
+    join(appDir, 'desktop-linux-latest.json'),
+    JSON.stringify({ ...linux, version: '1.1.41' }),
+  );
   await assert.rejects(
     replaceApps(args),
-    /the desktop apps have no Patch-1\.1\.42-x86_64\.AppImage/,
+    /desktop-linux-latest\.json is for 1\.1\.41, and the Mac app is 1\.1\.42/,
   );
-  writeFileSync(join(appDir, 'desktop-linux-latest.json'), '{"version":"1.1.41"}');
-  await assert.rejects(replaceApps(args), /the Mac app is 1\.1\.42 and the Linux app 1\.1\.41/);
 });
 
 test('a release whose other files changed since it was signed is not signed again', async () => {
