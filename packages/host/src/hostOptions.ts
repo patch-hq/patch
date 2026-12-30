@@ -307,15 +307,6 @@ export interface HostOptions {
     lastAssistantText: string;
   }) => Promise<string>;
   /**
-   * The Manager's bounded context window (spec/06 § Bounded context) —
-   * how many of its own messages the model sees, reconstructed fresh from
-   * that window once the full track grows past it. Mutable at runtime via
-   * `specialThread.setContextWindow` (`host.settings` → `managerContextWindow`),
-   * same pattern as the other live settings. Defaults to a generous 200 so a host
-   * that hasn't heard from the server yet doesn't truncate aggressively.
-   */
-  managerContextWindow?: number;
-  /**
    * spec/07 § Direct calls — the note folded into a spoken turn on a chat that a
    * device is on a direct call to (its reply is read aloud), or undefined when no
    * direct call is open on that chat.

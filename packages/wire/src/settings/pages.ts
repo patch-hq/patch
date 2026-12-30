@@ -195,7 +195,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
         title: 'Finished chats',
         entries: ['manager-finished-status', 'manager-wake-mode', 'manager-wake-interval'],
       },
-      { title: 'Context', entries: ['manager-session', 'manager-context-window'] },
+      { title: 'Context', entries: ['manager-session'] },
       {
         title: 'Manager',
         entries: ['special-thread-model', 'rotation-enabled', 'rotation-time'],

@@ -1964,8 +1964,8 @@ export const ChatStateEvent = z
     preferredAccountId: z.string().min(1).nullable().optional(),
     chatId: z.string().min(1),
     /**
-     * A special thread's current provider session (spec/06 § Bounded context):
-     * how many messages it has carried and when it started. `null` before its
+     * A special thread's current provider session (spec/06 § Session rotation):
+     * how many messages it has seen and when it started. `null` before its
      * first session; absent on ordinary chats.
      */
     session: z
@@ -3147,7 +3147,7 @@ export const SharedSettings = z
       .string()
       .refine(isVoiceAppAddress, 'The Voice-only app address must be an https URL')
       .default(''),
-    /** The Manager's own bounded context window (spec/06 § Bounded context): a fresh session after this many messages, carrying half. */
+    /** Retired: a host ignores it. Still sent because a host from when the Manager's session was bounded requires it, and starts a fresh one after this many messages. */
     managerContextWindow: z.number().int().positive(),
     /** The model the meeting notes pass runs on. */
     meetingAnalysisModel: z.string().min(1),
@@ -6514,17 +6514,16 @@ export type ChatDisableRequestEvent = z.infer<typeof ChatDisableRequestEvent>;
 /**
  * Server → host: rotate a special thread's underlying session (spec/06 §
  * Session rotation). Fire-and-forget, same shape as the other chat request
- * events — the host's own guards (mid-turn, no digest generator, digest
- * failure) decide whether the rotation actually happens; a refusal is logged
- * host-side and the scheduler simply tries again on its next cycle.
+ * events — the host refuses one mid-turn; the refusal is logged host-side and
+ * the scheduler simply tries again on its next cycle.
  */
 export const ChatRotateRequestEvent = z
   .object({
     type: z.literal('chat.rotate_request'),
     chatId: z.string().min(1),
     /**
-     * `false` is Clear (spec/06 § Bounded context): retire the session with no
-     * carry-over. Absent is a rotation, which carries the recent conversation.
+     * Retired: a host ignores it. Always sent as `false`, because an older host
+     * quotes recent messages into the fresh session without it.
      */
     carry: z.boolean().optional(),
   })

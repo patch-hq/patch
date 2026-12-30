@@ -1572,17 +1572,15 @@ One strip under the top of every screen from `updateNotice` (`03-wire-protocol.m
   (`managerWakeIntervalMinutes`, default 30 minutes), usable only when Batched.
 - Context — This session, the current session's message count and when it
   started (`34 messages · started today 09:12`), with Clear
-  (`06-threads-manager-speakers.md` § Bounded context); and Start fresh after
-  N messages (`managerContextWindow`, default 80), whose unit says how many
-  are kept: "messages, keeping the last N/2".
+  (`06-threads-manager-speakers.md` § Session rotation).
 - Manager — the address word
   that makes a spoken utterance a turn while a session is in `hands-free`
   (`07-voice-app.md` § Session modes), defaulting to `patch`.
 - Manager & Speakers — the model those two threads run on
   (separate from the account's default model above, since these are always-on
   threads rather than ad-hoc spawns), and scheduled session rotation: a switch,
-  a time of day, and the rotation itself, which retires each thread's session
-  and starts a fresh one whose first message is a visible digest
+  and a time of day, when each thread's session is retired and the next starts
+  with nothing carried over
   (`06-threads-manager-speakers.md`
   § Session rotation).
 

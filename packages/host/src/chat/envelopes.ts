@@ -160,10 +160,8 @@ export class EnvelopeHandler {
       const sessionFromSeq =
         run.userMessageSeq ?? Math.max(0, host.chatLog.recordedHighWater(chatId));
       host.metaStore.update(chatId, (m) => ({
-        // A session the provider moved to itself was handed nothing.
-        ...(previous !== undefined
-          ? { ...m, sessionCarried: undefined, managerPromptNoted: undefined }
-          : m),
+        ...m,
+        ...(previous !== undefined ? { managerPromptNoted: undefined } : {}),
         sessionId,
         sessionFromSeq,
         sessionStartedAt: host.now(),

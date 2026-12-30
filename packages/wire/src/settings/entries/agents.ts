@@ -166,12 +166,6 @@ export const AGENT_ENTRIES = {
     control: { web: 'slider', phone: 'chips' },
   }),
   'manager-session': custom({ label: 'This session' }),
-  'manager-context-window': number({
-    path: 'managerContextWindow',
-    label: 'Start fresh after',
-    unit: 'messages',
-    hint: (s) => `Keeps the last ${Math.max(1, Math.floor(s.managerContextWindow / 2))}`,
-  }),
   'special-thread-model': model({ path: 'specialThreadModel', label: 'Model' }),
   'rotation-enabled': toggle({ path: 'rotationEnabled', label: 'Start a fresh session daily' }),
   'rotation-time': time({ path: 'rotationTime', label: 'At' }),

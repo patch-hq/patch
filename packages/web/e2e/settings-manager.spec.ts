@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // Real-browser e2e for Settings → Manager (spec/14 § Special threads, spec/06 §
-// Manager prompt and folder, § Finished chats, § Bounded context): the groups
+// Manager prompt and folder, § Finished chats, § Session rotation): the groups
 // are there in the order agreed, and each control writes the account setting.
 
 const patchOf = (page: Page) =>
@@ -33,7 +33,7 @@ test.describe('Settings → Manager', () => {
       }),
     );
     await page.goto(settingsUrl('manager'));
-    await expect(page.getByTestId('manager-context-window')).toBeVisible();
+    await expect(page.getByTestId('manager-session')).toBeVisible();
   });
 
   test('Finished chats shows what is waiting and when the last delivery went', async ({ page }) => {
@@ -45,12 +45,7 @@ test.describe('Settings → Manager', () => {
   test('has Home, Prompts, Finished chats, Context, Manager and Calls, and no sweep or instructions', async ({
     page,
   }) => {
-    const rows = [
-      'manager-home',
-      'manager-wake-mode',
-      'manager-context-window',
-      'special-thread-model',
-    ];
+    const rows = ['manager-home', 'manager-wake-mode', 'manager-session', 'special-thread-model'];
     const order = await page
       .locator('[data-testid="settings-manager"] [data-testid]')
       .evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
@@ -87,18 +82,14 @@ test.describe('Settings → Manager', () => {
     expect((await patch).postDataJSON()).toEqual({ managerWakeIntervalMinutes: 60 });
   });
 
-  test('Context: the session the host reported, Clear, and the window with what it keeps', async ({
-    page,
-  }) => {
+  test('Context: the session the host reported, and Clear', async ({ page }) => {
     await expect(page.getByTestId('manager-session')).toContainText(/34 messages · started today/);
-    await expect(page.getByTestId('manager-context-window-unit')).toHaveText('messages');
-    await expect(page.getByTestId('manager-context-window-row')).toContainText('Keeps the last 40');
     const rotate = page.waitForRequest((r) => r.url().endsWith('/api/chats/thread_manager/rotate'));
     await page.route('**/api/chats/thread_manager/rotate', (r) =>
       r.fulfill({ contentType: 'application/json', body: '{"ok":true}' }),
     );
     await page.getByTestId('manager-clear').click();
-    expect((await rotate).postDataJSON()).toEqual({ carry: false });
+    expect((await rotate).method()).toBe('POST');
   });
 
   test('Clear while the Manager is working shows the server’s refusal', async ({ page }) => {

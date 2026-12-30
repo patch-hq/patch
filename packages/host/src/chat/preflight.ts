@@ -150,9 +150,9 @@ export class Preflight {
   /** What the Manager's message is read after: its prompt, and on a fresh session every open chat. A roster that cannot be read fails the turn. */
   async managerPrefix(chatId: string, state: ChatState): Promise<string> {
     const { host } = this;
-    const before = host.specialThread.beforeTurn(chatId);
-    if (state.sessionId || !host.opts.openChatsRoster) return before;
-    return openChatsNote(await host.opts.openChatsRoster()) + before;
+    host.specialThread.applyFolder();
+    if (state.sessionId || !host.opts.openChatsRoster) return '';
+    return openChatsNote(await host.opts.openChatsRoster());
   }
 
   /**

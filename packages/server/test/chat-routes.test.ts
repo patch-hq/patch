@@ -1285,58 +1285,9 @@ describe('chat REST routes', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ ok: true });
-      const sent = hostLink.sent.find(
-        (s) => s.event.type === 'chat.rotate_request' && s.event.chatId === 'thread_manager',
-      );
-      expect(sent).toBeDefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  const hostReport = (managerClear: boolean) =>
-    ({
-      type: 'host.host',
-      hostId: 'd1',
-      hostName: 'Box',
-      platform: 'linux',
-      arch: 'x64',
-      hostVersion: '1.0.0',
-      updateAvailable: false,
-      permissionModeDefault: 'auto',
-      ...(managerClear ? { managerClear: true } : {}),
-      backends: [],
-      components: [],
-    }) as never;
-
-  it('POST /api/chats/:id/rotate {carry:false} is Clear: the request says so, and a bad carry is refused', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'thread_manager',
-        folder: '/m',
-      });
-      await hostLink.emit(hostReport(true));
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/thread_manager/rotate',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { carry: false },
-      });
-      expect(res.statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.rotate_request');
+      // `carry: false` is for an older host, which would quote recent messages without it.
       expect(sent?.event).toMatchObject({ chatId: 'thread_manager', carry: false });
-      const bad = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/thread_manager/rotate',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { carry: 'no' },
-      });
-      expect(bad.statusCode).toBe(400);
     } finally {
       await built.app.close();
     }
@@ -1358,7 +1309,6 @@ describe('chat REST routes', () => {
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { carry: false },
       });
       expect(res.statusCode).toBe(409);
       expect(res.json()).toEqual({

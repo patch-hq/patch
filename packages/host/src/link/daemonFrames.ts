@@ -180,10 +180,10 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
       }
     },
     'chat.question_activity': (e) => daemon.permissions.noteQuestionActivity(e.chatId),
-    // Fire-and-forget from the server's scheduler: a refusal (mid-turn, no digest generator, digest failure) is logged and dropped.
-    'chat.rotate_request': async (e) => {
+    // Fire-and-forget from the server: a refusal (mid-turn) is logged and dropped.
+    'chat.rotate_request': (e) => {
       try {
-        await daemon.specialThread.rotate(e.chatId, e.carry === false ? { carry: false } : {});
+        daemon.specialThread.rotate(e.chatId);
       } catch (err) {
         logger.warn(
           { chatId: e.chatId, err: (err as Error).message },
