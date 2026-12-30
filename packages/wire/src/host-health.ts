@@ -11,7 +11,6 @@ const MEMORY_CRITICAL_FRACTION = 0.04;
 const SWAP_EXHAUSTED_FRACTION = 0.9;
 const LOAD_PER_CPU = 4;
 const EVENT_LOOP_LAG_MS = 1000;
-const DISK_WARN_FRACTION = 0.9;
 /** Load per core above which a host is warned about, once it has held for a few reports. */
 export const CPU_WARN_LOAD_PER_CORE = 2;
 
@@ -94,7 +93,7 @@ export function describeHostOffline(
 
 /**
  * What a single report says the host is short of, for the warning surfaces show:
- * memory or disk 90% used, or load above two per core. Memory reads the same
+ * memory 90% used, or load above two per core. Memory reads the same
  * line as `assessHostHealth`. CPU is judged on one report here; the server only
  * warns once it has held for several.
  */
@@ -105,8 +104,6 @@ export function hostStrain(
     | 'memAvailableBytes'
     | 'swapTotalBytes'
     | 'swapUsedBytes'
-    | 'diskTotalBytes'
-    | 'diskFreeBytes'
     | 'load1'
     | 'cpuCount'
     | 'eventLoopLagMs'
@@ -121,12 +118,6 @@ export function hostStrain(
       usedPercent: Math.round((1 - memFree / memTotal) * 100),
       ...(assessed.critical ? { critical: true } : {}),
     });
-  }
-  const { diskTotalBytes: diskTotal, diskFreeBytes: diskFree } = report;
-  if (diskTotal !== undefined && diskTotal > 0 && diskFree !== undefined) {
-    if (1 - diskFree / diskTotal >= DISK_WARN_FRACTION) {
-      items.push({ resource: 'disk', usedPercent: Math.round((1 - diskFree / diskTotal) * 100) });
-    }
   }
   if (report.load1 / report.cpuCount > CPU_WARN_LOAD_PER_CORE) {
     items.push({

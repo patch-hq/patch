@@ -2777,9 +2777,6 @@ export const HostHealthEvent = z
     memAvailableBytes: z.number().int().gte(0).optional(),
     swapTotalBytes: z.number().int().gte(0).optional(),
     swapUsedBytes: z.number().int().gte(0).optional(),
-    /** The disk the host keeps its work on; absent when the host cannot measure it. */
-    diskTotalBytes: z.number().int().gte(0).optional(),
-    diskFreeBytes: z.number().int().gte(0).optional(),
     load1: z.number().gte(0),
     cpuCount: z.number().int().gte(1),
     /** Worst delay of the host process's own event loop since the last report. */
@@ -2793,8 +2790,9 @@ export type HostHealthEvent = z.infer<typeof HostHealthEvent>;
 
 /**
  * One resource a host is running short of (spec/03 § Host health). `usedPercent`
- * is whole percent for memory and disk; for cpu it is the load per core times
- * 100. `critical` is memory so short the host holds new turns.
+ * is whole percent for memory; for cpu it is the load per core times 100.
+ * `critical` is memory so short the host holds new turns. `disk` is sent only by
+ * older servers.
  */
 export const HostStrainItem = z
   .object({
