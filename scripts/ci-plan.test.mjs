@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
   PR_LANES,
@@ -176,20 +178,6 @@ test('only the runners that test the phone app, or check every package, install 
   );
 });
 
-test('main covers every verify layer, the browser layer in shards', () => {
-  const s = allSlices(['@patch/host', '@patch/web', '@patch/wire']);
-  const layers = new Set(s.flatMap((x) => x.layers.split(',')));
-  assert.deepEqual([...layers].sort(), [
-    'browser',
-    'lint',
-    'mock',
-    'personal',
-    'scripts',
-    'types',
-    'unit',
-  ]);
-});
-
 test('a suite on one runner still names its shard, so its failed files can run alone', () => {
   const s = allSlices(['@patch/host', '@patch/mobile', '@patch/wire']);
   assert.deepEqual(
@@ -211,4 +199,17 @@ test('a split suite covers every shard once, and nothing else in the slice', () 
     server.map((x) => x.unitShard),
     Array.from({ length: n }, (_, i) => `${i + 1}/${n}`),
   );
+});
+
+test("main's slices together run every step of the gate", () => {
+  const plan = (...args) =>
+    execFileSync(
+      'node',
+      [fileURLToPath(new URL('./verify.mjs', import.meta.url)), '--plan', ...args],
+      { encoding: 'utf8', env: { ...process.env, PATCH_RUN_BROWSER_GATE: '1' } },
+    )
+      .split('\n')
+      .map((line) => line.split(': ')[0]);
+  const layers = [...new Set(allSlices(['@patch/host']).flatMap((x) => x.layers.split(',')))];
+  assert.deepEqual(plan(`--layers=${layers.join(',')}`), plan());
 });
