@@ -72,7 +72,7 @@ export class HostHealthTracker {
       this.deps.onStrainChange?.(event.hostId);
   }
 
-  /** What the host is short of now: memory and disk at once, CPU once load has held for a few reports. */
+  /** What the host is short of now: memory at once, CPU once load has held for a few reports. */
   strain(hostId: string): HostStrainItem[] {
     const rec = this.hosts.get(hostId);
     if (rec === undefined) return [];

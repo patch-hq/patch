@@ -4,8 +4,8 @@
 // rather than guessing, and the server judges only what it was told.
 
 import { execFile } from 'node:child_process';
-import { readFile, statfs } from 'node:fs/promises';
-import { cpus, homedir, loadavg } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { cpus, loadavg } from 'node:os';
 import { basename } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import {
@@ -106,16 +106,9 @@ export function createHealthSampler(): HealthSampler {
         eventLoopLagMs,
         intervalMs: HOST_HEALTH_INTERVAL_MS,
       };
-      // The disk the host keeps its work on: a failed read is an error, not an empty field.
-      const fsStat = await statfs(homedir());
-      const withDisk = {
-        ...base,
-        diskTotalBytes: fsStat.blocks * fsStat.bsize,
-        diskFreeBytes: fsStat.bavail * fsStat.bsize,
-      };
-      if (process.platform !== 'linux') return { ...withDisk, topProcesses: [] };
+      if (process.platform !== 'linux') return { ...base, topProcesses: [] };
       const mem = parseMeminfo(await readFile('/proc/meminfo', 'utf8'));
-      const report = { ...withDisk, ...mem };
+      const report = { ...base, ...mem };
       // Naming the culprits costs a process listing, so only when memory is short.
       const topProcesses = assessHostHealth(report).reasons.includes('memory')
         ? groupProcesses(await ps())

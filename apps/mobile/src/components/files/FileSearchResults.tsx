@@ -33,6 +33,7 @@ export function FileSearchResults({
   project,
   onOpen,
   onFolder,
+  children,
 }: {
   search: FileSearch;
   query: string;
@@ -42,6 +43,8 @@ export function FileSearchResults({
   project: string | null;
   onOpen(path: string, line?: number): void;
   onFolder(path: string): void;
+  /** What else can be done with the text, shown once the search has finished. */
+  children?: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
   const abs = (found: string): string => (found.startsWith('/') ? found : childPath(root, found));
@@ -109,6 +112,7 @@ export function FileSearchResults({
           ))}
         </Section>
       ) : null}
+      {search.searching ? null : children}
       {search.searching ? (
         <Spinner
           size={20}

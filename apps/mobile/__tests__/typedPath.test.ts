@@ -1,20 +1,6 @@
 import { ApiError, api } from '@patch/client';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { absoluteFrom, kindOf } from '../src/lib/typedPath';
-
-describe('absoluteFrom', () => {
-  it('expands ~ and cleans the path', () => {
-    expect(absoluteFrom('~/projects/', '/home/tom')).toBe('/home/tom/projects');
-    expect(absoluteFrom(' ~ ', '/home/tom')).toBe('/home/tom');
-    expect(absoluteFrom('/a/./b/../c//d', null)).toBe('/a/c/d');
-    expect(absoluteFrom('/', null)).toBe('/');
-  });
-  it('refuses what is not a path, and ~ without a known home', () => {
-    expect(absoluteFrom('walk', '/home/tom')).toBeNull();
-    expect(absoluteFrom('~/x', null)).toBeNull();
-    expect(absoluteFrom('~tom/x', '/home/tom')).toBeNull();
-  });
-});
+import { kindOf } from '../src/lib/typedPath';
 
 describe('kindOf', () => {
   afterEach(() => vi.restoreAllMocks());

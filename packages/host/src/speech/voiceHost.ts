@@ -8,7 +8,7 @@ import { hostGaps, refusalMessage, type VoiceHostFacts } from '@patch/wire/audio
 import type { Logger } from 'pino';
 import { createCartesiaTts } from '../audio/cartesia-tts.js';
 import { createDeepgramTts } from '../audio/deepgram-tts.js';
-import { createDeepInfraTts, DEEPINFRA_MODELS } from '../audio/deepinfra-tts.js';
+import { createDeepInfraTts } from '../audio/deepinfra-tts.js';
 import { createElevenLabs } from '../audio/elevenlabs.js';
 import { fetchPlanCredits, type PlanCredits } from '../audio/elevenlabs-usage.js';
 import { createGeminiTts } from '../audio/gemini-tts.js';
@@ -19,7 +19,7 @@ import { createSmartTurnDetector, type TurnDetector } from '../audio/smartTurn.j
 import { provisionSidecarRuntime, resolveUv } from '../audio/sidecarRuntime.js';
 import { RecentVoices, SpeakerId, speakerModelPath } from '../audio/speakerId.js';
 import { VoiceCatalogStore } from '../audio/voiceCatalog.js';
-import type { SpeechUsage } from '../audio/voiceCost.js';
+import type { SpeechPrices, SpeechUsage } from '../audio/voiceCost.js';
 import { createVoiceLedger } from '../audio/voiceLedger.js';
 import { TurnModelUnavailableError } from '../link/voiceRequests.js';
 import { ComponentManager, componentRuntimeDir } from '../components.js';
@@ -216,6 +216,8 @@ export function createVoiceHost(d: VoiceHostDeps) {
       .finally(publish);
   };
 
+  /** What DeepInfra charges for a model, as this host last read it from DeepInfra's list. */
+  const speechPrices: SpeechPrices = (model) => catalog.entry('deepinfra')?.modelPrices?.[model];
   const onUsage = (usage: SpeechUsage): void => {
     ledger.recordSpeech(usage);
     publish();
@@ -225,8 +227,6 @@ export function createVoiceHost(d: VoiceHostDeps) {
     logger: logger.child({ component }),
     onUsage,
   });
-  const deepinfra = (id: keyof typeof DEEPINFRA_MODELS) =>
-    createDeepInfraTts({ model: DEEPINFRA_MODELS[id], ...engine(id, 'deepinfra') });
   const google = (id: 'google-neural2' | 'google-chirp3') =>
     createGoogleTts({ id, ...engine(id, 'googlecloud') });
 
@@ -243,6 +243,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
   return {
     components,
     catalog,
+    speechPrices,
     ledger,
     limits,
     notePlan,
@@ -302,10 +303,11 @@ export function createVoiceHost(d: VoiceHostDeps) {
           openai: createOpenAiTts(engine('openai-tts', 'openai')),
           gemini: createGeminiTts(engine('gemini-tts', 'gemini')),
           deepgram: createDeepgramTts(engine('deepgram-tts', 'deepgram')),
-          'deepinfra-kokoro': deepinfra('deepinfra-kokoro'),
-          'deepinfra-chatterbox': deepinfra('deepinfra-chatterbox'),
-          'deepinfra-orpheus': deepinfra('deepinfra-orpheus'),
-          'deepinfra-inworld': deepinfra('deepinfra-inworld'),
+          deepinfra: createDeepInfraTts({
+            ...engine('deepinfra', 'deepinfra'),
+            model: () => settings.deepinfraModel,
+            prices: speechPrices,
+          }),
           cartesia: createCartesiaTts(engine('cartesia-tts', 'cartesia')),
           'google-neural2': google('google-neural2'),
           'google-chirp3': google('google-chirp3'),

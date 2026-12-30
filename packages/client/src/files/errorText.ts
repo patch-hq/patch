@@ -1,4 +1,4 @@
-// What a failed file read or save says to the user, in place of the host's code.
+// What a failed file read, save or creation says to the user, in place of the host's code.
 
 import { ApiError } from '../rest/request.js';
 
@@ -17,4 +17,16 @@ const SENTENCES: Readonly<Record<string, string>> = {
 export function fileErrorText(err: unknown): string {
   if (err instanceof ApiError) return SENTENCES[err.code] ?? err.message;
   return err instanceof Error ? err.message : String(err);
+}
+
+const NOT_MADE: Readonly<Record<string, (name: string) => string>> = {
+  exists: (name) => `${name} already exists`,
+  not_found: () => 'This folder is no longer there',
+  permission_denied: () => 'No permission for this folder',
+};
+
+/** Why a file called `name` could not be made. */
+export function newFileErrorText(err: unknown, name: string): string {
+  const sentence = err instanceof ApiError ? NOT_MADE[err.code] : undefined;
+  return sentence ? sentence(name) : fileErrorText(err);
 }

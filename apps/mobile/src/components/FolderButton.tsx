@@ -1,16 +1,15 @@
-// A host and folder chosen from the folder sheet: where the work runs, and where a check runs when
-// that is somewhere else.
+// A host and folder chosen from the folder sheet: where a job or its check runs, and where a new file goes.
 
 import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
 import { hostNameOf, useHostName, usePresenceStore } from '@patch/client';
 import { folderName } from '@patch/wire';
-import { useRosterRows } from '../../stores/rosterIndex';
-import { useFolderStore } from '../../stores/folderStore';
-import { buildRecentFolders } from '../../lib/folderPicker';
-import { fieldHeight, radii, space, textMin, typography, useTheme } from '../../lib/theme';
-import { FolderPickerSheet } from '../FolderPickerSheet';
+import { useRosterRows } from '../stores/rosterIndex';
+import { useFolderStore } from '../stores/folderStore';
+import { buildRecentFolders } from '../lib/folderPicker';
+import { fieldHeight, radii, space, textMin, typography, useTheme } from '../lib/theme';
+import { FolderPickerSheet } from './FolderPickerSheet';
 
 export function FolderButton({
   hostId,

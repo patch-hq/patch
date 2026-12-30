@@ -1,21 +1,27 @@
-// DeepInfra text to speech: four models behind the shared TtsBackend interface
-// (tts.ts), each its own engine with its own voice and price, all with the
-// account's one DeepInfra key. A sentence is one request to DeepInfra's
-// OpenAI-compatible speech endpoint asking for `response_format: "pcm"`, and
-// the response body streams back as raw PCM16 mono at 24 kHz (the native rate
-// of all four models), handed on as it arrives.
+// DeepInfra text to speech behind the shared TtsBackend interface: one engine
+// whose model is any one DeepInfra lists, with the account's one DeepInfra key.
+// A sentence is one request to DeepInfra's OpenAI-compatible speech endpoint
+// asking for `response_format: "pcm"`, and the response body streams back as
+// raw PCM16 mono at 24 kHz, handed on as it arrives.
 //
-// The voices are the ones each model's DeepInfra page names (the API has no
-// preset-voice list); Chatterbox Turbo has none of its own, only voices cloned
-// on the account, which are read from `GET /v1/voices`.
+// The voices of a model Patch knows are the ones its DeepInfra page names (the
+// API has no preset-voice list); any other model speaks its own default voice or
+// a voice cloned on the account, read from `GET /v1/voices` (wire's
+// `deepinfraVoicesFor`).
 //
-// NO FALLBACK: no key, no voice, a refusal (bad key, no credits) or a stream
-// that dies part-way, or that opens with a WAV header, all throw with the
-// provider's own words.
+// NO FALLBACK: no key, no model, no voice, a refusal (bad key, no credits, a
+// model that cannot speak the request) or a stream that dies part-way, or that
+// opens with a WAV header, all throw with the provider's own words.
 
 import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
-import type { TtsBackendId, TtsVoice } from '@patch/wire';
+import {
+  DEEPINFRA_NO_VOICE,
+  KNOWN_DEEPINFRA_MODELS,
+  deepinfraVoicesFor,
+  type ModelPrice,
+  type TtsVoice,
+} from '@patch/wire';
 import { rawPcmOnly, wavFramesToPcm } from './http-tts.js';
 import { hasKey, readKey, type KeySource } from './keySource.js';
 import {
@@ -27,103 +33,21 @@ import {
   type TtsReply,
   type TtsSynthesis,
 } from './tts.js';
-import { ttsCharacterUsd, type SpeechUsage } from './voiceCost.js';
+import type { SpeechPrices, SpeechUsage } from './voiceCost.js';
 
 export const DEEPINFRA_API = 'https://api.deepinfra.com';
 
-export type DeepInfraTtsId = Extract<TtsBackendId, `deepinfra-${string}`>;
-
-export interface DeepInfraModel {
-  id: DeepInfraTtsId;
-  /** DeepInfra's model id, sent as `model`. */
-  model: string;
-  /** The voices the model's page names, first is the default; absent: read from the account's own voices. */
-  voices?: readonly string[];
-  /**
-   * The model ignores `response_format: "pcm"` and answers a run of small WAV
-   * files back to back, each with its own header (Inworld): their samples are
-   * taken out of them rather than refusing the audio as a container.
-   */
-  wavFrames?: true;
-}
-
-/** Kokoro-82M's English voices (American `a`, British `b`; female `f`, male `m`). */
-const KOKORO_VOICES = [
-  'af_heart',
-  'af_alloy',
-  'af_aoede',
-  'af_bella',
-  'af_jessica',
-  'af_kore',
-  'af_nicole',
-  'af_nova',
-  'af_river',
-  'af_sarah',
-  'af_sky',
-  'am_adam',
-  'am_echo',
-  'am_eric',
-  'am_fenrir',
-  'am_liam',
-  'am_michael',
-  'am_onyx',
-  'am_puck',
-  'am_santa',
-  'bf_alice',
-  'bf_emma',
-  'bf_isabella',
-  'bf_lily',
-  'bm_daniel',
-  'bm_fable',
-  'bm_george',
-  'bm_lewis',
-] as const;
-
-/** Orpheus's eight voices. */
-const ORPHEUS_VOICES = ['tara', 'leah', 'jess', 'leo', 'dan', 'mia', 'zac', 'zoe'] as const;
-
-/** The presets Inworld's page names among its 130+; the rest are on its page. */
-const INWORLD_VOICES = [
-  'Ashley',
-  'Blake',
-  'Dennis',
-  'Diego',
-  'Dominus',
-  'Elizabeth',
-  'Hades',
-  'Luna',
-  'Pixie',
-] as const;
-
-export const DEEPINFRA_MODELS: Record<DeepInfraTtsId, DeepInfraModel> = {
-  'deepinfra-kokoro': {
-    id: 'deepinfra-kokoro',
-    model: 'hexgrad/Kokoro-82M',
-    voices: KOKORO_VOICES,
-  },
-  'deepinfra-chatterbox': { id: 'deepinfra-chatterbox', model: 'ResembleAI/chatterbox-turbo' },
-  'deepinfra-orpheus': {
-    id: 'deepinfra-orpheus',
-    model: 'canopylabs/orpheus-3b-0.1-ft',
-    voices: ORPHEUS_VOICES,
-  },
-  'deepinfra-inworld': {
-    id: 'deepinfra-inworld',
-    model: 'inworld-ai/realtime-tts-1.5-mini',
-    voices: INWORLD_VOICES,
-    wavFrames: true,
-  },
-};
-
-/** Chatterbox's own voice, spoken when no cloned voice is chosen: the request names none. */
-export const DEEPINFRA_NO_VOICE = 'default';
+export const DEEPINFRA_TTS_ID = 'deepinfra';
 
 export class DeepInfraTtsError extends Error {
   override readonly name = 'DeepInfraTtsError';
 }
 
 export interface CreateDeepInfraTtsOptions {
-  model: DeepInfraModel;
+  /** The model the account speaks with; `undefined` until one is chosen. A request may name its own. */
+  model: () => string | undefined;
+  /** What DeepInfra currently charges for a model, from the host's catalog read. */
+  prices: SpeechPrices;
   apiKey: KeySource;
   logger: Logger;
   /** Called once per synthesis, when its request is made, with what it billed. */
@@ -134,14 +58,18 @@ export interface CreateDeepInfraTtsOptions {
   now?: () => number;
 }
 
+/** A model's price per character, `null` when DeepInfra lists none or prices it by something else. */
+function characterRate(price: ModelPrice | undefined): number | null {
+  return price?.per === 'character' ? price.usd : null;
+}
+
 export class DeepInfraTtsBackend implements TtsBackend {
-  readonly id: DeepInfraTtsId;
+  readonly id = DEEPINFRA_TTS_ID;
   private readonly fetchImpl: typeof fetch;
   private readonly apiUrl: string;
   private readonly now: () => number;
 
   constructor(private readonly opts: CreateDeepInfraTtsOptions) {
-    this.id = opts.model.id;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.apiUrl = opts.apiUrl ?? DEEPINFRA_API;
     this.now = opts.now ?? Date.now;
@@ -157,9 +85,21 @@ export class DeepInfraTtsBackend implements TtsBackend {
     return key;
   }
 
+  private modelFor(opts?: SynthOptions): string {
+    const model = opts?.model ?? this.opts.model();
+    if (model === undefined) {
+      throw new DeepInfraTtsError(
+        'DeepInfra is selected for speech but no model is chosen. Pick one in Settings → Voice.',
+      );
+    }
+    return model;
+  }
+
   /** One request per sentence, the next ones running while the current one plays. */
   openReply(voice?: string, opts?: SynthOptions): TtsReply {
-    return sentenceReply((sentence) => this.synthesize(sentence, voice, opts));
+    const model = this.modelFor(opts);
+    const reply = sentenceReply((sentence) => this.synthesize(sentence, voice, { ...opts, model }));
+    return { ...reply, model, usdPerCharacter: characterRate(this.opts.prices(model)) };
   }
 
   isReady(): boolean {
@@ -168,10 +108,14 @@ export class DeepInfraTtsBackend implements TtsBackend {
 
   async close(): Promise<void> {}
 
-  /** The model's named voices; Chatterbox Turbo's are the account's cloned voices after its own default. */
+  /**
+   * The voices the account's chosen model speaks in: its named ones if Patch
+   * knows the model, else its default and the voices cloned on the account.
+   */
   async listVoices(): Promise<TtsVoice[]> {
-    const named = this.opts.model.voices;
-    if (named !== undefined) return named.map((id) => ({ id, name: id }));
+    const model = this.opts.model();
+    const known = model === undefined ? undefined : KNOWN_DEEPINFRA_MODELS[model]?.voices;
+    if (known !== undefined) return known.map((id) => ({ id, name: id }));
     const key = await this.key();
     const res = await providerFetch('DeepInfra', this.fetchImpl, `${this.apiUrl}/v1/voices`, {
       headers: { authorization: `Bearer ${key}` },
@@ -180,17 +124,23 @@ export class DeepInfraTtsBackend implements TtsBackend {
     if (!Array.isArray(body.voices)) {
       throw new DeepInfraTtsError('DeepInfra voice list had no voices');
     }
-    return [
-      { id: DEEPINFRA_NO_VOICE, name: 'Default voice' },
-      ...body.voices.map((v) => ({ id: v.voice_id, name: v.name, category: 'cloned' })),
-    ];
+    const cloned = body.voices;
+    const ids = deepinfraVoicesFor(
+      '',
+      cloned.map((v) => v.voice_id),
+    );
+    return ids.map((id) => {
+      const voice = cloned.find((v) => v.voice_id === id);
+      return voice ? { id, name: voice.name, category: 'cloned' } : { id, name: 'Default voice' };
+    });
   }
 
-  async synthesize(text: string, voice?: string, _opts?: SynthOptions): Promise<TtsSynthesis> {
+  async synthesize(text: string, voice?: string, opts?: SynthOptions): Promise<TtsSynthesis> {
     const key = await this.key();
+    const model = this.modelFor(opts);
     if (voice === undefined || voice === '') {
       throw new DeepInfraTtsError(
-        `DeepInfra ${this.opts.model.model} is selected for speech but no voice is chosen. Pick one in Settings → Voice.`,
+        `DeepInfra ${model} is selected for speech but no voice is chosen. Pick one in Settings → Voice.`,
       );
     }
     const abort = new AbortController();
@@ -198,7 +148,7 @@ export class DeepInfraTtsBackend implements TtsBackend {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: this.opts.model.model,
+        model,
         input: text,
         ...(voice === DEEPINFRA_NO_VOICE ? {} : { voice }),
         response_format: 'pcm',
@@ -206,22 +156,20 @@ export class DeepInfraTtsBackend implements TtsBackend {
       signal: abort.signal,
     });
     if (res.body === null) throw new DeepInfraTtsError('DeepInfra returned no audio stream');
-    this.opts.logger.info(
-      { model: this.opts.model.model, characters: text.length },
-      'deepinfra tts: synthesis started',
-    );
+    this.opts.logger.info({ model, characters: text.length }, 'deepinfra tts: synthesis started');
+    const rate = characterRate(this.opts.prices(model));
     this.opts.onUsage?.({
       kind: 'tts',
       provider: this.id,
-      model: this.opts.model.model,
+      model,
       characters: text.length,
       at: this.now(),
-      usd: ttsCharacterUsd(this.id, text.length),
+      usd: rate === null ? null : text.length * rate,
     });
     const fail = (m: string): DeepInfraTtsError => new DeepInfraTtsError(m);
     const audio = bodyBytes(res.body);
     return synthesisFromBytes(
-      this.opts.model.wavFrames === true
+      KNOWN_DEEPINFRA_MODELS[model]?.wavFrames === true
         ? wavFramesToPcm(audio, 24_000, 'DeepInfra', fail)
         : rawPcmOnly(audio, 'DeepInfra', fail),
       abort,

@@ -118,42 +118,35 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   );
 
   // The Manager's session rotation, the one ThreadRotator runs on a schedule (spec/06): only reserved special
-  // threads have one. `{carry: false}` is Clear, with no carry-over.
+  // threads have one.
   app.post(
     '/api/chats/:id/rotate',
-    authed<{ Params: { id: string }; Body: { carry?: unknown } | undefined }>(
-      deps.registry,
-      async (req, reply, auth) => {
-        if (!isReservedSpecialThread(req.params.id)) {
-          return reply
-            .code(403)
-            .send({ error: `cannot rotate a non-special thread: ${req.params.id}` });
-        }
-        const row = await deps.roster.get(req.params.id);
-        if (!row)
-          return reply
-            .code(404)
-            .send({ error: `chat not found: ${req.params.id}`, code: NOT_FOUND_CODE });
-        const carry = req.body?.carry;
-        if (carry !== undefined && typeof carry !== 'boolean') {
-          return reply.code(400).send({ error: 'carry must be true or false' });
-        }
-        // The host refuses a thread mid-turn and answers nothing, so the refusal is made here where it is seen.
-        const working = row.chatStatus?.state;
-        if (working === 'running' || working === 'waiting_for_user') {
-          const action = carry === false ? 'clear' : 'rotate';
-          return reply.code(409).send({
-            error: `Cannot ${action} the Manager while it is working. Try again when the turn has finished.`,
-          });
-        }
-        deps.hostLink.send(senderOf(auth), {
-          type: 'chat.rotate_request',
-          chatId: req.params.id,
-          ...(carry === false ? { carry: false } : {}),
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      if (!isReservedSpecialThread(req.params.id)) {
+        return reply
+          .code(403)
+          .send({ error: `cannot rotate a non-special thread: ${req.params.id}` });
+      }
+      const row = await deps.roster.get(req.params.id);
+      if (!row)
+        return reply
+          .code(404)
+          .send({ error: `chat not found: ${req.params.id}`, code: NOT_FOUND_CODE });
+      // The host refuses a thread mid-turn and answers nothing, so the refusal is made here where it is seen.
+      const working = row.chatStatus?.state;
+      if (working === 'running' || working === 'waiting_for_user') {
+        return reply.code(409).send({
+          error:
+            'Cannot clear the Manager while it is working. Try again when the turn has finished.',
         });
-        return reply.code(200).send({ ok: true });
-      },
-    ),
+      }
+      deps.hostLink.send(senderOf(auth), {
+        type: 'chat.rotate_request',
+        chatId: req.params.id,
+        carry: false,
+      });
+      return reply.code(200).send({ ok: true });
+    }),
   );
 
   app.delete(

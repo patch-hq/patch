@@ -1,7 +1,6 @@
-// The warning that the focused chat's host is running short of disk space,
-// memory or CPU (spec/03 § Host health). The server decides what is short and
-// sends it with the host's report; this only says it, in the words every
-// surface shares.
+// The warning that the focused chat's host is running short of memory or
+// CPU (spec/03 § Host health). The server decides what is short and sends it
+// with the host's report; this only says it, in the words every surface shares.
 
 import type { JSX } from 'react';
 import { describeHostStrain } from '@patch/wire';

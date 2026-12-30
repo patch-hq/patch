@@ -134,7 +134,7 @@ export function sessionStarted(at: number, now: number = Date.now()): string {
 }
 
 /**
- * Context → This session (spec/06 § Bounded context): the current session's
+ * Context → This session (spec/06 § Session rotation): the current session's
  * message count and start, and Clear, a fresh session with nothing carried.
  */
 export function ManagerSessionRow(): JSX.Element {
@@ -169,7 +169,7 @@ export function ManagerSessionRow(): JSX.Element {
   async function clear(): Promise<void> {
     setBusy(true);
     try {
-      await api.rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false });
+      await api.rotateChat(SPECIAL_THREAD_IDS.manager);
       await queryClient.invalidateQueries({ queryKey: MANAGER_SESSION_QUERY });
     } catch (e) {
       pushError(errorCopy.failed('clear session'), { detail: serverSays(e) });

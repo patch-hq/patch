@@ -1,4 +1,4 @@
-// The warning a phone shows while the open chat's host is short of disk space, memory or CPU.
+// The warning a phone shows while the open chat's host is short of memory or CPU.
 
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -29,12 +29,12 @@ describe('HostStrainLine', () => {
   });
 
   it('names the host and what it is short of', () => {
-    strain([{ resource: 'disk', usedPercent: 94 }]);
+    strain([{ resource: 'memory', usedPercent: 91 }]);
     const r = renderRN(<HostStrainLine />);
     expect(
       hasText(
         findHost(r.root, byTestId('host-strain-line')),
-        'Netcup is low on disk space. Disk 94% used.',
+        'Netcup is low on memory. Memory 91% used.',
       ),
     ).toBe(true);
   });

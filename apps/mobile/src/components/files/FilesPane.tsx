@@ -63,10 +63,10 @@ export function FilesPane(): React.ReactElement {
             <FolderMenu
               hostId={hostId}
               path={path}
-              onCreated={(made, kind) =>
+              onCreated={(madeOn, made, kind) =>
                 kind === 'file'
-                  ? openFile(hostId, made)
-                  : useNavStore.getState().trailPush(hostId, made)
+                  ? openFile(madeOn, made)
+                  : useNavStore.getState().trailPush(madeOn, made)
               }
             />
           </>

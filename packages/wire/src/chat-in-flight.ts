@@ -16,7 +16,7 @@ export function pendingWork(row: InFlightSource): ChatInFlight {
   const backgroundTasks = row.backgroundTasks ?? null;
   const runningAgents = row.runningAgents ?? null;
   return {
-    wake: row.pendingWake,
+    wake: row.pendingWake ?? null,
     goal:
       row.goalSet && goalSetOpen(row.goalSet)
         ? {

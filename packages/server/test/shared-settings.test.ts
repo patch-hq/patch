@@ -245,6 +245,22 @@ describe('SharedSettingsService', () => {
     expect(() => service.update({ claudeSettingsJson: '' })).not.toThrow();
   });
 
+  it('starts on settings that chose one engine per DeepInfra model, as DeepInfra with that model', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        ttsBackend: 'deepinfra-orpheus',
+        deepinfraOrpheusVoice: 'tara',
+        deepinfraKokoroVoice: 'af_heart',
+      }),
+    );
+    const settings = make().changedEvent().settings;
+    expect(settings.ttsBackend).toBe('deepinfra');
+    expect(settings.deepinfraModel).toBe('canopylabs/orpheus-3b-0.1-ft');
+    expect(settings.deepinfraVoice).toBe('tara');
+    expect(settings).not.toHaveProperty('deepinfraKokoroVoice');
+  });
+
   it('starts on a settings file holding keys a release retired, and logs them', () => {
     writeFileSync(
       join(dir, 'settings.json'),

@@ -112,6 +112,7 @@ import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useFilesUiStore } from './files/filesUiStore.js';
+import { NewFileDialog } from './files/NewFileDialog.js';
 import { QuickOpen } from './files/QuickOpen.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
@@ -4076,7 +4077,7 @@ const furniture: Furniture[] = [
     content: '',
     line: { type: 'note', label: 'Reminder', text: 'Keep the diff small.' },
   },
-  { role: 'system', content: '', line: { type: 'notice', text: 'Cleared · new session' } },
+  { role: 'system', content: '', line: { type: 'notice', text: 'New session' } },
 ];
 furniture.forEach((e, i) => {
   useChatStore.getState().applyEvent({
@@ -5001,6 +5002,7 @@ function Harness(): JSX.Element {
         <DeviceCheckPrompts />
         <PromptModal />
         <QuickOpen />
+        <NewFileDialog />
         <ChoiceModal />
         {/* Mirrors AppShell: the toast queue is the app's ONE error surface
             (spec/12 § Principles), so e2e can see what a failure actually

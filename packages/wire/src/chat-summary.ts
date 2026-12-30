@@ -210,7 +210,7 @@ export interface ChatSummary {
    * it has none. Absent until the host reports. A surface hides it while the host is offline.
    */
   screen?: ScreenSessionView | null;
-  /** A special thread's current provider session, as its host last reported (spec/06 § Bounded context). */
+  /** A special thread's current provider session, as its host last reported (spec/06 § Session rotation). */
   session?: ChatStateEvent['session'];
   /** Latest host-reported branch graph, retained for server-copy takeover. */
   branches: ChatBranch[];

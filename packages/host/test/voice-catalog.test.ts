@@ -353,6 +353,73 @@ describe('readVoiceCatalog', () => {
     ).rejects.toThrow('Anthropic: the key was refused');
   });
 
+  test('DeepInfra: every speech and transcription model it still serves, each with its price', async () => {
+    const speech = (model_name: string, cents: number, deprecated: number | null = null) => ({
+      model_name,
+      type: 'text-to-speech',
+      deprecated,
+      private: 0,
+      pricing: { type: 'input_character_length', cents_per_input_chars: cents },
+    });
+    const fetchImpl = fakeFetch({
+      '/models/list': [
+        speech('hexgrad/Kokoro-82M', 0.000099),
+        speech('XiaomiMiMo/MiMo-V2.5-tts', 0),
+        speech('inworld-ai/inworld-tts-1.5-max', 0.005, 1_000_000),
+        {
+          model_name: 'openai/whisper-large-v3-turbo',
+          type: 'automatic-speech-recognition',
+          deprecated: null,
+          private: 0,
+          pricing: { type: 'input_length', cents_per_input_sec: 0.000333 },
+        },
+        {
+          model_name: 'openai/whisper-base',
+          type: 'automatic-speech-recognition',
+          deprecated: null,
+          private: 0,
+          pricing: { type: 'time', cents_per_sec: 0.05 },
+        },
+        {
+          model_name: 'meta/llama',
+          type: 'text-generation',
+          pricing: { type: 'tokens' },
+        },
+      ],
+    });
+    const entry = await readVoiceCatalog('deepinfra', 'k', {
+      fetchImpl,
+      now: () => 2_000_000_000_000,
+    });
+    expect(entry.speechModels?.map((m) => m.id)).toEqual([
+      'hexgrad/Kokoro-82M',
+      'XiaomiMiMo/MiMo-V2.5-tts',
+    ]);
+    expect(entry.transcriptionModels?.map((m) => m.id)).toEqual([
+      'openai/whisper-base',
+      'openai/whisper-large-v3-turbo',
+    ]);
+    const prices = entry.modelPrices!;
+    expect(Object.keys(prices).sort()).toEqual([
+      'XiaomiMiMo/MiMo-V2.5-tts',
+      'hexgrad/Kokoro-82M',
+      'openai/whisper-base',
+      'openai/whisper-large-v3-turbo',
+    ]);
+    expect(prices['hexgrad/Kokoro-82M']).toMatchObject({ per: 'character' });
+    expect(prices['hexgrad/Kokoro-82M']!.usd * 1_000_000).toBeCloseTo(0.99);
+    expect(prices['XiaomiMiMo/MiMo-V2.5-tts']).toEqual({ per: 'character', usd: 0 });
+    expect(prices['openai/whisper-large-v3-turbo']!.usd * 60).toBeCloseTo(0.0002, 5);
+    expect(prices['openai/whisper-base']).toEqual({ per: 'second', usd: 0.0005 });
+    expect(fetchImpl.calls[0]).toContain('/models/list');
+  });
+
+  test('DeepInfra: a list that is not a list fails the read', async () => {
+    await expect(
+      readVoiceCatalog('deepinfra', 'k', { fetchImpl: fakeFetch({ '/models/list': { oops: 1 } }) }),
+    ).rejects.toThrow(/not a list/);
+  });
+
   test('a failed read throws with the provider’s reason, never an empty list', async () => {
     const fetchImpl = fakeFetch({ '/v1/models': new Response('bad key', { status: 401 }) });
     await expect(readVoiceCatalog('openai', 'o-key', { fetchImpl })).rejects.toThrow(

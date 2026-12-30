@@ -2,6 +2,9 @@
 // in source mode each thread compiles its TypeScript again. This compiles the server's source once, when the
 // run starts, and `packages/server/src/db/ts-worker-boot.mjs` loads the threads from the result.
 //
+// Bundled, with the protocol library and zod inside: a thread then reads a few files instead of a few hundred.
+// What the files share is split out, so that everything in one thread uses the same copy of it.
+//
 // The folder is new for each run, so a thread never runs code older than the checkout. It sits inside the
 // package so the compiled files resolve the package's own dependencies.
 import { globSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -27,6 +30,19 @@ export async function setup({ config }: GlobalSetupContext): Promise<(() => void
     platform: 'node',
     target: 'node22',
     logLevel: 'error',
+    bundle: true,
+    splitting: true,
+    plugins: [
+      {
+        name: 'packages-stay-outside',
+        setup: ({ onResolve }) =>
+          onResolve({ filter: /^[^./]/ }, ({ kind, path }) =>
+            kind === 'entry-point' || path === 'zod' || path.startsWith('@patch/wire')
+              ? undefined
+              : { path, external: true },
+          ),
+      },
+    ],
   });
   process.env[ENV] = pathToFileURL(`${outdir}/`).href;
   return () => {

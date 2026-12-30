@@ -33,6 +33,7 @@ import { promptTextFrom } from '../prompt-text.js';
 import { moveWebhookAccess } from '../permissions/migrate.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
+import type { DraftsArea } from './drafts.js';
 import type { PermissionsArea } from './permissions.js';
 
 /**
@@ -81,6 +82,7 @@ export function buildJobsArea(
     jobs: JobsInterface & AddressBook & ZoneMovable;
     settings: SharedSettingsService;
     permissions: PermissionsArea;
+    tieAppItem: DraftsArea['tieAppItem'];
   },
 ): JobsArea {
   const { log, registry, accountDir, secret, idGenerator, notificationLog, chatState, hostLink } =
@@ -146,6 +148,7 @@ export function buildJobsArea(
     defaultModel: () => settings.current().jobDefaultModel ?? DEFAULT_SETTINGS.jobDefaultModel,
     promptText,
     autonomyPrompt: () => promptText('job.autonomy'),
+    tieItem: deps.tieAppItem,
     // Retires a one-off job once a fire settles ok.
     jobs,
   });

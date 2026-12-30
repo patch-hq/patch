@@ -72,21 +72,13 @@ const HostStateFile = z
     openaiVoice: z.string().min(1).optional(),
     geminiVoice: z.string().min(1).optional(),
     deepgramVoice: z.string().min(1).optional(),
-    deepinfraKokoroVoice: z.string().min(1).optional(),
-    deepinfraChatterboxVoice: z.string().min(1).optional(),
-    deepinfraOrpheusVoice: z.string().min(1).optional(),
-    deepinfraInworldVoice: z.string().min(1).optional(),
+    deepinfraVoice: z.string().min(1).optional(),
+    deepinfraModel: z.string().min(1).optional(),
     cartesiaVoice: z.string().min(1).optional(),
     googleNeural2Voice: z.string().min(1).optional(),
     googleChirp3Voice: z.string().min(1).optional(),
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
-    /**
-     * The Manager's bounded context window (`host.settings` →
-     * `managerContextWindow`, spec/06 § Bounded context). Absent means
-     * the host's own generous built-in default stands.
-     */
-    managerContextWindow: z.number().int().positive().optional(),
     /**
      * The goal judge's settings (`shared` → `goalModel`,
      * spec/04 § Goals), kept so a host that restarts before the server's first

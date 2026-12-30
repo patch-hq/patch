@@ -1,5 +1,5 @@
 // The Manager's prompt, folder, Clear and finished-chats delivery (spec/06 §
-// Manager prompt and folder, § Bounded context, § Finished chats).
+// Manager prompt and folder, § Session rotation, § Finished chats).
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
@@ -12,7 +12,7 @@ import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type ChatStateEvent, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
-import { carriedMessages, finishedLine } from '../src/chat/specialThread.js';
+import { finishedLine } from '../src/chat/specialThread.js';
 import type { RemoteHost } from '../src/link/remoteHost.js';
 import { createMetaStore } from '../src/meta.js';
 import { readTrack } from '../src/readTrack.js';
@@ -41,7 +41,6 @@ function setup(over: Partial<HostOptions> = {}) {
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => ids.shift()!,
-    managerContextWindow: 80,
     ...over,
   } satisfies HostOptions);
   return { daemon, sdk, events, folder, metaStore };
@@ -85,14 +84,6 @@ async function turn(
 const systemLines = (events: WireEvent[]): string[] =>
   events.flatMap((e) => (e.type === 'chat.message' && e.role === 'system' ? [e.content] : []));
 
-describe('carriedMessages', () => {
-  it('is half the window, at least one', () => {
-    expect(carriedMessages(80)).toBe(40);
-    expect(carriedMessages(5)).toBe(2);
-    expect(carriedMessages(1)).toBe(1);
-  });
-});
-
 describe('finishedLine', () => {
   it('names one chat, counts several, and says the interval of a batch', () => {
     expect(finishedLine([{ name: 'Bus tracker', folder: '/a' }])).toBe('Bus tracker finished.');
@@ -130,7 +121,7 @@ describe('the Manager prompt', () => {
     editPrompts({ 'agent.tools-guidance': '', 'agent.manager-prompt': 'You are the Manager.' });
     const manager = await t.daemon.spawner.spawn({ folder: t.folder });
     await turn(t, manager);
-    await t.daemon.specialThread.rotate(manager, { carry: false });
+    t.daemon.specialThread.rotate(manager);
     await turn(t, manager, 'native-2');
     expect(t.sdk.lastOptions()?.resumeSessionId).toBeUndefined();
     expect(t.sdk.lastOptions()?.toolsPrompt).toBe('You are the Manager.');
@@ -148,7 +139,7 @@ describe('the open chats roster', () => {
     expect(t.sdk.lastOptions()?.prompt).toContain('Black Friday deal evaluation');
     await turn(t, manager);
     expect(t.sdk.lastOptions()?.prompt).not.toContain('Open chats');
-    await t.daemon.specialThread.rotate(manager, { carry: false });
+    t.daemon.specialThread.rotate(manager);
     await turn(t, manager, 'native-2');
     expect(t.sdk.lastOptions()?.prompt).toContain('Black Friday deal evaluation');
     const other = await t.daemon.spawner.spawn({ folder: t.folder });
@@ -172,7 +163,7 @@ describe('the Manager prompt on an ACP agent', () => {
     await turn(t, manager, 'acp-gemini-r-one').catch(() => undefined);
     expect(notes()).toHaveLength(1);
     // A fresh session is told again.
-    await t.daemon.specialThread.rotate(manager, { carry: false });
+    t.daemon.specialThread.rotate(manager);
     await turn(t, manager, 'acp-gemini-r-two');
     expect(notes()).toHaveLength(2);
   });
@@ -197,8 +188,8 @@ describe('Clear', () => {
     await turn(t, manager);
     await turn(t, manager);
     t.events.length = 0;
-    await t.daemon.specialThread.rotate(manager, { carry: false });
-    expect(systemLines(t.events)).toEqual(['Cleared · new session']);
+    t.daemon.specialThread.rotate(manager);
+    expect(systemLines(t.events)).toEqual(['New session']);
     expect(t.daemon.chatState.get(manager)?.sessionId).toBeUndefined();
     await turn(t, manager, 'native-2');
     const opts = t.sdk.lastOptions()!;
@@ -220,7 +211,7 @@ describe('the Manager’s session in chat.state', () => {
       messages: 4,
       startedAt: 1_700_000_000_000,
     });
-    await t.daemon.specialThread.rotate(manager, { carry: false });
+    t.daemon.specialThread.rotate(manager);
     expect(t.daemon.stateEvent.build(manager)?.session).toBeNull();
     // An ordinary chat carries no session field.
     const other = await t.daemon.spawner.spawn({ folder: t.folder });

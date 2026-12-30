@@ -13,6 +13,7 @@
 
 import { z } from 'zod';
 import { openEnum, type Open } from './openEnum.js';
+import { ModelPrice } from './deepinfra.js';
 import {
   LOCAL_MODELS,
   LocalModelProvider,
@@ -389,7 +390,14 @@ export * from './speechToTextEngine.js';
  */
 // Open: this list grows, and an older reader must not refuse a frame using a new value
 // (spec/03 § Forward compatibility).
-export const CatalogProvider = openEnum(['gemini', 'openai', 'elevenlabs', 'groq', 'anthropic']);
+export const CatalogProvider = openEnum([
+  'gemini',
+  'openai',
+  'elevenlabs',
+  'groq',
+  'anthropic',
+  'deepinfra',
+]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type CatalogProvider = (typeof CatalogProvider.options)[number];
 export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
@@ -398,6 +406,7 @@ export const CATALOG_PROVIDER_LABEL: Record<CatalogProvider, string> = {
   elevenlabs: 'ElevenLabs',
   groq: 'Groq',
   anthropic: 'Anthropic',
+  deepinfra: 'DeepInfra',
 };
 
 /**
@@ -424,8 +433,10 @@ export const VoiceCatalogEntry = z.object({
   unavailableSpeechModels: z.array(UnavailableItem).optional(),
   /** Text to speech voices where they are not `voices` (OpenAI's speech voices). */
   speechVoices: z.array(CatalogItem).optional(),
-  /** Speech to text models (Groq, ElevenLabs). */
+  /** Speech to text models (Groq, ElevenLabs, DeepInfra). */
   transcriptionModels: z.array(CatalogItem).optional(),
+  /** What the provider charges per speech and transcription model, by model id (DeepInfra). A model it lists no price for is absent. */
+  modelPrices: z.record(z.string().min(1), ModelPrice).optional(),
   /**
    * The text chat models the provider's own list returned for the Local voice agent (OpenAI, Gemini,
    * Anthropic, Groq) that answered a test request as a call makes it; embeddings, speech, image,
@@ -445,8 +456,15 @@ export const VoiceCatalog = z.object({
   elevenlabs: VoiceCatalogEntry.optional(),
   groq: VoiceCatalogEntry.optional(),
   anthropic: VoiceCatalogEntry.optional(),
+  deepinfra: VoiceCatalogEntry.optional(),
 });
 export type VoiceCatalog = z.infer<typeof VoiceCatalog>;
+
+/**
+ * How long a host's read of a provider's lists is shown before Settings asks for
+ * it again on opening (a provider's model list and prices change, but not by the hour).
+ */
+export const CATALOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** What Settings shows for a provider's lists. */
 export type VoiceCatalogView =

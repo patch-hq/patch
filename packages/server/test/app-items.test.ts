@@ -53,6 +53,16 @@ describe('AppItemStore', () => {
     expect(() => s.post('c1', { ...POST, item: 'nope' })).toThrow(/no item nope/);
   });
 
+  it('ties an item for a job by the name of the app', () => {
+    const s = open();
+    const { app } = s.addApp({ name: 'To do' });
+    const tie = { chatId: 'c1', title: 'Bus game' };
+    expect(s.tieFor('to do', 't1', tie)).toMatchObject({ appId: app.id, ...tie });
+    s.post('c1', POST);
+    expect(s.tieFor('To do', 't1', { ...tie, title: 'New name' }).posts).toHaveLength(1);
+    expect(() => s.tieFor('Gone', 't1', tie)).toThrow(/no connected app named Gone/);
+  });
+
   it('refuses every call on a file it cannot read, and leaves the file', () => {
     writeFileSync(join(dir, APP_ITEMS_FILE), '{broken');
     const s = open();
@@ -99,6 +109,12 @@ describe('stateOf', () => {
     ['paused until the person acts', row('paused'), 'done'],
     ['gone', undefined, 'done'],
   ])('%s', (_name, chat, state) => expect(stateOf(plain, chat, at)).toBe(state));
+
+  it('reads a chat last written before decision cards and wakes were kept', () => {
+    const old = { status: 'active', lastActivityAt: 100, chatStatus: { state: 'idle', since: 1 } };
+    expect(stateOf(plain, old as unknown as ChatSummary, at)).toBe('done');
+    expect(stateOf(asked, old as unknown as ChatSummary, at)).toBe('pending');
+  });
 
   it('a restart leaves an item as it was', () => {
     const back = row('host_restarting');

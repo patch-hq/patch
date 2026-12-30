@@ -36,6 +36,7 @@ import {
   type VoiceCatalogEntry,
   voiceModelPrice,
 } from '@patch/wire/audio';
+import type { ModelPrice } from '@patch/wire';
 
 export type CatalogFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -47,6 +48,7 @@ export const CATALOG_ENDPOINTS: CatalogEndpoints = {
   elevenlabs: 'https://api.elevenlabs.io',
   groq: 'https://api.groq.com',
   anthropic: 'https://api.anthropic.com',
+  deepinfra: 'https://api.deepinfra.com',
 };
 
 async function getJson(
@@ -370,6 +372,76 @@ async function elevenLabsCatalog(
   };
 }
 
+/** One model of DeepInfra's list: only what a catalog reads of it. */
+interface DeepInfraListed {
+  model_name?: string;
+  type?: string;
+  /** Epoch seconds from which DeepInfra no longer serves the model. */
+  deprecated?: number | null;
+  private?: number;
+  pricing?: {
+    type?: string;
+    cents_per_input_chars?: number;
+    cents_per_input_sec?: number;
+    cents_per_sec?: number;
+  };
+}
+
+/** A listed model's price in dollars, or undefined when DeepInfra prices it in a way this does not read. */
+function deepinfraPrice(pricing: DeepInfraListed['pricing']): ModelPrice | undefined {
+  if (pricing?.type === 'input_character_length' && pricing.cents_per_input_chars !== undefined) {
+    return { per: 'character', usd: pricing.cents_per_input_chars / 100 };
+  }
+  if (pricing?.type === 'input_length' && pricing.cents_per_input_sec !== undefined) {
+    return { per: 'second', usd: pricing.cents_per_input_sec / 100 };
+  }
+  if (pricing?.type === 'time' && pricing.cents_per_sec !== undefined) {
+    return { per: 'second', usd: pricing.cents_per_sec / 100 };
+  }
+  return undefined;
+}
+
+/**
+ * Every text to speech and speech to text model DeepInfra lists and still
+ * serves, with its price. Nothing here is chosen for the account: all of them
+ * are offered, and one that cannot speak a request says so when it is used.
+ */
+async function deepinfraCatalog(
+  fetchImpl: CatalogFetch,
+  key: string,
+  base: string,
+  now: number,
+): Promise<Omit<VoiceCatalogEntry, 'at' | 'error'>> {
+  const listed = await getJson(
+    fetchImpl,
+    `${base}/models/list`,
+    { authorization: `Bearer ${key}` },
+    'DeepInfra',
+  );
+  if (!Array.isArray(listed)) throw new Error('DeepInfra model list failed: not a list');
+  const served = (listed as DeepInfraListed[]).filter(
+    (m) =>
+      typeof m.model_name === 'string' &&
+      m.private !== 1 &&
+      (m.deprecated === null || m.deprecated === undefined || m.deprecated * 1000 > now),
+  );
+  const ofType = (type: string): CatalogItem[] =>
+    served
+      .filter((m) => m.type === type)
+      .map((m) => ({ id: m.model_name!, label: m.model_name! }))
+      .sort(byLabel);
+  const modelPrices: Record<string, ModelPrice> = {};
+  for (const m of served) {
+    const price = deepinfraPrice(m.pricing);
+    if (price !== undefined) modelPrices[m.model_name!] = price;
+  }
+  return {
+    speechModels: ofType('text-to-speech'),
+    transcriptionModels: ofType('automatic-speech-recognition'),
+    modelPrices,
+  };
+}
+
 const documented = (names: readonly string[]): CatalogItem[] =>
   names.map((n) => ({ id: n, label: n }));
 
@@ -482,6 +554,7 @@ export async function readVoiceCatalog(
     anthropicWorkspaceId?: string;
     /** How ElevenLabs' speech models are tried on its live stream; the real socket by default. */
     speechStreamProbe?: SpeechStreamProbe;
+    now?: () => number;
   } = {},
 ): Promise<Omit<VoiceCatalogEntry, 'at' | 'error'>> {
   const fetchImpl = opts.fetchImpl ?? (fetch as CatalogFetch);
@@ -512,6 +585,9 @@ export async function readVoiceCatalog(
   }
   if (provider === 'groq') {
     return tried('groq', await groqModels(fetchImpl, key, base));
+  }
+  if (provider === 'deepinfra') {
+    return deepinfraCatalog(fetchImpl, key, base, (opts.now ?? Date.now)());
   }
   if (provider === 'anthropic') {
     return tried('anthropic', {
@@ -573,6 +649,7 @@ export class VoiceCatalogStore {
         ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
         ...(this.opts.endpoints ? { endpoints: this.opts.endpoints } : {}),
         ...(this.opts.speechStreamProbe ? { speechStreamProbe: this.opts.speechStreamProbe } : {}),
+        now,
       });
       this.entries[provider] = { ...read, at: now() };
     } catch (err) {

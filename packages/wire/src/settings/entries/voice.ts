@@ -1,7 +1,7 @@
 // Voice: calls, dictation and meetings.
 
 import { DICTATION_PAUSE_CHOICES, PAUSE_WHEN_QUIET_CHOICES } from '../../events.js';
-import { MeetingEngine } from '../../audio.js';
+import { CALL_ROW, MeetingEngine } from '../../audio.js';
 import { CALL_SOUND_VOLUME_SLIDER } from '../../call-sound-volume.js';
 import { DEFAULT_FLUX_EOT_THRESHOLD, DEFAULT_FLUX_EOT_TIMEOUT_MS } from '../../flux.js';
 import { MEETING_ENGINE_LABEL } from '../../providerPickers.js';
@@ -42,14 +42,25 @@ export const VOICE_ENTRIES = {
       { value: 'proxy', label: 'Voice agent' },
     ],
   }),
-  'voice-agent': custom({ label: 'Voice agent', when: proxy }),
+  'voice-agent': custom({
+    label: 'Voice agent',
+    when: proxy,
+    rows: (s) =>
+      s.voiceAgent.provider === 'local'
+        ? [CALL_ROW.speechToText, CALL_ROW.thinkingModel, CALL_ROW.textToSpeech, CALL_ROW.voice]
+        : [CALL_ROW.model, CALL_ROW.voice, 'How it sounds'],
+  }),
   'voice-start-messages': number({
     path: 'voiceStartMessages',
     label: 'Messages the voice starts with',
     unit: 'messages',
     when: proxy,
   }),
-  'direct-call-setup': custom({ label: 'Direct call', when: direct }),
+  'direct-call-setup': custom({
+    label: 'Direct call',
+    when: direct,
+    rows: [CALL_ROW.speechToText, CALL_ROW.textToSpeech, CALL_ROW.voice],
+  }),
   'prompt:voice.direct-call-reply': prompt({
     promptId: 'voice.direct-call-reply',
     title: 'How the agent answers on a call',
@@ -223,6 +234,10 @@ export const VOICE_ENTRIES = {
     default: 'kokoro',
   }),
   'tts-voice': custom({ label: 'Voice' }),
+  'tts-deepinfra-model': custom({
+    label: 'DeepInfra model',
+    when: (s) => s.ttsBackend === 'deepinfra',
+  }),
   'tts-elevenlabs-model': custom({
     label: 'ElevenLabs model',
     when: (s) => s.ttsBackend === 'elevenlabs',

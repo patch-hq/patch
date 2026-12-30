@@ -178,6 +178,13 @@ export class AppItemStore {
     return item;
   }
 
+  /** Ties an item for a job, which names the app as the person did. */
+  tieFor(appName: string, id: string, tie: AppItemTie): StoredItem {
+    const app = this.apps().find((a) => a.name.toLowerCase() === appName.toLowerCase());
+    if (!app) throw new AppItemError(404, `no connected app named ${appName}`);
+    return this.tie(app.id, id, tie);
+  }
+
   untie(appId: string, id: string): void {
     const item = this.item(appId, id);
     this.write({ ...this.data, items: this.data.items.filter((i) => i !== item) });

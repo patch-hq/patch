@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { api, fileKey, useFilesStore, type FileState } from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { normalizeTypedPath, pathErrorText } from '../files/typedPath.js';
+import { pathErrorText } from '../files/typedPath.js';
 import { flushFilesOnLeave } from '../files/flushOnLeave.js';
 import { FileStatus } from '../files/FileStatus.js';
 import { remove, rename } from '../files/explorer/rowActions.js';
@@ -34,21 +34,7 @@ const H = 'h1';
 const P = '/p/a.md';
 const store = () => useFilesStore.getState();
 
-describe('normalizeTypedPath', () => {
-  it.each([
-    ['/a/b/', '/a/b'],
-    ['/a/./b/../c', '/a/c'],
-    ['/../..', '/'],
-    ['/', '/'],
-    ['~', '/home/me'],
-    ['~/x/', '/home/me/x'],
-    ['  /a//b  ', '/a/b'],
-  ])('%s is %s', (typed, want) => expect(normalizeTypedPath(typed, '/home/me/')).toBe(want));
-
-  it.each(['abc', '~other/x', '', './x'])('%j names no host path', (typed) =>
-    expect(normalizeTypedPath(typed, '/home/me')).toBeNull(),
-  );
-
+describe('pathErrorText', () => {
   it('gives a host error as its own sentence', () => {
     expect(pathErrorText(new Error('not_found: nothing at /x'))).toBe('not_found: nothing at /x');
     expect(pathErrorText('plain')).toBe('plain');

@@ -190,7 +190,8 @@
   background: var(--bg-elevated);
   overflow: hidden;
 }
-.set-card > :first-child {
+.set-card > :first-child,
+.set-card > .set-entry:empty + * {
   margin-top: -1px;
 }
 button.set-row-open {

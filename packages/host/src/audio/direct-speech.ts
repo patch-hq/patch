@@ -11,6 +11,7 @@ import {
   HOST_TTS_MODEL,
   isHostTtsEngine,
   type DirectTtsSound,
+  type CloudSttEngine,
   type HostTtsEngine,
 } from '@patch/wire/direct-call';
 import { DEFAULT_LOGPROB_THRESHOLD, DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
@@ -19,7 +20,7 @@ import { providerFetch, ProviderRefusal } from './providerRefusal.js';
 import { speechOf, type VerboseTranscription } from './stt-confidence.js';
 import { withoutSymbols } from './speechText.js';
 import type { TtsBackend } from './tts.js';
-import { billedSeconds, directSttUsd, directTtsUsd } from './voiceCost.js';
+import { billedSeconds, directSttUsd, directTtsUsd, type SpeechPrices } from './voiceCost.js';
 import type {
   PatchVoiceDirectSpeakRequestEvent,
   PatchVoiceDirectTranscribeRequestEvent,
@@ -31,19 +32,22 @@ const ELEVENLABS_URL = 'https://api.elevenlabs.io';
 const OPENAI_TRANSCRIBE_URL = 'https://api.openai.com/v1/audio/transcriptions';
 const OPENAI_SPEECH_URL = 'https://api.openai.com/v1/audio/speech';
 const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen';
+const DEEPINFRA_TRANSCRIBE_URL = 'https://api.deepinfra.com/v1/openai/audio/transcriptions';
 const DEFAULT_GROQ_MODEL = 'whisper-large-v3-turbo';
 const DEFAULT_OPENAI_STT_MODEL = 'gpt-4o-mini-transcribe';
 const DEFAULT_SCRIBE_MODEL = 'scribe_v2';
 
 export interface DirectSpeechDeps {
   /** The key this host holds for a provider right now, read per request. */
-  key: (provider: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => KeySource;
+  key: (provider: 'groq' | 'elevenlabs' | 'openai' | 'deepgram' | 'deepinfra') => KeySource;
   /**
    * The host's own speech engine for a direct call that names one (Gemini,
-   * Deepgram, DeepInfra, Cartesia, Google Cloud): the same engine, key and
-   * voices as the account's speech everywhere else. Read per request.
+   * Deepgram, Cartesia, Google Cloud): the same engine, key and voices as the
+   * account's speech everywhere else. Read per request.
    */
-  ttsBackend?: (engine: HostTtsEngine) => TtsBackend;
+  ttsBackend?: (engine: HostTtsEngine | 'deepinfra') => TtsBackend;
+  /** What DeepInfra charges for a model, as this host last read it. */
+  prices?: SpeechPrices;
   /** The direct call open on a chat, by its call id, so a line can be read against its call. */
   callOn?: (chatId: string) => string | undefined;
   /** The account's `sttNoSpeechThreshold`, read per request; undefined is Whisper's default. */
@@ -70,6 +74,7 @@ const KEY_NAME = {
   elevenlabs: 'ElevenLabs',
   openai: 'OpenAI',
   deepgram: 'Deepgram',
+  deepinfra: 'DeepInfra',
 } as const;
 
 async function needKey(deps: DirectSpeechDeps, provider: keyof typeof KEY_NAME): Promise<string> {
@@ -154,6 +159,23 @@ export async function directTranscribe(
       throw new DirectSpeechError('engine_failed', (err as Error).message);
     }
   }
+  if (req.engine === 'deepinfra') {
+    const key = await needKey(deps, 'deepinfra');
+    if (req.model === undefined) {
+      throw new DirectSpeechError('engine_failed', 'no DeepInfra model is chosen');
+    }
+    form.set('model', req.model);
+    const res = await providerFetch('DeepInfra', f, DEEPINFRA_TRANSCRIBE_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      body: form,
+    });
+    const body = (await res.json()) as { text?: unknown };
+    if (typeof body.text !== 'string') {
+      throw new DirectSpeechError('engine_failed', 'the answer had no text');
+    }
+    return body.text.trim();
+  }
   if (req.engine === 'deepgram') {
     const key = await needKey(deps, 'deepgram');
     const url = `${DEEPGRAM_LISTEN_URL}?${new URLSearchParams({
@@ -211,20 +233,22 @@ type SpeakReq = Pick<
 
 /** One piece spoken by one of the host's own engines, which holds its key and voice list. */
 async function* hostSpeak(
-  req: SpeakReq & { engine: HostTtsEngine },
+  req: SpeakReq & { engine: HostTtsEngine | 'deepinfra' },
   deps: DirectSpeechDeps,
   signal: AbortSignal,
 ): AsyncGenerator<Buffer> {
   if (!deps.ttsBackend) {
     throw new DirectSpeechError('internal', 'this host has no speech engines running');
   }
-  if (req.model !== HOST_TTS_MODEL[req.engine]) {
+  if (req.engine !== 'deepinfra' && req.model !== HOST_TTS_MODEL[req.engine]) {
     throw new DirectSpeechError(
       'engine_failed',
       `it speaks with ${HOST_TTS_MODEL[req.engine]}, not ${req.model}`,
     );
   }
-  const synth = await deps.ttsBackend(req.engine).synthesize(withoutSymbols(req.text), req.voice);
+  const synth = await deps
+    .ttsBackend(req.engine)
+    .synthesize(withoutSymbols(req.text), req.voice, { model: req.model });
   // A stop reaches the engine at once, whether it is between chunks or waiting on one.
   const onAbort = (): void => void synth.cancel().catch(() => undefined);
   if (signal.aborted) onAbort();
@@ -272,7 +296,7 @@ export async function* directSpeakStream(
 ): AsyncGenerator<Buffer> {
   const f = deps.fetchImpl ?? fetch;
   let raw: AsyncGenerator<Buffer>;
-  if (isHostTtsEngine(req.engine)) {
+  if (isHostTtsEngine(req.engine) || req.engine === 'deepinfra') {
     raw = hostSpeak({ ...req, engine: req.engine }, deps, signal);
   } else if (req.engine === 'elevenlabs') {
     const key = await needKey(deps, 'elevenlabs');
@@ -340,14 +364,16 @@ export async function directSpeak(req: SpeakReq, deps: DirectSpeechDeps): Promis
   return Buffer.concat(parts);
 }
 
-const defaultSttModel = (engine: 'groq' | 'elevenlabs' | 'deepgram' | 'openai'): string =>
+const defaultSttModel = (engine: CloudSttEngine): string =>
   engine === 'groq'
     ? DEFAULT_GROQ_MODEL
     : engine === 'deepgram'
       ? DEEPGRAM_STT_MODEL
       : engine === 'openai'
         ? DEFAULT_OPENAI_STT_MODEL
-        : DEFAULT_SCRIBE_MODEL;
+        : engine === 'deepinfra'
+          ? ''
+          : DEFAULT_SCRIBE_MODEL;
 
 /** Length of a 16 kHz mono PCM16 WAV the device sent: its bytes after the 44-byte header. */
 function wavSeconds(audioBase64: string): number {
@@ -394,6 +420,7 @@ export async function handleDirectTranscribe(
         event.engine,
         event.model ?? defaultSttModel(event.engine),
         billedSeconds(event.engine, wavSeconds(event.audioBase64)),
+        deps.prices,
       ),
     });
   } catch (err) {
@@ -453,7 +480,13 @@ export async function handleDirectSpeak(
       requestId: event.requestId,
       ok: true,
       ...(streaming ? {} : { pcmBase64: Buffer.concat(whole).toString('base64') }),
-      costUsd: directTtsUsd(event.engine, event.model, event.text.length, bytes / 48_000),
+      costUsd: directTtsUsd(
+        event.engine,
+        event.model,
+        event.text.length,
+        bytes / 48_000,
+        deps.prices,
+      ),
     });
   } catch (err) {
     if (abort.signal.aborted) return;

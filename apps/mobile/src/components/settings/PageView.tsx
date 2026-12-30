@@ -8,6 +8,7 @@ import { entriesOf, settingsPage, type SettingId } from '@patch/wire/settings';
 import { SettingsSection } from '../SettingsSection';
 import { CUSTOM_ROWS, OWN_CARD, type PhoneCustomId } from './customRows';
 import { GenericRow } from './rows';
+import { SettingAnchor } from './SettingAnchor';
 import { SettingsPage } from './SettingsPage';
 import { WithSettings } from './ui';
 
@@ -39,9 +40,17 @@ export function PageSections({ pageId }: { pageId: string }): React.ReactElement
         const rows = section.entries.map(({ id, entry }) => {
           if (entry.kind === 'custom' || entry.kind === 'local') {
             const Custom = CUSTOM_ROWS[id as PhoneCustomId];
-            return <Custom key={id} />;
+            return (
+              <SettingAnchor key={id} id={id}>
+                <Custom />
+              </SettingAnchor>
+            );
           }
-          return <GenericRow key={id} id={id} entry={entry} settings={settings} />;
+          return (
+            <SettingAnchor key={id} id={id}>
+              <GenericRow id={id} entry={entry} settings={settings} />
+            </SettingAnchor>
+          );
         });
         const own = section.entries.every(({ id }) => isOwnCard(id));
         return own ? (

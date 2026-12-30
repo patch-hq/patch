@@ -14,12 +14,14 @@ import {
 } from '@patch/client';
 import type { HostFilePlace } from '@patch/wire';
 import React from 'react';
-import { ChevronDown, Search, Server } from 'lucide-react-native';
+import { ChevronDown, Plus, Search, Server } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { FileRow } from './FileRow';
 import { HostSheet } from './HostSheet';
+import { NewFileDialog } from './NewFileDialog';
 import { RecentFiles } from './RecentFiles';
 import { Section } from './Section';
+import { HeaderButton } from '../ScreenHeader';
 import { agoLabel } from '../../lib/agoLabel';
 import { baseName, folderOf, tilde } from '../../lib/filePaths';
 import { deriveChatTitle } from '../../lib/labels';
@@ -41,6 +43,8 @@ export function FilesOverview({ hostId }: { hostId: string | null }): React.Reac
   const colors = useTheme();
   const hosts = usePresenceStore((s) => s.hosts);
   const openFileScreen = useOpenFileScreen();
+  const openFile = useOpenFile();
+  const [naming, setNaming] = React.useState(false);
   const [sheet, setSheet] = React.useState(false);
   const places = usePlacesStore((s) => (hostId ? s.byHost[hostId] : undefined));
   React.useEffect(() => {
@@ -52,29 +56,41 @@ export function FilesOverview({ hostId }: { hostId: string | null }): React.Reac
   return (
     <View testID="files-tab" style={{ flex: 1, backgroundColor: colors.paper }}>
       <View style={{ paddingHorizontal: space.md, paddingTop: space.lg }}>
-        <Pressable
-          testID="files-host"
-          onPress={() => setSheet(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Host"
-          style={{
-            alignSelf: 'flex-start',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.sm,
-            paddingVertical: space.xs + 2,
-            paddingHorizontal: space.md,
-            borderRadius: radii.pill,
-            borderWidth: 1,
-            borderColor: colors.divider,
-          }}
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
         >
-          <Server size={15} color={colors.ink2} />
-          <Text style={{ ...typography.label, color: colors.ink }}>
-            {hostId ? hostNameOf(hosts[hostId]) : 'No host'}
-          </Text>
-          <ChevronDown size={14} color={colors.ink3} />
-        </Pressable>
+          <Pressable
+            testID="files-host"
+            onPress={() => setSheet(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Host"
+            style={{
+              flexShrink: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.sm,
+              paddingVertical: space.xs + 2,
+              paddingHorizontal: space.md,
+              borderRadius: radii.pill,
+              borderWidth: 1,
+              borderColor: colors.divider,
+            }}
+          >
+            <Server size={15} color={colors.ink2} />
+            <Text style={{ ...typography.label, color: colors.ink }}>
+              {hostId ? hostNameOf(hosts[hostId]) : 'No host'}
+            </Text>
+            <ChevronDown size={14} color={colors.ink3} />
+          </Pressable>
+          {hostId ? (
+            <HeaderButton
+              testID="files-new"
+              label="New file"
+              icon={<Plus size={22} color={colors.ink} />}
+              onPress={() => setNaming(true)}
+            />
+          ) : null}
+        </View>
         <Pressable
           testID="files-search"
           onPress={() => openFileScreen({ typing: true, ...(hostId && { hostId }) })}
@@ -106,6 +122,14 @@ export function FilesOverview({ hostId }: { hostId: string | null }): React.Reac
           </Text>
         )}
       </ScrollView>
+      {naming && hostId ? (
+        <NewFileDialog
+          hostId={hostId}
+          folder={places?.home ?? ''}
+          onClose={() => setNaming(false)}
+          onCreated={openFile}
+        />
+      ) : null}
       {sheet && hostId ? (
         <HostSheet
           hostId={hostId}

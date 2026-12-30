@@ -232,7 +232,7 @@ export class Daemon implements ChatContext {
     this.toolRuns = new ToolRuns(this);
     this.availability = options.availability;
     this.delegates = new Delegates(this);
-    this.specialThread = new SpecialThread(this, options.managerContextWindow);
+    this.specialThread = new SpecialThread(this);
     this.branches = new BranchGraph(this);
     this.voice = new VoiceBridge(this);
     this.permissions = new ChatPermissions(this);

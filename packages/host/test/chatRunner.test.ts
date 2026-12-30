@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import type { WireEvent } from '@patch/wire';
+import { openDecisions } from '../src/chat/decisions.js';
 import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS, rootBranch, rootBranchId } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { makePreviewSnippet } from '../src/chat/prompt.js';
@@ -1983,69 +1984,61 @@ describe('Host ChatRunner', () => {
     it('does nothing for a special thread with no session yet', async () => {
       const { daemon, folder } = setupRotatable();
       const chatId = await daemon.spawner.spawn({ folder });
-      await expect(daemon.specialThread.rotate(chatId)).resolves.toBeUndefined();
+      daemon.specialThread.rotate(chatId);
       expect(daemon.chatState.get(chatId)?.sessionId).toBeUndefined();
     });
 
     it('refuses to rotate an ordinary (non-special) chat', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawner.spawn({ folder });
-      await expect(daemon.specialThread.rotate(chatId)).rejects.toThrow(/not a special thread/i);
+      expect(() => daemon.specialThread.rotate(chatId)).toThrow(/not a special thread/i);
     });
 
-    it('carries the record over in a visible note: nothing is asked of the outgoing session', async () => {
+    it('starts clean: a line in the chat, no turn, nothing carried, and the history kept', async () => {
       const { daemon, sdk, events, folder, metaStore } = setupRotatable();
-      sdk.enqueue([
-        { type: 'result', sessionId: 'sess-outgoing' },
-        {
-          type: 'assistant',
-          content: 'Noted: terse replies from now on.',
-          sessionId: 'sess-outgoing',
-        },
-      ]);
+      sdk.enqueue([{ type: 'assistant', content: 'Noted.', sessionId: 'sess-outgoing' }]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'keep replies terse' });
       await new Promise((r) => setTimeout(r, 20));
       expect(daemon.chatState.get(chatId)?.sessionId).toBe('sess-outgoing');
-      const runsBefore = sdk.calls?.length;
 
-      sdk.enqueue([
-        { type: 'assistant', content: 'got it', sessionId: 'sess-fresh' },
-        { type: 'result', sessionId: 'sess-fresh' },
-      ]);
       events.length = 0;
-      await daemon.specialThread.rotate(chatId);
+      daemon.specialThread.rotate(chatId);
       await new Promise((r) => setTimeout(r, 20));
+      expect(
+        events.flatMap((e) => (e.type === 'chat.message' ? [[e.role, e.content]] : [])),
+      ).toEqual([['system', 'New session']]);
+      expect(metaStore.read(chatId)?.sessionId).toBeUndefined();
 
-      // The boundary is a system chat.message, so it shows with the rest of the chat.
-      const boundary = events.find(
-        (e) => e.type === 'chat.message' && e.role === 'system' && e.content.includes('rotated'),
-      );
-      expect(boundary).toMatchObject({
-        content: 'Session rotated · the last 2 messages carried over',
-      });
-
-      // Exactly one run: the fresh session's first turn. The outgoing session
-      // was never resumed to be asked anything.
-      if (runsBefore !== undefined) expect(sdk.calls!.length).toBe(runsBefore + 1);
-      const seeded = sdk.lastOptions();
-      expect(seeded?.resumeSessionId).toBeUndefined();
-      expect(seeded?.prompt).toContain('User: keep replies terse');
-      expect(seeded?.prompt).toContain('Manager: Noted: terse replies from now on.');
-
-      // Everything the fresh session was sent is in the record: the handoff as
-      // its own note, and the message that went with it, started by Patch.
-      const note = events.find((e) => e.type === 'chat.note');
-      expect(note).toMatchObject({ label: 'Handoff' });
-      expect((note as { text: string }).text).toContain('User: keep replies terse');
-      const first = events.find((e) => e.type === 'chat.message' && e.role === 'user');
-      expect(first).toMatchObject({
-        content: 'Picking up after a scheduled session rotation.',
-        origin: 'machine',
-      });
-
-      // Landed on the NEW session, meta persisted.
-      expect(daemon.chatState.get(chatId)?.sessionId).toBe('sess-fresh');
+      sdk.enqueue([{ type: 'assistant', content: 'morning', sessionId: 'sess-fresh' }]);
+      await daemon.intake.sendInput({ chatId, message: 'good morning', localId: 'l2' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sdk.lastOptions()?.resumeSessionId).toBeUndefined();
+      expect(sdk.lastOptions()?.prompt).toBe('good morning');
       expect(metaStore.read(chatId)?.sessionId).toBe('sess-fresh');
+      const kept = daemon
+        .readHistory({ chatId, limit: 50 })
+        .events.flatMap((e) => (e.type === 'chat.message' ? [e.content] : []));
+      expect(kept).toEqual([
+        'keep replies terse',
+        'Noted.',
+        'New session',
+        'good morning',
+        'morning',
+      ]);
+    });
+
+    it('keeps an open decision card and a pending self-wake', async () => {
+      const { daemon, sdk, folder } = setupRotatable();
+      sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'sess-outgoing' }]);
+      const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
+      await new Promise((r) => setTimeout(r, 20));
+      daemon.decisions.post(chatId, [{ card: { kind: 'yesno', title: 'Book it?' }, images: [] }]);
+      daemon.wakes.schedule(chatId, { message: 'check the build', in: '1h' });
+      daemon.specialThread.rotate(chatId);
+      expect(openDecisions(daemon.chatState.require(chatId)).map((d) => d.title)).toEqual([
+        'Book it?',
+      ]);
+      expect(daemon.wake.peek(chatId)?.message).toBe('check the build');
     });
 
     it('refuses to rotate a chat that is mid-turn', async () => {
@@ -2069,7 +2062,7 @@ describe('Host ChatRunner', () => {
       void daemon.intake.sendInput({ chatId, message: 'go', localId: 'l1' });
       await new Promise((r) => setTimeout(r, 20));
       expect(daemon.chatState.get(chatId)?.activity).toBe('running');
-      await expect(daemon.specialThread.rotate(chatId)).rejects.toThrow(/mid-turn/i);
+      expect(() => daemon.specialThread.rotate(chatId)).toThrow(/mid-turn/i);
     });
   });
 

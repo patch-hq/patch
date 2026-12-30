@@ -44,15 +44,8 @@ export class VoiceBridge {
     string,
     Array<{ role: Role | 'call'; text: string; seq: number }>
   >();
-  /** The spoken messages the current turn's `Voice conversation` note carries, so a `Handoff` note on the same turn does not quote them again. */
-  private readonly inNote = new Map<string, Set<number>>();
 
   constructor(private readonly host: VoiceHost) {}
-
-  /** Seqs the current turn's `Voice conversation` note already carries. */
-  noteSeqs(chatId: string): ReadonlySet<number> | undefined {
-    return this.inNote.get(chatId);
-  }
 
   /** Write one spoken message into the timeline with no agent turn; returns its seq. A reply still being spoken is changed later by `updateMessage` at that seq. */
   recordMessage(req: {
@@ -100,7 +93,7 @@ export class VoiceBridge {
     this.host.events.notice(chatId, `[call] ${line}`, callNoteLine(line));
     if (opts.owed !== true) return;
     const list = this.owed.get(chatId) ?? [];
-    // No message of its own is quoted twice by a hand-off note, so it carries no seq.
+    // Never changed in place, so it needs no seq.
     list.push({ role: 'call', text: line, seq: -1 });
     this.owed.set(chatId, list);
   }
@@ -263,12 +256,8 @@ export class VoiceBridge {
   /** The note for the exchanges the agent has not seen, taken the moment its next turn is accepted; '' when there are none. */
   consume(chatId: string): string {
     const owed = this.owed.get(chatId);
-    if (!owed || owed.length === 0) {
-      this.inNote.delete(chatId);
-      return '';
-    }
+    if (!owed) return '';
     this.owed.delete(chatId);
-    this.inNote.set(chatId, new Set(owed.map((m) => m.seq)));
     // A reply still waiting to be spoken has said nothing yet.
     const lines = owed
       .filter((m) => m.text.trim() !== '')

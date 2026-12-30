@@ -114,3 +114,30 @@ it('a message reaches the agent, its post reaches the app, and activity follows 
   expect((await call('GET', 't1')).posts).toHaveLength(1);
   await until('the app to be told after the restart', 30_000, () => told.includes('t1'));
 }, 180_000);
+
+it("a job ties its chat to the app's item, so the chat can post while the app is away", async () => {
+  const made = await stack.api<{ id: string }>('POST', '/api/jobs', {
+    name: 'To do queue',
+    trigger: { type: 'cron', expression: '0 5 1 1 *', timezone: 'Europe/London' },
+    action: {
+      type: 'continue',
+      hostId: stack.hostId,
+      folder: stack.folder,
+      prompt: '[hold:job] Build t9',
+      key: 't9',
+      appItem: { app: 'To do', id: 't9', title: 'Fix the gate' },
+    },
+  });
+  expect(made.status).toBeLessThan(300);
+  const chatId = `jobchat-${made.body.id}-t9`;
+  await stack.api('POST', `/api/jobs/${made.body.id}/run`);
+  await until('the agent to start', 30_000, () =>
+    stack.received().find((r) => r.text.includes('Build t9')),
+  );
+  // Nothing has asked for the item, and the agent was not told of it.
+  const post = { about: 'The gate', happened: 'Two ways to do it.', needs: 'Which one?' };
+  expect((await stack.hostControl(chatId, 'POST', '/internal/app-post', post)).status).toBe(200);
+  const item = await call('GET', 't9');
+  expect(item).toMatchObject({ chatId, title: 'Fix the gate', state: 'pending', posts: [post] });
+  stack.release('job');
+}, 90_000);

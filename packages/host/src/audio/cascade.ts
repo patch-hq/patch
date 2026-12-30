@@ -145,6 +145,7 @@ export class CascadeAdapter implements EngineAdapter {
   private sttBilled = 0;
   private ttsChars = 0;
   private ttsModel: string | undefined;
+  private ttsUsdPerCharacter: number | null | undefined;
   private ttsSamples = 0;
 
   constructor(
@@ -213,6 +214,9 @@ export class CascadeAdapter implements EngineAdapter {
       tts: {
         backend: this.d.ttsBackend,
         ...(this.ttsModel !== undefined ? { model: this.ttsModel } : {}),
+        ...(this.ttsUsdPerCharacter !== undefined
+          ? { usdPerCharacter: this.ttsUsdPerCharacter }
+          : {}),
         characters: this.ttsChars,
         audioSeconds: this.ttsSamples / 24_000,
       },
@@ -734,6 +738,7 @@ export class CascadeAdapter implements EngineAdapter {
     }
     this.speech = tts;
     if (tts.model !== undefined) this.ttsModel = tts.model;
+    if (tts.usdPerCharacter !== undefined) this.ttsUsdPerCharacter = tts.usdPerCharacter;
     let firstSaidAt: number | undefined;
     const done = (async () => {
       try {

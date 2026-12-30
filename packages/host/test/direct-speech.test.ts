@@ -2,14 +2,13 @@
 // request runs on exactly the engine, model, voice and sound it names, and a
 // failure names the engine — never another engine's answer.
 import { describe, expect, it, vi } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import type { ModelPrice, WireEvent } from '@patch/wire';
 import { HOST_TTS_MODEL } from '@patch/wire/direct-call';
 import { CARTESIA_MODEL } from '../src/audio/cartesia-tts.js';
-import { DEEPINFRA_MODELS } from '../src/audio/deepinfra-tts.js';
 import { GEMINI_TTS_MODEL } from '../src/audio/gemini-tts.js';
 import { GOOGLE_VOICE_FAMILY } from '../src/audio/google-tts.js';
 import type { TtsBackend } from '../src/audio/tts.js';
-import { directTtsUsd } from '../src/audio/voiceCost.js';
+import { directSttUsd, directTtsUsd } from '../src/audio/voiceCost.js';
 import {
   audioTags,
   directSpeak,
@@ -23,7 +22,8 @@ import {
 
 const logger = { warn: vi.fn(), info: vi.fn() };
 const keys =
-  (k: Partial<Record<'groq' | 'elevenlabs' | 'openai' | 'deepgram', string>>) => (p: string) =>
+  (k: Partial<Record<'groq' | 'elevenlabs' | 'openai' | 'deepgram' | 'deepinfra', string>>) =>
+  (p: string) =>
     k[p as keyof typeof k];
 
 function fakeFetch(res: Response): { fetch: typeof fetch; calls: [string, RequestInit][] } {
@@ -441,18 +441,104 @@ describe('a direct call spoken by one of the host’s own engines', () => {
     expect(directTtsUsd('gemini', 'm', 10)).toBeNull();
     expect(directTtsUsd('deepgram', 'aura-2', 1000)).toBeCloseTo(0.03);
     expect(directTtsUsd('google-chirp3', 'Chirp3-HD', 1_000_000)).toBeCloseTo(30);
-    expect(directTtsUsd('deepinfra-orpheus', 'm', 1_000_000)).toBeCloseTo(7);
   });
 
   it('keeps the wire’s model names equal to each engine’s own', () => {
     expect(HOST_TTS_MODEL.gemini).toBe(GEMINI_TTS_MODEL);
     expect(HOST_TTS_MODEL.cartesia).toBe(CARTESIA_MODEL);
-    for (const [id, m] of Object.entries(DEEPINFRA_MODELS)) {
-      expect(HOST_TTS_MODEL[id as keyof typeof HOST_TTS_MODEL]).toBe(m.model);
-    }
     for (const [id, family] of Object.entries(GOOGLE_VOICE_FAMILY)) {
       expect(HOST_TTS_MODEL[id as keyof typeof HOST_TTS_MODEL]).toBe(family);
     }
+  });
+});
+
+describe('DeepInfra in a direct call', () => {
+  const prices = (m: string): ModelPrice | undefined =>
+    ({
+      'Qwen/Qwen3-TTS': { per: 'character', usd: 2 / 1_000_000 },
+      'XiaomiMiMo/MiMo-V2.5-tts': { per: 'character', usd: 0 },
+      'openai/whisper-large-v3-turbo': { per: 'second', usd: 0.000333 / 100 },
+    })[m] as ModelPrice | undefined;
+
+  it('prices speech and hearing at the price DeepInfra listed; free is free and unlisted is unknown', () => {
+    expect(directTtsUsd('deepinfra', 'Qwen/Qwen3-TTS', 1_000_000, undefined, prices)).toBeCloseTo(
+      2,
+    );
+    expect(directTtsUsd('deepinfra', 'XiaomiMiMo/MiMo-V2.5-tts', 500, undefined, prices)).toBe(0);
+    expect(directTtsUsd('deepinfra', 'Some/new', 500, undefined, prices)).toBeNull();
+    expect(directTtsUsd('deepinfra', 'Qwen/Qwen3-TTS', 500)).toBeNull();
+    expect(directSttUsd('deepinfra', 'openai/whisper-large-v3-turbo', 60, prices)).toBeCloseTo(
+      0.0002,
+      6,
+    );
+    expect(directSttUsd('deepinfra', 'Some/new', 60, prices)).toBeNull();
+  });
+
+  it('speaks with the model the call names, and says what it cost', async () => {
+    const calls: unknown[][] = [];
+    const backend = {
+      synthesize: async (...args: unknown[]) => {
+        calls.push(args);
+        return {
+          iterator: (async function* () {
+            yield { pcm: Int16Array.from([1, 2, 3, 4]), first: true };
+          })(),
+          cancel: async () => undefined,
+        };
+      },
+    } as unknown as TtsBackend;
+    const sent: WireEvent[] = [];
+    await handleDirectSpeak(
+      {
+        type: 'patch.voice.direct_speak_request',
+        requestId: 'r',
+        chatId: 'c',
+        engine: 'deepinfra',
+        model: 'Qwen/Qwen3-TTS',
+        voice: 'default',
+        sound: {},
+        text: 'Hello',
+      },
+      { key: keys({}), ttsBackend: () => backend, prices, logger },
+      (e) => sent.push(e),
+    );
+    expect(calls[0]).toEqual(['Hello', 'default', { model: 'Qwen/Qwen3-TTS' }]);
+    expect(sent[0]).toMatchObject({ ok: true, costUsd: 5 * (2 / 1_000_000) });
+  });
+
+  it('reads an utterance with the chosen model and the account’s key', async () => {
+    const f = fakeFetch(new Response(JSON.stringify({ text: ' hi there ' })));
+    const text = await directTranscribe(
+      {
+        chatId: 'c1',
+        engine: 'deepinfra',
+        model: 'openai/whisper-large-v3-turbo',
+        audioBase64: 'UklGRg==',
+      },
+      { key: keys({ deepinfra: 'd' }), fetchImpl: f.fetch, logger },
+    );
+    expect(text).toBe('hi there');
+    const [url, init] = f.calls[0]!;
+    expect(url).toBe('https://api.deepinfra.com/v1/openai/audio/transcriptions');
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer d');
+    expect((init.body as FormData).get('model')).toBe('openai/whisper-large-v3-turbo');
+  });
+
+  it('says so when no model is named or the key is missing, and asks no one else', async () => {
+    const f = fakeFetch(new Response('{}'));
+    await expect(
+      directTranscribe(
+        { chatId: 'c1', engine: 'deepinfra', audioBase64: 'UklGRg==' },
+        { key: keys({ deepinfra: 'd' }), fetchImpl: f.fetch, logger },
+      ),
+    ).rejects.toThrow(/no DeepInfra model/);
+    await expect(
+      directTranscribe(
+        { chatId: 'c1', engine: 'deepinfra', model: 'm', audioBase64: 'UklGRg==' },
+        { key: keys({}), fetchImpl: f.fetch, logger },
+      ),
+    ).rejects.toThrow(/no DeepInfra key/);
+    expect(f.calls).toEqual([]);
   });
 });
 

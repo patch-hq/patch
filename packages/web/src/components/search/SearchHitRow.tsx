@@ -1,24 +1,9 @@
 import { memo, type JSX } from 'react';
-import { highlightSegments, type ChatSearchHit, type ChatSearchRange } from '@patch/wire';
+import type { ChatSearchHit } from '@patch/wire';
 import { hrefOf } from '../../layout/url.js';
 import { useOpenable } from '../../lib/useOpenable.js';
+import { Marked } from './Marked.js';
 import { hitMeta, searchHitSeq, shortAge } from '@patch/client';
-
-function Marked({
-  text,
-  ranges,
-}: {
-  text: string;
-  ranges: readonly ChatSearchRange[];
-}): JSX.Element {
-  return (
-    <>
-      {highlightSegments(text, ranges).map((seg, i) =>
-        seg.marked ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>,
-      )}
-    </>
-  );
-}
 
 /** One search result: the title, the matched message, and where the chat lives. */
 export const SearchHitRow = memo(function SearchHitRow({

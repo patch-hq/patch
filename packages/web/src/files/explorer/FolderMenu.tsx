@@ -1,4 +1,5 @@
 import {
+  absolutePath,
   api,
   fileKey,
   useChatStore,
@@ -13,7 +14,7 @@ import { MenuButton } from '../../components/MenuButton.js';
 import { focusedChatId } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useFilesUiStore } from '../filesUiStore.js';
-import { normalizeTypedPath, pathErrorText } from '../typedPath.js';
+import { pathErrorText } from '../typedPath.js';
 import { HostSwitch } from './HostSwitch.js';
 import { markFavourite } from './rowActions.js';
 
@@ -22,7 +23,7 @@ const SUGGESTIONS = 8;
 /** Absolute `typed` (a leading `~` is the host's home) split into the folder to list and the name being typed. */
 function split(typed: string, home: string): { folder: string; partial: string } {
   const cut = typed.lastIndexOf('/');
-  const folder = normalizeTypedPath(typed === '~' ? '~/' : typed.slice(0, cut + 1), home);
+  const folder = absolutePath(typed === '~' ? '~/' : typed.slice(0, cut + 1), home);
   return {
     folder: cut < 0 && typed !== '~' ? '/' : (folder ?? '/'),
     partial: typed.slice(cut + 1),
@@ -65,7 +66,7 @@ function GoToFolder({
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || typed === '') return;
-          const target = normalizeTypedPath(typed, home);
+          const target = absolutePath(typed, home);
           if (target === null) {
             setError('Type an absolute path, or one starting with ~');
             return;

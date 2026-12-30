@@ -1185,7 +1185,7 @@ One feature, called Files everywhere (sidebar, chat menu, specs, code). Patch do
 
 ### Sidebar
 
-The sidebar has a Chats / Files switch at its top (`⌘ E` toggles). Files mode replaces the chat list with: a host button (switches host; an offline host is disabled; one host is a label), a find button (`⌘ P`), Favourites, Recently edited by agents, then the tree. The switch only chooses what the sidebar lists; it never changes what is open. Chats mode is the sidebar as § Sidebar describes it; there is no separate "Files" row in the bottom navigation.
+The sidebar has a Chats / Files switch at its top (`⌘ E` toggles). Files mode replaces the chat list with: a host button (switches host; an offline host is disabled; one host is a label), a New file button (§ New file), a find button (`⌘ P`), Favourites, Recently edited by agents, then the tree. The switch only chooses what the sidebar lists; it never changes what is open. Chats mode is the sidebar as § Sidebar describes it; there is no separate "Files" row in the bottom navigation.
 
 - The tree's header is the absolute path of its root, every segment clickable, starting at `/` (home shown as `~`). Clicking a segment re-roots the tree there. Beside it a menu: a "Go to folder" box that completes paths as you type, This chat (when a chat is focused), Places, Hosts, and Add to favourites (Remove from favourites) for the folder the tree shows. Places are Skills (`~/.claude/skills`), Claude settings (`~/.claude`), the host's project folders, Home and Whole disk (`/`).
 - The tree is a real tree: folders expand in place, directories first then A→Z, dotfiles shown. A folder of ten thousand entries draws only the rows in view. Revisiting a folder shows what was last known at once and refreshes in place, without a skeleton.
@@ -1208,7 +1208,11 @@ A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not
 
 ### Find (`⌘ P`)
 
-From anywhere: one box that takes a file name, a line of text or a typed absolute path (opens the file, or its folder). For any text it runs the name search (fuzzy, recursive under the current tree root) and the content search (under the root, capped with a "more results" notice) side by side, both streamed from the host (`02-host.md` § Searching: the projects under the root are looked at first), and lists the file-name matches first, then the line matches. An empty box lists recent files; one renamed or deleted in Patch is renamed or dropped there too. A scope chip shows the host.
+From anywhere: one box that takes a file name, a line of text or a typed absolute path (opens the file, or its folder). For any text it runs the name search (fuzzy, recursive under the current tree root) and the content search (under the root, capped with a "more results" notice) side by side, both streamed from the host (`02-host.md` § Searching: the projects under the root are looked at first), and lists the file-name matches first, then the line matches. An empty box lists recent files; one renamed or deleted in Patch is renamed or dropped there too. A scope chip shows the host. The last row is New file (§ New file): on an empty box in the current tree root, and for typed text named for it (a typed path as it stands, anything else under the root). Under a search it appears once both searches have answered, so it never stands where a match is about to.
+
+### New file
+
+One dialog, opened by the Files sidebar's button, a tree row's menu, the `+` menu of any tab row and Find. It asks for a name and a folder, and the file opens once it is made. The folder starts as the one it was asked from: the row's folder, the tab's (a file's own, a chat's), else the tree root; any other can be picked with the folder picker, on any host. A refusal, such as a name already used, is shown under the name and the dialog stays open.
 
 ## Chat bar
 
@@ -1254,6 +1258,8 @@ Voice features are checked when the user engages with them (`07-voice-app.md` §
 ### `/settings` details
 
 Settings is a nav of pages in five groups, in this order: **Setup** (AI accounts, Server, Hosts, Linked devices, Connected services, Notifications), **Agents** (Agent, Chats, Goals, Memories, Manager), **Voice** (Voice calls, Read aloud, Dictation, Meetings), **Advanced**, folded until opened (Tools (MCP), Hooks, Connected apps (`01-server.md` § App items), Provider settings, Computer use, Agent identity), and **App** (Shortcuts, Updates, Experimental features, Bug reports, Account). Each page opens with one line saying what it is for, and nothing more: below it, every row shows only its title, live value and control(s). The user reads the state, not paragraphs about it. A page that only exists while its experimental switch is on carries an `Experimental` tag on the page and a dot beside it in the nav.
+
+Search. A search field sits above the nav on every page. Typing replaces the nav with the settings and pages that match, and clearing it (the ✕, or Esc) brings the nav back; the open page stays as it is until a result is chosen. Every word typed must be found in a setting's name, section, hint, choices or page, matched words are bold, and nothing matching reads `No setting matches “<query>”`. A match in a name comes before a match elsewhere, and settings come before pages. A result shows the setting's name over its page and section, or a page's name over its intro. Choosing one opens the page with the setting scrolled into view and tinted for a moment, and the results stay up to try another. Only what the device shows can be found: a page or setting behind an experimental switch, or left off this platform, is absent until it is there to open. What can be searched is the settings registry itself (`packages/wire/src/settings`), so a new setting is found with no list to add it to; an entry that draws its own card names the rows inside it, and a match on one lands on the card. ⌘F still finds text on the open page.
 
 Every prompt Patch sends lives once, on the page for the feature it drives: the agent's (question timeout, background-task check-in and its interval, job autonomy, link summary, Patch tools guidance, system prompt) on Agent; the goal judge on Goals; the Manager prompt and the Manager voice on Manager; voice instructions and speaking aloud on Voice calls; the three meeting prompts on Meetings. Each shows the text in force, folded to a few lines with Show all, and says whether it is the Default or a Custom version. Custom opens an editor seeded with the text in force; a custom prompt has Edit to open it again; Save writes the shared setting; Default writes the built-in text back (`null` for tools guidance, `''` for the system prompt). The old `/settings/prompts` address opens Agent.
 
@@ -1568,17 +1574,15 @@ One strip under the top of every screen from `updateNotice` (`03-wire-protocol.m
   (`managerWakeIntervalMinutes`, default 30 minutes), usable only when Batched.
 - Context — This session, the current session's message count and when it
   started (`34 messages · started today 09:12`), with Clear
-  (`06-threads-manager-speakers.md` § Bounded context); and Start fresh after
-  N messages (`managerContextWindow`, default 80), whose unit says how many
-  are kept: "messages, keeping the last N/2".
+  (`06-threads-manager-speakers.md` § Session rotation).
 - Manager — the address word
   that makes a spoken utterance a turn while a session is in `hands-free`
   (`07-voice-app.md` § Session modes), defaulting to `patch`.
 - Manager & Speakers — the model those two threads run on
   (separate from the account's default model above, since these are always-on
   threads rather than ad-hoc spawns), and scheduled session rotation: a switch,
-  a time of day, and the rotation itself, which retires each thread's session
-  and starts a fresh one whose first message is a visible digest
+  and a time of day, when each thread's session is retired and the next starts
+  with nothing carried over
   (`06-threads-manager-speakers.md`
   § Session rotation).
 

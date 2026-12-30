@@ -1,0 +1,95 @@
+/* Settings search: the field under the title, its results, and the setting a result lands on. */
+.set-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 var(--space-xs) var(--space-sm);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--ink-3);
+}
+.set-search > svg {
+  flex: none;
+}
+.set-search:focus-within {
+  border-color: var(--accent);
+}
+.set-nav .set-search input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+}
+.set-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.set-nav .set-search button {
+  flex: none;
+  width: auto;
+  padding: var(--space-xs);
+  color: var(--ink-3);
+}
+.set-results {
+  flex: none;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.set-nav .set-results > button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-md) var(--space-lg);
+  border-radius: 0;
+}
+.set-nav .set-results > button + button {
+  border-top: 1px solid var(--line-soft);
+}
+.set-nav .set-results > button:focus-visible {
+  outline-offset: -2px;
+}
+.set-result-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.set-results mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 700;
+}
+.set-search-none {
+  margin: var(--space-sm) var(--space-md);
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+}
+.set-entry {
+  position: relative;
+  scroll-margin-top: 80px;
+}
+.set-entry-found {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: set-entry-found 2.5s ease-out;
+}
+@keyframes set-entry-found {
+  0%,
+  60% {
+    opacity: 0.16;
+  }
+}

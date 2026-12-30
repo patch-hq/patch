@@ -157,8 +157,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     // Mirror each chat's TodoWrite list onto chat state; pending items fire as a fresh `[todo]` turn.
     autoAdvanceTodos: true,
     checkAgentResponseHooks: true,
-    // spec/06 § Bounded context — persisted global preference.
-    managerContextWindow: settings.managerContextWindow,
     directCallNote: (chatId) =>
       d.isDirectCall(chatId) ? prompts.text('voice.direct-call-reply') : undefined,
     turnSpokenInCall: (chatId) => d.chatVoice.turnSpokenInCall(chatId),

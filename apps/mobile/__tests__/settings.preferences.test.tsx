@@ -711,7 +711,7 @@ describe('Manager page', () => {
     expect(selected(r, 'manager-wake-mode-off')).toBe(true);
   });
 
-  it('Context: This session from the server, Clear with nothing carried, and the window', async () => {
+  it('Context: This session from the server, and Clear', async () => {
     vi.mocked(api.getChat).mockResolvedValue({
       session: { messages: 34, startedAt: Date.now() },
     });
@@ -724,8 +724,7 @@ describe('Manager page', () => {
       findHost(r.root, byTestId('manager-clear')).props.onPress();
       await flush();
     });
-    expect(api.rotateChat).toHaveBeenCalledWith('thread_manager', { carry: false });
-    expect(textOf(r.root)).toContain('Keeps the last 40');
+    expect(api.rotateChat).toHaveBeenCalledWith('thread_manager');
   });
 
   it('Finished chats shows what is waiting and when the last delivery went', async () => {
