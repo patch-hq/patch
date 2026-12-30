@@ -35,6 +35,8 @@ export interface RefusalWords {
   /** For a code `statuses` does not name. */
   otherStatus?: number;
   timeout?: { status?: number; message?: string };
+  /** Fields of the host's error that the refusal carries besides `error` and `message`; no other is passed on. */
+  keep?: readonly string[];
 }
 
 /** An answer that can say no: `ok` false with the code and words of the refusal. */
@@ -98,9 +100,14 @@ export function createHostAsks(deps: {
       message,
       ...rest
     } = typeof answer.error === 'object' ? answer.error : {};
+    const kept = (words.keep ?? []).filter((name) => name in rest);
     return {
       status: words.statuses?.[code] ?? words.otherStatus ?? 502,
-      refusal: { error: code, message: message ?? words.what, ...rest },
+      refusal: {
+        ...Object.fromEntries(kept.map((name) => [name, (rest as Record<string, unknown>)[name]])),
+        error: code,
+        message: message ?? words.what,
+      },
     };
   }
 
