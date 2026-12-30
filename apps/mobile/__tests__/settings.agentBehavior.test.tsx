@@ -163,7 +163,8 @@ describe('Agent page: Model for new chats', () => {
     reportHost('a');
     reportHost('b');
     const r = await renderAgent();
-    expect(api.models).toHaveBeenCalledTimes(1);
+    const hostsAsked = new Set(vi.mocked(api.models).mock.calls.map(([host]) => host));
+    expect(hostsAsked.size).toBe(1);
     expect(query(r, 'default-model-no-host')).toBeNull();
   });
 

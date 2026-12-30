@@ -95,7 +95,10 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     group: 'Agents',
     intro: 'What every new chat starts with, and how agents ask, wait and carry on.',
     sections: [
-      { title: 'Defaults', entries: ['default-model', 'permission-default'] },
+      {
+        title: 'Defaults',
+        entries: ['default-model', 'spawn-default-model', 'permission-default'],
+      },
       {
         title: 'Questions',
         entries: [

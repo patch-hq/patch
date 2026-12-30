@@ -128,6 +128,24 @@ describe('patch_delegate', () => {
     expect(children).toEqual(['parent-model', 'agent-model', 'explicit-model']);
   });
 
+  it("starts a chat an agent spawns on spawnDefaultModel, and the user's on defaultModel", async () => {
+    const { daemon, folder } = setup();
+    const opts = (
+      daemon as unknown as {
+        opts: { defaultModel: () => string; spawnDefaultModel?: () => string };
+      }
+    ).opts;
+    opts.defaultModel = () => 'user-model';
+    opts.spawnDefaultModel = () => 'spawn-model';
+    const modelOf = async (req: { spawnedByChatId?: string; model?: string }) =>
+      daemon.chatState.get(await daemon.spawner.spawn({ folder, ...req }))?.model;
+    expect(await modelOf({})).toBe('user-model');
+    expect(await modelOf({ spawnedByChatId: 'caller' })).toBe('spawn-model');
+    expect(await modelOf({ spawnedByChatId: 'caller', model: 'named-model' })).toBe('named-model');
+    delete opts.spawnDefaultModel;
+    expect(await modelOf({ spawnedByChatId: 'caller' })).toBe('user-model');
+  });
+
   it("locks a child to an explicitly named account, over the parent's own", async () => {
     const { daemon, sdk, folder } = setup();
     const spawned: Array<{ preferredAccountId?: string; subagent?: unknown }> = [];
