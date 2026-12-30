@@ -8,12 +8,13 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import pino from 'pino';
 import WS, { WebSocketServer, type WebSocket } from 'ws';
 import { EventEmitter } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { MIN_SERVER_PROTOCOL, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import {
   createServerLink,
   BACKOFF_SCHEDULE_MS,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
+  DIAL_TIMEOUT_MS,
   type ServerLink,
 } from '../src/serverLink.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
@@ -1237,6 +1238,112 @@ describe('serverLink', () => {
   // network switch), so every RPC sent into it just hung until its OWN
   // timeout, with no reconnect ever triggered. A ws ping/pong heartbeat is
   // what turns that silent hang into a prompt, detectable disconnect.
+  describe('a dial the server never answers', () => {
+    it('dials again when a connection is accepted but its upgrade is never answered', async () => {
+      const server = await startFakeServer();
+      servers.push(server);
+      const stuck: Socket[] = [];
+      const mute = createServer((socket) => {
+        socket.on('error', () => {});
+        socket.resume();
+        stuck.push(socket);
+      });
+      await new Promise<void>((resolve) => mute.listen(0, '127.0.0.1', resolve));
+      const muteUrl = `ws://127.0.0.1:${(mute.address() as AddressInfo).port}/ws`;
+      try {
+        const link = track(
+          createServerLink({
+            outbox: memoryOutbox(),
+            inbox: memoryInbox(),
+            url: () => (stuck.length === 0 ? muteUrl : server.url),
+            daemonKey: 'k',
+            clientVersion: '1',
+            logger: silent,
+            backoffSchedule: [10],
+            dialTimeoutMs: 200,
+          }),
+        );
+        link.start();
+        await waitFor(() => link.isOnline());
+        expect(stuck).toHaveLength(1);
+      } finally {
+        for (const socket of stuck) socket.destroy();
+        await new Promise<void>((resolve) => mute.close(() => resolve()));
+      }
+    });
+
+    describe('on a clock', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      function dial(): { link: ServerLink; sockets: FakeSocket[] } {
+        const sockets: FakeSocket[] = [];
+        const link = track(
+          createServerLink({
+            outbox: memoryOutbox(),
+            inbox: memoryInbox(),
+            url: 'ws://x',
+            daemonKey: 'k',
+            clientVersion: '1',
+            logger: silent,
+            backoffSchedule: [10],
+            wsFactory: () => {
+              const socket = new FakeSocket();
+              sockets.push(socket);
+              return socket as unknown as WebSocket;
+            },
+          }),
+        );
+        link.start();
+        return { link, sockets };
+      }
+
+      function open(socket: FakeSocket): void {
+        socket.readyState = WS.OPEN;
+        socket.emit('open');
+      }
+
+      it('dials again when the socket opens and answers pings but is never greeted', () => {
+        const { sockets } = dial();
+        const first = sockets[0]!;
+        first.ping = () => first.emit('pong');
+        open(first);
+        vi.advanceTimersByTime(DIAL_TIMEOUT_MS - 1);
+        expect(first.terminated).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(first.terminated).toBe(true);
+        vi.advanceTimersByTime(10);
+        expect(sockets).toHaveLength(2);
+      });
+
+      it('leaves a greeted link alone once the dial limit has passed', () => {
+        const { link, sockets } = dial();
+        const first = sockets[0]!;
+        first.ping = () => first.emit('pong');
+        open(first);
+        first.emit(
+          'message',
+          Buffer.from(
+            JSON.stringify({
+              type: 'auth.ok',
+              protocol: WIRE_PROTOCOL_VERSION,
+              hosts: [],
+              accountId: 'acct-1',
+              surfaceId: 'daemon-1',
+            }),
+          ),
+        );
+        vi.advanceTimersByTime(2 * DIAL_TIMEOUT_MS);
+        expect(link.isOnline()).toBe(true);
+        expect(sockets).toHaveLength(1);
+      });
+    });
+  });
+
   describe('heartbeat (ws ping/pong liveness)', () => {
     beforeEach(() => {
       vi.useFakeTimers();
