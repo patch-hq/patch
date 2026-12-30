@@ -40,7 +40,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    main and runs that commit's tests (test.yml) and its builds side by side, so
    a release does not wait for the tests to finish before building, and is never
    published or deployed until they pass, nor signed with the release key; releases are one at a time,
-   and those that queue meanwhile collapse into one for the newest commit: the
+   and those that queue meanwhile collapse into one for the newest commit (one that lands within six minutes
+   of a release starting cancels it and goes at once, `restart-release.yml`): the
    server and web release, the Linux and macOS hosts, the Linux desktop app, the
    APK and the phone's over-the-air update. When all of it
    builds, one job signs the lot with the project release key and publishes it

@@ -56,7 +56,8 @@ on:
 permissions:
   contents: read
 
-# One release runs at a time and is never cancelled. Of the pushes that land
+# One release runs at a time. In its first minutes a newer push cancels it and starts at once
+# (restart-release.yml); after that it is never cancelled. Of the pushes that land
 # meanwhile only the newest waits (GitHub replaces a waiting run with a newer
 # one), so the release that follows is always for the newest commit and
 # everything in between is collapsed into it. Another branch queues only behind itself.
