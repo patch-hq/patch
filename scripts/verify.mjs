@@ -107,7 +107,7 @@ const BROWSER_FILES = [
 // the packages its diff can reach; main runs them all). Both are absent on a
 // hand run, which means everything. An unknown layer is an error, never "run
 // everything", for the same reason as a malformed shard.
-const LAYER_IDS = ['lint', 'types', 'unit', 'browser', 'mock', 'personal', 'scripts'];
+const LAYER_IDS = ['lint', 'types', 'unit', 'browser', 'mock', 'personal', 'host-asks', 'scripts'];
 function listArg(name) {
   const a = process.argv.slice(2).find((x) => x.startsWith(`--${name}=`));
   return a

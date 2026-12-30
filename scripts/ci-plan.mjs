@@ -128,7 +128,10 @@ export function unitSlices(packages) {
   });
 }
 
-export const CHECKS = slice({ name: 'checks', layers: 'lint,types,mock,personal,scripts' });
+export const CHECKS = slice({
+  name: 'checks',
+  layers: 'lint,types,mock,personal,host-asks,scripts',
+});
 
 // How long all of a suite takes on one runner, to share out the files of several.
 const SUITE_SECONDS = {
