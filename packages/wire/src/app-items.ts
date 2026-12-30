@@ -54,9 +54,15 @@ export const AppItemView = z.object({
 });
 export type AppItemView = z.infer<typeof AppItemView>;
 
+export const APP_ITEM_TITLE_MAX = 300;
+
 /** `PUT /api/app/items/:id`: tie an item to a chat, or change one already tied. */
 export const AppItemTie = z
-  .object({ chatId: z.string().min(1), title: line(300), url: webAddress.optional() })
+  .object({
+    chatId: z.string().min(1),
+    title: line(APP_ITEM_TITLE_MAX),
+    url: webAddress.optional(),
+  })
   .strict();
 export type AppItemTie = z.infer<typeof AppItemTie>;
 

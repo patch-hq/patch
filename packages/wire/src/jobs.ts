@@ -489,6 +489,15 @@ export const ContinueAction = z
      * two jobs that happen to render the same key are otherwise unrelated.
      */
     shareKey: z.boolean().optional(),
+    /**
+     * The connected app whose item the fire's chat is for (spec/01 § App items).
+     * The server ties them as it sends the fire, so the chat can post to the
+     * item from its first turn. `id` and `title` are Mustache templates.
+     */
+    appItem: z
+      .object({ app: z.string().min(1), id: z.string().min(1), title: z.string().min(1) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ContinueAction = z.infer<typeof ContinueAction>;

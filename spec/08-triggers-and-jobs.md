@@ -485,6 +485,8 @@ A keyed `continue` may set `shareKey: true`. When this job has no chat for the s
 
 A key that renders empty — a payload with no such field, as a manual run has — is **refused**, recorded on the job's runs as a `dispatch-error`. There is deliberately no fall back to the job-wide chat: that would merge unrelated subjects into one conversation, the exact failure keying exists to prevent. So `POST /api/jobs/:id/run` on a keyed job is refused unless the payload it is given carries the key's field.
 
+A `continue` may name an item of a connected app that its chat is for (`01-server.md` § App items): `"appItem": { "app": "To do", "id": "{{payload.event_data.id}}", "title": "{{payload.event_data.content}}" }`. `app` is the name the person connected it under; `id` and `title` are templates, and one that renders empty is refused as an empty key is. The server ties the item to the chat just before it sends each fire, so the chat's first post already has somewhere to go and the app need not be running. When no app of that name is connected the fire goes ahead and the server logs it. It is set through the API or `patch jobs`; the job editor keeps it and does not show it.
+
 The key is only an addressing device, so it is slugged (runs of non-alphanumerics to `-`, capped at 64 characters) before being embedded in a chat id.
 
 When the action carries a `skill`, the spawned/messaged chat receives this as its first user-turn:

@@ -70,6 +70,8 @@ action (one of; all but script need a prompt, a skill, or both):
   {type:"continue", hostId, folder, prompt?, skill?, key?, model?, permissionMode?, startHidden?, notifyOnComplete?, includePayload?, goal?}
       Messages ONE durable chat, created on the first fire; key is a mustache
       template ("{{payload.event_data.id}}") giving each subject its own chat.
+      appItem?: {app, id, title} ties the chat to an item of the connected app with
+      that name, so it can post there; id and title are mustache templates.
   {type:"message", chatId, prompt?, skill?, includePayload?}
   {type:"script", hostId, folder, command, timeoutMs?}   no chat, no agent turn.
 
