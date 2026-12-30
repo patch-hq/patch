@@ -1,10 +1,11 @@
 import React from 'react';
-import { Animated, Dimensions, Modal, PanResponder, Pressable, Text, View } from 'react-native';
+import { Animated, Dimensions, PanResponder, Pressable, Text, View } from 'react-native';
 import { Copy, X } from 'lucide-react-native';
 import { copyImageToClipboard } from '../../MessageActions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fixed, space, textMin, useTheme } from '../../../lib/theme';
 import { useLocalUri } from '../../../lib/servedFile';
+import { Viewer } from '../../ui/Viewer';
 
 // spec/15 § Composer — a full-screen pinch-zoom viewer inside the app, never a browser tab. One PanResponder
 // drives pinch (scale) and drag (pan) on an Animated.Image; a double-tap resets. No native gesture dependency.
@@ -96,7 +97,7 @@ export function ZoomableImageViewer({
   ).current;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Viewer transparent animationType="fade" onClose={onClose}>
       <View style={{ flex: 1, backgroundColor: fixed.lightbox }}>
         <View style={{ flex: 1 }} {...responder.panHandlers}>
           {shown ? (
@@ -163,6 +164,6 @@ export function ZoomableImageViewer({
           <Copy size={22} color={fixed.onShade} />
         </Pressable>
       </View>
-    </Modal>
+    </Viewer>
   );
 }

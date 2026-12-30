@@ -10,15 +10,7 @@
 // both triggers share one modal instance).
 
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Linking,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { QuickMessageBox } from './QuickMessageBox';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -42,6 +34,7 @@ import { heldTo } from '../lib/heldWebView';
 import { useUiStore } from '../stores/uiStore';
 import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
 import { Spinner } from './ui/Spinner';
+import { Viewer } from './ui/Viewer';
 
 /** Open the full-screen artifact viewer for the file at the server path `url`. */
 export function openArtifactViewer(
@@ -123,7 +116,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
   };
 
   return (
-    <Modal testID="artifact-viewer" visible animationType="slide" onRequestClose={close}>
+    <Viewer testID="artifact-viewer" animationType="slide" onClose={close}>
       {/* A Modal is its own window: the keyboard does not resize it (pad past it) and
           it draws under the status and navigation bars (pad past both). */}
       <KeyboardAvoidingView
@@ -200,7 +193,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
         />
         {talkTo === undefined ? null : <QuickMessageBox chatId={talkTo} />}
       </KeyboardAvoidingView>
-    </Modal>
+    </Viewer>
   );
 }
 

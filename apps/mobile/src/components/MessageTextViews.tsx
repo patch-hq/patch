@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Copy, X } from 'lucide-react-native';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { Viewer } from './ui/Viewer';
 
 export function MessageEditView({
   visible,
@@ -87,7 +88,7 @@ export function MessageSelectView({
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} animationType="none" onRequestClose={onClose}>
+    <Viewer visible={visible} animationType="none" onClose={onClose}>
       <View
         testID="message-select-view"
         style={{
@@ -128,7 +129,7 @@ export function MessageSelectView({
         </ScrollView>
         {toast !== null ? <Toast message={toast} /> : null}
       </View>
-    </Modal>
+    </Viewer>
   );
 }
 
