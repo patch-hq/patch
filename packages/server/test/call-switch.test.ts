@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CallRecord, SensitiveActionsMode, WireEvent } from '@patch/wire';
+import { createHostAsks } from '../src/host-asks.js';
 import { CallRelay } from '../src/ws/call-relay.js';
 import { CallSwitcher } from '../src/ws/call-switch.js';
 import { permissionsRig } from './helpers/permissions-rig.js';
@@ -26,6 +27,9 @@ function build(
     offline?: string[];
     unrestricting?: string[];
     starting?: string[];
+    /** Hosts the link cannot put a frame to. */
+    unreachable?: string[];
+    takeTimeoutMs?: number;
     mode?: SensitiveActionsMode;
     /** `near` started `far`, so it reaches it without asking. */
     farStartedHere?: boolean;
@@ -35,8 +39,25 @@ function build(
   const toHost: Array<{ hostId: string; event: WireEvent }> = [];
   const send = (hostId: string, event: WireEvent): boolean => {
     toHost.push({ hostId, event });
-    return true;
+    return !(opts.unreachable ?? []).includes(hostId);
   };
+  // The host link the asks listen to: what a host says is heard here, and a host that drops is told here.
+  const heard: Array<(event: WireEvent, from: string | null) => void> = [];
+  const dropped: Array<(hostId: string, status: 'online' | 'offline') => void> = [];
+  const hostAsks = createHostAsks({
+    hostLink: {
+      sendTo: (hostId, _surfaceId, event) => send(hostId, event),
+      hostFor: () => ({ hostId: null }),
+      onEvent: (h) => (heard.push(h), () => undefined),
+      onHostStatus: (h) => (dropped.push(h), () => undefined),
+      onHostForgotten: () => () => undefined,
+    },
+    idGenerator: () => `take-${heard.length}-${toHost.length}`,
+    logger: { warn: vi.fn() },
+    refuseAway: (hostId) => ({ error: 'host_offline', message: `${hostId} is away`, hostId }),
+  });
+  const hear = (event: WireEvent, from: string): void => heard.forEach((h) => h(event, from));
+  const drop = (hostId: string): void => dropped.forEach((h) => h(hostId, 'offline'));
   const chats: Record<
     string,
     { hostId: string; name: string | null; folder: string; parentChatId?: string }
@@ -76,12 +97,14 @@ function build(
       message: `Computer ${hostId} is offline`,
       hostId,
     }),
+    hostAsks,
+    ...(opts.takeTimeoutMs !== undefined ? { takeTimeoutMs: opts.takeTimeoutMs } : {}),
     sendToHost: send,
     sendToSurface: () => true,
   });
   calls.fromHost('h1', { type: 'call.record', record: live });
   const sent = (type: string) => toHost.filter((s) => s.event.type === type);
-  return { calls, switcher, sent, answer };
+  return { calls, switcher, sent, answer, hear, drop };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -107,8 +130,45 @@ describe('switching a call to another chat', () => {
     expect(sent('call.take')).toEqual([]);
   });
 
+  describe('when the far computer does not answer the take', () => {
+    const early = async (stop: (b: ReturnType<typeof build>) => void, opts = {}) => {
+      const b = build(opts);
+      const moving = b.switcher.switchCall('call-1', 'far');
+      await settle();
+      stop(b);
+      return { b, result: await moving };
+    };
+
+    it('ends the move at once, and lets the computer go, when it drops', async () => {
+      const { b, result } = await early((x) => x.drop('h2'));
+      expect(result).toMatchObject({
+        moved: false,
+        message: expect.stringContaining('Computer h2 cannot be reached'),
+      });
+      expect(b.sent('call.release')).toMatchObject([{ hostId: 'h2', event: { callId: 'call-1' } }]);
+      expect(b.calls.find({ callId: 'call-1' })).toMatchObject({ hostId: 'h1' });
+    });
+
+    it('ends the move when the frame cannot be put to it', async () => {
+      const { result } = await early(() => undefined, { unreachable: ['h2'] });
+      expect(result).toMatchObject({
+        moved: false,
+        message: expect.stringContaining('Computer h2 cannot be reached'),
+      });
+    });
+
+    it('gives up when it stays silent, and lets the computer go', async () => {
+      const { b, result } = await early(() => undefined, { takeTimeoutMs: 20 });
+      expect(result).toMatchObject({
+        moved: false,
+        message: expect.stringContaining('Computer h2 did not answer'),
+      });
+      expect(b.sent('call.release')).toMatchObject([{ hostId: 'h2' }]);
+    });
+  });
+
   it('takes, then releases, naming a chat with no name by its folder; the old host has no say after', async () => {
-    const { switcher, sent, calls } = build();
+    const { switcher, sent, calls, hear } = build();
     const moving = switcher.switchCall('call-1', 'far');
     await settle();
     const take = sent('call.take')[0]!;
@@ -119,9 +179,9 @@ describe('switching a call to another chat', () => {
     const record: CallRecord = { ...live, chatId: 'far', state: 'connecting', rev: 5 };
     // Another host's answer to the same id is not the target's.
     const answer = { type: 'call.take.response' as const, requestId, ok: true, record };
-    await switcher.fromHost(answer, 'h1');
+    hear(answer, 'h1');
     expect(sent('call.release')).toEqual([]);
-    await switcher.fromHost(answer, 'h2');
+    hear(answer, 'h2');
     expect(await moving).toEqual({ moved: true, callId: 'call-1' });
     expect(sent('call.release')).toMatchObject([{ hostId: 'h1', event: { toName: 'garden' } }]);
     expect(sent('call.release')[0]!.event).not.toHaveProperty('abandoned');
@@ -143,7 +203,7 @@ describe('switching a call to another chat', () => {
       rev: take.record.rev + 1,
     };
     const { requestId } = take;
-    await b.switcher.fromHost({ type: 'call.take.response', requestId, ok: true, record }, 'h2');
+    b.hear({ type: 'call.take.response', requestId, ok: true, record }, 'h2');
     return { ...b, result: await moving };
   }
 
@@ -275,12 +335,12 @@ describe('what a host may ask of calls on other computers', () => {
   });
 
   it("when Off, moves a call to any chat on the user's spoken request", async () => {
-    const { switcher, sent } = build({ mode: 'off' });
+    const { switcher, sent, hear } = build({ mode: 'off' });
     const moving = switcher.fromHost({ ...ask, spoken: true }, 'h1');
     await settle();
     expect(sent('call.take')).toMatchObject([{ hostId: 'h2', event: { chatId: 'far' } }]);
     const { requestId } = sent('call.take')[0]!.event as { requestId: string };
-    await switcher.fromHost({ type: 'call.take.response', requestId, ok: false }, 'h2');
+    hear({ type: 'call.take.response', requestId, ok: false }, 'h2');
     await moving;
   });
 
@@ -333,12 +393,12 @@ describe('what a host may ask of calls on other computers', () => {
     ['another call', { callId: 'call-2' }],
     ['another chat', { chatId: 'other' }],
   ])('refuses a take answered for %s', async (_what, change) => {
-    const { switcher, sent, calls } = build();
+    const { switcher, sent, calls, hear } = build();
     const moving = switcher.switchCall('call-1', 'far');
     await settle();
     const { requestId } = sent('call.take')[0]!.event as { requestId: string };
     const record: CallRecord = { ...live, chatId: 'far', rev: 2000, ...change };
-    await switcher.fromHost({ type: 'call.take.response', requestId, ok: true, record }, 'h2');
+    hear({ type: 'call.take.response', requestId, ok: true, record }, 'h2');
     expect(await moving).toMatchObject({ moved: false });
     expect(calls.find({ callId: 'call-1' })).toMatchObject({ hostId: 'h1' });
   });
@@ -357,12 +417,12 @@ describe('what a host may ask of calls on other computers', () => {
 
   it("hands a restricted chat's note on as restricted", async () => {
     const built = build({ farStartedHere: true });
-    const { switcher, sent } = built;
+    const { switcher, sent, hear } = built;
     const moving = switcher.fromHost(await allowedNote(built), 'h1');
     await settle();
     expect(sent('call.take')).toMatchObject([{ event: { message: 'go', restricted: true } }]);
     const { requestId } = sent('call.take')[0]!.event as { requestId: string };
-    await switcher.fromHost({ type: 'call.take.response', requestId, ok: false }, 'h2');
+    hear({ type: 'call.take.response', requestId, ok: false }, 'h2');
     await moving;
   });
 

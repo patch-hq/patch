@@ -202,6 +202,7 @@ export function buildHubArea(
       registry,
       presence,
       hostLink,
+      hostAsks: core.hostAsks,
       chatState,
       activity: activity.log,
       ...(opts.hostAway !== undefined ? { hostAway: opts.hostAway } : {}),
