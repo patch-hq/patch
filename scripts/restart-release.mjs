@@ -71,13 +71,18 @@ async function main() {
     `cancelling the release of ${old.head_sha.slice(0, 9)}, so that ${sha.slice(0, 9)} starts now`,
   );
 
-  // GitHub sometimes loses a cancellation, so it is asked again.
+  // GitHub sometimes loses a cancellation, so it is asked again. A job cancelled
+  // just as a machine picks it up can also stay "running" for five minutes with
+  // nothing in it, so from the second time of asking the cancel is a forced one.
   for (let look = 0; ; look++) {
-    if (look % 4 === 0) await api('POST', `runs/${old.id}/cancel`);
+    if (look % 4 === 0)
+      await api('POST', `runs/${old.id}/${look === 0 ? 'cancel' : 'force-cancel'}`);
     await wait(5);
     if ((await api('GET', `runs/${old.id}`)).status === 'completed') break;
-    if (look === 23)
-      throw new Error(`release run ${old.id} was still running two minutes after it was cancelled`);
+    if (look === 83)
+      throw new Error(
+        `release run ${old.id} was still running seven minutes after it was cancelled`,
+      );
   }
   // The Mac app it started waits for a release that will not come.
   const { workflow_runs: apps } = await api('GET', 'workflows/mac-app.yml/runs?per_page=20');
