@@ -303,8 +303,7 @@ describe('sign-in by approval', () => {
     }
   });
 
-  // A host's CLI below protocol 21 polls with the secret in the query.
-  it('takes the poll secret from the header, or the query from an older CLI', async () => {
+  it('takes the poll secret from the header only', async () => {
     const { app } = await setup();
     try {
       const { id, secret } = (
@@ -322,7 +321,7 @@ describe('sign-in by approval', () => {
       });
       expect(header.json()).toEqual({ state: 'pending' });
       const query = await app.inject({ method: 'GET', url: `${state}?secret=${secret}` });
-      expect(query.json()).toEqual({ state: 'pending' });
+      expect(query.statusCode).toBe(404);
       expect((await app.inject({ method: 'GET', url: state })).statusCode).toBe(404);
     } finally {
       await app.close();

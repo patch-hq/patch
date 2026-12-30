@@ -1,14 +1,8 @@
 // What no setting and no agent gets round: outside content, minting, the setting itself, and who may answer.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  PROMPT_CATALOGUE,
-  SENSITIVE_ACTIONS_PROTOCOL,
-  type SensitiveActionsMode,
-  type WireEvent,
-} from '@patch/wire';
-import { WireTestClient } from '@patch/wire/test-client';
-import { record, until } from './harness.js';
+import { type SensitiveActionsMode } from '@patch/wire';
+import { until } from './harness.js';
 import { HOST, startWhole, type Answer, type Whole } from './whole-host.js';
 
 let w: Whole;
@@ -179,37 +173,4 @@ it('does not run on the word of the host that a person approved', async () => {
   w.host().daemon.permissions.respond({ requestId, decision: 'approve', fromApp: true });
   expect(await asked.answer).toMatchObject({ status: 403, body: { error: 'approval_not_given' } });
   expect(nameNow()).not.toBe('Forged');
-});
-
-it('refuses a host from before cards with how to put it right, and shows no card', async () => {
-  await set('ask');
-  const shown = w.app.cards().length;
-  const older = new WireTestClient({
-    url: w.wsUrl,
-    clientType: 'host',
-    auth: await w.addComputer('older'),
-    protocol: SENSITIVE_ACTIONS_PROTOCOL - 1,
-  });
-  const seen = record(older, ['auth.ok', 'patch.api.response']);
-  await older.connect();
-  await until(() => seen.length > 0, 5000, 'the older host is signed in');
-  older.send({ type: 'chat.spawned', hostId: 'older', chatId: 'older-chat', folder: w.folder });
-  older.send({
-    type: 'patch.api.request',
-    requestId: 'r1',
-    method: 'POST',
-    path: '/api/hosts/rename',
-    body: { hostId: 'older', hostName: 'New' },
-    chatId: 'older-chat',
-  });
-  type Response = Extract<WireEvent, { type: 'patch.api.response' }>;
-  const response = () => seen.find((e): e is Response => e.type === 'patch.api.response');
-  await until(() => response() !== undefined, 5000, 'the older host is answered');
-  expect(response()).toMatchObject({ status: 403, body: { error: 'host_too_old' } });
-  const told = PROMPT_CATALOGUE.get('denial.sensitive-host-too-old').default;
-  expect((response()!.body as { message: string }).message).toContain(
-    told.slice(told.lastIndexOf('}') + 1).trim(),
-  );
-  expect(w.app.cards()).toHaveLength(shown);
-  await older.close();
 });
