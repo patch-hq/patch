@@ -1,0 +1,11 @@
+{
+  // What `pnpm typecheck` reads; see apps/mobile/tsconfig.typecheck.json: libraries that use
+  // React's types without depending on them get the app's, whichever pnpm put in its shared folder.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
+  }
+}
