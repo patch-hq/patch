@@ -53,8 +53,8 @@ test('the build checks the .deb, and a release publishes it beside the AppImage 
   const repo = path.join(root, '..', '..');
   const readRepo = (file) => readFileSync(path.join(repo, file), 'utf8');
   assert.match(readRepo('scripts/build-linux-app.sh'), /scripts\/check-deb\.sh/);
-  const release = readRepo('.github/workflows/release.yml');
-  assert.match(release, /\$REL\/deb\/\$DEB/);
-  assert.match(release, /if grep -q "\$DEB" .*latest-linux\.yml/);
+  const publish = readRepo('.github/workflows/mac-app.yml');
+  assert.match(publish, /\$REL\/deb\/\$DEB/);
+  assert.match(publish, /if grep -q "\$DEB" .*latest-linux\.yml/);
   assert.match(readRepo('scripts/carry-apps.sh'), /\.deb \/\/ empty/);
 });
