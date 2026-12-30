@@ -4,7 +4,7 @@
 // is written down so a test can read what the PROVIDER actually received.
 //
 // Control directory: $PATCH_FAKE_DIR
-//   received.jsonl   one line per prompt received: {pid, ppid, resume, text, at}
+//   received.jsonl   one line per prompt received: {pid, ppid, resume, oneShot, text, at}
 //   fault-error      a number N: the next N prompts end with a transient API error
 //                    (overloaded, 529) instead of a reply; the file counts down.
 //   fault-limit      while this file exists every prompt ends with a usage-limit
@@ -45,6 +45,7 @@ if (resume && existsSync(join(dir, 'fault-session-gone'))) {
   process.stderr.write(`No conversation found with session ID: ${resume}\n`);
   process.exit(1);
 }
+const oneShot = argv.includes('--no-session-persistence');
 const permissionMode = at('--permission-mode') ?? 'default';
 const sessionId = resume ?? at('--session-id') ?? `fake-session-${process.pid}`;
 const say = (o) => process.stdout.write(`${JSON.stringify({ session_id: sessionId, ...o })}\n`);
@@ -89,7 +90,7 @@ rl.on('line', (line) => {
   const text = textOf(m.message?.content);
   appendFileSync(
     join(dir, 'received.jsonl'),
-    `${JSON.stringify({ pid: process.pid, ppid: process.ppid, resume, text, at: Date.now() })}\n`,
+    `${JSON.stringify({ pid: process.pid, ppid: process.ppid, resume, oneShot, text, at: Date.now() })}\n`,
   );
   const early = join(dir, 'fault-die-before-ack');
   if (existsSync(early)) {

@@ -49,11 +49,6 @@ const repo = resolve(here, '../../../..');
 // alone is longer. /tmp is on the main disk here, not a RAM disk.
 export const RUN_ROOT = process.env['REALSTACK_ROOT'] ?? '/tmp/prs';
 export const FAKE_CLAUDE = join(here, 'fake-claude.mjs');
-/** The host also asks the provider for a chat title and a sidebar summary; those are not the conversation. */
-const HOST_ONE_SHOTS = [
-  'Name this chat by what the user wants done',
-  'You are summarising what an agent just did',
-];
 export const SURFACE_IDS = ['api', 's1', 's2'];
 const TOKEN = 'realstack-internal-token-0123456789';
 
@@ -438,6 +433,8 @@ export interface Received {
   pid: number;
   ppid: number;
   resume?: string;
+  /** A call that keeps no session: the host's own small jobs (a chat's name, a label), not a conversation. */
+  oneShot: boolean;
   text: string;
   at: number;
 }
@@ -756,7 +753,7 @@ export class RealStack {
   release(name: string): void {
     writeFileSync(join(this.fakeDir, `release-${name}`), '');
   }
-  /** What the fake provider actually received, in order. */
+  /** What the fake provider actually received of the conversations, in order. */
   received(): Received[] {
     const f = join(this.fakeDir, 'received.jsonl');
     if (!existsSync(f)) return [];
@@ -764,7 +761,7 @@ export class RealStack {
       .split('\n')
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Received)
-      .filter((r) => !HOST_ONE_SHOTS.some((p) => r.text.startsWith(p))); // the host's own one-shot calls, not the conversation
+      .filter((r) => !r.oneShot);
   }
 
   /** Setting a server account setting. */
@@ -887,13 +884,18 @@ function cleanEnv(): Record<string, string> {
   return env;
 }
 
+/** Every process's pid with its command line and environment. macOS `ps` prints both only as `-E`; Linux only as `e`. */
+function processList(): string {
+  const args =
+    process.platform === 'darwin'
+      ? ['-axo', 'pid=,command=', '-E']
+      : ['axeww', '-o', 'pid=,command='];
+  return execFileSync('ps', args, { encoding: 'utf8', maxBuffer: 64 << 20 });
+}
+
 async function pidsMatching(needle: string, mustAlsoContain: string): Promise<number[]> {
-  const out = execFileSync('ps', ['-axo', 'pid=,command=', '-E'], {
-    encoding: 'utf8',
-    maxBuffer: 64 << 20,
-  });
   const pids: number[] = [];
-  for (const line of out.split('\n')) {
+  for (const line of processList().split('\n')) {
     if (!line.includes(needle) || !line.includes(mustAlsoContain)) continue;
     const pid = Number(line.trim().split(/\s+/)[0]);
     if (Number.isInteger(pid) && pid !== process.pid) pids.push(pid);
