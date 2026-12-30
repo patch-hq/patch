@@ -32,6 +32,7 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHECKS } from './ci-plan.mjs';
 import { BROWSER_GATE_PATHS } from './deploy-scope.mjs';
 import { browserShare, browserSpecs } from './lib/browser-share.mjs';
 
@@ -117,7 +118,8 @@ function listArg(name) {
         .filter(Boolean)
     : null;
 }
-const LAYERS = listArg('layers');
+// --quick is the layers of CI's "checks" job (`pnpm verify:quick`), run before a push.
+const LAYERS = process.argv.includes('--quick') ? CHECKS.layers.split(',') : listArg('layers');
 for (const l of LAYERS ?? []) {
   if (!LAYER_IDS.includes(l)) {
     console.error(`verify: unknown layer "${l}" (layers: ${LAYER_IDS.join(', ')})`);

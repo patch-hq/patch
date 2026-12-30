@@ -7,11 +7,13 @@
 // records them (path + code + normalised message, no line numbers, with a count), and the
 // check fails on any error beyond it. Fixing errors is welcome; run with
 // --update to shrink the baseline. --update refuses to add errors to a package that already has a baseline.
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
+const run = promisify(execFile);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const baselinePath = join(root, 'scripts', 'typecheck-tests.baseline.json');
 const update = process.argv.includes('--update');
@@ -35,13 +37,13 @@ function normalise(message) {
 // TS2552/TS2551 are TS2304/TS2339 with a spelling suggestion attached; the suggestion comes and goes.
 const normaliseCode = (c) => ({ TS2552: 'TS2304', TS2551: 'TS2339' })[c] ?? c;
 
-function errorsFor(pkg) {
+async function errorsFor(pkg) {
   const cwd = join(root, 'packages', pkg);
-  const r = spawnSync('pnpm', ['exec', 'tsc', '-p', 'tsconfig.test.json', '--pretty', 'false'], {
+  // tsc exits non-zero when it finds errors, which execFile rejects with.
+  const r = await run('pnpm', ['exec', 'tsc', '-p', 'tsconfig.test.json', '--pretty', 'false'], {
     cwd,
-    encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
-  });
+  }).catch((failure) => failure);
   const out = `${r.stdout}${r.stderr}`;
   const counts = {};
   let sawError = false;
@@ -53,8 +55,10 @@ function errorsFor(pkg) {
     const key = `${m[1]} ${normaliseCode(m[2])} ${normalise(m[3])}`.replaceAll(root, '');
     counts[key] = (counts[key] ?? 0) + 1;
   }
-  if (r.status !== 0 && !sawError) {
-    console.error(`typecheck-tests: tsc failed in ${pkg} with no diagnostics:\n${out}`);
+  if (r instanceof Error && !sawError) {
+    console.error(
+      `typecheck-tests: tsc failed in ${pkg} with no diagnostics: ${r.message}\n${out}`,
+    );
     process.exit(2);
   }
   return counts;
@@ -80,8 +84,9 @@ const baseline = loadBaseline();
 const next = { ...baseline };
 let failed = false;
 
-for (const pkg of packages) {
-  const now = errorsFor(pkg);
+const errors = await Promise.all(packages.map(errorsFor));
+for (const [i, pkg] of packages.entries()) {
+  const now = errors[i];
   const was = baseline[pkg] ?? {};
   const added = [];
   let fixed = 0;

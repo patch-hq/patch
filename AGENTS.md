@@ -6,6 +6,7 @@ Patch is distributed to other people, who install it, run it on their own hosts 
 - Releases are the way a change reaches anyone else. A deploy publishes a version, and every client checks and downloads it. Nothing may depend on one particular host being awake at deploy time; a piece that can only be built on a Mac or on the box is built by CI and shown as pending until it lands.
 - Tom's rapid private deploys continue for development, and a stable release is cut when something is ready. Do not special-case the development channel in product code.
 - No fallbacks that hide errors. If something does not work, it must say so.
+- Run `pnpm verify:quick` before every push. It runs what CI's `checks` job runs, and works in a fresh worktree.
 - Secrets never go in the repo. Check `git status` for credentials, keys and `.env` files before committing.
 - Versions: development builds are `<major>.<minor>.<commit count>` from `scripts/version.mjs`; stable releases are tagged semver. Anything that changes a wire message must keep older supported clients working or raise the minimum supported protocol version.
 
