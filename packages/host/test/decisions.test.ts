@@ -129,6 +129,27 @@ describe('settling a decision', () => {
     }
   });
 
+  it('an answer another chat’s agent gave for the person is that chat’s message, not the person’s', async () => {
+    const t = await setup();
+    try {
+      const { ids } = (await t.post([{ kind: 'yesno', title: 'Go?' }])).json() as { ids: string[] };
+      const send = vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
+      const from = { chatId: 'helper', title: 'Helper' };
+      await t.daemon.decisions.settle(
+        t.chatId,
+        ids[0]!,
+        { action: 'answer', picks: ['Yes'] },
+        { from },
+      );
+      const sent = send.mock.calls[0]![0];
+      expect(sent).toMatchObject({ from, origin: 'machine', fromAgent: true });
+      expect(sent.fromUser).toBeUndefined();
+    } finally {
+      await t.app.close();
+      t.daemon.shutdown();
+    }
+  });
+
   it('a dismissal and a bare acknowledgement send nothing and leave a notice line', async () => {
     const t = await setup();
     try {

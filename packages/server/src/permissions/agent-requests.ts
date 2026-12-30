@@ -3,7 +3,7 @@
 import { allowedAgent, type AgentJudge } from '../caller/caller.js';
 import { routeOf } from '../logging.js';
 import { invalidUse, type Permissions } from './permit.js';
-import { agentRequest, askingAll, meaningOf, type Lookups } from './stance.js';
+import { agentRequest, askingAll, meaningOf, use, wordsOf, type Lookups } from './stance.js';
 
 export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
   return async (req, agent, { scopes, agent: stance }) => {
@@ -17,13 +17,16 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     if (wants === 'open') return { caller: unasked };
     if ('refusal' in wants) return wants;
 
-    if (wants.tells && permissions.isRestricted(agent)) return never;
     if (wants.narrows && permissions.isTooOld(agent)) return { caller: agent };
 
     const { lineage } = wants;
     const { method, url: path, body: sent, query } = request;
+    // What would go unasked is still seen first when outside content is behind it.
+    const telling = wants.tells && wants.uses.length === 0 && permissions.isRestricted(agent);
     const asking = askingAll(
-      wants,
+      telling
+        ? { ...wants, uses: [use('account.interface', { method, path, body: wordsOf(sent) })] }
+        : wants,
       { reads: method === 'GET', method, path, body: sent, query },
       look.hideSecrets,
     );

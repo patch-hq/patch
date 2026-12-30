@@ -8,7 +8,7 @@ import {
   PermissionCheckBody,
   type PermissionAllowances,
 } from '@patch/wire';
-import { isPerson } from '../caller/caller.js';
+import { isAgents, isPerson } from '../caller/caller.js';
 import type { ChatState } from '../chat-state.js';
 import { authed, hostAuthed } from '../http/authed.js';
 import type { Registry } from '../registry.js';
@@ -71,7 +71,7 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
   app.delete<One>(
     '/api/permissions/allowances/:chatId/:area',
     authed<One>(registry, async (req, reply, caller) => {
-      if (!isPerson(caller)) {
+      if (!isPerson(caller) && !isAgents(caller)) {
         return reply.code(403).send(needsPerson('change what a chat is always allowed'));
       }
       const area = Area.safeParse(req.params.area);

@@ -350,13 +350,36 @@ describe('every route, asked for by an agent', () => {
     expect((await person(false)).statusCode).toBe(200);
   });
 
-  it('never: what decides who is allowed, and answering for a person', async () => {
+  it('asks every time, under any setting, to change what agents may do, and to answer for a person', async () => {
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [method, path, body] of [
+        ['PATCH', '/api/settings', { sensitiveActions: 'always' }],
+        ['PATCH', '/api/settings/shared', { sensitiveActions: 'always', addressWord: 'w' }],
+        ['POST', '/api/chats/chat-b/decisions/d1', { action: 'approve' }],
+        ['PUT', '/api/tv/pin', { pin: '7291' }],
+      ] as const) {
+        const res = await rig.bridge('host-a', method, path, body, AGENT);
+        const { approvalId, card } = ApprovalRequired.parse(res.body);
+        expect(card.canAlways, `${mode} ${path}`).toBe(false);
+        expect(JSON.stringify(card), path).not.toContain('7291');
+        await cancel(approvalId);
+      }
+    }
     await setMode('ask');
+    const { body } = await rig.bridge(
+      'host-a',
+      'DELETE',
+      `/api/permissions/allowances/${AGENT}/chats`,
+      undefined,
+      AGENT,
+    );
+    await cancel(ApprovalRequired.parse(body).approvalId);
+  });
+
+  it('refuses what is no action of an agent: a host taking over, and what its own host does for it', async () => {
+    await setMode('always');
     for (const [method, path, body] of [
-      ['PATCH', '/api/settings', { sensitiveActions: 'always' }],
-      ['PATCH', '/api/settings/shared', { sensitiveActions: 'always' }],
-      ['PATCH', '/api/settings/shared', { agentsControlChats: true }],
-      ['DELETE', `/api/permissions/allowances/${AGENT}/chats`, undefined],
       ['POST', '/api/views/agent', { chatId: OTHER }],
       ['POST', '/api/reports/agent', { chatId: OTHER, title: 'a', body: 'b' }],
       // Its own host holds the commands a chat writes into a job.
@@ -368,10 +391,6 @@ describe('every route, asked for by an agent', () => {
       // A host takes the server over with these, the account's signing key among them.
       ['GET', '/api/server-move/keys?moveId=m1', undefined],
       ['POST', '/api/server-move/commit', {}],
-      // What a person at the TV answers to.
-      ['PUT', '/api/tv/pin', { pin: '1234' }],
-      // A subscription of another chat's own, which wakes that chat.
-      ['POST', '/api/jobs', { name: 'j', action: { type: 'spawn' }, ownerChatId: OTHER }],
     ] as const) {
       const res = await rig.bridge('host-a', method, path, body, AGENT);
       expect(res.status, `${method} ${path}`).toBe(403);
@@ -462,7 +481,8 @@ describe('every route, asked for by an agent', () => {
       }, 2_500);
       const answer = await Promise.any([answered, passedOn]);
       if (answer?.approvalId !== undefined) await cancel(answer.approvalId);
-      else if (answer?.error !== 'never_for_agents') free.push(key);
+      // One it could not read was asked of nobody, and did nothing.
+      else if (!['never_for_agents', 'invalid_input'].includes(answer?.error ?? '')) free.push(key);
     }
     expect(free.sort()).toEqual([
       'GET /api/chats/:chatId/artifact/:artifactId/share',

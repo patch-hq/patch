@@ -372,6 +372,24 @@ describe('a sensitive action, asked about and answered', () => {
     await call(hostA, 'POST', '/api/permissions/cancel', { approvalId: id });
   });
 
+  it('an agent changes what agents may do, once the person says so', async () => {
+    const raise = (approvalId?: string) =>
+      rig.bridge('host-a', 'PATCH', '/api/settings/shared', { sensitiveActions: 'always' }, AGENT, {
+        ...(approvalId === undefined ? {} : { approvalId }),
+      });
+    const mode = async () =>
+      (await call(web, 'GET', '/api/settings/shared')).json().settings.sensitiveActions;
+    const before = await mode();
+    const { approvalId } = (await raise()).body as { approvalId: string };
+    const phone = await answerFrom('mobile', approvalId, 'approve');
+    await vi.waitFor(() => expect(relayed(approvalId)).toBe(true));
+    phone.close();
+    expect(await mode()).toBe(before);
+    expect((await raise(approvalId)).status).toBe(200);
+    expect(await mode()).toBe('always');
+    await call(web, 'PATCH', '/api/settings', { sensitiveActions: before });
+  });
+
   it('is refused once denied', async () => {
     const id = await cardFor();
     const phone = await answerFrom('mobile', id, 'deny');
@@ -396,9 +414,10 @@ describe('a sensitive action, asked about and answered', () => {
     for (const kind of ['terminal', 'voice-app', 'screen', 'tv', 'voice-device'] as const) {
       expect((await call(await rig.surface(kind), 'DELETE', one)).statusCode, kind).toBe(403);
     }
-    expect((await rig.bridge('host-a', 'DELETE', one, undefined, AGENT)).body).toMatchObject({
-      error: 'never_for_agents',
-    });
+    const asked = await rig.bridge('host-a', 'DELETE', one, undefined, AGENT);
+    expect(asked.body).toMatchObject({ error: 'approval_required' });
+    const { approvalId } = asked.body as { approvalId: string };
+    await call(hostA, 'POST', '/api/permissions/cancel', { approvalId });
     expect((await call(web, 'DELETE', one)).statusCode).toBe(200);
     expect((await call(web, 'DELETE', one)).statusCode).toBe(404);
     const again = await cardFor({ hostId: 'host-b', hostName: 'Barn' });

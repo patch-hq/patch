@@ -11,6 +11,7 @@ import {
   formatTickTurn,
   formatTodoReplyTurn,
   type ChatInputEvent,
+  type ChatSender,
   type DecisionAction,
   type DecisionCardInput,
   type DecisionImage,
@@ -19,6 +20,12 @@ import {
 import type { ChatState } from '../chatState.js';
 import { chatInputToSendOptions } from '../sendOptions.js';
 import type { ChatPart } from './context.js';
+
+/** How an answer came: the person's message that carried it, or the chat whose agent gave it for them. */
+interface Via {
+  event?: ChatInputEvent | undefined;
+  from?: ChatSender | undefined;
+}
 
 /** A card as the host keeps it: the view surfaces get, plus how it was settled. */
 export const StoredDecision = DecisionView.omit({ items: true }).extend({
@@ -183,7 +190,7 @@ export class ChatDecisions {
     const settled = state.decisions.find((d) => d.id === answers.decisionId);
     if (settled?.answeredBy === localId) {
       if (settled.answer === undefined) this.host.admission.redelivered(chatId, localId);
-      else await this.deliverSettled(chatId, settled, settled.answer, event);
+      else await this.deliverSettled(chatId, settled, settled.answer, { event });
       return;
     }
     const card = this.openCard(state, answers.decisionId);
@@ -196,7 +203,7 @@ export class ChatDecisions {
       attached: attachments.length > 0,
     });
     if (!result.ok) throw new DecisionError('decision_answer_invalid', result.problem);
-    await this.settle(chatId, card.id, result.action, event);
+    await this.settle(chatId, card.id, result.action, { event });
   }
 
   /** The user settled a card from a surface. */
@@ -204,11 +211,11 @@ export class ChatDecisions {
     chatId: string,
     decisionId: string,
     action: DecisionAction,
-    via?: ChatInputEvent,
+    via: Via = {},
   ): Promise<void> {
     const state = this.host.chatState.require(chatId);
     const card = this.openCard(state, decisionId);
-    const attached = (via?.attachments?.length ?? 0) > 0;
+    const attached = (via.event?.attachments?.length ?? 0) > 0;
     const problem =
       action.draft !== undefined && card.draft === undefined
         ? 'this card has no draft to edit'
@@ -222,7 +229,7 @@ export class ChatDecisions {
       action.action === 'dismiss' ? 'dismissed' : sends ? 'answered' : 'acknowledged';
     const turn = sends ? formatDecisionTurn(card, action) : undefined;
     // Marked before the turn is queued, so a second settle of the same card is refused at once.
-    this.mark(chatId, state, decisionId, status, turn, via?.localId);
+    this.mark(chatId, state, decisionId, status, turn, via.event?.localId);
     if (turn === undefined) {
       this.notice(chatId, status as 'dismissed' | 'acknowledged', card.title);
       return;
@@ -234,7 +241,7 @@ export class ChatDecisions {
     chatId: string,
     card: StoredDecision,
     turn: string,
-    via: ChatInputEvent | undefined,
+    via: Via,
   ): Promise<void> {
     try {
       await this.deliver(chatId, card, turn, via);
@@ -249,21 +256,19 @@ export class ChatDecisions {
    * The user's own reply: a person turn, queued behind a running one like any message, and never an answer to a question
    * the turn is parked on. Handed back to the queue it is the message as it arrived, so it is settled again as it was.
    */
-  private deliver(
-    chatId: string,
-    card: StoredDecision,
-    turn: string,
-    via: ChatInputEvent | undefined,
-  ): Promise<void> {
+  private deliver(chatId: string, card: StoredDecision, turn: string, via: Via): Promise<void> {
     return this.host.admission.submitInput({
       chatId,
       message: turn,
-      localId: via?.localId ?? randomUUID(),
-      fromUser: true,
+      localId: via.event?.localId ?? randomUUID(),
+      // An agent answered for the person, and the chat is told which.
+      ...(via.from
+        ? { from: via.from, fromAgent: true, origin: 'machine' as const }
+        : { fromUser: true }),
       restricted: card.restricted === true,
       answersCard: true,
-      ...(via ? { asReceived: via } : {}),
-      ...(via?.attachments?.length ? { attachments: via.attachments } : {}),
+      ...(via.event ? { asReceived: via.event } : {}),
+      ...(via.event?.attachments?.length ? { attachments: via.event.attachments } : {}),
     });
   }
 
@@ -273,7 +278,7 @@ export class ChatDecisions {
     state: ChatState,
     card: StoredDecision,
     action: DecisionAction,
-    via: ChatInputEvent | undefined,
+    via: Via,
   ): Promise<void> {
     const before = state.decisions;
     const left = (items: NonNullable<StoredDecision['items']>) =>

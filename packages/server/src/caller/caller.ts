@@ -219,8 +219,12 @@ export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
 }
 
 /** Whether a chat's agent asked for this, one a person allowed included. */
-export const isAgents = (caller: KnownCaller): boolean =>
+export const isAgents = (caller: Caller): boolean =>
   caller.kind === 'agent' || caller.kind === 'allowed-agent';
+
+/** Marks a message an agent sent for the person as an automatic one; nothing on a person's own. */
+export const sentBy = (caller: Caller): { origin?: 'machine' } =>
+  isAgents(caller) ? { origin: 'machine' } : {};
 
 /**
  * Whether a caller let in as its request began still is. It may have been put off the account since: while its

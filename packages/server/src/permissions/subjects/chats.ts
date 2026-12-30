@@ -15,6 +15,7 @@ import {
   textField,
   timeOf,
   use,
+  without,
   wordsOf,
   type AgentRequest,
   type Subject,
@@ -229,6 +230,31 @@ export const askInterface: Subject = ({ method, url, body }) =>
     { method, path: url, body: wordsOf(body) },
     { shows: 'all', showsQuery: 'all', ...(method === 'GET' ? {} : { tells: true }) },
   );
+
+/** The person speaking or answering, asked about every time. */
+export const asPerson: Subject = ({ method, url, body }) =>
+  need(
+    'account.as-person',
+    { method, path: url, body: wordsOf(without(body, ['pin'])) },
+    { shows: 'all', showsQuery: 'all', tells: true },
+  );
+
+/** A card answered for the person: whose it is, and what it asks. */
+export const answerDecision: Subject = async ({ method, url, params, body }, look) => {
+  const chat = await look.chat(params['id']!);
+  const card = chat?.decisions.find((d) => d.id === params['decisionId']);
+  return need(
+    'account.as-person',
+    {
+      method,
+      path: url,
+      chat: params['id'],
+      answers: card && [card.title, card.context, card.draft?.text].filter(Boolean).join('\n\n'),
+      body: wordsOf(body),
+    },
+    { shows: 'all', showsQuery: 'all', tells: true },
+  );
+};
 
 /** Connecting an app: one that may send messages as the person is asked about by name. */
 export const connectApp: Subject = (req, look) =>

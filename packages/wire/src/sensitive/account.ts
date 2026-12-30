@@ -1,5 +1,6 @@
+import { PROTECTED_SETTING_PATHS } from './setting.js';
 import { z } from 'zod';
-import { action, optStr, quote, str, strict, text } from './define.js';
+import { action, chatName, optStr, quote, str, strict, text } from './define.js';
 import { interfaceTitle } from './interface.js';
 
 const Change = strict({ path: str, value: z.string() });
@@ -21,9 +22,13 @@ export const ACCOUNT_ACTIONS = {
   }),
   'account.settings': action({
     area: 'account',
-    /** Turning Computer use off ends the device check on every approval after it. */
+    /** What agents may do is the person's to say. Turning Computer use off ends the device check on every approval after it. */
     everyTime: (s) =>
-      s.changes.some((c) => c.path === 'experimentalComputerUse' && c.value === 'false'),
+      s.changes.some(
+        (c) =>
+          PROTECTED_SETTING_PATHS.includes(c.path) ||
+          (c.path === 'experimentalComputerUse' && c.value === 'false'),
+      ),
     title: "Change Patch's settings",
     subject: strict({ changes: z.array(Change).min(1).max(MAX_CHANGES) }),
     details: (s) => s.changes.flatMap((c) => quote(c.path, c.value)),
@@ -140,6 +145,19 @@ export const ACCOUNT_ACTIONS = {
       ...quote('Title', s.title),
       ...quote('Report', s.report),
       ...quote('Also says', s.also),
+    ],
+  }),
+  /** The person speaking or answering, which others take as theirs: they see it first, whatever is always allowed. */
+  'account.as-person': action({
+    area: 'account',
+    everyTime: () => true,
+    title: (s) => interfaceTitle(s.method, s.path),
+    subject: strict({ method: str, path: str, chat: optStr, answers: optStr, body: optStr }),
+    details: (s, names) => [
+      ...text('Request', `${s.method} ${s.path}`),
+      ...(s.chat === undefined ? [] : quote('Chat', chatName(names, s.chat))),
+      ...quote('Answers', s.answers),
+      ...quote('Sends', s.body),
     ],
   }),
   /** Its key can speak as the person from then on, with nothing more asked. */

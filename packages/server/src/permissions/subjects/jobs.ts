@@ -45,10 +45,9 @@ const keepingToolsOff = async (
 /** A job made over REST outlives the chat that asked, unless it is one of that chat's own subscriptions (`ownerChatId`). */
 export const createJob: Subject = async (req, look) => {
   const { body } = req;
+  if (runsCommand(body)) return 'never';
   // An id in use is answered with the job that has it, which is another action: reading it.
-  if (runsCommand(body) || field(body, 'id') !== undefined) return 'never';
-  // No agent acts as another chat.
-  if ((field(body, 'ownerChatId') ?? req.chatId) !== req.chatId) return 'never';
+  const id = field(body, 'id');
   const { name: _name, trigger, ...rest } = (body ?? {}) as Record<string, unknown>;
   const about = {
     name: textField(body, 'name'),
@@ -60,6 +59,9 @@ export const createJob: Subject = async (req, look) => {
     body: await keepingToolsOff(body, req, look),
     uses: [
       use('job.create-lasting', { ...about, does: wordsOf(rest) }),
+      ...(id === undefined
+        ? []
+        : [use('job.read', { job: named(look.job(String(id)), String(id)), what: 'All of it' })]),
       ...(field(field(body, 'action'), 'startHidden') === true
         ? [use('job.create-hidden', about)]
         : []),

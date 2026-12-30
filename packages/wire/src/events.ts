@@ -6720,6 +6720,8 @@ export const ChatDecisionRequestEvent = z
     type: z.literal('chat.decision_request'),
     chatId: z.string().min(1),
     decisionId: z.string().min(1),
+    /** The chat whose agent settled it for the person, who approved that. Absent: the person did. */
+    from: ChatSender.optional(),
   })
   .merge(DecisionAction)
   .strict();

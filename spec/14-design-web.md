@@ -873,8 +873,8 @@ so a page cannot put words, or Send itself, under a press already on its way. An
 message (§ MCP Apps) goes through the same gate.
 
 On Send the surface posts the list to `POST …/artifact/:artifactId/action` with its own
-credential and tells the page the outcome. No agent may, whatever the account's setting for
-sensitive actions: only the app the user pressed Send in can say that they did. The same goes
+credential and tells the page the outcome. An agent that asks to press Send for the user is asked
+about every time, whatever the account's setting for sensitive actions. The same goes
 for a Pad's Send and a View's marks and Send. Each Send is one message at once, marked as coming
 from the page. When the page's state has changed since its last action, the action's text ends
 with it (`Page state: {…}`), so the user reads it on the bar before it goes. Nothing a page's

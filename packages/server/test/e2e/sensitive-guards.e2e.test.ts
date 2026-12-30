@@ -1,6 +1,6 @@
 // What no setting and no agent gets round: outside content, minting, the setting itself, and who may answer.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SensitiveActionsMode } from '@patch/wire';
 import { until } from './harness.js';
 import { HOST, startWhole, type Answer, type Whole } from './whole-host.js';
@@ -120,19 +120,54 @@ describe('an agent', () => {
     }
   });
 
-  it('never changes the setting, alone or inside a larger change', async () => {
-    const shown = w.app.cards().length;
+  it('answers another chat’s card for the person only once they saw the question, and says who did', async () => {
+    const other = await w.app.chat('Other');
+    const posted = await w.call(other, '/internal/decide', {
+      cards: [{ kind: 'yesno', title: 'Send this to Mum?', context: 'It is about Sunday.' }],
+    }).answer;
+    expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+    const [id] = posted.body['ids'] as string[];
+    const url = `/api/chats/${other}/decisions/${id}`;
+    await until(
+      async () => (await w.app.rest('GET', `/api/chats/${other}`)).status === 200,
+      5000,
+      'the server knows the chat',
+    );
+    const sent = vi.spyOn(w.host().daemon.intake, 'sendInput');
+    const answering = w.server(agent, 'POST', url, { action: 'answer', picks: ['Yes'] });
+    const { request } = await w.app.answers('approve');
+    const shown = JSON.stringify(request);
+    expect(request.sensitive).toMatchObject({ actionId: 'account.as-person', canAlways: false });
+    expect(shown).toContain('Send this to Mum?');
+    expect(shown).toContain('It is about Sunday.');
+    expect((await answering.answer).status).toBe(200);
+    await until(() => sent.mock.calls.length > 0, 5000, 'the answer reached the chat');
+    expect(sent.mock.calls[0]![0]).toMatchObject({
+      chatId: other,
+      origin: 'machine',
+      from: { chatId: agent },
+    });
+    expect(w.host().daemon.decisions.list(other)[0]).toMatchObject({ status: 'answered' });
+    sent.mockRestore();
+  });
+
+  it('changes the setting only on a card the person answers each time, alone or inside a larger change', async () => {
+    const setting = async () =>
+      (await w.app.rest('GET', '/api/settings/shared')).body['settings'] as object;
     for (const changes of [
       { sensitiveActions: 'always' },
       { questionExpiry: false, sensitiveActions: 'always' },
-      { agentsControlChats: true },
     ]) {
-      await expectNever(w.server(agent, 'PATCH', '/api/settings', changes));
+      const asked = w.server(agent, 'PATCH', '/api/settings', changes);
+      const { request } = await w.app.answers('deny');
+      expect(request.sensitive).toMatchObject({ area: 'account', canAlways: false });
+      expect((await asked.answer).body['error']).toBe('approval_denied');
+      expect(await setting()).toMatchObject({ sensitiveActions: 'ask' });
     }
-    const asked = rename('Allowed itself');
-    await w.app.answers('deny');
-    expect((await asked.answer).status).toBe(403);
-    expect(w.app.cards()).toHaveLength(shown + 1);
+    const allowed = w.server(agent, 'PATCH', '/api/settings', { sensitiveActions: 'always' });
+    await w.app.answers('approve');
+    expect((await allowed.answer).status).toBe(200);
+    expect(await setting()).toMatchObject({ sensitiveActions: 'always' });
   });
 
   it('never answers a card, with its own tools or with the sign-in of a terminal', async () => {
@@ -140,12 +175,9 @@ describe('an agent', () => {
     const card = await w.app.card();
     const { requestId: approvalId } = card;
     const uses = [{ action: 'computer.rename', subject: { computer: HOST, name: 'Any' } }];
-    const allowance = `/api/permissions/allowances/${agent}/computers`;
     for (const request of [
       ['POST', '/api/permissions/check', { chatId: agent, uses, digest: 'a'.repeat(64) }],
       ['POST', '/api/permissions/cancel', { approvalId }],
-      ['GET', '/api/permissions/allowances'],
-      ['DELETE', allowance],
     ] as [string, string, object?][]) {
       await expectNever(w.server(agent, ...request));
     }

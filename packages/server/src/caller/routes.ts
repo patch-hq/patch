@@ -21,13 +21,7 @@
 
 import type { CheckWhen } from '../check/guard.js';
 import type { Scope } from './caller.js';
-import {
-  asItself,
-  ordinaryRead,
-  parentsOnly,
-  tells,
-  type AgentStance,
-} from '../permissions/stance.js';
+import { asItself, ordinaryRead, tells, type AgentStance, parents } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -48,6 +42,8 @@ import {
 } from '../permissions/subjects/account.js';
 import {
   askInterface,
+  answerDecision,
+  asPerson,
   connectApp,
   changeArtifactData,
   changeChat,
@@ -136,8 +132,8 @@ const checked = (route: AgentRoute, when: CheckWhen = 'always'): AgentRoute => (
   check: when,
 });
 
-/** The person speaking or answering, which only the app they do it in can say: a mark, a Send, a voice note. */
-const saidByThePerson = agent(['person'], 'never');
+/** The person speaking or answering: a mark, a Send, a voice note. An agent does it for them only when they say so each time. */
+const saidByThePerson = agent(['person'], asPerson);
 
 /** What an app or a device does as itself: its push token, its key, its log, its own call. No agent is one. */
 const asItsOwnSurface = (scopes: readonly Scope[]): AgentRoute => agent(scopes, 'never');
@@ -176,16 +172,16 @@ export const ROUTES = {
   // Chats
   'POST /api/chats/:chatId/attachment': agent(
     ['account'],
-    tells(parentsOnly(changeChat('Add a file to its next message'))),
+    tells(parents(changeChat('Add a file to its next message'))),
   ),
   'GET /api/chats/:chatId/attachment/:id': 'public',
   'DELETE /api/chats/:chatId/attachment/:id': agent(
     ['account'],
-    parentsOnly(changeChat('Take a file off its next message')),
+    parents(changeChat('Take a file off its next message')),
   ),
   'POST /api/chats/:chatId/attachments/detach': agent(
     ['account'],
-    parentsOnly(changeChat('Take files off its next message')),
+    parents(changeChat('Take files off its next message')),
   ),
   'POST /api/new-chat-drafts/:draftId/attachment': ['account'],
   'GET /api/new-chat-drafts/:draftId/attachment/:id': 'public',
@@ -198,7 +194,7 @@ export const ROUTES = {
   'DELETE /api/batch/members/:chatId': ['account'],
   'POST /api/batch/check-in-now': ['account'],
   'POST /api/batch/opened': ['account'],
-  'POST /api/calls/command': agent(['person'], tells(parentsOnly(useCall))),
+  'POST /api/calls/command': agent(['person'], tells(parents(useCall))),
   'POST /api/chats/:chatId/tts': ['account'],
   'POST /api/chats': agent(['account'], tells(startChat)),
   'GET /api/chats/folders': ['account'],
@@ -226,18 +222,18 @@ export const ROUTES = {
   'POST /api/chats/:id/snooze': agent(['account'], snoozeChat),
   'POST /api/chats/:id/snooze/back-clear': agent(['account'], changeChat('Clear its Back mark')),
   'POST /api/chats/:id/pin': agent(['account', 'host'], changeChat('Pin it')),
-  'POST /api/chats/:id/goal': agent(['account'], tells(parentsOnly(changeChat('Set its goal')))),
-  'POST /api/chats/:id/todos': agent(['account'], tells(parentsOnly(changeChat('Set its tasks')))),
+  'POST /api/chats/:id/goal': agent(['account'], tells(parents(changeChat('Set its goal')))),
+  'POST /api/chats/:id/todos': agent(['account'], tells(parents(changeChat('Set its tasks')))),
   'POST /api/chats/:id/rename': agent(['account', 'host'], changeChat('Rename it')),
   'POST /api/chats/:id/trust-folder': agent(['person'], trustFolder),
   'POST /api/chats/:id/untrust-folder': agent(['account'], changeChat('Stop trusting its folder')),
   'POST /api/chats/:id/reminder': agent(
     ['account'],
-    tells(parentsOnly(changeChat('Set its reminder'))),
+    tells(parents(changeChat('Set its reminder'))),
   ),
-  'POST /api/chats/:id/loop': agent(['account'], tells(parentsOnly(changeChat('Set its loop')))),
-  'POST /api/chats/:id/send-to': agent(['account'], tells(parentsOnly(sendToChat))),
-  'POST /api/threads/:thread/send-to': agent(['account'], tells(parentsOnly(sendToThread))),
+  'POST /api/chats/:id/loop': agent(['account'], tells(parents(changeChat('Set its loop')))),
+  'POST /api/chats/:id/send-to': agent(['account'], tells(parents(sendToChat))),
+  'POST /api/threads/:thread/send-to': agent(['account'], tells(parents(sendToThread))),
   'POST /api/chats/:id/continue-turn': agent(
     ['account', 'host'],
     changeChat('Carry on its failed turn'),
@@ -248,7 +244,7 @@ export const ROUTES = {
   'POST /api/chats/:id/archive': agent(['account', 'host'], changeChat('Archive it')),
   'POST /api/chats/:id/hide': agent(['account', 'host'], changeChat('Hide it')),
   'POST /api/chats/:id/disable': agent(['account', 'host'], changeChat('Switch it off')),
-  'POST /api/chats/:id/decisions/:decisionId': saidByThePerson,
+  'POST /api/chats/:id/decisions/:decisionId': agent(['person'], answerDecision),
   'POST /api/chats/query': ['account'],
   'POST /api/chats/bulk': agent(['account'], changeChats),
   'GET /api/chats/counts': ['account'],
@@ -280,7 +276,7 @@ export const ROUTES = {
     ['account', 'screen'],
     changeChat('Open an artifact'),
   ),
-  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(['person', 'screen'], 'never'),
+  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(['person', 'screen'], asPerson),
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
     ['account'],
@@ -358,7 +354,7 @@ export const ROUTES = {
   'POST /api/timers': ['account', 'screen', 'device'],
   'GET /api/tv': ['account'],
   'PUT /api/tv/bedtime': agent(['account'], changeTvBedtime),
-  'PUT /api/tv/pin': agent(['person'], 'never'),
+  'PUT /api/tv/pin': saidByThePerson,
   'GET /device/control': 'public',
   'POST /api/devices': checked(agent(['mint'], deviceToken)),
   'POST /api/devices/:id/diag': agent(['account'], diagnoseDevice),
@@ -458,11 +454,11 @@ export const ROUTES = {
   'POST /api/server-move/abort': agent(['host'], 'never'),
 
   // Settings, accounts and provider keys
-  'GET /api/check/state': saidByThePerson,
-  'POST /api/check/challenge': saidByThePerson,
-  'POST /api/check/requests': saidByThePerson,
-  'POST /api/check/requests/:id/allow': checked(saidByThePerson),
-  'POST /api/check/requests/:id/deny': saidByThePerson,
+  'GET /api/check/state': asItsOwnSurface(['person']),
+  'POST /api/check/challenge': asItsOwnSurface(['person']),
+  'POST /api/check/requests': asItsOwnSurface(['person']),
+  'POST /api/check/requests/:id/allow': checked(asItsOwnSurface(['person'])),
+  'POST /api/check/requests/:id/deny': asItsOwnSurface(['person']),
   'POST /api/check/reset': 'local',
   'GET /api/memories': agent(['account', 'host'], askInterface),
   'GET /api/memories/:id': agent(['account', 'host'], askInterface),
@@ -603,8 +599,8 @@ export const ROUTES = {
   // What agents may do
   'POST /api/permissions/check': agent(['host'], 'never'),
   'POST /api/permissions/cancel': agent(['host'], 'never'),
-  'GET /api/permissions/allowances': agent(['account'], 'never'),
-  'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], 'never'),
+  'GET /api/permissions/allowances': agent(['account'], askInterface),
+  'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], askInterface),
   // Connected apps: an app proves itself with its own key, checked by the route
   'GET /api/app/items': 'public',
   'GET /api/app/items/:id': 'public',

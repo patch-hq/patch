@@ -241,16 +241,19 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       payload: job,
     });
     const theirs = (byPerson.json() as { id: string }).id;
-    // An id already used is answered with its job, which a create asks nobody about.
+    // An id already used is answered with its job, so a create that names one asks to read it too.
+    await setMode('ask');
     const named = await rig.bridge(HOST, 'POST', '/api/jobs', { ...job, id: theirs }, AGENT);
-    expect(named).toMatchObject({ status: 403, body: { error: 'never_for_agents' } });
+    expect(JSON.stringify(ApprovalRequired.parse(named.body).card)).toContain(theirs);
+    await cancel(named.body);
+    await setMode('always');
     expect(rig.jobs.get(theirs)?.disabledTools).toBeUndefined();
     const edit = await rig.bridge(HOST, 'PATCH', `/api/jobs/${theirs}`, { name: 'mine' }, AGENT);
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
     expect(rig.jobs.get(theirs)?.disabledTools).toEqual(['Bash']);
   });
 
-  it('a turn outside content started tells no chat anything here, where nothing marks it as that', async () => {
+  it('a turn outside content started tells no chat anything here unasked, where nothing marks it as that', async () => {
     const restricted = { restricted: true } as const;
     const cron = { type: 'cron', expression: '0 9 * * *' };
     const action = { type: 'spawn', hostId: HOST, folder: '/tmp/chat', prompt: 'go' };
@@ -284,8 +287,8 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['POST', '/api/reports/agent', { chatId: AGENT, title: 'T', body: 'b' }],
       ] as const) {
         const res = await rig.bridge(HOST, method, path, body, AGENT, restricted);
-        expect(res.status, `${mode} ${method} ${path}`).toBe(403);
-        expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+        expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'approval_required' });
+        await cancel(res.body);
       }
     }
     // What says nothing to a chat is asked about, whatever the setting, whoever the chat is to it.
@@ -393,7 +396,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(event).not.toHaveProperty('forAgent');
   });
 
-  it('a subagent leaves messages, calls and what the chat works through to the chat that started it, whoever would allow it', async () => {
+  it('a subagent is held to the setting for messages, calls and what the chat that started it works through', async () => {
     await rig.hostLink.emit(
       {
         type: 'chat.spawned',
@@ -404,12 +407,15 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       } as WireEvent,
       HOST,
     );
-    for (const mode of ['ask', 'always'] as const) {
+    for (const [mode, error] of [
+      ['off', 'sensitive_off'],
+      ['ask', 'approval_required'],
+    ] as const) {
       await setMode(mode);
       for (const [path, body] of [
         ['/api/chats/stranger/send-to', { message: 'go' }],
+        [`/api/chats/${AGENT}/send-to`, { message: 'go' }],
         ['/api/threads/manager/send-to', { message: 'go' }],
-        ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
         [`/api/chats/${AGENT}/attachment`, {}],
         [`/api/chats/${AGENT}/attachments/detach`, { ids: ['f1'] }],
         [`/api/chats/${AGENT}/goal`, { goals: null }],
@@ -418,12 +424,13 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         [`/api/chats/${AGENT}/loop`, { loop: { message: 'go', every: '10m' } }],
       ] as const) {
         const res = await rig.bridge(HOST, 'POST', path, body, 'helper');
-        expect(res.status, `${mode} ${path}`).toBe(403);
-        expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
+        expect(res.body, `${mode} ${path}`).toMatchObject({ error });
+        if (mode === 'ask') await cancel(res.body);
       }
       const file = `/api/chats/${AGENT}/attachment/f1`;
       const taken = await rig.bridge(HOST, 'DELETE', file, undefined, 'helper');
-      expect(taken.body, mode).toMatchObject({ error: 'never_for_agents' });
+      expect(taken.body, mode).toMatchObject({ error });
+      if (mode === 'ask') await cancel(taken.body);
     }
   });
 
@@ -548,11 +555,12 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
-  it('no agent sends a voice note, which is the person speaking', async () => {
+  it('a voice note, which is the person speaking, is asked about every time', async () => {
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);
       const res = await rig.bridge(HOST, 'POST', '/api/voice/note', {}, AGENT);
-      expect(res.body, mode).toMatchObject({ error: 'never_for_agents' });
+      expect(res.body, mode).toMatchObject({ error: 'approval_required' });
+      await cancel(res.body);
     }
   });
 
@@ -571,7 +579,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
-  it('no agent says what the person marked or pressed Send on, to its own chat or its parent', async () => {
+  it('what the person marks or presses Send on is asked about every time, in its own chat or its parent', async () => {
     const said = [
       ['/api/chats/agent-a/artifact/a1/action', { id: 'x', text: 'Approved' }],
       ['/api/pads/p1/send', {}],
@@ -583,9 +591,9 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       for (const [path, body] of said) {
         for (const asking of [AGENT, 'helper']) {
           const res = await rig.bridge(HOST, 'POST', path, body, asking);
-          expect(res.body, `${mode} ${asking} ${path}`).toMatchObject({
-            error: 'never_for_agents',
-          });
+          const { card } = ApprovalRequired.parse(res.body);
+          expect(card.canAlways, `${mode} ${asking} ${path}`).toBe(false);
+          await cancel(res.body);
         }
       }
     }
@@ -661,16 +669,14 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       expect(await now(id)).toMatchObject({ name: 'Mine', data: null });
     });
 
-    it('is asked about for a turn outside content started, which saves no new one', async () => {
+    it('is asked about for a turn outside content started, a new one too', async () => {
       const id = await saved();
       const restricted = { restricted: true };
       for (const mode of ['ask', 'always'] as const) {
         await setMode(mode);
         const card = await asked(await save(AGENT, template(AGENT, id), restricted));
         expect(card).toMatchObject({ actionId: 'chat.template', canAlways: false });
-        expect((await save(AGENT, template(AGENT), restricted)).body).toMatchObject({
-          error: 'never_for_agents',
-        });
+        await asked(await save(AGENT, template(AGENT), restricted));
       }
     });
 

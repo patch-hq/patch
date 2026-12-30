@@ -1,10 +1,4 @@
-import {
-  DEFAULT_BEDTIME_END,
-  PROTECTED_SETTING_PATHS,
-  RETIRED_SETTING_PATHS,
-  addressWords,
-  type SharedSettings,
-} from '@patch/wire';
+import { DEFAULT_BEDTIME_END, addressWords, type SharedSettings } from '@patch/wire';
 import { newlyRunEverywhere } from '../runs-everywhere.js';
 import {
   field,
@@ -135,11 +129,8 @@ export const changeKey =
 const answersItself = (s: Pick<SharedSettings, 'agentsCanCall' | 'agentCallAutoAnswer'>): boolean =>
   s.agentsCanCall && s.agentCallAutoAnswer;
 
-/** An agent never writes the setting that decides what it may do, inside a larger write either. */
 export const changeSettings: Subject = ({ body }, look) => {
   const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
-  const kept = [...PROTECTED_SETTING_PATHS, ...RETIRED_SETTING_PATHS];
-  if (changes.some(([path]) => kept.includes(path))) return 'never';
   const now = look.settings();
   const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), now.claudeSettingsJson);
   const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
