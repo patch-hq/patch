@@ -17,6 +17,7 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    started: GitHub's trial merge of the two goes on a branch, `merge-check/<number>`, and the PR
    is merged once `.github/workflows/merge-check.yml` has compiled it. Pull requests, and the browser runs below, share 16 of the account's 20 runners and
    take turns on them (`PR_LANES`), each job joining the shortest queue, so a release never waits behind them all.
+   A pull request splits its tests into smaller shares, on more runners, while those queues are short.
    To run the browser layer on a branch before it merges,
    `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
 scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
