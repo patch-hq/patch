@@ -42,7 +42,7 @@ test.describe('Settings → Manager', () => {
     );
   });
 
-  test('has Home, Prompts, Finished chats, Context, Manager and Calls, and no sweep or instructions', async ({
+  test('has Home, Prompts, Finished chats, Context and Manager, and nothing about calls, sweep or instructions', async ({
     page,
   }) => {
     const rows = ['manager-home', 'manager-wake-mode', 'manager-session', 'special-thread-model'];
@@ -58,7 +58,12 @@ test.describe('Settings → Manager', () => {
     await expect(
       page.getByTestId('prompt-agent.manager-prompt').locator('.set-sub:not(.set-preview)'),
     ).toHaveCount(0);
-    await expect(page.getByTestId('prompt-voice.manager.prompt')).toBeVisible();
+    for (const call of [
+      'prompt-voice.manager.prompt',
+      'manager-address-word',
+      'hands-free-follow-up',
+    ])
+      await expect(page.getByTestId(call)).toHaveCount(0);
     await expect(page.getByTestId('settings-sweep')).toHaveCount(0);
     await expect(page.getByTestId('manager-instructions')).toHaveCount(0);
     await expect(page.getByTestId('prompt-sweep')).toHaveCount(0);

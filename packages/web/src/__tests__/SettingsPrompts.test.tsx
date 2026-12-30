@@ -55,13 +55,8 @@ describe('Settings prompts', () => {
       ],
       ['jobs', [['job.autonomy', DEFAULT_JOB_AUTONOMY_PROMPT]]],
       ['goals', [['goal.judge.guidance', 'None']]],
-      [
-        'manager',
-        [
-          ['agent.manager-prompt', DEFAULT_MANAGER_PROMPT],
-          ['voice.manager.prompt', DEFAULT_MANAGER_VOICE_PROMPT],
-        ],
-      ],
+      ['manager', [['agent.manager-prompt', DEFAULT_MANAGER_PROMPT]]],
+      ['voice', [['voice.manager.prompt', DEFAULT_MANAGER_VOICE_PROMPT]]],
       [
         'meetings',
         [

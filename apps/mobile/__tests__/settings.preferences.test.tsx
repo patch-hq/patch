@@ -582,7 +582,7 @@ describe('Voice calls: agents calling you and calls', () => {
 describe('Hands-free follow-up', () => {
   it('is 30 seconds by default and writes the chosen seconds, next to the address word', async () => {
     seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
+    const r = renderRN(<SettingsPageView pageId="voice" />);
     expect(
       findHost(r.root, byTestId('hands-free-follow-up-30')).props.accessibilityState.selected,
     ).toBe(true);
@@ -760,7 +760,7 @@ describe('Manager page', () => {
 
   it('address word saves a new word, and an emptied field returns to the saved one', async () => {
     seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
+    const r = renderRN(<SettingsPageView pageId="voice" />);
     const field = (): ReturnType<typeof findHost> =>
       findHost(r.root, byTestId('manager-address-word'));
     await actAsync(() => field().props.onChangeText('  '));

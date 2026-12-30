@@ -319,7 +319,7 @@ describe('prompt links from the feature pages', () => {
       const pages: Array<[string, string[]]> = [
         ['agent', ['agent.question-expired', 'agent.watch-check-in']],
         ['jobs', ['job.autonomy']],
-        ['manager', ['agent.manager-prompt', 'voice.manager.prompt']],
+        ['manager', ['agent.manager-prompt']],
         [
           'voice',
           [
@@ -328,6 +328,7 @@ describe('prompt links from the feature pages', () => {
             'voice.relay.chat-reply',
             'voice.relay.unprompted',
             'voice.relay.failure',
+            'voice.manager.prompt',
             'voice.guest',
           ],
         ],

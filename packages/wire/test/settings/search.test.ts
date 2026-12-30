@@ -93,7 +93,7 @@ describe('searchSettings', () => {
 
   it('keeps to what the app shows now', () => {
     expect(titles('address word')).toEqual([]);
-    expect(titles('address word', 'web', with_({ experimentalManager: true }))).toEqual([
+    expect(titles('address word', 'web', with_({ experimentalCalls: true }))).toEqual([
       'Address word',
     ]);
     expect(titles('open at login', 'desktop')).toContain('Open at login');
