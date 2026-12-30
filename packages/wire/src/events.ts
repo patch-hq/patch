@@ -1964,8 +1964,8 @@ export const ChatStateEvent = z
     preferredAccountId: z.string().min(1).nullable().optional(),
     chatId: z.string().min(1),
     /**
-     * A special thread's current provider session (spec/06 § Bounded context):
-     * how many messages it has carried and when it started. `null` before its
+     * A special thread's current provider session (spec/06 § Session rotation):
+     * how many messages it has seen and when it started. `null` before its
      * first session; absent on ordinary chats.
      */
     session: z
@@ -2777,9 +2777,6 @@ export const HostHealthEvent = z
     memAvailableBytes: z.number().int().gte(0).optional(),
     swapTotalBytes: z.number().int().gte(0).optional(),
     swapUsedBytes: z.number().int().gte(0).optional(),
-    /** The disk the host keeps its work on; absent when the host cannot measure it. */
-    diskTotalBytes: z.number().int().gte(0).optional(),
-    diskFreeBytes: z.number().int().gte(0).optional(),
     load1: z.number().gte(0),
     cpuCount: z.number().int().gte(1),
     /** Worst delay of the host process's own event loop since the last report. */
@@ -2793,8 +2790,9 @@ export type HostHealthEvent = z.infer<typeof HostHealthEvent>;
 
 /**
  * One resource a host is running short of (spec/03 § Host health). `usedPercent`
- * is whole percent for memory and disk; for cpu it is the load per core times
- * 100. `critical` is memory so short the host holds new turns.
+ * is whole percent for memory; for cpu it is the load per core times 100.
+ * `critical` is memory so short the host holds new turns. `disk` is sent only by
+ * older servers.
  */
 export const HostStrainItem = z
   .object({
@@ -3149,7 +3147,7 @@ export const SharedSettings = z
       .string()
       .refine(isVoiceAppAddress, 'The Voice-only app address must be an https URL')
       .default(''),
-    /** The Manager's own bounded context window (spec/06 § Bounded context): a fresh session after this many messages, carrying half. */
+    /** Retired: a host ignores it. Still sent because a host from when the Manager's session was bounded requires it, and starts a fresh one after this many messages. */
     managerContextWindow: z.number().int().positive(),
     /** The model the meeting notes pass runs on. */
     meetingAnalysisModel: z.string().min(1),
@@ -3336,10 +3334,10 @@ export const SharedSettings = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    deepinfraKokoroVoice: z.string().min(1).optional(),
-    deepinfraChatterboxVoice: z.string().min(1).optional(),
-    deepinfraOrpheusVoice: z.string().min(1).optional(),
-    deepinfraInworldVoice: z.string().min(1).optional(),
+    /** The DeepInfra voice: a model's named voice, `default`, or a voice cloned on the account. */
+    deepinfraVoice: z.string().min(1).optional(),
+    /** The DeepInfra speech model, any one DeepInfra lists. Absent until chosen. */
+    deepinfraModel: z.string().min(1).optional(),
     cartesiaVoice: z.string().min(1).optional(),
     googleNeural2Voice: z.string().min(1).optional(),
     googleChirp3Voice: z.string().min(1).optional(),
@@ -4658,10 +4656,10 @@ export const HostInfoEvent = z
     geminiVoice: z.string().min(1).optional(),
     /** The Deepgram Aura-2 voice (its model id, e.g. `aura-2-thalia-en`), from Deepgram's own list. */
     deepgramVoice: z.string().min(1).optional(),
-    deepinfraKokoroVoice: z.string().min(1).optional(),
-    deepinfraChatterboxVoice: z.string().min(1).optional(),
-    deepinfraOrpheusVoice: z.string().min(1).optional(),
-    deepinfraInworldVoice: z.string().min(1).optional(),
+    /** The DeepInfra voice: a model's named voice, `default`, or a voice cloned on the account. */
+    deepinfraVoice: z.string().min(1).optional(),
+    /** The DeepInfra speech model, any one DeepInfra lists. Absent until chosen. */
+    deepinfraModel: z.string().min(1).optional(),
     cartesiaVoice: z.string().min(1).optional(),
     googleNeural2Voice: z.string().min(1).optional(),
     googleChirp3Voice: z.string().min(1).optional(),
@@ -6516,17 +6514,16 @@ export type ChatDisableRequestEvent = z.infer<typeof ChatDisableRequestEvent>;
 /**
  * Server → host: rotate a special thread's underlying session (spec/06 §
  * Session rotation). Fire-and-forget, same shape as the other chat request
- * events — the host's own guards (mid-turn, no digest generator, digest
- * failure) decide whether the rotation actually happens; a refusal is logged
- * host-side and the scheduler simply tries again on its next cycle.
+ * events — the host refuses one mid-turn; the refusal is logged host-side and
+ * the scheduler simply tries again on its next cycle.
  */
 export const ChatRotateRequestEvent = z
   .object({
     type: z.literal('chat.rotate_request'),
     chatId: z.string().min(1),
     /**
-     * `false` is Clear (spec/06 § Bounded context): retire the session with no
-     * carry-over. Absent is a rotation, which carries the recent conversation.
+     * Retired: a host ignores it. Always sent as `false`, because an older host
+     * quotes recent messages into the fresh session without it.
      */
     carry: z.boolean().optional(),
   })

@@ -61,7 +61,8 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       return await run();
     } catch (err) {
       if (err instanceof AppItemError) return reply.code(err.status).send({ error: err.message });
-      logger.error({ err: (err as Error).message, stack: (err as Error).stack }, 'app items');
+      // The Error itself, so the issue filer reports its message and stack, not just "app items".
+      logger.error({ err }, 'app items');
       return reply.code(500).send({ error: (err as Error).message });
     }
   };

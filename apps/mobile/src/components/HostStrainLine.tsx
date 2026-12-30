@@ -6,7 +6,7 @@ import { useChatStore, usePresenceStore } from '@patch/client';
 import { useActiveChatStore } from '../stores/activeChatStore';
 import { space, typography, useTheme } from '../lib/theme';
 
-/** A warning under the status line while the open chat's host is short of disk space, memory or CPU (spec/03 § Host health). */
+/** A warning under the status line while the open chat's host is short of memory or CPU (spec/03 § Host health). */
 export function HostStrainLine(): React.ReactElement | null {
   const colors = useTheme();
   const chatId = useActiveChatStore((s) => s.activeChatId);

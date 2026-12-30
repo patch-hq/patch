@@ -20,7 +20,6 @@ const KEPT = {
   ttsBackend: 'own',
   keepAwakeOnAc: 'own',
   autoJobs: 'defaulted',
-  managerContextWindow: 'defaulted',
   goalModel: 'defaulted',
   watchCheckInMinutes: 'defaulted',
   limitBehaviour: 'defaulted',
@@ -37,6 +36,7 @@ const KEPT = {
   defaultModel: 'optional',
   elevenLabsModel: 'optional',
   elevenLabsSpeechModel: 'optional',
+  deepinfraModel: 'optional',
   harnessSkills: 'optional',
   ...(Object.fromEntries(Object.values(TTS_VOICE_SETTING).map((k) => [k, 'optional'])) as {
     [K in (typeof TTS_VOICE_SETTING)[TtsBackendId]]: 'optional';
@@ -120,7 +120,6 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
     ...derivedFrom(DEFAULT_SHARED_SETTINGS),
     hostName,
     ttsBackend: 'kokoro',
-    managerContextWindow: 200,
     webBotAuthEnabled: false,
     keepAwakeOnAc: true,
     ...Object.fromEntries(Object.entries(p).filter(([k]) => PERSISTED_KEYS.has(k))),

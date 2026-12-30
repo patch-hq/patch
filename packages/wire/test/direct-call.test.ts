@@ -430,7 +430,7 @@ describe('every host speech engine is a direct-call engine', () => {
       expect(DIRECT_TTS_ENGINES[id].id).toBe(id);
     }
     expect(Object.keys(HOST_TTS_MODEL).sort()).toEqual(
-      cloud.filter((id) => id !== 'elevenlabs' && id !== 'openai').sort(),
+      cloud.filter((id) => id !== 'elevenlabs' && id !== 'openai' && id !== 'deepinfra').sort(),
     );
   });
 
@@ -462,31 +462,56 @@ describe('every host speech engine is a direct-call engine', () => {
     ]);
   });
 
-  it('carries the provider’s name for a voice whose id is not a name', () => {
-    const r = cloudSpeechEnginesFromHosts(
-      [
-        host({
-          'deepinfra-chatterbox': {
-            voices: [{ id: 'default', name: 'Default voice' }, voice('tara')],
-          },
-        }),
-      ],
-      { deepinfra: true },
-    );
-    expect(r.tts.find((e) => e.engine === 'deepinfra-chatterbox')).toMatchObject({
-      voices: ['default', 'tara'],
-      voiceNames: { default: 'Default voice' },
+  const deepinfraCatalog = {
+    hostName: 'h',
+    online: true,
+    voiceCatalog: {
+      deepinfra: {
+        at: 1,
+        speechModels: [
+          { id: 'hexgrad/Kokoro-82M', label: 'hexgrad/Kokoro-82M' },
+          { id: 'ResembleAI/chatterbox-turbo', label: 'ResembleAI/chatterbox-turbo' },
+          { id: 'Qwen/Qwen3-TTS', label: 'Qwen/Qwen3-TTS' },
+        ],
+        transcriptionModels: [{ id: 'openai/whisper-large-v3', label: 'openai/whisper-large-v3' }],
+      },
+    },
+    ttsVoices: {
+      deepinfra: {
+        voices: [
+          { id: 'default', name: 'Default voice' },
+          { id: 'v1', name: 'My voice', category: 'cloned' },
+        ],
+      },
+    },
+  };
+
+  it('DeepInfra offers every model it lists: a known one its own voices, any other the default and cloned ones', () => {
+    const r = cloudSpeechEnginesFromHosts([deepinfraCatalog], { deepinfra: true });
+    const di = r.tts.find((e) => e.engine === 'deepinfra')!;
+    expect(di.models).toEqual([
+      'hexgrad/Kokoro-82M',
+      'ResembleAI/chatterbox-turbo',
+      'Qwen/Qwen3-TTS',
+    ]);
+    expect(di.voicesByModel!['hexgrad/Kokoro-82M']).toContain('af_heart');
+    expect(di.voicesByModel!['hexgrad/Kokoro-82M']).not.toContain('v1');
+    expect(di.voicesByModel!['Qwen/Qwen3-TTS']).toEqual(['default', 'v1']);
+    expect(di.voicesByModel!['ResembleAI/chatterbox-turbo']).toEqual(['default', 'v1']);
+    expect(di.voiceNames).toEqual({ v1: 'My voice' });
+    expect(di.listProblem).toBeUndefined();
+    expect(r.stt.find((e) => e.engine === 'deepinfra')).toMatchObject({
+      models: ['openai/whisper-large-v3'],
     });
   });
 
-  it('one DeepInfra key offers all four DeepInfra engines; none without it', () => {
+  it('DeepInfra says why when its model list was not read; none without a key', () => {
     const keyed = cloudSpeechEnginesFromHosts([], { deepinfra: true });
-    expect(keyed.tts.map((e) => e.engine)).toEqual([
-      'deepinfra-kokoro',
-      'deepinfra-chatterbox',
-      'deepinfra-orpheus',
-      'deepinfra-inworld',
-    ]);
+    expect(keyed.tts.map((e) => e.engine)).toEqual(['deepinfra']);
+    expect(keyed.tts[0]).toMatchObject({
+      models: [],
+      listProblem: 'the model list has not been read yet',
+    });
     expect(cloudSpeechEnginesFromHosts([], {}).tts).toEqual([]);
   });
 

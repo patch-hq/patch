@@ -1,9 +1,13 @@
 // Advanced: provider settings, hooks, computer use and the agent's identity.
 
+import { ownSettingsGroups } from '../../providers.js';
 import { custom, prompt, text, toggle } from '../define.js';
 
 export const ADVANCED_ENTRIES = {
-  'provider-own-settings': custom({ label: 'Provider settings' }),
+  'provider-own-settings': custom({
+    label: 'Provider settings',
+    rows: (s) => ownSettingsGroups(s.acpAgents).flatMap((g) => g.settings.map((o) => o.label)),
+  }),
   'prompt:agent.tools-guidance': prompt({
     promptId: 'agent.tools-guidance',
     title: 'Patch tools guidance',
@@ -20,7 +24,7 @@ export const ADVANCED_ENTRIES = {
 
   'connected-apps': custom({ label: 'Connected apps', platforms: ['web'] }),
 
-  'computer-hosts': custom({ label: 'Computer use' }),
+  'computer-hosts': custom({ label: 'Computer use', rows: ['Screen control', 'Agent browser'] }),
 
   'identity-name': text({ path: 'agentIdentity.name', label: 'Name' }),
   'identity-description': text({

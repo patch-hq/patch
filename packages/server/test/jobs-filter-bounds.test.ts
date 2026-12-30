@@ -18,6 +18,17 @@ const QUADRUPLES =
   '($f := function($a){ $f($append($append($a, $a), $append($a, $a))) }; $f([1,2,3,4,5,6,7,8]))';
 
 describe('filter bounds', () => {
+  // First, while no evaluator runs yet: a running one takes the first slow filter before the rest are waiting.
+  it('holds a filter up by no more than one evaluation of another that a sender made slow', async () => {
+    let stopped = 0;
+    const slow = Array.from({ length: 6 }, () =>
+      evaluateFilter(HANGS, {}).catch(() => (stopped += 1)),
+    );
+    expect(await evaluateFilter('payload.n = 3', { payload: { n: 3 } })).toBe(true);
+    expect(stopped).toBeLessThanOrEqual(1);
+    await Promise.all(slow);
+  }, 20_000);
+
   it('stops a filter that never returns, with the event loop free meanwhile, and evaluates the next', async () => {
     // Warm: the thread's start is not part of the bound.
     expect(await evaluateFilter('payload.n = 1', { payload: { n: 1 } })).toBe(true);
@@ -61,16 +72,6 @@ describe('filter bounds', () => {
     );
     // Everything that did wait was evaluated once the stuck one was stopped.
     expect(results.slice(1, -1).every((r) => r === true)).toBe(true);
-  }, 20_000);
-
-  it('holds a filter up by no more than one evaluation of another that a sender made slow', async () => {
-    let stopped = 0;
-    const slow = Array.from({ length: 6 }, () =>
-      evaluateFilter(HANGS, {}).catch(() => (stopped += 1)),
-    );
-    expect(await evaluateFilter('payload.n = 3', { payload: { n: 3 } })).toBe(true);
-    expect(stopped).toBeLessThanOrEqual(1);
-    await Promise.all(slow);
   }, 20_000);
 
   it('still says what is wrong with a filter that does not parse', async () => {

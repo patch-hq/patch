@@ -59,6 +59,8 @@ export type Delivery =
       mustCreate?: true;
       /** The job's stored model on a `continue`, which the chat is switched to. */
       model?: string;
+      /** The connected app's item its chat is for. */
+      appItem?: { app: string; id: string; title: string };
       /** What it was sent as, once it has been. */
       sentAs?: 'spawn' | 'input';
     }

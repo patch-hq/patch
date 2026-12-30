@@ -542,7 +542,7 @@ describe('Settings → Manager (account-wide)', () => {
     );
   });
 
-  it('Context: the window says how many are kept, and This session says what the host reported', async () => {
+  it('Context: This session says what the host reported', async () => {
     const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
@@ -553,8 +553,6 @@ describe('Settings → Manager (account-wide)', () => {
       ),
     );
     renderSettings('/settings/manager');
-    expect((await screen.findByTestId('manager-context-window-unit')).textContent).toBe('messages');
-    expect(screen.getByTestId('manager-context-window-row')).toHaveTextContent('Keeps the last 40');
     await waitFor(() =>
       expect(screen.getByTestId('manager-session').textContent).toMatch(
         /34 messages · started today \d\d:\d\d/,

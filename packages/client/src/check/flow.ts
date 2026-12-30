@@ -67,6 +67,12 @@ async function ready(state: CheckState): Promise<DeviceChecker | CheckStop> {
   return checker;
 }
 
+/** Why this device may not answer yet, or null: once setup has happened, a device on the list has to allow it. */
+function notAllowed(state: CheckState): 'unknown-device' | 'nobody-left' | null {
+  if (!state.setUp || state.enrolled) return null;
+  return state.devices.length === 0 ? 'nobody-left' : 'unknown-device';
+}
+
 async function prove(
   checker: DeviceChecker,
   challenge: CheckChallenge,
@@ -91,7 +97,8 @@ export async function proveAnswer(
   if (!state.required) return { ok: true };
   const checker = await ready(state);
   if (typeof checker === 'string') return stop(checker);
-  if (state.setUp && !state.enrolled) return stop('unknown-device');
+  const waits = notAllowed(state);
+  if (waits) return stop(waits);
   const challenge = await api.checkChallenge({ for: 'answer', requestId, decision });
   if (!challenge.required) return { ok: true };
   return prove(checker, challenge, what, !state.enrolled);
@@ -102,7 +109,8 @@ export async function proveRoute(challenge: CheckChallenge, what: string): Promi
   const state = await refreshCheckState();
   const checker = await ready(state);
   if (typeof checker === 'string') return stop(checker);
-  if (state.setUp && !state.enrolled) return stop('unknown-device');
+  const waits = notAllowed(state);
+  if (waits) return stop(waits);
   return prove(checker, challenge, what, !state.enrolled);
 }
 
@@ -122,6 +130,7 @@ export async function askToBeAllowed(): Promise<CheckStop | 'asked'> {
     const state = await refreshCheckState();
     const checker = await ready(state);
     if (typeof checker === 'string') return checker;
+    if (notAllowed(state) === 'nobody-left') return 'nobody-left';
     const challenge = await api.checkChallenge({ for: 'join' });
     if (!challenge.required) throw new Error('The server asked for no check of a device joining');
     const proved = await prove(checker, challenge, JOIN_WHAT, true);

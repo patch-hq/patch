@@ -1,0 +1,64 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Type @",
+   "path": "index.html"
+  },
+  {
+   "id": "d-search",
+   "name": "Searching",
+   "path": "d-search.html"
+  },
+  {
+   "id": "d-picked",
+   "name": "Picked",
+   "path": "d-picked.html"
+  },
+  {
+   "id": "d-sent",
+   "name": "Sent",
+   "path": "d-sent.html"
+  },
+  {
+   "id": "d-none",
+   "name": "No match",
+   "path": "d-none.html"
+  },
+  {
+   "id": "d-offline",
+   "name": "Computer offline",
+   "path": "d-offline.html"
+  },
+  {
+   "id": "p-recent",
+   "name": "Phone: type @",
+   "path": "p-recent.html"
+  },
+  {
+   "id": "p-search",
+   "name": "Phone: searching",
+   "path": "p-search.html"
+  },
+  {
+   "id": "p-picked",
+   "name": "Phone: picked",
+   "path": "p-picked.html"
+  },
+  {
+   "id": "p-sent",
+   "name": "Phone: sent",
+   "path": "p-sent.html"
+  },
+  {
+   "id": "p-none",
+   "name": "Phone: no match",
+   "path": "p-none.html"
+  },
+  {
+   "id": "p-offline",
+   "name": "Phone: computer offline",
+   "path": "p-offline.html"
+  }
+ ]
+}

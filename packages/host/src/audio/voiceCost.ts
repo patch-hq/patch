@@ -8,7 +8,7 @@
 import { directCallSummary, DirectSttEngine, DirectTtsEngine } from '@patch/wire/direct-call';
 import type { DirectCallUsage } from '@patch/wire';
 import { formatUsd, LOCAL_MODELS, voiceModelPrice, type LiveCallCost } from '@patch/wire/audio';
-import type { Open, TtsBackendId } from '@patch/wire';
+import type { ModelPrice, Open, TtsBackendId } from '@patch/wire';
 
 /** Tokens one engine used, by kind, summed over the session. */
 export interface EngineTokens {
@@ -146,7 +146,29 @@ export interface DirectCallSpeech {
   };
 }
 
-const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram', 'openai', 'deepgram-flux']);
+const CLOUD_ENGINES = new Set([
+  'groq',
+  'elevenlabs',
+  'deepgram',
+  'openai',
+  'deepinfra',
+  'deepgram-flux',
+]);
+
+/**
+ * What DeepInfra currently charges for a model, as a host read it from DeepInfra's
+ * own list (`VoiceCatalogEntry.modelPrices`). A model it lists no price for has none.
+ */
+export type SpeechPrices = (model: string) => ModelPrice | undefined;
+
+/** The dollars `quantity` (characters or seconds, as the price counts) of a DeepInfra model cost; `null` when its price is unknown or counts the other thing. */
+function deepinfraUsd(
+  price: ModelPrice | undefined,
+  per: ModelPrice['per'],
+  quantity: number,
+): number | null {
+  return price?.per === per ? quantity * price.usd : null;
+}
 
 /** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
 export function billedSeconds(engine: Open<DirectSttEngine>, audioSeconds: number): number {
@@ -158,10 +180,12 @@ export function directSttUsd(
   engine: Open<DirectSttEngine>,
   model: string,
   billed: number,
+  prices?: SpeechPrices,
 ): number | null {
   // An engine a newer build added has no price here: unknown, said as unknown.
   if (!DirectSttEngine.isKnown(engine)) return null;
   if (!CLOUD_ENGINES.has(engine)) return 0;
+  if (engine === 'deepinfra') return deepinfraUsd(prices?.(model), 'second', billed);
   return sttCostUsd({ requests: 1, audioSeconds: billed, billedSeconds: billed }, model);
 }
 
@@ -171,10 +195,12 @@ export function directTtsUsd(
   model: string,
   characters: number,
   audioSeconds?: number,
+  prices?: SpeechPrices,
 ): number | null {
   // An engine a newer build added has no price here: unknown, said as unknown.
   if (!DirectTtsEngine.isKnown(engine)) return null;
   if (engine === 'kokoro' || engine === 'android') return 0;
+  if (engine === 'deepinfra') return deepinfraUsd(prices?.(model), 'character', characters);
   if (engine === 'elevenlabs') return speechCostUsd(model, characters);
   if (engine === 'gemini') {
     return audioSeconds === undefined ? null : ttsAudioUsd('gemini', audioSeconds);
@@ -185,11 +211,14 @@ export function directTtsUsd(
 }
 
 /** The dollars of a direct call's speech; `null` when a cloud engine it used has no price here. */
-export function directSpeechUsd(speech: DirectCallSpeech): number | null {
+export function directSpeechUsd(speech: DirectCallSpeech, prices?: SpeechPrices): number | null {
   const { stt, tts } = speech;
-  const sttUsd = stt.requests > 0 ? directSttUsd(stt.engine, stt.model, stt.billedSeconds) : 0;
+  const sttUsd =
+    stt.requests > 0 ? directSttUsd(stt.engine, stt.model, stt.billedSeconds, prices) : 0;
   const ttsUsd =
-    tts.requests > 0 ? directTtsUsd(tts.engine, tts.model, tts.characters, tts.audioSeconds) : 0;
+    tts.requests > 0
+      ? directTtsUsd(tts.engine, tts.model, tts.characters, tts.audioSeconds, prices)
+      : 0;
   return sttUsd === null || ttsUsd === null ? null : sttUsd + ttsUsd;
 }
 
@@ -206,12 +235,14 @@ export interface CascadeSpeech {
   model?: string;
   characters: number;
   audioSeconds: number;
+  /** DeepInfra only: dollars a character cost on `model`; `null` = DeepInfra lists no such price. */
+  usdPerCharacter?: number | null;
 }
 
 /**
  * The dollars of a Local call's text to speech: Kokoro runs on the host and costs
  * nothing; OpenAI and Gemini by the audio they made; ElevenLabs, Deepgram,
- * DeepInfra, Cartesia and Google Cloud by character.
+ * DeepInfra (at the price it listed for the model), Cartesia and Google Cloud by character.
  */
 export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
   switch (speech.backend) {
@@ -222,6 +253,8 @@ export function cascadeSpeechUsd(speech: CascadeSpeech): number | null {
       return ttsAudioUsd(speech.backend, speech.audioSeconds);
     case 'elevenlabs':
       return speech.model === undefined ? null : speechCostUsd(speech.model, speech.characters);
+    case 'deepinfra':
+      return speech.usdPerCharacter == null ? null : speech.characters * speech.usdPerCharacter;
     default:
       return ttsCharacterUsd(speech.backend, speech.characters);
   }
@@ -360,6 +393,7 @@ export function costDirectCall(args: {
   startedAt: number;
   endedAt: number;
   usage: DirectCallUsage;
+  prices?: SpeechPrices;
 }): CallCosting {
   const { stt, tts } = args.usage;
   const seconds = stt.utteranceSeconds;
@@ -389,7 +423,7 @@ export function costDirectCall(args: {
     model: `${speech.stt.model} → ${speech.tts.model}`,
     tokens: null,
     stt: null,
-    engineUsd: directSpeechUsd(speech),
+    engineUsd: directSpeechUsd(speech, args.prices),
     direct: speech,
   };
 }
@@ -664,9 +698,6 @@ export function ttsAudioUsd(
 /**
  * Speech billed by the characters of text it reads, USD per character, read
  * 2026-12-05: Deepgram Aura-2 $0.030 per 1,000 (https://deepgram.com/pricing);
- * DeepInfra per million characters from each model's page on deepinfra.com
- * (hexgrad/Kokoro-82M $0.99, ResembleAI/chatterbox-turbo $1.00,
- * canopylabs/orpheus-3b-0.1-ft $7.00, inworld-ai/realtime-tts-1.5-mini $25.00);
  * Cartesia Sonic is sold as credits, one a character, and the Pro plan's $5 buys
  * 100,000 ($0.05 per 1,000; the Startup and Scale plans' included credits work
  * out lower, $0.039 and $0.037; https://cartesia.ai/pricing); Google Cloud
@@ -676,10 +707,6 @@ export function ttsAudioUsd(
  */
 export const TTS_USD_PER_CHARACTER = {
   deepgram: 0.03 / 1_000,
-  'deepinfra-kokoro': 0.99 / 1_000_000,
-  'deepinfra-chatterbox': 1.0 / 1_000_000,
-  'deepinfra-orpheus': 7.0 / 1_000_000,
-  'deepinfra-inworld': 25.0 / 1_000_000,
   cartesia: 0.05 / 1_000,
   'google-neural2': 16 / 1_000_000,
   'google-chirp3': 30 / 1_000_000,

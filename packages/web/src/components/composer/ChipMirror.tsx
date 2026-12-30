@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
-import { type findChipTokens, resolveSkillEditTarget, type SkillEditTarget } from '@patch/client';
-import { openFile } from '../../files/openFile.js';
+import { type ChipToken, resolveSkillEditTarget, type SkillEditTarget } from '@patch/client';
+import { openFile, openFileReference } from '../../files/openFile.js';
 import { computeTooltipPosition, type TooltipPosition } from '../../lib/tooltipPosition.js';
 import { SkillPreviewPanel } from '../SkillPreviewPanel.js';
 import { BUILTIN_COMMANDS, type useSkillMenu } from './useSkillMenu.js';
@@ -16,13 +16,23 @@ interface PreviewState {
 
 interface Props {
   body: string;
-  chips: ReturnType<typeof findChipTokens>;
+  chips: readonly ChipToken[];
   providerCommands: ReadonlySet<string>;
   skillData: ReturnType<typeof useSkillMenu>['skillData'];
+  hostId: string;
+  /** What a file chip's path is relative to. */
+  folder: string;
 }
 
-/** Draws the draft's text back over the transparent textarea with each completed `/<skill>` boxed, hoverable and tappable. */
-export function ChipMirror({ body, chips, providerCommands, skillData }: Props): JSX.Element {
+/** Draws the draft's text back over the transparent textarea with each completed `/<skill>` and `@"<path>"` boxed and tappable. */
+export function ChipMirror({
+  body,
+  chips,
+  providerCommands,
+  skillData,
+  hostId,
+  folder,
+}: Props): JSX.Element {
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<TooltipPosition | null>(null);
@@ -65,7 +75,7 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
       isBuiltin,
       target: isBuiltin
         ? null
-        : resolveSkillEditTarget({ skill: name, paths: skillData.paths, hostId: skillData.hostId }),
+        : resolveSkillEditTarget({ skill: name, paths: skillData.paths, hostId }),
       rect: chip.getBoundingClientRect(),
     };
   };
@@ -75,6 +85,32 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
   chips.forEach((chip, i) => {
     if (chip.start > cursor)
       nodes.push(<span key={`text-${i}`}>{body.slice(cursor, chip.start)}</span>);
+    cursor = chip.end;
+    if (chip.kind === 'file') {
+      // The quotes keep their width, so the drawn text stays over the textarea's own.
+      const [sigil, path] = [
+        body.slice(chip.start, chip.start + 1),
+        body.slice(chip.start + 2, chip.end - 1),
+      ];
+      nodes.push(
+        <span
+          key={`chip-${i}`}
+          className="composer-chip"
+          data-testid="composer-file-chip"
+          data-path={chip.path}
+          onClick={(e) => {
+            e.preventDefault();
+            openFileReference(hostId, folder, chip.path);
+          }}
+        >
+          {sigil}
+          <span className="composer-chip-quote">&quot;</span>
+          {path}
+          <span className="composer-chip-quote">&quot;</span>
+        </span>,
+      );
+      return;
+    }
     const isBuiltin = BUILTIN_COMMANDS.some((c) => c.name === chip.name);
     nodes.push(
       <span
@@ -99,7 +135,6 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
         /{chip.name}
       </span>,
     );
-    cursor = chip.end;
   });
   if (cursor < body.length) nodes.push(<span key="text-tail">{body.slice(cursor)}</span>);
   // A textarea gives a trailing newline its own last line; pre-wrap text does not, so the mirror needs a zero-width space there.

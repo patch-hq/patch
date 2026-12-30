@@ -13,7 +13,7 @@ import React from 'react';
 import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import { OptionPicker } from '../OptionPicker';
-import { ElevenLabsModelRow } from './VoiceAgentSection';
+import { DeepInfraModelRow, ElevenLabsModelRow } from './VoiceAgentSection';
 import { saveSettings } from '@patch/client';
 import { WithSettings } from './ui';
 import { Row } from '../ui/Row';
@@ -64,9 +64,16 @@ function TtsVoiceRow({
           testID="tts-voice"
           selectedId={shown ?? ''}
           selectedLabel={
-            shown === undefined ? '—' : (options.find((o) => o.id === shown)?.label ?? shown)
+            shown === undefined
+              ? '—'
+              : (options.find((o) => o.id === shown)?.label ??
+                (voices === undefined ? shown : `${shown} (not offered)`))
           }
-          options={options}
+          options={
+            shown !== undefined && voices !== undefined && !options.some((o) => o.id === shown)
+              ? [{ id: shown, label: `${shown} (not offered)` }, ...options]
+              : options
+          }
           disabled={voices === undefined}
           onSelect={(id) => void saveSettings('Voice', { [TTS_VOICE_SETTING[engine]]: id })}
           emptyText="No voices"
@@ -108,6 +115,18 @@ export function TtsVoice(): React.ReactElement {
           </>
         );
       }}
+    </WithSettings>
+  );
+}
+
+export function TtsDeepInfraModel(): React.ReactElement | null {
+  return (
+    <WithSettings testID="tts-deepinfra-model-loading">
+      {({ preferences }) =>
+        preferences.ttsBackend === 'deepinfra' ? (
+          <DeepInfraModelRow preferences={preferences} />
+        ) : null
+      }
     </WithSettings>
   );
 }

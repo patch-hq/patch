@@ -26,6 +26,8 @@ export {
   validateTime,
 } from './helpers.js';
 export type { ExperimentalState, ResolvedEntry, ResolvedSection, Validation } from './helpers.js';
+export { searchSettings, settingsTerms } from './search.js';
+export type { SettingsHit } from './search.js';
 export { readPath, readValue, writePath, writeValue } from './read-write.js';
 export type * from './types.js';
 export { DEV_CHANNEL_WARNING } from './copy.js';

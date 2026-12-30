@@ -6,11 +6,12 @@ import { skillChipColors, type ThemeColors } from '../../lib/theme';
 const CHIP_RADIUS = 10;
 
 /**
- * The live-markdown parser for the draft: one range per completed `/<name>`.
+ * The live-markdown parser for the draft: one range per chip.
  * It runs on the UI thread at every edit, so it only closes over the two name
  * sets; a new set gives a new parser, which the input re-registers and re-styles with.
- * Skills draw as `mention-user` and provider commands as `mention-report`,
- * the two range types the input styles with different colours.
+ * Skills and files draw as `mention-user` and provider commands as `mention-report`,
+ * the two range types the input styles with different colours; a file's quotes are `syntax`, drawn
+ * over its pill in the pill's own colour so they do not show.
  */
 export function makeChipParser(
   names: ReadonlySet<string>,
@@ -18,20 +19,29 @@ export function makeChipParser(
 ): (text: string) => MarkdownRange[] {
   return (text) => {
     'worklet';
-    return findChipTokens(text, names).map((chip) => ({
-      type: providerCommands.has(chip.name) ? 'mention-report' : 'mention-user',
-      start: chip.start,
-      length: chip.end - chip.start,
-    }));
+    return findChipTokens(text, names).flatMap((chip): MarkdownRange[] => {
+      const { start, end } = chip;
+      const length = end - start;
+      if (chip.kind === 'skill') {
+        const type = providerCommands.has(chip.name) ? 'mention-report' : 'mention-user';
+        return [{ type, start, length }];
+      }
+      return [
+        { type: 'mention-user', start, length },
+        { type: 'syntax', start: start + 1, length: 1 },
+        { type: 'syntax', start: end - 1, length: 1 },
+      ];
+    });
   };
 }
 
-/** Pill and text colours for the two range types `makeChipParser` emits. */
+/** Colours for the range types `makeChipParser` emits. */
 export function chipMarkdownStyle(colors: ThemeColors): Partial<MarkdownStyle> {
   const chip = skillChipColors(colors);
   const pill = { backgroundColor: chip.fill, borderRadius: CHIP_RADIUS };
   return {
     mentionUser: { ...pill, color: chip.text },
     mentionReport: { ...pill, color: chip.providerText },
+    syntax: { color: chip.fill },
   };
 }

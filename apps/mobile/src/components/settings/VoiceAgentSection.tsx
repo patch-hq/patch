@@ -10,6 +10,7 @@ import {
   accountKeys,
   useAccountKeys,
   usePreferencesStore,
+  useRefreshWhenStale,
   useVoiceCatalog,
 } from '@patch/client';
 import React from 'react';
@@ -69,7 +70,7 @@ import {
   WithSettings,
 } from './ui';
 import { Row } from '../ui/Row';
-import { plural } from '@patch/wire';
+import { deepinfraModelLabel, plural } from '@patch/wire';
 
 /** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {
@@ -562,6 +563,46 @@ export function ElevenLabsModelRow({
           options={models.map((m) => ({ id: m.id, label: m.label }))}
           disabled={models.length === 0}
           onSelect={(id) => void saveSettings('Model', { [setting]: id })}
+          emptyText="No models"
+        />
+      }
+    />
+  );
+}
+
+/**
+ * The DeepInfra model speech outside a call (alerts, read-aloud) is made with: any text to
+ * speech model DeepInfra lists, each with the price DeepInfra lists for it.
+ */
+export function DeepInfraModelRow({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  const catalog = useVoiceCatalog('deepinfra');
+  useRefreshWhenStale('deepinfra', true, refreshVoiceCatalog);
+  const entry = catalog.state === 'ready' ? catalog.entry : undefined;
+  const models = entry?.speechModels ?? [];
+  const current = preferences.deepinfraModel;
+  return (
+    <Row
+      title="Model"
+      testID="deepinfra-speech-model-row"
+      subtitle={entry ? undefined : catalogText(catalog, 'deepinfra', 0, 'model')}
+      right={
+        <OptionPicker
+          testID="deepinfra-speech-model"
+          selectedId={current ?? ''}
+          selectedLabel={
+            current === undefined
+              ? 'Choose'
+              : models.some((m) => m.id === current)
+                ? deepinfraModelLabel(entry, current)
+                : `${current} (no longer offered)`
+          }
+          options={models.map((m) => ({ id: m.id, label: deepinfraModelLabel(entry, m.id) }))}
+          disabled={models.length === 0}
+          onSelect={(id) => void saveSettings('Model', { deepinfraModel: id })}
           emptyText="No models"
         />
       }

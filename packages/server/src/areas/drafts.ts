@@ -29,6 +29,8 @@ export interface DraftsArea {
   tasks: TaskStore;
   /** What agents handed the user with `patch_report` (spec/01 § Reports). */
   agentReports: ReportStore;
+  /** Ties a connected app's item to a chat for a job (spec/08 § Action). */
+  tieAppItem: (item: { app: string; id: string; title: string }, chatId: string) => void;
   composerAttachments: DraftAttachmentStore;
   newChatAttachments: DraftAttachmentStore;
   /** Serving copies of attached files. */
@@ -154,6 +156,10 @@ export function buildDraftsArea(
     newChatDrafts,
     tasks,
     agentReports,
+    tieAppItem: ({ app: name, id, title }, chatId) => {
+      const item = appItems.tieFor(name, id, { chatId, title });
+      appUpdates.changed(item.appId, item.id);
+    },
     composerAttachments,
     newChatAttachments,
     attachmentsDir,

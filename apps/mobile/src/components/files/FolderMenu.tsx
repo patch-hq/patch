@@ -10,6 +10,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { usePopover } from '../ui/Popover';
 import { HeaderButton } from '../ScreenHeader';
 import { NameDialog } from './NameDialog';
+import { NewFileDialog } from './NewFileDialog';
 
 type Step = 'file' | 'folder' | null;
 
@@ -20,7 +21,7 @@ export function FolderMenu({
 }: {
   hostId: string;
   path: string;
-  onCreated(path: string, kind: 'file' | 'dir'): void;
+  onCreated(hostId: string, path: string, kind: 'file' | 'dir'): void;
 }): React.ReactElement {
   const colors = useTheme();
   const menu = usePopover();
@@ -54,18 +55,25 @@ export function FolderMenu({
           } else setStep(id === 'file' ? 'file' : 'folder');
         }}
       />
-      {step === 'file' || step === 'folder' ? (
+      {step === 'file' ? (
+        <NewFileDialog
+          hostId={hostId}
+          folder={path}
+          onClose={() => setStep(null)}
+          onCreated={(host, made) => onCreated(host, made, 'file')}
+        />
+      ) : null}
+      {step === 'folder' ? (
         <NameDialog
           testID="folder-new"
-          title={step === 'file' ? 'New file' : 'New folder'}
+          title="New folder"
           action="Create"
           initial=""
           onClose={() => setStep(null)}
           onSubmit={async (name) => {
             const made = childPath(path, name);
-            if (step === 'file') await api.hostFileCreate(hostId, made);
-            else await api.hostFileMkdir(hostId, made);
-            onCreated(made, step === 'file' ? 'file' : 'dir');
+            await api.hostFileMkdir(hostId, made);
+            onCreated(hostId, made, 'dir');
           }}
         />
       ) : null}

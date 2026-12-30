@@ -111,6 +111,8 @@ export interface DispatcherOptions {
   nowMs?: () => number;
   /** The server's own chat statuses: they release slots, and say whether a chat has finished. Absent: no chat is known. */
   chatStatus?: ChatStatusFeed;
+  /** Ties a connected app's item to the chat a fire is for. */
+  tieItem?: (item: { app: string; id: string; title: string }, chatId: string) => void;
   /** The jobs a settled fire may retire (one-offs), start (followers) or find (run windows). */
   jobs?: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'onChange' | 'disable'>;
 }

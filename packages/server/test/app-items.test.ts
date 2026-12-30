@@ -53,6 +53,16 @@ describe('AppItemStore', () => {
     expect(() => s.post('c1', { ...POST, item: 'nope' })).toThrow(/no item nope/);
   });
 
+  it('ties an item for a job by the name of the app', () => {
+    const s = open();
+    const { app } = s.addApp({ name: 'To do' });
+    const tie = { chatId: 'c1', title: 'Bus game' };
+    expect(s.tieFor('to do', 't1', tie)).toMatchObject({ appId: app.id, ...tie });
+    s.post('c1', POST);
+    expect(s.tieFor('To do', 't1', { ...tie, title: 'New name' }).posts).toHaveLength(1);
+    expect(() => s.tieFor('Gone', 't1', tie)).toThrow(/no connected app named Gone/);
+  });
+
   it('refuses every call on a file it cannot read, and leaves the file', () => {
     writeFileSync(join(dir, APP_ITEMS_FILE), '{broken');
     const s = open();
@@ -99,6 +109,12 @@ describe('stateOf', () => {
     ['paused until the person acts', row('paused'), 'done'],
     ['gone', undefined, 'done'],
   ])('%s', (_name, chat, state) => expect(stateOf(plain, chat, at)).toBe(state));
+
+  it('reads a chat last written before decision cards and wakes were kept', () => {
+    const old = { status: 'active', lastActivityAt: 100, chatStatus: { state: 'idle', since: 1 } };
+    expect(stateOf(plain, old as unknown as ChatSummary, at)).toBe('done');
+    expect(stateOf(asked, old as unknown as ChatSummary, at)).toBe('pending');
+  });
 
   it('a restart leaves an item as it was', () => {
     const back = row('host_restarting');
@@ -261,5 +277,42 @@ describe('app item routes', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('app item routes, an unexpected failure', () => {
+  it('logs the Error itself, so a filed report carries its message and stack', async () => {
+    const { default: Fastify } = await import('fastify');
+    const { registerAppItemRoutes } = await import('../src/app-items/routes.js');
+    const logged: unknown[][] = [];
+    const logger = { error: (...a: unknown[]) => logged.push(a) } as unknown as pino.Logger;
+    const store = {
+      appOf: () => {
+        throw new Error('disk exploded');
+      },
+    } as unknown as AppItemStore;
+    const app = Fastify();
+    registerAppItemRoutes(app, {
+      logger,
+      store,
+      updates: {} as AppUpdates,
+      registry: {} as Registry,
+      roster: { get: async () => undefined },
+      hostLink: { send: () => undefined } as never,
+      publicUrl: () => '',
+      idGenerator: () => 'x',
+      now: () => 0,
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/app/items',
+      headers: { authorization: 'Bearer k' },
+    });
+    expect(res.statusCode).toBe(500);
+    const [fields, msg] = logged[0] as [{ err: unknown }, string];
+    expect(msg).toBe('app items');
+    expect(fields.err).toBeInstanceOf(Error);
+    expect((fields.err as Error).message).toBe('disk exploded');
+    await app.close();
   });
 });

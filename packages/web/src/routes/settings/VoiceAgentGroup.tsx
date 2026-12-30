@@ -12,6 +12,7 @@ import {
   usePreferencesStore,
   usePresenceStore,
   sliderText,
+  useRefreshWhenStale,
   useVoiceCatalog,
 } from '@patch/client';
 import { useEffect, useRef, useState, type JSX } from 'react';
@@ -46,7 +47,7 @@ import {
   type VoiceCatalogView,
   type VoiceEngine,
 } from '@patch/wire/audio';
-import { modelAccountConnected, errorCopy } from '@patch/wire';
+import { deepinfraModelLabel, modelAccountConnected, errorCopy } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { sendToHost } from './hostWrite.js';
@@ -608,6 +609,52 @@ function LocalAgentRows(): JSX.Element {
         />
       </Row>
     </>
+  );
+}
+
+/**
+ * The DeepInfra model speech outside a call (alerts, read-aloud) is made with: any text to
+ * speech model DeepInfra lists, each with the price DeepInfra lists for it.
+ */
+export function DeepInfraModelRow(): JSX.Element {
+  const model = usePreference((p) => p.deepinfraModel);
+  const catalog = useVoiceCatalog('deepinfra');
+  useRefreshWhenStale('deepinfra', true, refreshVoiceCatalog);
+  const entry = catalog.state === 'ready' ? catalog.entry : undefined;
+  const models = entry?.speechModels ?? [];
+  return (
+    <Row
+      title="Model"
+      sub={
+        entry ? undefined : (
+          <CatalogLine
+            view={catalog}
+            provider="deepinfra"
+            count={0}
+            noun="model"
+            testid="deepinfra-model-list"
+          />
+        )
+      }
+    >
+      <Select
+        aria-label="Model"
+        data-testid="deepinfra-speech-model"
+        value={model ?? ''}
+        disabled={models.length === 0}
+        onChange={(e) => void saveSettings('model', { deepinfraModel: e.target.value })}
+      >
+        {model === undefined ? <option value="">Choose</option> : null}
+        {model !== undefined && !models.some((m) => m.id === model) ? (
+          <option value={model}>{`${model} (no longer offered)`}</option>
+        ) : null}
+        {models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {deepinfraModelLabel(entry, m.id)}
+          </option>
+        ))}
+      </Select>
+    </Row>
   );
 }
 

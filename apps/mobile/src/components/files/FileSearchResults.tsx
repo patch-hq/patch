@@ -2,6 +2,7 @@
 // lines inside files.
 
 import React from 'react';
+import { markedParts } from '@patch/client';
 import { Pressable, Text } from 'react-native';
 import { space, typography, useTheme } from '../../lib/theme';
 import { baseName, childPath, tilde } from '../../lib/filePaths';
@@ -11,16 +12,14 @@ import { FileRow } from './FileRow';
 import { Section } from './Section';
 
 /** `text` with the first place `query` stands in it picked out. */
-function Marked({ text, query }: { text: string; query: string }): React.ReactElement {
+export function Marked({ text, query }: { text: string; query: string }): React.ReactElement {
   const colors = useTheme();
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
-  if (at < 0) return <>{text}</>;
-  const end = at + query.length;
+  const { before, match, after } = markedParts(text, query);
   return (
     <>
-      {text.slice(0, at)}
-      <Text style={{ color: colors.leaf }}>{text.slice(at, end)}</Text>
-      {text.slice(end)}
+      {before}
+      <Text style={{ color: colors.leaf }}>{match}</Text>
+      {after}
     </>
   );
 }
@@ -33,6 +32,7 @@ export function FileSearchResults({
   project,
   onOpen,
   onFolder,
+  children,
 }: {
   search: FileSearch;
   query: string;
@@ -42,6 +42,8 @@ export function FileSearchResults({
   project: string | null;
   onOpen(path: string, line?: number): void;
   onFolder(path: string): void;
+  /** What else can be done with the text, shown once the search has finished. */
+  children?: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
   const abs = (found: string): string => (found.startsWith('/') ? found : childPath(root, found));
@@ -109,6 +111,7 @@ export function FileSearchResults({
           ))}
         </Section>
       ) : null}
+      {search.searching ? null : children}
       {search.searching ? (
         <Spinner
           size={20}

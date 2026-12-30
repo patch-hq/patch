@@ -668,3 +668,27 @@
   min-height: 60px;
   overflow: auto;
 }
+.fx-pal-rule {
+  height: 1px;
+  margin: var(--space-sm) var(--space-lg);
+  background: var(--line-soft);
+}
+.fx-new-label {
+  display: block;
+  margin-bottom: 20px;
+  font-size: var(--text-min);
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.fx-new-label .field,
+.fx-new-label .jf-folder {
+  margin: 6px 0 0;
+  font-size: var(--text-md);
+  font-weight: 400;
+  color: var(--ink);
+}
+.fx-new-error {
+  margin: -14px 0 14px;
+  font-size: var(--text-min);
+  color: var(--danger);
+}

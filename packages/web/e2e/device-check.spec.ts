@@ -284,6 +284,22 @@ test('an address that is an IP cannot check: it says so and only Deny works', as
   await expect.poll(() => answersSent(page)).toHaveLength(1);
 });
 
+test('with no device left to allow this one, the card gives the command that starts again', async ({
+  page,
+  context,
+}) => {
+  await authenticator(context, page);
+  await server.attach(context, page, 'web-1');
+  server.setUp = true;
+  await open(page);
+  await ask(page);
+  await page.getByTestId('sensitive-approve').click();
+  await expect(page.getByTestId('check-note')).toContainText('patch-server device-check reset');
+  await shot(page, 'nobody-left');
+  await expect(page.getByTestId('check-waiting')).toHaveCount(0);
+  await expect(page.getByTestId('sensitive-deny')).toBeVisible();
+});
+
 test('Linked devices says how each one approves', async ({ page }) => {
   const device = (surfaceId: string, surfaceKind: string, label: string, isCurrent = false) => ({
     surfaceId,

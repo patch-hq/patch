@@ -18,7 +18,7 @@ import { OptionPicker } from '../OptionPicker';
 import { Seg } from '../webhooks/Seg';
 import { CodeBox } from './CodeBox';
 import { Field, Heading, Input } from './fields';
-import { FolderButton } from './FolderField';
+import { FolderButton } from '../FolderButton';
 import { useForm } from './formContext';
 import { InsertValueButton } from './InsertValue';
 import { View } from 'react-native';

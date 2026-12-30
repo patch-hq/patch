@@ -612,6 +612,8 @@ export class JobDispatcher {
         });
       }
     }
+    // Before the chat can say anything, so its first post has somewhere to go.
+    if (d.kind === 'chat' && d.appItem !== undefined) this.tie(f.jobId, d.appItem, d.chatId);
     hostLink.send(SURFACE, event);
     if (event.type === 'chat.spawn_request' && event.chatId !== undefined) {
       chatStatus?.expectSpawn(event.chatId, { jobId: f.jobId, owesFirstTurn: !!event.prompt });
@@ -634,6 +636,18 @@ export class JobDispatcher {
     else this.store.update(f, sent);
     this.deadlines.set(`ack:${f.id}`, now + this.ackBound(sent));
     return event;
+  }
+
+  /** The work goes ahead without its item: an app that was removed must not stop the job. */
+  private tie(jobId: string, item: { app: string; id: string; title: string }, chatId: string) {
+    try {
+      this.o.tieItem?.(item, chatId);
+    } catch (err) {
+      this.o.logger.error(
+        { jobId, chatId, app: item.app, err: (err as Error).message },
+        "jobs: the chat could not be tied to the app's item",
+      );
+    }
   }
 
   /**

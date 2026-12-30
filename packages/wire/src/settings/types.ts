@@ -142,6 +142,8 @@ export interface PromptEntry extends Where {
 export interface CustomEntry extends Where {
   kind: 'custom' | 'local';
   label?: string | undefined;
+  /** The settings its component draws under names of their own, so search finds each. */
+  rows?: readonly string[] | ((s: SharedSettings) => readonly string[]) | undefined;
 }
 
 export type SettingEntry =

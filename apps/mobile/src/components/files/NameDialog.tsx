@@ -1,4 +1,4 @@
-// A dialog that asks for one name: a new file or folder, or a rename (spec/15 § Files).
+// A dialog that asks for a name: a new file or folder, or a rename (spec/15 § Files).
 
 import React from 'react';
 import { Text, TextInput } from 'react-native';
@@ -13,6 +13,10 @@ export function NameDialog({
   title,
   action,
   initial,
+  renaming = false,
+  blocked = false,
+  label,
+  children,
   onSubmit,
   onClose,
 }: {
@@ -20,20 +24,32 @@ export function NameDialog({
   title: string;
   action: string;
   initial: string;
+  /** `initial` is the name it has now, so it is not an answer. */
+  renaming?: boolean;
+  /** Something else the dialog asks for is still missing. */
+  blocked?: boolean;
+  /** Over the name, for a dialog that asks for more than one thing. */
+  label?: string;
+  /** What else it asks for, under the name. */
+  children?: React.ReactNode;
   onSubmit(name: string): Promise<void>;
   onClose(): void;
 }): React.ReactElement {
   const colors = useTheme();
   const [name, setName] = React.useState(initial);
   const [error, setError] = React.useState<string | null>(null);
-  const bad = name.trim() === '' || name.includes('/') || name === initial;
+  const bad = name.trim() === '' || name.includes('/') || (renaming && name === initial) || blocked;
   return (
     <Dialog testID={testID} onClose={onClose}>
       <SheetHeader title={title} />
+      {label ? <Text style={{ ...typography.meta, color: colors.ink2 }}>{label}</Text> : null}
       <TextInput
         testID={`${testID}-input`}
         value={name}
-        onChangeText={setName}
+        onChangeText={(text) => {
+          setName(text);
+          setError(null);
+        }}
         autoFocus
         autoCapitalize="none"
         autoCorrect={false}
@@ -48,6 +64,7 @@ export function NameDialog({
         }}
       />
       {error ? <Text style={{ ...typography.meta, color: colors.red }}>{error}</Text> : null}
+      {children}
       <SheetActions>
         <SheetButton label="Cancel" onPress={onClose} />
         <SheetButton

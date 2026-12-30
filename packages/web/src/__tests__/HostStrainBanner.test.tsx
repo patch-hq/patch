@@ -25,13 +25,13 @@ describe('HostStrainBanner', () => {
 
   it('names the host and what it is short of', () => {
     setup([
-      { resource: 'disk', usedPercent: 94 },
       { resource: 'memory', usedPercent: 91 },
+      { resource: 'cpu', usedPercent: 340 },
     ]);
     render(<HostStrainBanner chatId="c1" />);
     const el = screen.getByTestId('host-strain-banner');
     expect(el.textContent).toBe(
-      'Netcup is low on disk space and memory. Disk 94% used. Memory 91% used.',
+      'Netcup is low on memory and CPU. Memory 91% used. Load 3.4 per core.',
     );
     expect(el.getAttribute('data-critical')).toBe('false');
     expect(el.className).toContain('banner-warn');
@@ -46,7 +46,7 @@ describe('HostStrainBanner', () => {
   });
 
   it('shows nothing with no chat open', () => {
-    setup([{ resource: 'disk', usedPercent: 94 }]);
+    setup([{ resource: 'memory', usedPercent: 91 }]);
     const { container } = render(<HostStrainBanner chatId={null} />);
     expect(container.firstChild).toBeNull();
   });

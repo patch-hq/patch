@@ -119,6 +119,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       ...(settings.elevenLabsSpeechModel !== undefined
         ? { elevenLabsSpeechModel: settings.elevenLabsSpeechModel }
         : {}),
+      ...(settings.deepinfraModel !== undefined ? { deepinfraModel: settings.deepinfraModel } : {}),
       ttsVoices: { ...p.speech()?.tts.voices() },
       voiceLocal: p.voiceLocal(),
       voiceCatalog: p.voiceCatalog.snapshot(),

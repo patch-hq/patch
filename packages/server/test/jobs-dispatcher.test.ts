@@ -1174,6 +1174,75 @@ describe('JobDispatcher', () => {
     });
   });
 
+  describe('appItem', () => {
+    const setup = (tieItem: (item: object, chatId: string) => void) => {
+      const link = new InProcessHostLink();
+      const order: unknown[] = [];
+      const disp = new TrackedJobDispatcher({
+        dataDir: dir,
+        logs: new JobLogs(dir),
+        hostLink: link,
+        logger: silentLogger,
+        timeZone: () => 'UTC',
+        idGenerator: () => 'k',
+        tieItem: (item, chatId) => {
+          order.push([item, chatId, link.sent.length]);
+          tieItem(item, chatId);
+        },
+      });
+      const job = makeJob({
+        id: 'j_00000000000000000000000050',
+        action: {
+          type: 'continue' as const,
+          hostId: 'd1',
+          folder: '/work',
+          prompt: 'x',
+          key: '{{payload.id}}',
+          appItem: { app: 'To do', id: '{{payload.id}}', title: '{{payload.content}}' },
+        },
+      });
+      return {
+        link,
+        order,
+        disp,
+        fire: (payload: object) => disp.dispatch(job, { payload }, 'webhook'),
+      };
+    };
+    const spawns = (link: InProcessHostLink) =>
+      link.sent.filter((s) => s.event.type === 'chat.spawn_request');
+
+    it('ties the item before the chat is asked for', async () => {
+      const { link, order, disp, fire } = setup(() => undefined);
+      await fire({ id: 'taskA', content: 'Bus\n game & more' });
+      expect(order).toEqual([
+        [
+          { app: 'To do', id: 'taskA', title: 'Bus game & more' },
+          'jobchat-j_00000000000000000000000050-taskA',
+          0,
+        ],
+      ]);
+      expect(spawns(link)).toHaveLength(1);
+      disp.close();
+    });
+
+    it('starts the chat all the same when the app is gone', async () => {
+      const { link, disp, fire } = setup(() => {
+        throw new Error('no connected app named To do');
+      });
+      await fire({ id: 'taskA', content: 'Bus game' });
+      expect(spawns(link)).toHaveLength(1);
+      disp.close();
+    });
+
+    it('is refused when the item would have no title', async () => {
+      const { link, order, disp, fire } = setup(() => undefined);
+      await fire({ id: 'taskA' });
+      expect(order).toEqual([]);
+      expect(spawns(link)).toHaveLength(0);
+      disp.close();
+    });
+  });
+
   it('without shareKey, two jobs on the same subject keep separate chats', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({

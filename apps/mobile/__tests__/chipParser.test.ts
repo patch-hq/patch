@@ -21,6 +21,14 @@ describe('makeChipParser', () => {
     expect(parse('a/plant b')).toEqual([]);
   });
 
+  it('draws a file as a pill with its quotes hidden', () => {
+    expect(parse('see @"a.ts" now')).toEqual([
+      { type: 'mention-user', start: 4, length: 7 },
+      { type: 'syntax', start: 5, length: 1 },
+      { type: 'syntax', start: 10, length: 1 },
+    ]);
+  });
+
   it('copes with a long draft and a long skill list', () => {
     const names = new Set(Array.from({ length: 5000 }, (_, i) => `skill${i}`));
     const text = Array.from({ length: 20000 }, (_, i) => `word /skill${i % 5000} `).join('');
@@ -33,6 +41,7 @@ describe('chipMarkdownStyle', () => {
     const chip = skillChipColors(lightColors);
     const style = chipMarkdownStyle(lightColors);
     expect(style.mentionUser).toMatchObject({ backgroundColor: chip.fill, color: chip.text });
+    expect(style.syntax).toEqual({ color: chip.fill });
     expect(style.mentionReport).toMatchObject({
       backgroundColor: chip.fill,
       color: chip.providerText,

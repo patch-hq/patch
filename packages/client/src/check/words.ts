@@ -5,6 +5,7 @@ export type CheckStop =
   | 'cancelled'
   | 'failed'
   | 'unknown-device'
+  | 'nobody-left'
   | 'unreadable'
   | 'cannot-check'
   | 'no-lock'
@@ -31,6 +32,8 @@ export function stopWords(stop: CheckStop | CheckRefused, kind?: CheckKind): str
       return 'Not approved: the check took too long';
     case 'unknown-device':
       return 'This device cannot approve yet';
+    case 'nobody-left':
+      return "No other device can allow this one. On the server's computer, run: patch-server device-check reset";
     case 'unreadable':
       return 'The check cannot be read on the server';
     case 'cannot-check':

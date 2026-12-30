@@ -32,7 +32,13 @@ export interface VoiceFramesDeps {
   providerKeys: ProviderKeyStore;
   voice: Pick<
     VoiceHost,
-    'speech' | 'ready' | 'catalog' | 'speakerId' | 'recentVoices' | 'loadTurnDetector'
+    | 'speech'
+    | 'ready'
+    | 'catalog'
+    | 'speechPrices'
+    | 'speakerId'
+    | 'recentVoices'
+    | 'loadTurnDetector'
   >;
   chatVoice: Pick<
     ChatVoice,
@@ -71,8 +77,10 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         (event, sender) => {
           // A device's cloud speech, on the account's key.
           const deps = {
-            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.source(p),
-            ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
+            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram' | 'deepinfra') =>
+              providerKeys.source(p),
+            ttsBackend: (engine: HostTtsEngine | 'deepinfra') => voice.ready().tts.backends[engine],
+            prices: voice.speechPrices,
             noSpeechThreshold: () => settings.sttNoSpeechThreshold,
             logprobThreshold: () => settings.sttLogprobThreshold,
             callOn: (chatId: string) => d.calls.directCallOn(chatId),
@@ -147,6 +155,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
             startedAt: event.startedAt,
             endedAt: event.endedAt,
             usage: event.usage,
+            prices: voice.speechPrices,
           }),
           event.callId,
         );

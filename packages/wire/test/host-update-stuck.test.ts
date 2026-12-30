@@ -65,16 +65,16 @@ describe('hostIssues', () => {
       hostIssues(report({ userEnv: { state: 'resolved', at: 1 }, sandbox: { state: 'ready' } })),
     ).toEqual([]);
   });
-  it('lists a host short of disk and memory with its figures', () => {
+  it('lists a host short of memory and CPU with its figures', () => {
     const strain = [
-      { resource: 'disk', usedPercent: 94 },
       { resource: 'memory', usedPercent: 91 },
+      { resource: 'cpu', usedPercent: 340 },
     ];
     expect(hostIssues(report({ strain }))).toEqual([
       {
         id: 'strain',
-        title: 'Low on disk space and memory',
-        detail: 'Disk 94% used. Memory 91% used.',
+        title: 'Low on memory and CPU',
+        detail: 'Memory 91% used. Load 3.4 per core.',
       },
     ]);
   });

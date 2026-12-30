@@ -315,7 +315,7 @@ Classifier response: {reason}`,
   denial({
     id: 'denial.sensitive-never',
     title: 'Refused: no agent may do this',
-    default: `Refused: no agent may do this. It is not an action of an agent's: it is how a computer, an app or another chat proves itself, or it is a job's command, which you send with your patch tools and not with a request to the server. Do not retry.`,
+    default: `Refused: this request is not one an agent can send. To set a job's command, use your patch tools. Do not retry.`,
   }),
   agent({
     id: 'agent.sensitive-answered-late',

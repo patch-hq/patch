@@ -273,4 +273,38 @@ describe('typing', () => {
     await flush();
     expect(findHost(r.root, byTestId('files-title')).props.children).toBe('etc');
   });
+
+  const row = (r: ReturnType<typeof renderRN>) => queryHost(r.root, byTestId('open-file-new'));
+
+  it('makes a file of the typed name in the chat’s project, once nothing more can be found', async () => {
+    const create = vi.spyOn(api, 'hostFileCreate').mockResolvedValue({ path: '' });
+    const { r, onClose } = await render();
+    expect(row(r)!.props.accessibilityLabel).toBe('New file');
+    await typeQuery(r, 'ideas.md');
+    expect(row(r)).toBeNull();
+    actSync(() => {
+      for (const e of sent.filter((s) => s.type === 'patch.host_search.request'))
+        useSearchStore
+          .getState()
+          .ingest({ type: 'patch.host_search.done', searchId: e['searchId'], ok: true } as never);
+    });
+    actSync(() => row(r)!.props.onPress());
+    expect(findHost(r.root, byTestId('new-file-input')).props.value).toBe('ideas.md');
+    actSync(() => findHost(r.root, byTestId('new-file-submit')).props.onPress());
+    await flush();
+    expect(create).toHaveBeenCalledWith(H, '/home/tom/bus-watch/ideas.md');
+    expect(openFiles(CHAT)).toEqual([
+      { kind: 'file', hostId: H, path: '/home/tom/bus-watch/ideas.md' },
+    ]);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('offers to make a typed path', async () => {
+    const { r } = await render();
+    actSync(() =>
+      findHost(r.root, byTestId('open-file-search')).props.onChangeText('~/notes/ideas.md'),
+    );
+    expect(row(r)!.props.accessibilityLabel).toBe('New file ideas.md');
+    expect(text(r)).toContain('~/notes');
+  });
 });

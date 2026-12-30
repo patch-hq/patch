@@ -63,6 +63,7 @@ import {
   chatPlatform,
   outbox,
   useChatStore,
+  useSearchStore,
   useDeckStore,
   useChangesStore,
   useDirStore,
@@ -112,6 +113,7 @@ import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useFilesUiStore } from './files/filesUiStore.js';
+import { NewFileDialog } from './files/NewFileDialog.js';
 import { QuickOpen } from './files/QuickOpen.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
@@ -3697,6 +3699,18 @@ const harnessSend = (event: WireEvent): void => {
     applyHarnessTaskOp(event.op);
     return;
   }
+  if (event.type === 'patch.host_search.request' && event.kind === 'names') {
+    const found = (paths: string[]): string[] => paths.filter((p) => p.includes(event.query));
+    const { ingest } = useSearchStore.getState();
+    ingest({
+      type: 'patch.host_search.result',
+      searchId: event.searchId,
+      files: found(['src/stops.ts', 'src/a page/stops list.tsx', 'README.md']),
+      folders: found(['src/stops']),
+    });
+    ingest({ type: 'patch.host_search.done', searchId: event.searchId, ok: true });
+    return;
+  }
   if (event.type === 'meeting.action_request') {
     // The host's side of the tray: reassign, dismiss, start a chat, flip the checkbox.
     const cur = useMeetingStore.getState().byChat[event.chatId];
@@ -4076,7 +4090,7 @@ const furniture: Furniture[] = [
     content: '',
     line: { type: 'note', label: 'Reminder', text: 'Keep the diff small.' },
   },
-  { role: 'system', content: '', line: { type: 'notice', text: 'Cleared · new session' } },
+  { role: 'system', content: '', line: { type: 'notice', text: 'New session' } },
 ];
 furniture.forEach((e, i) => {
   useChatStore.getState().applyEvent({
@@ -5001,6 +5015,7 @@ function Harness(): JSX.Element {
         <DeviceCheckPrompts />
         <PromptModal />
         <QuickOpen />
+        <NewFileDialog />
         <ChoiceModal />
         {/* Mirrors AppShell: the toast queue is the app's ONE error surface
             (spec/12 § Principles), so e2e can see what a failure actually

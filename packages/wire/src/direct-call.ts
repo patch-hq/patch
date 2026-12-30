@@ -14,7 +14,8 @@
 import { speakableText } from './speakable.js';
 import { z } from 'zod';
 import { openEnum, type Open } from './openEnum.js';
-import { TTS_BACKEND_LABEL, TTS_BACKEND_PROVIDER } from './tts.js';
+import { TTS_BACKEND_LABEL, TTS_BACKEND_PROVIDER, type TtsVoice } from './tts.js';
+import { deepinfraVoicesFor } from './deepinfra.js';
 import {
   voiceCatalogView,
   type CatalogHost,
@@ -40,6 +41,7 @@ export const DirectSttEngine = openEnum([
   'elevenlabs',
   'deepgram',
   'openai',
+  'deepinfra',
   // Deepgram Flux: streams the call's microphone and ends the turn itself (spec/07 § Direct calls).
   'deepgram-flux',
 ]);
@@ -56,10 +58,7 @@ export const DirectTtsEngine = openEnum([
   // The host's other speech engines (tts.ts `TtsBackendId`), each spoken through the chat's host.
   'gemini',
   'deepgram',
-  'deepinfra-kokoro',
-  'deepinfra-chatterbox',
-  'deepinfra-orpheus',
-  'deepinfra-inworld',
+  'deepinfra',
   'cartesia',
   'google-neural2',
   'google-chirp3',
@@ -76,16 +75,14 @@ export const CLOUD_STT_ENGINES = [
   'elevenlabs',
   'deepgram',
   'openai',
+  'deepinfra',
 ] as const satisfies readonly DirectSttEngine[];
 export const CLOUD_TTS_ENGINES = [
   'elevenlabs',
   'openai',
   'gemini',
   'deepgram',
-  'deepinfra-kokoro',
-  'deepinfra-chatterbox',
-  'deepinfra-orpheus',
-  'deepinfra-inworld',
+  'deepinfra',
   'cartesia',
   'google-neural2',
   'google-chirp3',
@@ -113,6 +110,7 @@ export const STT_ENGINE_LABEL: Record<DirectSttEngine, string> = {
   elevenlabs: 'ElevenLabs Scribe',
   deepgram: 'Deepgram',
   openai: 'OpenAI',
+  deepinfra: 'DeepInfra',
   'deepgram-flux': 'Deepgram Flux',
 };
 export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
@@ -122,10 +120,7 @@ export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
   openai: 'OpenAI',
   gemini: TTS_BACKEND_LABEL.gemini,
   deepgram: TTS_BACKEND_LABEL.deepgram,
-  'deepinfra-kokoro': TTS_BACKEND_LABEL['deepinfra-kokoro'],
-  'deepinfra-chatterbox': TTS_BACKEND_LABEL['deepinfra-chatterbox'],
-  'deepinfra-orpheus': TTS_BACKEND_LABEL['deepinfra-orpheus'],
-  'deepinfra-inworld': TTS_BACKEND_LABEL['deepinfra-inworld'],
+  deepinfra: TTS_BACKEND_LABEL.deepinfra,
   cartesia: TTS_BACKEND_LABEL.cartesia,
   'google-neural2': TTS_BACKEND_LABEL['google-neural2'],
   'google-chirp3': TTS_BACKEND_LABEL['google-chirp3'],
@@ -135,14 +130,11 @@ export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
  * The cloud engines that are one of the host's own speech engines: each has
  * one fixed model (the engine's own), its voices are the list the host read
  * from the provider (`host.ttsVoices`), and its key is the provider's.
+ * DeepInfra is not one: its models are the provider's list, like ElevenLabs'.
  */
 export const HOST_TTS_ENGINES = [
   'gemini',
   'deepgram',
-  'deepinfra-kokoro',
-  'deepinfra-chatterbox',
-  'deepinfra-orpheus',
-  'deepinfra-inworld',
   'cartesia',
   'google-neural2',
   'google-chirp3',
@@ -156,10 +148,6 @@ export function isHostTtsEngine(engine: string): engine is HostTtsEngine {
 export const HOST_TTS_MODEL: Record<HostTtsEngine, string> = {
   gemini: 'gemini-3.8-flash-tts',
   deepgram: 'aura-2',
-  'deepinfra-kokoro': 'hexgrad/Kokoro-82M',
-  'deepinfra-chatterbox': 'ResembleAI/chatterbox-turbo',
-  'deepinfra-orpheus': 'canopylabs/orpheus-3b-0.1-ft',
-  'deepinfra-inworld': 'inworld-ai/realtime-tts-1.5-mini',
   cartesia: 'sonic-3.6',
   'google-neural2': 'Neural2',
   'google-chirp3': 'Chirp3-HD',
@@ -184,6 +172,8 @@ const ReportedTts = z
     where: SpeechEngineWhere,
     models: z.array(z.string().min(1)),
     voices: z.array(z.string().min(1)),
+    /** Voices that depend on the model chosen (DeepInfra), by model; a model not named here speaks in `voices`. */
+    voicesByModel: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
     /** The provider's name for a voice, where it has one that is not the id. */
     voiceNames: z.record(z.string().min(1), z.string().min(1)).optional(),
     listProblem: z.string().min(1).optional(),
@@ -208,10 +198,12 @@ const STT_PROVIDER: Record<Exclude<CloudSttEngine, 'deepgram'>, CatalogProvider>
   groq: 'groq',
   elevenlabs: 'elevenlabs',
   openai: 'openai',
+  deepinfra: 'deepinfra',
 };
-const TTS_PROVIDER: Record<'elevenlabs' | 'openai', CatalogProvider> = {
+const TTS_PROVIDER: Record<'elevenlabs' | 'openai' | 'deepinfra', CatalogProvider> = {
   elevenlabs: 'elevenlabs',
   openai: 'openai',
+  deepinfra: 'deepinfra',
 };
 
 /** The provider whose list a step's engine offers, or null for an on-device engine. */
@@ -294,6 +286,23 @@ export function cloudSpeechEnginesFromHosts(
     }
     if (accountKeys[engine] !== true) continue;
     const r = read(TTS_PROVIDER[engine]);
+    if (engine === 'deepinfra') {
+      const models = ids(r.entry?.speechModels);
+      const cloned = hostEngineVoices(engine, hosts, (v) => v.category === 'cloned');
+      const problem = r.listProblem ?? cloned.problem;
+      tts.push({
+        engine,
+        where: 'cloud',
+        models,
+        voices: deepinfraVoicesFor('', cloned.voices),
+        voicesByModel: Object.fromEntries(
+          models.map((m) => [m, deepinfraVoicesFor(m, cloned.voices)]),
+        ),
+        voiceNames: cloned.names,
+        ...(problem ? { listProblem: problem } : {}),
+      });
+      continue;
+    }
     tts.push({
       engine,
       where: 'cloud',
@@ -306,14 +315,23 @@ export function cloudSpeechEnginesFromHosts(
   return { stt, tts };
 }
 
+/** The voices an engine speaks in with `model`: those that depend on the model (DeepInfra), else the engine's. */
+export function voicesFor(
+  tts: Pick<ReportedTtsEngine, 'voices' | 'voicesByModel'>,
+  model: string | undefined,
+): string[] {
+  return (model === undefined ? undefined : tts.voicesByModel?.[model]) ?? tts.voices;
+}
+
 /**
  * The voices a host engine offers, as the freshest online host that read them
  * reports (`host.ttsVoices`). With no read, or only failed reads, the list is
  * empty and says why.
  */
 function hostEngineVoices(
-  engine: HostTtsEngine,
+  engine: HostTtsEngine | 'deepinfra',
   hosts: readonly CatalogHost[],
+  only: (voice: TtsVoice) => boolean = () => true,
 ): { voices: string[]; names: Record<string, string>; problem?: string } {
   const reads = [...hosts]
     .sort((a, b) => Number(b.online) - Number(a.online))
@@ -323,7 +341,7 @@ function hostEngineVoices(
     });
   const ok = reads.find((x) => 'voices' in x.r);
   if (ok && 'voices' in ok.r) {
-    const { voices } = ok.r;
+    const voices = ok.r.voices.filter(only);
     return {
       voices: voices.map((v) => v.id),
       names: Object.fromEntries(voices.filter((v) => v.name !== v.id).map((v) => [v.id, v.name])),
@@ -364,7 +382,7 @@ const slower = { low: 'Slower', high: 'Faster', suffix: '×' } as const;
  * calls), in the same form as the voice agent's (voiceEngines.ts), so one
  * renderer draws both. Tone is kept per voice (`voiceTones`).
  */
-function noControls<K extends HostTtsEngine>(ids: readonly K[]): Record<K, VoiceEngine> {
+function noControls<K extends CloudTtsEngine>(ids: readonly K[]): Record<K, VoiceEngine> {
   return Object.fromEntries(
     ids.map((id) => [id, { id, label: TTS_ENGINE_LABEL[id], controls: [] }]),
   ) as unknown as Record<K, VoiceEngine>;
@@ -372,7 +390,7 @@ function noControls<K extends HostTtsEngine>(ids: readonly K[]): Record<K, Voice
 
 export const DIRECT_TTS_ENGINES: Record<DirectTtsEngine, VoiceEngine> = {
   // The host's own engines take no controls: they speak in their voice as the provider offers it.
-  ...noControls(HOST_TTS_ENGINES),
+  ...noControls([...HOST_TTS_ENGINES, 'deepinfra'] as const),
   elevenlabs: {
     id: 'elevenlabs',
     label: TTS_ENGINE_LABEL.elevenlabs,
@@ -676,14 +694,15 @@ export function resolveDirectCall(
     }
     return no(NOT_SET_UP);
   }
-  if (voice === undefined && tts.voices.length > 0) return no(NOT_SET_UP);
+  const ttsVoices = voicesFor(tts, ttsModel);
+  if (voice === undefined && ttsVoices.length > 0) return no(NOT_SET_UP);
   for (const [model, models, label] of [
     [sttModel, stt.models, STT_ENGINE_LABEL[stt.engine]],
     [ttsModel, tts.models, TTS_ENGINE_LABEL[tts.engine]],
   ] as const) {
     if (!models.includes(model)) return no(`${label} no longer has the model ${model}. ${fix}`);
   }
-  if (voice !== undefined && !tts.voices.includes(voice)) {
+  if (voice !== undefined && !ttsVoices.includes(voice)) {
     return no(`${TTS_ENGINE_LABEL[tts.engine]} no longer has the voice ${voice}. ${fix}`);
   }
   if (tts.where === 'cloud' && voice === undefined) {
@@ -896,7 +915,13 @@ export interface DirectCallSteps {
     engine: Open<DirectTtsChoice> | undefined;
   };
   ttsModel: { options: string[]; value: string | undefined };
-  voice: { options: string[]; value: string | undefined; names: Record<string, string> };
+  voice: {
+    options: string[];
+    /** Each model's own voices, where they depend on it (DeepInfra). */
+    byModel: Record<string, string[]> | undefined;
+    value: string | undefined;
+    names: Record<string, string>;
+  };
   /** The stored sound of the chosen cloud engine (defaults are the description's). */
   sound: SoundValues;
   /** What this device's calls run on (`Parakeet → ElevenLabs`), or `Set up`. */
@@ -953,7 +978,8 @@ export function directCallSteps(
     },
     ttsModel: { options: tts?.models ?? [], value: setup?.tts?.model },
     voice: {
-      options: tts?.voices ?? [],
+      options: tts ? voicesFor(tts, setup?.tts?.model) : [],
+      byModel: tts?.voicesByModel,
       value: setup?.tts?.voice,
       names: tts?.voiceNames ?? {},
     },
@@ -1000,7 +1026,12 @@ export function changeDirectCall(
     ...(steps.voice.value ? { voice: steps.voice.value } : {}),
     ...(Object.keys(steps.sound).length > 0 ? { sound: steps.sound } : {}),
   };
-  if (change.step === 'ttsModel') return { stt, tts: { ...tts, model: change.model } };
+  if (change.step === 'ttsModel') {
+    const { voice: kept, ...rest } = tts;
+    const stays =
+      kept !== undefined && (steps.voice.byModel?.[change.model] ?? [kept]).includes(kept);
+    return { stt, tts: { ...rest, model: change.model, ...(stays ? { voice: kept } : {}) } };
+  }
   if (change.step === 'voice') return { stt, tts: { ...tts, voice: change.voice } };
   return { stt, tts: { ...tts, sound: change.sound } };
 }

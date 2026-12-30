@@ -1,4 +1,5 @@
 export * from './keys.js';
+export * from './typedPath.js';
 export * from './errorText.js';
 export * from './fileStore.js';
 export * from './dirStore.js';
@@ -8,3 +9,4 @@ export * from './searchStore.js';
 export * from './events.js';
 export * from './baselines.js';
 export * from './hostAway.js';
+export * from './useFileChoices.js';

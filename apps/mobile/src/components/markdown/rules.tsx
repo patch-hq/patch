@@ -10,7 +10,9 @@ import { openLink } from '../../lib/openLink';
 import { ChatHostContext, fileLinkTarget } from '../../lib/fileLink';
 import { useOpenFile, type FileAt } from '../../lib/workspace';
 import { copyMessageText } from '../MessageActions';
-import { SKILL_HREF_PREFIX, SkillChip } from '../SkillChip';
+import { filePathOfHref, SKILL_HREF_PREFIX } from '@patch/client';
+import { FileChip } from '../FileChip';
+import { SkillChip } from '../SkillChip';
 import { space } from '../../lib/theme';
 
 // A link to another chat opens it inside the app (spec/14 § Message links).
@@ -149,6 +151,8 @@ export function leafRules(selectable: boolean): RenderRules {
       // A skill named in a sent message (spec/15 § Skill chips in sent messages).
       if (href.startsWith(SKILL_HREF_PREFIX))
         return <SkillChip key={node.key} name={href.slice(SKILL_HREF_PREFIX.length)} />;
+      const named = filePathOfHref(href);
+      if (named !== null) return <FileChip key={node.key} path={named} />;
       const chatRoute = chatLinkRoute(href);
       if (chatRoute) {
         return (

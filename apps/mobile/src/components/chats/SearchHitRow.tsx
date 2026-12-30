@@ -5,42 +5,12 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { highlightSegments, type ChatSearchHit, type ChatSearchRange } from '@patch/wire';
+import type { ChatSearchHit } from '@patch/wire';
 import { hitMetaLine, searchHitRoute } from '../../lib/chatSearch';
 import { compactTime } from '../../lib/compactTime';
 import { isGeneratedId } from '../../lib/labels';
-import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
-
-function Marked({
-  text,
-  ranges,
-}: {
-  text: string;
-  ranges: readonly ChatSearchRange[];
-}): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <>
-      {highlightSegments(text, ranges).map((seg, i) =>
-        seg.marked ? (
-          <Text
-            key={i}
-            testID="chat-search-mark"
-            style={{
-              fontFamily: fonts.bodyBold,
-              color: colors.leafSoft,
-              backgroundColor: colors.accentTint,
-            }}
-          >
-            {seg.text}
-          </Text>
-        ) : (
-          <Text key={i}>{seg.text}</Text>
-        ),
-      )}
-    </>
-  );
-}
+import { Marked } from '../ui/Marked';
+import { radii, space, typography, useTheme } from '../../lib/theme';
 
 export const SearchHitRow = React.memo(function SearchHitRow({
   hit,

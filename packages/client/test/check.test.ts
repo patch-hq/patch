@@ -8,6 +8,7 @@ import {
 } from '@patch/wire';
 import {
   answerPermission,
+  askToBeAllowed,
   changeFrames,
   outbox,
   CheckStopped,
@@ -41,7 +42,7 @@ const state = (over: Partial<CheckState> = {}): CheckState => ({
   setUp: true,
   broken: false,
   enrolled: true,
-  devices: [],
+  devices: [{ surfaceId: 'other', kind: 'p256', label: 'Mac', addedAt: 1 }],
   requests: [],
   ...over,
 });
@@ -178,6 +179,15 @@ describe('proving an answer', () => {
     server.state = state({ broken: true });
     expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'unreadable' });
     expect(prove).not.toHaveBeenCalled();
+  });
+
+  it('says how to start again when no device is left to allow this one, and asks nobody', async () => {
+    server.state = state({ enrolled: false, devices: [] });
+    expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'nobody-left' });
+    expect(await askToBeAllowed()).toBe('nobody-left');
+    expect(useCheckStore.getState().join).toBeNull();
+    expect(prove).not.toHaveBeenCalled();
+    expect(urls()).not.toContain('/api/check/requests');
   });
 
   it('keeps two cards apart: each is asked its own challenge and proved on its own', async () => {

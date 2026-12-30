@@ -150,20 +150,6 @@ Last reply:
     ],
   }),
   note({
-    id: 'note.handoff',
-    title: 'Note: a fresh session of a special thread',
-    readBy: 'Read by a special thread (the Manager) when its session starts afresh',
-    noteLabel: { text: 'Handoff' },
-    default: `This is a fresh session of the {thread} thread. The last {count} messages of its conversation follow, as Patch recorded them; older ones are in its history.
-
-{conversation}`,
-    slots: [
-      { name: 'thread', meaning: 'the thread name', required: true },
-      { name: 'count', meaning: 'how many messages follow', required: true },
-      { name: 'conversation', meaning: 'the recent messages, quoted', required: true },
-    ],
-  }),
-  note({
     id: 'note.open-chats',
     title: 'Note: the open chats (to the Manager)',
     readBy: 'Read by the Manager at the start of a fresh session',

@@ -1,5 +1,5 @@
 import { usePlacesStore, useHostName, usePresenceStore, useNavStore } from '@patch/client';
-import { Search, Server } from 'lucide-react';
+import { Plus, Search, Server } from 'lucide-react';
 import type { JSX } from 'react';
 import { MenuButton } from '../../components/MenuButton.js';
 import { shortcutTitle, useActionGlyphs } from '../../lib/shortcuts.js';
@@ -79,6 +79,16 @@ export function FilesSidebar(): JSX.Element {
           </span>
         )}
         <span className="sp" />
+        <button
+          type="button"
+          className="fx-ib"
+          title="New file"
+          aria-label="New file"
+          data-testid="new-file-button"
+          onClick={() => useFilesUiStore.getState().askNewFile()}
+        >
+          <Plus size={16} aria-hidden />
+        </button>
         <button
           type="button"
           className="fx-ib"

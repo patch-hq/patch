@@ -92,7 +92,6 @@ describe('the options an endpoint takes', () => {
     await api.setArtifactShare('c', 'a', false);
     await api.chatContext('c', 7);
     await api.chatContext('c');
-    await api.rotateChat('c', { carry: false });
     await api.rotateChat('c');
     await api.snoozeChat('c', 5);
     await api.snoozeChat('c', 5, 'set');
