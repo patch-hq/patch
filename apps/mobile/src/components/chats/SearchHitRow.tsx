@@ -10,7 +10,7 @@ import { hitMetaLine, searchHitRoute } from '../../lib/chatSearch';
 import { compactTime } from '../../lib/compactTime';
 import { isGeneratedId } from '../../lib/labels';
 import { Marked } from '../ui/Marked';
-import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
+import { radii, space, typography, useTheme } from '../../lib/theme';
 
 export const SearchHitRow = React.memo(function SearchHitRow({
   hit,
