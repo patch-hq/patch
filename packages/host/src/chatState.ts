@@ -299,6 +299,8 @@ export interface ChatState {
    * host message starting the chat again puts it back where it was.
    */
   hidden: boolean;
+  /** ms epoch when it was last hidden; only a need that began since shows it. 0 when unknown or not hidden. */
+  hiddenAt: number;
   /** The chat whose `patch_spawn` created this one, mirrored from `meta.spawnedByChatId`. */
   spawnedByChatId?: string;
   /** Mirrored from `meta.restricted`. */
@@ -420,6 +422,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     snoozedUntil: meta.snoozedUntil ?? null,
     snoozeRecords: meta.snoozeRecords ?? [],
     hidden: meta.hidden ?? false,
+    hiddenAt: meta.hiddenAt ?? 0,
     createdAt: meta.createdAt,
     lastUserActivity: meta.lastUserActivity ?? meta.createdAt,
     // Rehydrate the persisted error detail so an errored chat that survived a

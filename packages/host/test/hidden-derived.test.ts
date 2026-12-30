@@ -19,6 +19,7 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-unhide-'))) {
   const metaStore = createMetaStore(home);
   const events: WireEvent[] = [];
   let id = 0;
+  const clock = { now: 1_700_000_000_000 };
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
@@ -26,10 +27,10 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-unhide-'))) {
     ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
-    now: () => 1_700_000_000_000,
+    now: () => clock.now,
     generateChatId: () => `chat-${++id}`,
   });
-  return { daemon, events, folder, metaStore, home };
+  return { daemon, events, folder, metaStore, home, clock };
 }
 
 async function tick(ms = 20): Promise<void> {
@@ -151,6 +152,74 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('hiding a chat that already needs the user', () => {
+  const card = (title: string) => [
+    { card: { kind: 'todo' as const, title, items: ['Which number?'] }, images: [] },
+  ];
+
+  it('holds over a report, and a later report shows it', async () => {
+    const { daemon, events, folder, clock } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.lifecycle.declareReport(chatId, 'Found three listings');
+    clock.now += 1000;
+    await daemon.lifecycle.setHidden(chatId, true);
+    expect(shown(events, chatId)).toBe(false);
+
+    clock.now += 1000;
+    await daemon.lifecycle.declareReport(chatId, 'Found a fourth');
+    expect(shown(events, chatId)).toBe(true);
+  });
+
+  it('holds over a card, through a restart, and a later card shows it', async () => {
+    const first = setup();
+    const chatId = await first.daemon.spawner.spawn({ folder: first.folder });
+    first.daemon.decisions.post(chatId, card('One'));
+    first.clock.now += 1000;
+    await first.daemon.lifecycle.setHidden(chatId, true);
+    expect(shown(first.events, chatId)).toBe(false);
+
+    const second = setup(first.home);
+    second.clock.now = first.clock.now + 1000;
+    second.daemon.startup.hydrate();
+    second.daemon.emitState(chatId);
+    expect(shown(second.events, chatId)).toBe(false);
+
+    second.daemon.decisions.post(chatId, card('Two'));
+    expect(shown(second.events, chatId)).toBe(true);
+  });
+
+  it('holds over a pending permission request', async () => {
+    const { daemon, events, folder, clock } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, ...SPAWN, hidden: false });
+    await tick();
+    expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
+    clock.now += 1000;
+    await daemon.lifecycle.setHidden(chatId, true);
+    expect(shown(events, chatId)).toBe(false);
+  });
+
+  it('holds over a failed turn', async () => {
+    const { daemon, events, folder, clock } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.chatState.setActivity(chatId, 'errored');
+    daemon.chatState.setLastError(chatId, { code: 'sdk_error', message: 'boom', at: clock.now });
+    clock.now += 1000;
+    await daemon.lifecycle.setHidden(chatId, true);
+    expect(shown(events, chatId)).toBe(false);
+  });
+
+  it('hides a hidden chat again after a question brought it back', async () => {
+    const { daemon, events, folder, clock } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    clock.now += 1000;
+    daemon.decisions.post(chatId, card('One'));
+    expect(shown(events, chatId)).toBe(true);
+    clock.now += 1000;
+    await daemon.lifecycle.setHidden(chatId, true);
+    expect(shown(events, chatId)).toBe(false);
   });
 });
 

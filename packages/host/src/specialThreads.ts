@@ -185,6 +185,7 @@ export function ensureSpecialThread(
       snoozeRecords: [],
       // ...nor hidden (spec/04 § Hidden).
       hidden: false,
+      hiddenAt: 0,
       createdAt: meta.createdAt,
       lastUserActivity: meta.lastUserActivity ?? meta.createdAt,
       lastError: null,

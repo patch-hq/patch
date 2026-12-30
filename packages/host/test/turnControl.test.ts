@@ -16,6 +16,7 @@ function blocker(over: Partial<Blocker> & { id: string }, control: TurnControl, 
   const released: string[] = [];
   const b: Blocker = {
     kind: 'permission',
+    since: 0,
     release: (cause) => {
       released.push(cause);
       control.unregister(chatId, over.id);
@@ -227,7 +228,12 @@ describe('TurnControl', () => {
   it('registering reports a change, and the unregister it returns is idempotent', () => {
     const changed = vi.fn();
     const tc = new TurnControl(changed);
-    const off = tc.register('c1', { id: 'x', kind: 'permission', release: () => undefined });
+    const off = tc.register('c1', {
+      id: 'x',
+      kind: 'permission',
+      since: 0,
+      release: () => undefined,
+    });
     expect(changed).toHaveBeenCalledTimes(1);
     off();
     off();

@@ -181,14 +181,18 @@ export class ChatLifecycle {
     }
     this.changeChat(
       chatId,
-      () => {
-        if (state.hidden === hidden) return null;
+      (_, now) => {
+        // Hiding a hidden chat again counts: something showed it, and the person has now seen that.
+        if (!hidden && !state.hidden) return null;
+        if (state.hidden !== hidden) {
+          const notice = hidden ? 'hidden' : 'shown';
+          state.hiddenNotice =
+            state.hiddenNotice !== null && state.hiddenNotice !== notice ? null : notice;
+        }
         state.hidden = hidden;
+        state.hiddenAt = hidden ? now : 0;
         this.host.snooze.bumpForSectionMove(state);
-        const notice = hidden ? 'hidden' : 'shown';
-        state.hiddenNotice =
-          state.hiddenNotice !== null && state.hiddenNotice !== notice ? null : notice;
-        return { hidden };
+        return { hidden, hiddenAt: state.hiddenAt };
       },
       { touch: false },
     );

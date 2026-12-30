@@ -7,7 +7,7 @@ import {
 } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import { goalPhase, goalSetView } from './goalSet.js';
-import { decisionViews, hasOpenDecisions } from './decisions.js';
+import { decisionViews, openDecisions } from './decisions.js';
 import { makePreviewSnippet } from './prompt.js';
 import { stoppedByField } from './events.js';
 import type { ChatState } from '../chatState.js';
@@ -162,8 +162,8 @@ export class StateEventBuilder {
       pinned: s.pinned,
       pinnedAt: s.pinnedAt,
       disabled: s.disabled,
-      // Hidden is the person's intent; a chat that needs them shows regardless, and re-hides when that settles.
-      hidden: s.hidden && !this.needsUser(s.chatId),
+      // Hidden is the person's intent; a need that began since shows the chat, and it re-hides when that settles.
+      hidden: s.hidden && !this.needsUser(s.chatId, s.hiddenAt),
       name: s.name,
       preview: s.preview,
       folder: s.folder,
@@ -182,30 +182,22 @@ export class StateEventBuilder {
 
   /**
    * The chat is stopped on a person: a permission or question it is parked on, a status it
-   * declared, or a turn that failed. Hidden shows a chat through this, and hides it
-   * again when it settles.
+   * declared, a turn that failed, or a wait for credit or a sign-in. `since` counts only
+   * what began then or later. Hidden shows a chat through this, and hides it again when it settles.
    */
-  needsUser(chatId: string): boolean {
+  needsUser(chatId: string, since = 0): boolean {
     const state = this.host.chatState.get(chatId);
     if (!state) return false;
-    return (
-      state.declaredStatus !== null ||
-      hasOpenDecisions(state) ||
-      this.host.permissions.hasPending(chatId) ||
-      this.aggregateActivity(chatId) === 'awaiting-permission' ||
-      this.attention(chatId) !== null
-    );
-  }
-
-  /**
-   * Why the chat is stuck, in words; null when it is not: its last turn failed, or it waits for credit.
-   */
-  attention(chatId: string): string | null {
-    if (this.aggregateActivity(chatId) === 'errored') return 'its last turn failed';
-    const wait = this.host.sessionTurns.waitOf(chatId)?.reason.kind;
-    if (wait === 'limit') return 'it is waiting for credit';
-    if (wait === 'signedOut') return 'it is waiting for a sign-in';
-    return null;
+    const wait = this.host.sessionTurns.waitOf(chatId);
+    const began = [
+      state.declaredStatus?.at,
+      ...openDecisions(state).map((d) => d.createdAt),
+      ...this.host.permissions.pendingSince(chatId),
+      ...this.host.turnControl.blockers(chatId).map((b) => b.since),
+      this.aggregateActivity(chatId) === 'errored' ? state.lastError?.at : undefined,
+      wait?.reason.kind === 'limit' || wait?.reason.kind === 'signedOut' ? wait.since : undefined,
+    ];
+    return began.some((at) => at !== undefined && at >= since);
   }
 
   private goals(s: ChatState) {

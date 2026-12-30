@@ -197,6 +197,7 @@ export class BrowserHandoff {
     const unregister = this.opts.blockers.register(chatId, {
       id: handoffId,
       kind: 'handoff',
+      since: startedAt,
       message: 'cancels',
       label: handoffLabel(reason),
       ...(args.branchId !== undefined ? { branchId: args.branchId } : {}),

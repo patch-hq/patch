@@ -83,6 +83,8 @@ export function loggedStoppedBy(end: TurnEnd): StoppedBy | undefined {
 export interface Blocker {
   id: string;
   kind: BlockerKind;
+  /** ms epoch when the turn was parked on it. */
+  since: number;
   /** Set for a blocker the user's message settles; absent for one only its own control settles. */
   message?: MessageEffect;
   /** A short, user-facing line for what the turn is parked on (a hand-off's reason, cut short). */
