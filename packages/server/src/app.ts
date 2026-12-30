@@ -284,6 +284,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     jobs,
     settings,
     permissions,
+    tieAppItem: drafts.tieAppItem,
   });
   const { signInLabel } = buildAuthArea(app, opts, core, {
     removeHost: hosts.removeHost,

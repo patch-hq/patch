@@ -53,6 +53,16 @@ describe('AppItemStore', () => {
     expect(() => s.post('c1', { ...POST, item: 'nope' })).toThrow(/no item nope/);
   });
 
+  it('ties an item for a job by the name of the app', () => {
+    const s = open();
+    const { app } = s.addApp({ name: 'To do' });
+    const tie = { chatId: 'c1', title: 'Bus game' };
+    expect(s.tieFor('to do', 't1', tie)).toMatchObject({ appId: app.id, ...tie });
+    s.post('c1', POST);
+    expect(s.tieFor('To do', 't1', { ...tie, title: 'New name' }).posts).toHaveLength(1);
+    expect(() => s.tieFor('Gone', 't1', tie)).toThrow(/no connected app named Gone/);
+  });
+
   it('refuses every call on a file it cannot read, and leaves the file', () => {
     writeFileSync(join(dir, APP_ITEMS_FILE), '{broken');
     const s = open();

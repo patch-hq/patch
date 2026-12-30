@@ -2,9 +2,11 @@
 // queue it is limited within and the host it is addressed to. Facts about the
 // world come in through the context; nothing here sends or stores.
 
+import { APP_ITEM_TITLE_MAX } from '@patch/wire';
 import { ensureChatId, SCRIPT_ACTION_DEFAULT_TIMEOUT_MS } from '@patch/wire/jobs';
 import type { Append } from './append.js';
 import { fireText, keySlug, runAs } from './build.js';
+import { renderKey } from './fire-prompt.js';
 import type { CreateChat, Delivery, LiveFire } from './fire.js';
 import type { GatePassed } from './gate.js';
 import { digestPayload } from './logs.js';
@@ -133,8 +135,24 @@ export function planFire(
       }
       if (shared !== null) chatId = shared.chatId;
     }
+    let appItem: { app: string; id: string; title: string } | undefined;
+    if (action.appItem !== undefined) {
+      const said = (template: string): string =>
+        renderKey(template, text.view).replace(/\s+/g, ' ').trim();
+      const id = said(action.appItem.id);
+      const title = said(action.appItem.title).slice(0, APP_ITEM_TITLE_MAX);
+      if (id === '' || title === '') {
+        return emptyKey(
+          id === '' ? 'action.appItem.id' : 'action.appItem.title',
+          id === '' ? action.appItem.id : action.appItem.title,
+          'the chat cannot be tied to an item without it',
+        );
+      }
+      appItem = { app: action.appItem.app, id, title };
+    }
     delivery = chat(chatId, {
       create: createOf(action),
+      ...(appItem !== undefined ? { appItem } : {}),
       ...(action.model !== undefined ? { model: action.model } : {}),
     });
   } else {
