@@ -152,7 +152,12 @@ export function ConnectedAppsGroup(): JSX.Element {
             />
           </label>
           <Row title="Can send messages as you">
-            <Toggle checked={sendsAsUser} testid="app-sends-as-user" onChange={setSendsAsUser} />
+            <Toggle
+              checked={sendsAsUser}
+              ariaLabel="Can send messages as you"
+              testid="app-sends-as-user"
+              onChange={setSendsAsUser}
+            />
           </Row>
           <div className="set-inline">
             <button type="button" className="btn" onClick={() => setAdding(false)}>
