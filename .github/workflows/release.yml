@@ -17,9 +17,8 @@
 # Actions minutes are free for public repositories.
 #
 # Three jobs can write to the repository, and none installs anything. `sign`, the only one
-# that sees the release, artifact, phone-update and Android keys, runs one
-# script that imports only Node's own modules (scripts/sign-release.mjs) and the
-# runner's own apksigner, so no build dependency can read those keys or publish
+# that sees the release, artifact and phone-update keys, runs one
+# script that imports only Node's own modules (scripts/sign-release.mjs), so no build dependency can read those keys or publish
 # a file (spec/11 § Release verification). `stage-apps` and `stage` hold no key and upload files to a draft
 # that only `sign` publishes, once it has compared them with what it signed. The commit's tag is pushed by
 # tag.yml as the commit lands. Only the `mac-sign` job sees the
@@ -33,7 +32,7 @@
 #                                    updater verifies against release/patch-release.pub
 #   PATCH_ARTIFACT_SIGNING_KEY       the ed25519 key hosts from before release.json verify
 #                                    their own tarball against
-#   PATCH_ANDROID_KEYSTORE_B64       the Android release keystore, base64
+#   PATCH_ANDROID_KEYSTORE_B64       the Android release keystore, base64 (mac-app.yml)
 #   PATCH_ANDROID_CREDENTIALS_JSON   its credentials.json (alias and passwords)
 #   PATCH_MAC_CERT_P12_B64           Developer ID Application certificate + key, base64 .p12
 #   PATCH_MAC_CERT_PASSWORD          its password
@@ -197,318 +196,6 @@ jobs:
       # Both targets run this job, so each names its own output.
       - id: artifact
         run: echo "${{ matrix.target }}=${{ steps.upload.outputs.artifact-id }}" >> "$GITHUB_OUTPUT"
-
-  android:
-    if: github.repository == 'patch-hq/patch'
-    runs-on: ubuntu-latest
-    outputs:
-      artifact: ${{ steps.artifact.outputs.artifact-id }}
-      apk: ${{ steps.build.outputs.apk }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        id: code
-        timeout-minutes: 2
-        continue-on-error: true
-        with: &android-code
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: steps.code.outcome == 'failure'
-        timeout-minutes: 2
-        with: *android-code
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      # Beside the steps after it, which need neither: the SDK takes half a minute, and apt up to
-      # one. "Compile native code through ccache" waits for both and shows their logs.
-      - name: Start on the SDK pieces and ccache
-        run: |
-          set -euo pipefail
-          sdk() {
-            set -euo pipefail
-            # Feeding "y" from a process substitution: a pipe would make `yes`
-            # exit on SIGPIPE when sdkmanager stops reading, which pipefail
-            # reports as a failure of a step that worked.
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
-            # The NDK download occasionally arrives as a corrupt zip; retry it.
-            for attempt in 1 2 3; do
-              if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
-                return 0
-              fi
-              echo "sdkmanager attempt $attempt failed" >&2
-              rm -rf "$ANDROID_HOME/ndk/27.1.12297006"
-              sleep 10
-            done
-            return 1
-          }
-          ccache() { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
-          export -f sdk ccache
-          for piece in sdk ccache; do
-            (
-              status=0
-              bash -c "$piece" || status=$?
-              echo "$status" > "$RUNNER_TEMP/$piece.status"
-            ) > "$RUNNER_TEMP/$piece.log" 2>&1 &
-          done
-      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
-      - run: pnpm install --frozen-lockfile
-      # Maven Central rate-limits shared runner IPs (429); a warm cache means
-      # most builds never ask it for anything.
-      - id: gradle
-        run: |
-          set -euo pipefail
-          version=$(sed -nE 's#^distributionUrl=.*/gradle-([0-9.]+)-(all|bin)\.zip$#\1#p' apps/mobile/android/gradle/wrapper/gradle-wrapper.properties)
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # The libraries and the app's own native code: what decides the two caches of compiled
-          # code below.
-          native=$(git ls-files -s pnpm-lock.yaml patches apps/mobile/android apps/mobile/plugins | sha256sum)
-          echo "native=${native%% *}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          # Without the build cache, which has an entry of its own below. test.yml's phone job
-          # restores this one, so it lists the same paths.
-          path: |
-            ~/.gradle/caches/*
-            !~/.gradle/caches/build-cache-1
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ steps.gradle.outputs.version }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/android/**/*.gradle', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-${{ steps.gradle.outputs.version }}-
-            gradle-${{ runner.os }}-
-      # Each Gradle version keeps gigabytes of its own there, and a cache restored from
-      # an older one would be saved again with them: by December it was 13 GB, two thirds of
-      # it for versions no longer used, and took 100 seconds to restore.
-      - name: Drop what other Gradle versions left in the cache
-        env:
-          VERSION: ${{ steps.gradle.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.gradle/caches ~/.gradle/wrapper/dists
-          find ~/.gradle/caches -mindepth 1 -maxdepth 1 -name '[0-9]*' ! -name "$VERSION" -exec rm -rf {} +
-          find ~/.gradle/wrapper/dists -mindepth 1 -maxdepth 1 ! -name "gradle-$VERSION-*" -exec rm -rf {} +
-      - name: Fetch the Gradle distribution
-        working-directory: apps/mobile/android
-        run: |
-          set -euo pipefail
-          # services.gradle.org occasionally times out; the wrapper gives up
-          # after one try, so warm its cache with retries before the build.
-          for attempt in 1 2 3 4; do
-            if ./gradlew --version -q; then
-              exit 0
-            fi
-            echo "gradle download attempt $attempt failed" >&2
-            sleep 15
-          done
-          exit 1
-      # The native code is most of this job and rarely changes between releases:
-      # ccache reuses an object only when its source, headers, flags and compiler
-      # are the same. A new entry when native code changes, starting from the newest one. Not
-      # one per release: GitHub keeps 10 GB for the repository, and what two releases saved
-      # pushed out the libraries above, which then took two minutes to fetch again.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/ccache
-          key: ccache-android-${{ steps.gradle.outputs.native }}
-          restore-keys: ccache-android-
-      # Gradle's own cache of task outputs: the libraries' Java, Kotlin and dex, which change as
-      # rarely, and are kept in the same way.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.gradle/caches/build-cache-1
-          key: gradle-build-${{ steps.gradle.outputs.native }}
-          restore-keys: gradle-build-
-      # Every entry reads as last used long ago, so that afterwards the ones this build read show.
-      - name: Mark the build cache unused
-        run: |
-          mkdir -p ~/.gradle/caches/build-cache-1
-          find ~/.gradle/caches/build-cache-1 -type f -exec touch -a -d 2000-01-01 {} +
-      # The NDK is installed afresh each run, so its compiler is known by content,
-      # not by mtime; React Native's precompiled headers need the pch sloppiness.
-      - name: Compile native code through ccache
-        run: |
-          set -euo pipefail
-          for piece in sdk ccache; do
-            for ((i = 0; i < 600; i++)); do
-              [ -s "$RUNNER_TEMP/$piece.status" ] && break
-              sleep 1
-            done
-            cat "$RUNNER_TEMP/$piece.log"
-            [ "$(cat "$RUNNER_TEMP/$piece.status")" = 0 ] || { echo "::error::$piece did not install"; exit 1; }
-          done
-          ccache --set-config=cache_dir="$HOME/.cache/ccache"
-          ccache --set-config=max_size=1500M
-          ccache --set-config=base_dir="$GITHUB_WORKSPACE"
-          ccache --set-config=hash_dir=false
-          ccache --set-config=compiler_check=content
-          ccache --set-config=sloppiness=pch_defines,time_macros,include_file_mtime,include_file_ctime
-          ccache --zero-stats
-          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
-          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
-      # Gradle will not build a release unsigned, and this job runs dependency
-      # code, so it signs with a key made here and thrown away. The sign job
-      # replaces the signature with the release key's.
-      - name: A signing key for this build alone
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.patch-mobile-credentials"
-          cd "$HOME/.patch-mobile-credentials"
-          pw=$(openssl rand -hex 16)
-          keytool -genkeypair -keystore patch-upload.keystore -storetype PKCS12 -storepass "$pw" -keypass "$pw" \
-            -alias build -keyalg RSA -keysize 2048 -validity 30 -dname CN=build-only
-          printf '{"android":{"keystore":{"keystorePassword":"%s","keyAlias":"build","keyPassword":"%s"}}}' \
-            "$pw" "$pw" > credentials.json
-      - name: Build the release APKs
-        id: build
-        run: |
-          set -euo pipefail
-          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
-          # The runtime says whether an over-the-air update can reach a phone or
-          # it must install this APK (spec/11 § Mobile updates). Both apps run one bundle on one runtime.
-          RUNTIME=$(node -e 'import("./scripts/build-mobile-update.mjs").then((m) => console.log(m.runtimeVersionOf()))')
-          mkdir -p "$RUNNER_TEMP/apk"
-          # The phone app (dev.patchhq.app) and Patch Voice (dev.patchhq.voice, spec/07 § Voice-only
-          # app) are two flavours of one Android project, built by one gradle run.
-          # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
-          for attempt in 1 2 3; do
-            if node scripts/build-apk-local.mjs --flavor main,voice --version "$VERSION" --sha "$SHA" --built-at "$BUILT" | tee "$RUNNER_TEMP/apk.log"; then
-              break
-            fi
-            [ "$attempt" = 3 ] && exit 1
-            echo "apk build attempt $attempt failed" >&2
-            sleep $((attempt * 30))
-          done
-          collect_apk() {
-            # $1 flavour, $2 expected package, $3 file stem, $4 sidecar name
-            APK=$(sed -n "s/^##apk $1 //p" "$RUNNER_TEMP/apk.log" | tail -1)
-            test -f "$APK"
-            # Refuse anything that is not this app: a wrong id would install beside it.
-            PKG=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-            if [ "$PKG" != "$2" ]; then
-              echo "built package is '$PKG', expected $2" >&2
-              exit 1
-            fi
-            cp "$APK" "$RUNNER_TEMP/apk/$3-$VERSION.apk"
-            printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s-%s.apk","runtimeVersion":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$3" "$VERSION" "$RUNTIME" > "$RUNNER_TEMP/apk/$4"
-          }
-          collect_apk main dev.patchhq.app patch android-latest.json
-          collect_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
-          rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
-          ccache --show-stats
-      # The rest are other releases' (their bundles, for one), which would only make the cache
-      # larger each time.
-      - name: Keep only what this build used in the build cache
-        run: |
-          set -euo pipefail
-          cd ~/.gradle/caches/build-cache-1
-          echo "before: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
-          find . -type f -regextype posix-extended -regex '\./[0-9a-f]{32}' ! -newerat 2001-01-01 -delete
-          echo "after: $(find . -type f | wc -l) files, $(du -sm . | cut -f1) MB"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        id: artifact
-        with:
-          name: android
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/apk/*.apk
-            ${{ runner.temp }}/apk/android-latest.json
-            ${{ runner.temp }}/apk/android-voice-latest.json
-
-  # The Patch TV app (apps/tv), signed with the phone's release key. It carries
-  # its own version code and a `tv-latest.json` sidecar the TV reads to update
-  # itself, the way the phone reads android-latest.json.
-  tv:
-    if: github.repository == 'patch-hq/patch'
-    runs-on: ubuntu-latest
-    outputs:
-      artifact: ${{ steps.artifact.outputs.artifact-id }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        id: code
-        timeout-minutes: 2
-        continue-on-error: true
-        with: &tv-code
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: steps.code.outcome == 'failure'
-        timeout-minutes: 2
-        with: *tv-code
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Android SDK pieces the build needs
-        run: |
-          set -euo pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
-      # The Android lint step resolves dependencies (groovy, kotlin-reflect, ...) that a
-      # build with only the Gradle files in the key never stores: a hit is never saved
-      # again, so Maven Central's 429s hit that step on every run. The day in the key
-      # saves a fresh copy once a day, and the rest of that day hit a cache that has them.
-      - name: Cache day
-        id: day
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-tv-${{ runner.os }}-${{ hashFiles('apps/tv/**/*.gradle.kts', 'apps/tv/gradle/wrapper/gradle-wrapper.properties') }}-${{ steps.day.outputs.day }}
-          restore-keys: gradle-tv-${{ runner.os }}-
-      # Gradle will not build a release unsigned, and this job runs dependency
-      # code, so it signs with a key made here and thrown away. The sign job
-      # replaces the signature with the release key's.
-      - name: A signing key for this build alone
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.patch-mobile-credentials"
-          cd "$HOME/.patch-mobile-credentials"
-          pw=$(openssl rand -hex 16)
-          keytool -genkeypair -keystore patch-upload.keystore -storetype PKCS12 -storepass "$pw" -keypass "$pw" \
-            -alias build -keyalg RSA -keysize 2048 -validity 30 -dname CN=build-only
-          printf '{"android":{"keystore":{"keystorePassword":"%s","keyAlias":"build","keyPassword":"%s"}}}' \
-            "$pw" "$pw" > credentials.json
-      - name: Build the TV APK
-        run: |
-          set -euo pipefail
-          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
-          # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
-          for attempt in 1 2 3 4 5; do
-            if node scripts/build-tv-apk.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" --out "$RUNNER_TEMP/tv" | tee "$RUNNER_TEMP/tv.log"; then
-              break
-            fi
-            [ "$attempt" = 5 ] && exit 1
-            echo "tv build attempt $attempt failed" >&2
-            sleep $((attempt * 60))
-          done
-          APK=$(sed -n 's/^##apk //p' "$RUNNER_TEMP/tv.log" | tail -1)
-          test -f "$APK"
-          # Refuse anything that is not this app: a wrong id would install beside it.
-          PKG=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-          if [ "$PKG" != "dev.patchhq.tv" ]; then
-            echo "built package is '$PKG', expected dev.patchhq.tv" >&2
-            exit 1
-          fi
-          rm -rf "$HOME/.patch-mobile-credentials"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        id: artifact
-        with:
-          name: tv
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/tv/*.apk
-            ${{ runner.temp }}/tv/tv-latest.json
 
   # The macOS host. The desktop app is built, signed and notarised by mac-app.yml,
   # which this run starts once the host the app carries is signed: Apple's notary and
@@ -804,6 +491,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/carry-apps.sh
+            /scripts/name-phone-apps.sh
             /scripts/newest-release.sh
             /scripts/check-release.sh
             /scripts/publish-release.sh
@@ -836,7 +524,7 @@ jobs:
   # public key, and nothing is added to the folder after that.
   sign:
     if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
-    needs: [server, proof, host, mac, mac-sign, mac-verify, android, tv, mobile-update, stage]
+    needs: [server, proof, host, mac, mac-sign, mac-verify, mobile-update, stage]
     environment:
       name: release
       deployment: false
@@ -863,6 +551,7 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/carry-apps.sh
+            /scripts/name-phone-apps.sh
             /scripts/newest-release.sh
             /scripts/check-release.sh
             /scripts/publish-release.sh
@@ -895,8 +584,6 @@ jobs:
             ${{ needs.server.outputs.artifact }},
             ${{ needs.host.outputs.linux-x64 }},
             ${{ needs.host.outputs.linux-arm64 }},
-            ${{ needs.android.outputs.artifact }},
-            ${{ needs.tv.outputs.artifact }},
             ${{ needs.mobile-update.outputs.artifact }},
             ${{ needs.mac-sign.outputs.artifact }}
           path: artifacts
@@ -905,7 +592,7 @@ jobs:
           PROVED: ${{ needs.proof.outputs.tarball_sha256 }}
         run: |
           set -euo pipefail
-          names=(server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host)
+          names=(server host-linux-x64 host-linux-arm64 mobile-update mac-host)
           mkdir assets
           # The download only warns of an id it did not find; a folder missing here fails.
           for name in "${names[@]}"; do
@@ -927,50 +614,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAC_CHANGED: ${{ needs.mac.outputs.build }}
         run: bash scripts/carry-apps.sh assets "$VERSION"
-      # Before the manifest is made: it names the apps as they are published.
-      - name: Sign the Android apps with the release key
-        env:
-          KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
-          CREDENTIALS_JSON: ${{ secrets.PATCH_ANDROID_CREDENTIALS_JSON }}
-        run: |
-          set -euo pipefail
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$CREDENTIALS_JSON" ]; then
-            echo "PATCH_ANDROID_KEYSTORE_B64 and PATCH_ANDROID_CREDENTIALS_JSON must both be set" >&2
-            exit 1
-          fi
-          shopt -s nullglob
-          apks=(assets/*.apk)
-          if [ "${#apks[@]}" != 3 ]; then
-            echo "expected the phone, voice and TV apps, found: ${apks[*]}" >&2
-            exit 1
-          fi
-          umask 077
-          keys=$(mktemp -d "$RUNNER_TEMP/android.XXXXXX")
-          trap 'rm -rf "$keys"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$keys/upload.keystore"
-          field() { printf '%s' "$CREDENTIALS_JSON" | jq -re ".android.keystore.$1"; }
-          STORE_PASS=$(field keystorePassword)
-          KEY_PASS=$(field keyPassword)
-          alias=$(field keyAlias)
-          export STORE_PASS KEY_PASS
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          expected=$(cat release/android-certificate.sha256)
-          for apk in "${apks[@]}"; do
-            "$apksigner" sign --ks "$keys/upload.keystore" --ks-key-alias "$alias" \
-              --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \
-              --v1-signing-enabled false --v2-signing-enabled true \
-              --v3-signing-enabled false --v4-signing-enabled false "$apk"
-            # An app signed by any other certificate installs over nothing.
-            # How the signer is labelled differs between build-tools versions; a
-            # second certificate would make this two lines, which never matches.
-            report=$("$apksigner" verify --print-certs "$apk")
-            got=$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$report" | sort -u)
-            if [ "$got" != "$expected" ]; then
-              echo "$report" >&2
-              echo "$apk is signed by certificate '$got', not the one installed apps have ($expected)" >&2
-              exit 1
-            fi
-          done
       - name: Sign the release
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}

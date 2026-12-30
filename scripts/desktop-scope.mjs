@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-// Does this release change anything inside the desktop apps? The Linux app is built with the
-// Mac's and carries the same things, so what follows goes for both.
+// Does this release change anything inside the apps that follow it (mac-app.yml)? The Mac, Linux,
+// phone and TV apps are built and published together, so a change to any of them builds them all.
 //
 // The Mac app is not just its shell: it carries the whole server, the web UI
 // and a host (for running Patch entirely on one Mac), so almost any change to
-// those is a change to the app, and gets a new build. What it does NOT carry is
-// the phone app, the specs and docs, the tests, and the infrastructure around
-// them. A release that only touches those would otherwise ship a byte-for-byte
+// those is a change to the app, and gets a new build. What no app carries is
+// the specs and docs, the tests, and the infrastructure around them. A release that only touches those would otherwise ship a byte-for-byte
 // equivalent Mac app under a new version number — and every running copy would
 // ask its user to restart for nothing. Patch releases ~20 times a day.
 //
@@ -22,9 +21,8 @@
 import { execFileSync } from 'node:child_process';
 import { isMain } from './lib/is-main.mjs';
 
-/** Path prefixes nothing in the Mac app is built from. */
+/** Path prefixes no app is built from. */
 const NOT_IN_APP_PREFIXES = [
-  'apps/', // the phone app
   'spec/',
   'docs/',
   'design/',
@@ -39,8 +37,6 @@ const NOT_IN_APP_ROOT_FILES = [
   /^docker-compose[^/]*\.yml$/,
   /^Caddyfile$/,
   /^LICENSE$/,
-  /^app\.json$/, // Expo's config: the phone app
-  /^\.easignore$/,
   /^\.dockerignore$/,
   /^\.env\.example$/,
 ];
@@ -50,8 +46,8 @@ const TEST_PATHS = [/(^|\/)(__tests__|e2e|test|fixtures)\//, /\.(test|spec)\.[cm
 
 const ALWAYS_IN_APP = new Set(['.github/workflows/mac-app.yml']);
 
-/** True when a change to this path could change the Mac app. */
-export function inMacApp(path) {
+/** True when a change to this path could change one of the apps. */
+export function inApps(path) {
   if (ALWAYS_IN_APP.has(path)) return true;
   if (NOT_IN_APP_PREFIXES.some((p) => path.startsWith(p))) return false;
   if (NOT_IN_APP_ROOT_FILES.some((re) => re.test(path))) return false;
@@ -61,7 +57,7 @@ export function inMacApp(path) {
 
 /** `build` when any changed path is in the app, else `reuse`. */
 export function decide(changedPaths) {
-  return changedPaths.some(inMacApp) ? 'build' : 'reuse';
+  return changedPaths.some(inApps) ? 'build' : 'reuse';
 }
 
 function main() {
@@ -80,7 +76,7 @@ function main() {
   })
     .split('\n')
     .filter(Boolean);
-  const inApp = changed.filter(inMacApp);
+  const inApp = changed.filter(inApps);
   const decision = decide(changed);
   console.error(
     decision === 'build'

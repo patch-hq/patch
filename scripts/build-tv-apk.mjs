@@ -3,7 +3,7 @@
 //
 //   node scripts/build-tv-apk.mjs --version <v> --sha <gitSha> --built-at <iso> --out <dir>
 //
-// Run by the GitHub release workflow (.github/workflows/release.yml). Signed
+// Run by .github/workflows/mac-app.yml. Signed
 // with the same release key as the phone app, from ~/.patch-mobile-credentials,
 // so one key vouches for every Patch APK. Writes `patch-tv-<version>.apk` and
 // `tv-latest.json` into <dir>: the sidecar the TV app reads to see whether it

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Signs a built release (spec/11 § Release verification). Run by the `sign` job of
 // release.yml over the folder of files about to be published, and by the `publish` job of
-// mac-app.yml to put the desktop apps into a release already signed; by nothing else.
+// mac-app.yml to put the apps into a release already signed; by nothing else.
 //
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
@@ -273,12 +273,12 @@ export async function signRelease({
   return { files: Object.keys(files).length, hosts: hosts.length };
 }
 
-/** The desktop apps' files in a release: what installs and updates each, and what says which it is. */
+/** The apps' files in a release: what installs and updates each, and what says which it is. */
 const APPS =
-  /^(?:Patch-[\d.]+-(?:arm64-mac\.zip(?:\.blockmap)?|arm64\.dmg|x86_64\.AppImage|amd64\.deb)|latest-(?:mac|linux)\.yml|desktop-(?:linux-)?latest\.json)$/;
+  /^(?:Patch-[\d.]+-(?:arm64-mac\.zip(?:\.blockmap)?|arm64\.dmg|x86_64\.AppImage|amd64\.deb)|patch-(?:voice-|tv-)?[\d.]+\.apk|latest-(?:mac|linux)\.yml|(?:desktop|desktop-linux|android|android-voice|tv)-latest\.json)$/;
 
 /**
- * Swap the desktop apps in a signed release for the ones in `appDir` and sign its manifest
+ * Swap the apps in a signed release for the ones in `appDir` and sign its manifest
  * again. Every other file must still be exactly what the manifest was signed over: the
  * version, the commit and what is said of them do not change. Apps older than those
  * the release has are refused: two can be on their way at once, and a failed one run again.
@@ -287,19 +287,24 @@ export async function replaceApps({ dir, appDir, releaseKeyPath, repoRoot = REPO
   const key = releaseKey(releaseKeyPath, repoRoot);
   const app = readdirSync(appDir).sort();
   const stray = app.filter((name) => !APPS.test(name));
-  if (stray.length > 0) throw new Error(`not part of a desktop app: ${stray.join(', ')}`);
+  if (stray.length > 0) throw new Error(`not part of an app: ${stray.join(', ')}`);
   const about = (name) => JSON.parse(readFileSync(join(appDir, name), 'utf8'));
   const { version, file, dmg } = about('desktop-latest.json');
   const linux = about('desktop-linux-latest.json');
-  if (linux.version !== version)
-    throw new Error(`the Mac app is ${version} and the Linux app ${linux.version}`);
-  const whole = [file, `${file}.blockmap`, dmg, 'latest-mac.yml'];
-  whole.push(linux.file, linux.deb, 'latest-linux.yml');
-  for (const name of whole) {
-    if (!app.includes(name)) throw new Error(`the desktop apps have no ${name}`);
-  }
-
   const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
+  const whole = [file, `${file}.blockmap`, dmg, 'latest-mac.yml'];
+  whole.push(linux.file, linux.deb, 'latest-linux.yml', about('tv-latest.json').file);
+  // Installed phones look for the release's own version (scripts/name-phone-apps.sh).
+  whole.push(`patch-${manifest.version}.apk`, `patch-voice-${manifest.version}.apk`);
+  for (const name of whole) {
+    if (!app.includes(name)) throw new Error(`the apps have no ${name}`);
+  }
+  for (const name of app.filter((n) => n.endsWith('-latest.json'))) {
+    const said = about(name);
+    if (said.version !== version)
+      throw new Error(`${name} is for ${said.version}, and the Mac app is ${version}`);
+    if (!app.includes(said.file)) throw new Error(`${name} names ${said.file}, which is not here`);
+  }
   if (manifest.files['desktop-latest.json']) {
     const has = JSON.parse(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')).version;
     if (version.localeCompare(has, 'en', { numeric: true }) < 0)
