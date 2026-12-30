@@ -1,6 +1,6 @@
 import { PROTECTED_SETTING_PATHS } from './setting.js';
 import { z } from 'zod';
-import { action, optStr, quote, str, strict, text } from './define.js';
+import { action, chatName, optStr, quote, str, strict, text } from './define.js';
 import { interfaceTitle } from './interface.js';
 
 const Change = strict({ path: str, value: z.string() });
@@ -152,8 +152,13 @@ export const ACCOUNT_ACTIONS = {
     area: 'account',
     everyTime: () => true,
     title: (s) => interfaceTitle(s.method, s.path),
-    subject: strict({ method: str, path: str, body: optStr }),
-    details: (s) => [...text('Request', `${s.method} ${s.path}`), ...quote('Sends', s.body)],
+    subject: strict({ method: str, path: str, chat: optStr, answers: optStr, body: optStr }),
+    details: (s, names) => [
+      ...text('Request', `${s.method} ${s.path}`),
+      ...(s.chat === undefined ? [] : quote('Chat', chatName(names, s.chat))),
+      ...quote('Answers', s.answers),
+      ...quote('Sends', s.body),
+    ],
   }),
   'account.interface': action({
     area: 'account',

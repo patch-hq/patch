@@ -171,9 +171,9 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     },
     // A card settled elsewhere (a second surface, a double tap) is stale, not a fault: the state frame already shows it settled.
     'chat.decision_request': async (e) => {
-      const { type: _t, chatId, decisionId, ...action } = e;
+      const { type: _t, chatId, decisionId, from, ...action } = e;
       try {
-        await chats.decision(chatId, decisionId, action);
+        await chats.decision(chatId, decisionId, action, from);
       } catch (err) {
         if ((err as { code?: string }).code !== 'decision_not_open') throw err;
         logger.info({ chatId, decisionId }, 'decision already settled; answer ignored');

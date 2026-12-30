@@ -124,7 +124,13 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.refuse-sign-in': { device: 'd' },
   'account.bug-reporting': { on: true },
   'account.bug-report': { title: 't', report: 'r', also: 'a' },
-  'account.as-person': { method: 'POST', path: '/api/voice/note', body: '{}' },
+  'account.as-person': {
+    method: 'POST',
+    path: '/api/voice/note',
+    chat: 'c1',
+    answers: 'Go?',
+    body: '{}',
+  },
   'account.interface': { method: 'POST', path: '/api/jobs', body: '{}' },
 };
 

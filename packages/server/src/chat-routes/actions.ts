@@ -264,10 +264,12 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
         if (problem !== null) {
           return reply.code(400).send({ error: 'decision_answer_invalid', message: problem });
         }
+        const from = await askingSource(deps, auth);
         deps.hostLink.send(senderOf(auth), {
           type: 'chat.decision_request',
           chatId: req.params.id,
           decisionId: req.params.decisionId,
+          ...(from ? { from: { chatId: from.chatId, title: from.title } } : {}),
           ...parsed.data,
         });
         return reply.code(200).send({ ok: true });

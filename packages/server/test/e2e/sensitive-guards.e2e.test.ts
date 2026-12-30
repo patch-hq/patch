@@ -1,6 +1,6 @@
 // What no setting and no agent gets round: outside content, minting, the setting itself, and who may answer.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PROMPT_CATALOGUE,
   SENSITIVE_ACTIONS_PROTOCOL,
@@ -124,6 +124,37 @@ describe('an agent', () => {
       expect((await asked).status, op).toBe(200);
       expect(await access(id), op).toBeUndefined();
     }
+  });
+
+  it('answers another chat’s card for the person only once they saw the question, and says who did', async () => {
+    const other = await w.app.chat('Other');
+    const posted = await w.call(other, '/internal/decide', {
+      cards: [{ kind: 'yesno', title: 'Send this to Mum?', context: 'It is about Sunday.' }],
+    }).answer;
+    expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+    const [id] = posted.body['ids'] as string[];
+    const url = `/api/chats/${other}/decisions/${id}`;
+    await until(
+      async () => (await w.app.rest('GET', `/api/chats/${other}`)).status === 200,
+      5000,
+      'the server knows the chat',
+    );
+    const sent = vi.spyOn(w.host().daemon.intake, 'sendInput');
+    const answering = w.server(agent, 'POST', url, { action: 'answer', picks: ['Yes'] });
+    const { request } = await w.app.answers('approve');
+    const shown = JSON.stringify(request);
+    expect(request.sensitive).toMatchObject({ actionId: 'account.as-person', canAlways: false });
+    expect(shown).toContain('Send this to Mum?');
+    expect(shown).toContain('It is about Sunday.');
+    expect((await answering.answer).status).toBe(200);
+    await until(() => sent.mock.calls.length > 0, 5000, 'the answer reached the chat');
+    expect(sent.mock.calls[0]![0]).toMatchObject({
+      chatId: other,
+      origin: 'machine',
+      from: { chatId: agent },
+    });
+    expect(w.host().daemon.decisions.list(other)[0]).toMatchObject({ status: 'answered' });
+    sent.mockRestore();
   });
 
   it('changes the setting only on a card the person answers each time, alone or inside a larger change', async () => {

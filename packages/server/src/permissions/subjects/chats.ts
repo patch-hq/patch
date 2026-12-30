@@ -239,6 +239,23 @@ export const asPerson: Subject = ({ method, url, body }) =>
     { shows: 'all', showsQuery: 'all', tells: true },
   );
 
+/** A card answered for the person: whose it is, and what it asks. */
+export const answerDecision: Subject = async ({ method, url, params, body }, look) => {
+  const chat = await look.chat(params['id']!);
+  const card = chat?.decisions.find((d) => d.id === params['decisionId']);
+  return need(
+    'account.as-person',
+    {
+      method,
+      path: url,
+      chat: params['id'],
+      answers: card && [card.title, card.context, card.draft?.text].filter(Boolean).join('\n\n'),
+      body: wordsOf(body),
+    },
+    { shows: 'all', showsQuery: 'all', tells: true },
+  );
+};
+
 const templateNow = ({ templateId, name, owner, updatedAt }: Template) => ({
   template: named(name, templateId),
   chat: owner,

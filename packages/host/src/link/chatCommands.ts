@@ -1,5 +1,6 @@
 import {
   type ChatErrorCode,
+  type ChatSender,
   type DecisionAction,
   type GoalSetInput,
   type WireEvent,
@@ -102,8 +103,8 @@ export function createChatCommands(
       daemon.goals.set(target(id), goals, undefined, byPerson),
     todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1], byPerson: boolean) =>
       daemon.todos.set(target(id), todos, byPerson),
-    decision: (id: string, decisionId: string, action: DecisionAction) =>
-      daemon.decisions.settle(target(id), decisionId, action),
+    decision: (id: string, decisionId: string, action: DecisionAction, from?: ChatSender) =>
+      daemon.decisions.settle(target(id), decisionId, action, { from }),
     /** `null` cancels the chat's pending wake. */
     loop: (id: string, wake: Wake | null, byPerson: boolean) => {
       const chatId = target(id);
@@ -155,8 +156,8 @@ export const chatFrames = {
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
   'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals, personAsked(e)),
   'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos, personAsked(e)),
-  'chat.decision_request': (c, { type: _t, chatId, decisionId, ...action }) =>
-    c.decision(chatId, decisionId, action),
+  'chat.decision_request': (c, { type: _t, chatId, decisionId, from, ...action }) =>
+    c.decision(chatId, decisionId, action, from),
   'chat.loop_request': (c, e) =>
     c.loop(
       e.chatId,

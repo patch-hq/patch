@@ -35,7 +35,12 @@ export type LiveEvent = 'data' | 'saved';
 export interface ArtifactLiveDeps {
   artifactsDir: string;
   /** Hands the chat's host what the user sent; false when no host could take it. */
-  deliver: (chatId: string, artifactId: string, action: PageAction) => Promise<boolean>;
+  deliver: (
+    chatId: string,
+    artifactId: string,
+    action: PageAction,
+    byAgent: boolean,
+  ) => Promise<boolean>;
   /** Tells the chat its page's data file cannot be read. */
   tellBroken: (chatId: string, artifactId: string, why: string) => Promise<boolean>;
 }
@@ -95,18 +100,27 @@ export class ArtifactLive {
   }
 
   /** Gives the agent what the user sent. */
-  async send(chatId: string, artifactId: string, action: PageAction): Promise<void> {
-    if (!(await this.deps.deliver(chatId, artifactId, action))) {
+  async send(
+    chatId: string,
+    artifactId: string,
+    action: PageAction,
+    byAgent: boolean,
+  ): Promise<void> {
+    if (!(await this.deps.deliver(chatId, artifactId, action, byAgent))) {
       throw new Error(`no host could take the message for chat ${chatId}`);
     }
   }
 }
 
 /** The [Page] message the agent reads. */
-export function pageMessage(page: { title: string; path: string }, action: PageAction): string {
+export function pageMessage(
+  page: { title: string; path: string },
+  action: PageAction,
+  byAgent = false,
+): string {
   return [
     `[Page] "${page.title}" (${page.path})`,
-    'The user pressed Send on this, in the words of the page:',
+    `${byAgent ? 'Another agent' : 'The user'} pressed Send on this, in the words of the page:`,
     ...action.text.split('\n').map((line) => `- ${line}`),
   ].join('\n');
 }

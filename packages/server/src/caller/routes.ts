@@ -42,6 +42,7 @@ import {
 } from '../permissions/subjects/account.js';
 import {
   askInterface,
+  answerDecision,
   asPerson,
   changeArtifactData,
   changeChat,
@@ -242,7 +243,7 @@ export const ROUTES = {
   'POST /api/chats/:id/archive': agent(['account', 'host'], changeChat('Archive it')),
   'POST /api/chats/:id/hide': agent(['account', 'host'], changeChat('Hide it')),
   'POST /api/chats/:id/disable': agent(['account', 'host'], changeChat('Switch it off')),
-  'POST /api/chats/:id/decisions/:decisionId': saidByThePerson,
+  'POST /api/chats/:id/decisions/:decisionId': agent(['person'], answerDecision),
   'POST /api/chats/query': ['account'],
   'POST /api/chats/bulk': agent(['account'], changeChats),
   'GET /api/chats/counts': ['account'],

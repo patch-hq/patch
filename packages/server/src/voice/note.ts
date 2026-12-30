@@ -47,7 +47,7 @@ import type { HostAsks } from '../host-asks.js';
 import type { RefusalWords } from '../host-asks.js';
 import type { HostLink } from '../host-link.js';
 import { authed, surfaceAuthed } from '../http/authed.js';
-import { senderOf } from '../caller/caller.js';
+import { senderOf, sentBy } from '../caller/caller.js';
 import type { SurfaceCalls } from './surface-calls.js';
 
 /**
@@ -325,6 +325,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         // A surface that mints its own id gets the same turn when it sends the note again.
         localId: parsed.localId ?? deps.idGenerator(),
         source: { kind: 'voice-app', surfaceKind },
+        ...sentBy(auth),
       });
       // Nobody took the turn: the surface keeps its recording, the only copy, and sends it again.
       if (!taken) return reply.code(503).send(NO_HOST);

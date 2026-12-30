@@ -12,6 +12,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from 'pino';
 import { oneLine } from '@patch/wire';
+import { isAgents, sentBy } from '../caller/caller.js';
 import type { HostLink } from '../host-link.js';
 import type { Roster } from '../roster.js';
 import type { PatchOp } from './jsonpatch.js';
@@ -77,6 +78,7 @@ function itemTitle(v: ViewRecord, id: string): string {
 export function marksMessage(
   v: ViewRecord,
   sent: { itemId: string; mark: { verdict: string | null; note: string } }[],
+  who = 'the user',
 ): string {
   const lines = sent.map(({ itemId, mark }) => {
     const bits = [mark.verdict ?? (mark.note ? 'no verdict' : 'cleared')];
@@ -84,7 +86,7 @@ export function marksMessage(
     return `- ${oneLine(itemId)} "${oneLine(itemTitle(v, itemId))}": ${bits.join(' — ')}`;
   });
   return [
-    `[View] "${oneLine(v.title)}"(view ${v.id}, rev ${v.rev}) — the user marked ${sent.length} item${sent.length === 1 ? '' : 's'}:`,
+    `[View] "${oneLine(v.title)}"(view ${v.id}, rev ${v.rev}) — ${who} marked ${sent.length} item${sent.length === 1 ? '' : 's'}:`,
     ...lines,
     `Act on them, then change the view with patch_view_patch (or patch_view_set) so it shows where things stand.`,
   ].join('\n');
@@ -191,9 +193,10 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
       deps.hostLink.send(BRIDGE_SURFACE_ID, {
         type: 'chat.input',
         chatId: v.chatId,
-        message: marksMessage(v, sent),
+        message: marksMessage(v, sent, isAgents(req.caller) ? 'another agent' : undefined),
         localId: deps.idGenerator(),
         source: { kind: 'view', viewId: v.id, name: v.title },
+        ...sentBy(req.caller),
       });
       store.takeUnsent(v.id, true);
       return { sent: sent.length, view: viewJson(store.mustGet(v.id)) };
