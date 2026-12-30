@@ -29,7 +29,7 @@ describe('queueChip', () => {
       queueChip({ position: 1, delivery: { when: 'held', reason, since } });
     expect(held('approval').text).toBe('Waiting for your approval');
     expect(held('host_away').text).toBe('Waiting for the host to come back');
-    expect(held('memory').text).toBe('Waiting: host low on memory');
+    expect(held('memory')).toMatchObject({ text: 'Queued', tone: 'normal' });
     expect(held('approval').tone).toBe('held');
   });
 

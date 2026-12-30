@@ -35,8 +35,6 @@ export interface HostPresenceDeps {
   calls: Pick<CallRelay, 'hostDown'>;
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
-  /** Why a host that is down went down (`describeHostOffline`), if known. */
-  hostOfflineReason?: (hostId: string) => string | undefined;
   /** Told of each chat forced to `errored` by a host-link loss (chat completion notifier). */
   onChatLinkLost?: (chatId: string) => void;
 }
@@ -127,8 +125,7 @@ export class HostPresence {
     this.away.announceRestart(hostId, reason);
   }
 
-  offlineEvent(hostId: string, said?: string): WireEvent {
-    const reason = said ?? this.deps.hostOfflineReason?.(hostId);
+  offlineEvent(hostId: string, reason?: string): WireEvent {
     return { type: 'host.offline', hostId, ...(reason !== undefined ? { reason } : {}) };
   }
 

@@ -2743,9 +2743,8 @@ export const HostOfflineEvent = z
     type: z.literal('host.offline'),
     ...hostIdField,
     /**
-     * Why, when the server can tell from the host's last heartbeat: `asleep` (the host reported going
-     * to sleep) or `unresponsive`. Absent when it was not worked out, e.g. the
-     * host was removed. See `describeHostOffline`.
+     * Why, when the host said so itself before it went (it was restarting and did not come
+     * back). Older servers also send a guess, such as `asleep`.
      */
     reason: z.string().optional(),
   })
@@ -2765,9 +2764,8 @@ export type HostProcessGroup = z.infer<typeof HostProcessGroup>;
 /**
  * Host → server, every few seconds with the host's heartbeat: how the host
  * itself is coping. Fields a platform cannot measure are absent, never zero.
- * `topProcesses` is only filled while memory is short — it is what the user is
- * shown as the likely cause. Consumed by the server (spec/03 § Host health),
- * never relayed to surfaces.
+ * The server reads only the memory and swap figures (spec/03 § Host health); the
+ * rest is there for older servers. Never relayed to surfaces.
  */
 export const HostHealthEvent = z
   .object({
@@ -2789,10 +2787,8 @@ export const HostHealthEvent = z
 export type HostHealthEvent = z.infer<typeof HostHealthEvent>;
 
 /**
- * One resource a host is running short of (spec/03 § Host health). `usedPercent`
- * is whole percent for memory; for cpu it is the load per core times 100.
- * `critical` is memory so short the host holds new turns. `disk` is sent only by
- * older servers.
+ * One resource a host is running short of. Sent only by older servers; nothing
+ * shows it.
  */
 export const HostStrainItem = z
   .object({
@@ -4767,7 +4763,7 @@ export const HostInfoEvent = z
     awsProfiles: z.array(AwsProfileInfo).optional(),
     /** The folder each fixed-id chat (the Manager) runs in on this host by default: its own, under its own HOME. */
     chatFolders: z.record(z.string(), z.string()).optional(),
-    /** Server-owned: what this host is short of right now, from its health reports. Absent when nothing is. */
+    /** Sent only by older servers; nothing shows it. */
     strain: z.array(HostStrainItem).optional(),
   })
   .strict();
@@ -7705,9 +7701,8 @@ export const SurfaceInputEvent = z
      */
     away: z.enum(['locked', 'asleep']).optional(),
     /**
-     * The host running on the same host as this surface (the desktop app's
-     * local host). Lets the server tie `away: 'asleep'` to a host, so it can say
-     * "went to sleep" when that host drops. Absent when the host has none.
+     * The host running on the same machine as this surface. Sent only by older
+     * desktop apps; the server ignores it.
      */
     machineHostId: z.string().min(1).optional(),
   })

@@ -90,11 +90,11 @@ export interface QueueChip {
   tone: 'normal' | 'held';
 }
 
-const HELD_TEXT = {
+/** What a held message waits on, where that is the person's business; any other hold reads as `Queued`. */
+const HELD_TEXT: Partial<Record<NonNullable<QueueDelivery['reason']>, string>> = {
   approval: 'Waiting for your approval',
   host_away: 'Waiting for the host to come back',
-  memory: 'Waiting: host low on memory',
-} as const;
+};
 
 /**
  * The chip on a waiting message: when the server will put it in. `position` is
@@ -112,10 +112,8 @@ export function queueChip(args: {
   // `delivery.when: 'stuck'` is the server's own business: it sends the message again
   // itself, and only a re-send that fails is said (an error toast). The chip reads as
   // any other waiting message.
-  if (delivery?.when === 'held') {
-    const text = HELD_TEXT[delivery.reason ?? 'host_away'];
-    return { text, title: text, tone: 'held' };
-  }
+  const held = delivery?.when === 'held' ? HELD_TEXT[delivery.reason ?? 'host_away'] : undefined;
+  if (held !== undefined) return { text: held, title: held, tone: 'held' };
   if (pause) {
     return {
       text: `Paused · ${creditPauseText(pause, now)}`,

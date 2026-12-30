@@ -29,13 +29,11 @@ import { ToolsPanel } from './components/ToolsPanel.js';
 import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
-import { HostStrainBanner } from './components/HostStrainBanner.js';
 import { OfflineLine } from './components/OfflineLine.js';
 import { UpdateNeededBanner } from './components/UpdateNeededBanner.js';
 import { TimersBar } from './components/TimersBar.js';
 import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
-import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
@@ -600,12 +598,10 @@ export function AppShell(): JSX.Element {
   return (
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
       <OfflineLine chatId={focusedChat} />
-      <HostStrainBanner chatId={focusedChat} />
       <UpdateNeededBanner />
       <TimersBar />
       <CardsBar />
       <ViewPositionSync ws={wsRef.current} />
-      <HostNotRespondingBanner />
       {/* The one update prompt: a newer shell build or page is ready and
           waiting to be asked. Renders nothing until one is. */}
       <UpdateBanner />

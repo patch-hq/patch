@@ -15,8 +15,6 @@ export interface SurfaceFrameDeps {
   presence: Pick<PresenceTracker, 'heartbeat' | 'input'>;
   activity?: Pick<ActivityLog, 'recordVisibility'>;
   speechEngines?: Pick<SpeechEngineStore, 'set'>;
-  /** A surface on a host's own machine said the host is going to sleep, or is awake. */
-  onHostSleep?: (hostId: string, asleep: boolean) => void;
 }
 
 /** The surface's own liveness and presence frames. */
@@ -36,13 +34,9 @@ export function surfaceFrames(deps: SurfaceFrameDeps): FrameTable {
     'surface.input': (event, conn) => {
       // Only a person's own app says its machine is asleep or locked (spec/07 § What its
       // credential can do); of anything else the idle time is kept.
-      const personsApp = isPersonsApp(conn);
-      if (personsApp && event.machineHostId !== undefined) {
-        deps.onHostSleep?.(event.machineHostId, event.away === 'asleep');
-      }
       deps.presence.input(conn.accountId, conn.surfaceId, event.idleMs, Date.now(), {
         scope: event.scope,
-        ...(personsApp && event.away ? { away: event.away } : {}),
+        ...(isPersonsApp(conn) && event.away ? { away: event.away } : {}),
       });
     },
     'surface.speech_engines': (event, conn) => {

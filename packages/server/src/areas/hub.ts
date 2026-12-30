@@ -84,13 +84,9 @@ export function buildHubArea(
   const queueTracker = new QueueTracker(heldChats);
   hostLink.onEvent((event) => queueTracker.observe(event));
 
-  // Why a host went offline, worked out from its heartbeat reports, and whether
-  // it is too short of memory to be handed more work.
+  // Whether a host is too short of memory to be handed more work.
   const hostHealth = new HostHealthTracker({
-    now,
     onCriticalChange: (hostId) => serverQueue.hostHealthChanged(hostId),
-    // `hub` is built below; a change only arrives once hosts report, long after.
-    onStrainChange: (hostId) => hub.republishHost(hostId),
   });
   hostLink.onEvent((event) => hostHealth.observe(event));
   hostLink.onHostStatus((hostId, status) => {
@@ -188,9 +184,6 @@ export function buildHubArea(
   hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
   const hub = createWsHub(
     {
-      hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
-      hostStrain: (hostId) => hostHealth.strain(hostId),
-      onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
       logger: log.child({ component: 'ws-hub' }),
       callsPath: join(accountDir, 'calls.json'),
       onChatLinkLost: (chatId) => notifications.chatCompletionNotifier.hostLinkLost(chatId),

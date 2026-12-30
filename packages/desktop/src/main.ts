@@ -111,7 +111,6 @@ import {
   localHostStatus,
   serverOrigin,
 } from './local-host';
-import { hostAnswers, watchHost } from './host-watchdog';
 import { LocalSttController } from './local-stt-controller';
 import { modelDir } from './local-stt-models';
 import { SherpaAccurateEngine, SherpaLiveEngine } from './local-stt-workers';
@@ -313,8 +312,6 @@ export interface DesktopEvent {
     | 'meeting:detection-unsupported'
     | 'meeting:prompt-shown'
     | 'meeting:auto-ended'
-    | 'host-watchdog:state'
-    | 'host-watchdog:error'
     | 'notification:sound-error';
   ts: number;
   payload?: Record<string, unknown>;
@@ -725,26 +722,6 @@ function showTrayPopover(): void {
   trayPopover.focus();
   sendPopoverVisibility(true);
 }
-
-/** Tell the windows whether this Mac's host answers; restarting it is the person's click. */
-function startHostWatchdog(): void {
-  if (process.platform !== 'darwin') return;
-  const patchHome = join(app.getPath('home'), '.patch');
-  watchHost({
-    answers: async () =>
-      !localHostStatus(app.getPath('home')).installed || (await hostAnswers(patchHome)),
-    onChange: (responding) => {
-      hostResponding = responding;
-      logDesktopEvent({ type: 'host-watchdog:state', payload: { responding } });
-      for (const w of BrowserWindow.getAllWindows()) {
-        if (!w.isDestroyed()) w.webContents.send('patch:host-responding:changed', responding);
-      }
-    },
-    onError: (e) =>
-      logDesktopEvent({ type: 'host-watchdog:error', payload: { message: e.message } }),
-  });
-}
-let hostResponding = true;
 
 /**
  * A document window's chrome on this platform. On Linux the window also names
@@ -1992,7 +1969,6 @@ function registerSystemIpc(): void {
     if (typeof on !== 'boolean') throw new Error('on must be true or false');
     return setOpenAtLogin(openAtLoginHost(), on);
   });
-  ipc.handle('patch:host-responding:get', 'app', () => hostResponding);
   ipc.handle('patch:local-host:status', 'app', () => localHostStatus(app.getPath('home')));
   // Restart host: kill the host process on this computer and start a fresh one.
   // The way back from a host that hung, with no terminal and no log-out.
@@ -2578,7 +2554,6 @@ export function bootstrap(): void {
     }
     registerIpc();
     startMeetingDetection();
-    startHostWatchdog();
     registerSystemIpc();
     startUpdater({
       ipc,
