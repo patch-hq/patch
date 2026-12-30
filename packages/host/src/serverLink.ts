@@ -77,6 +77,9 @@ export const BACKOFF_SCHEDULE_MS = [250, 1_000, 2_000, 5_000, 10_000, 30_000] as
 /** Wait between dials while the server refuses this host as too old: the update is on its way, so redialling sooner only fills the log. */
 export const CLIENT_TOO_OLD_RETRY_MS = 5_000;
 
+/** How long a dial may take to reach `auth.ok` before it is dropped and dialled again (spec/12 § Host → server disconnect). */
+export const DIAL_TIMEOUT_MS = 30_000;
+
 /** Default `heartbeatIntervalMs` (see heartbeat note above). */
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 
@@ -164,6 +167,8 @@ export interface ServerLinkOptions {
   /** Extra headers for this address: the key of a relay bridge listening there. */
   dialHeaders?: (url: string) => Record<string, string>;
   backoffSchedule?: readonly number[];
+  /** Defaults to `DIAL_TIMEOUT_MS`. */
+  dialTimeoutMs?: number;
   /** Cap for the offline buffer (defaults to EventBuffer's 10k). */
   bufferMaxPerChat?: number;
   bufferMaxGlobal?: number;
@@ -312,6 +317,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     },
   });
 
+  const dialTimeoutMs = opts.dialTimeoutMs ?? DIAL_TIMEOUT_MS;
   const heartbeatIntervalMs = opts.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
   const heartbeatMissesAllowed = Math.max(
     1,
@@ -522,6 +528,10 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       return;
     }
     ws = socket;
+    const dialDeadline = setTimeout(() => {
+      log.warn({ dialTimeoutMs }, 'server-link: the server did not answer the dial; dropping it');
+      socket.terminate();
+    }, dialTimeoutMs);
 
     socket.on('open', () => {
       const proof = opts.hostProof?.();
@@ -605,6 +615,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
           socket.close();
           return;
         }
+        clearTimeout(dialDeadline);
         online = true;
         offlineSince = null;
         attempt = 0;
@@ -643,6 +654,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     });
 
     socket.on('close', (code: number, reason: Buffer) => {
+      clearTimeout(dialDeadline);
       const wasOnline = online;
       online = false;
       if (wasOnline) offlineSince = Date.now();
