@@ -46,7 +46,8 @@ export function stateOf(
   if (!row || row.status === 'archived' || row.status === 'deleted') return 'done';
   const state = row.chatStatus?.state;
   if (state !== undefined && ASKING.has(state)) return 'pending';
-  if (row.decisions.length > 0 || asks(item, row, alone)) return 'pending';
+  // A row written before decision cards has no list of them.
+  if ((row.decisions ?? []).length > 0 || asks(item, row, alone)) return 'pending';
   // A restart, the server's or the computer's, says nothing about the work: it is as it was.
   if (isRestarting(row)) return item.was === 'done' ? 'done' : 'active';
   return works(item, row, now) ? 'active' : 'done';
