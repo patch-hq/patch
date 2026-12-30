@@ -174,12 +174,14 @@ export function leafRules(selectable: boolean): RenderRules {
         >
           {children}
           {routeLink(href).kind === 'browser' ? (
-            <ExternalLink
-              testID="link-external"
-              size={13}
-              color={StyleSheet.flatten<TextStyle>(styles['link'])?.color}
-              style={{ marginLeft: 2 }}
-            />
+            // Inside a line of Text only a View's own box is laid out: a margin is ignored.
+            <View style={{ paddingLeft: 2, transform: [{ translateY: 1 }] }}>
+              <ExternalLink
+                testID="link-external"
+                size={13}
+                color={StyleSheet.flatten<TextStyle>(styles['link'])?.color}
+              />
+            </View>
           ) : null}
         </Text>
       );
