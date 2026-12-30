@@ -163,14 +163,14 @@ test('the Mac app is published by one job that installs nothing, with the releas
 });
 
 test('the Mac app is published only once checked, and only after its own commit was released', () => {
-  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'verify', 'released', 'stage']);
+  assert.deepEqual(needsOf(macJobs.publish), ['sign', 'linux', 'verify', 'released', 'stage']);
   assert.deepEqual(needsOf(macJobs.released), ['sign']);
-  assert.deepEqual(needsOf(macJobs.stage), ['sign', 'released']);
+  assert.deepEqual(needsOf(macJobs.stage), ['sign', 'linux', 'released']);
   assert.match(macJobs.stage, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
   // The release is checked as it is to be before any of it goes up, onto the app's own tag.
   const steps = [
-    '--mac-app app',
+    '--apps app',
     'check-release.sh assets "$VERSION"',
     '[ "$tagged" != "$SHA" ]',
     'publish-release.sh publish "$app" assets',
@@ -195,7 +195,10 @@ test('no workflow changes a release itself: publish-release.sh fills drafts, and
 test('the job that checks the Mac app adds its block map to what is published, and nothing else', () => {
   // By the id `sign` was given: another job can replace an artifact's name, never its id.
   assert.match(macJobs.sign, /\n      app: \$\{\{ steps\.app\.outputs\.artifact-id \}\}\n/);
-  assert.match(macJobs.publish, /artifact-ids: \$\{\{ needs\.sign\.outputs\.app \}\}\n/);
+  assert.match(
+    macJobs.publish,
+    /artifact-ids: \$\{\{ needs\.sign\.outputs\.app \}\},\$\{\{ needs\.linux\.outputs\.app \}\}\n/,
+  );
   assert.match(
     macJobs.verify,
     /\n      blockmap: \$\{\{ steps\.blockmap\.outputs\.artifact-id \}\}\n/,
@@ -348,7 +351,7 @@ test('the two workflows that publish never do so at once, and neither gives up i
   assert.doesNotMatch(macJobs.publish, /publish-release\.sh stage/);
 });
 
-test('the Mac app is staged with the newest release, in place of the app that release has', () => {
+test('the desktop apps are staged with the newest release, in place of those it has', () => {
   const script =
     /name: Upload the newest release with this app[\s\S]*?\n        run: \|\n([\s\S]*)$/.exec(
       macJobs.stage,
@@ -361,12 +364,13 @@ test('the Mac app is staged with the newest release, in place of the app that re
   const app = (version) => [
     `Patch-${version}-arm64-mac.zip`,
     `Patch-${version}-arm64.dmg`,
+    `Patch-${version}-x86_64.AppImage`,
+    `Patch-${version}-amd64.deb`,
     'latest-mac.yml',
   ];
   for (const name of [...app('1.1.7'), 'Patch-1.1.7-arm64-mac.zip.blockmap', 'desktop-latest.json'])
     put(`newest/${name}`, 'before');
-  for (const name of ['patch-server.tar.gz', 'Patch-1.1.9-x86_64.AppImage', 'patch-1.1.9.apk'])
-    put(`newest/${name}`, 'release');
+  for (const name of ['patch-server.tar.gz', 'patch-1.1.9.apk']) put(`newest/${name}`, 'release');
   for (const name of app('1.1.8')) put(`app/${name}`, 'app');
   put('app/desktop-latest.json', '{"version":"1.1.8"}');
   put('scripts/newest-release.sh', 'echo dev-1.1.9 1.1.9\n');
@@ -383,13 +387,7 @@ test('the Mac app is staged with the newest release, in place of the app that re
   rmSync(dir, { recursive: true });
   assert.deepEqual(
     staged,
-    [
-      ...app('1.1.8'),
-      'desktop-latest.json',
-      'patch-server.tar.gz',
-      'Patch-1.1.9-x86_64.AppImage',
-      'patch-1.1.9.apk',
-    ].sort(),
+    [...app('1.1.8'), 'desktop-latest.json', 'patch-server.tar.gz', 'patch-1.1.9.apk'].sort(),
   );
 });
 
@@ -403,7 +401,7 @@ test('one Mac app is built at a time, and the next does not wait for the last to
 });
 
 test("release.yml starts the Mac app's run from main only, and waits for none of it", () => {
-  assert.deepEqual(needsOf(jobs['mac-app']), ['mac']);
+  assert.deepEqual(needsOf(jobs['mac-app']), ['mac', 'host']);
   assert.match(jobs['mac-app'], /gh workflow run mac-app\.yml .*--ref main/);
   assert.ok(!needsOf(jobs.sign).some((need) => need.startsWith('mac-app')));
 });
@@ -858,7 +856,7 @@ test('the sign job installs nothing and runs one script', () => {
 });
 
 /** Runs carry-apps.sh over a signed previous release, with `gh` reading it from a folder. */
-const carryApps = ({ tamper, built = 'false', deb = true } = {}) => {
+const carryApps = ({ tamper, deb = true } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'patch-carry-'));
   const [prev, assets, bin] = ['prev', 'assets', 'bin'].map((name) => join(root, name));
   for (const dir of [prev, assets, bin, join(root, 'scripts'), join(root, 'release')])
@@ -925,7 +923,6 @@ esac
       PREV: prev,
       GITHUB_REPOSITORY: 'o/r',
       MAC_CHANGED: 'false',
-      LINUX_BUILT: built,
     },
   });
   const carried = Object.fromEntries(
@@ -955,9 +952,6 @@ test('a desktop app is carried into a release only as the last release was signe
   assert.equal(before.status, 0, before.stderr);
   assert.ok(!Object.keys(before.carried).some((name) => name.endsWith('.deb')));
   assert.ok('Patch-1.1.1-x86_64.AppImage' in before.carried);
-  const macOnly = carryApps({ built: 'true' });
-  assert.equal(macOnly.status, 0, macOnly.stderr);
-  assert.ok(!Object.keys(macOnly.carried).some((name) => /linux|x86/.test(name)));
 
   for (const [tamper, refusal] of [
     ['Patch-1.1.1-x86_64.AppImage', /AppImage is not the file release\.json was signed over/],
@@ -1017,7 +1011,6 @@ test('signing needs every build and the update proof', () => {
     'mac',
     'mac-sign',
     'mac-verify',
-    'linux-desktop',
     'android',
     'tv',
     'mobile-update',
@@ -1067,7 +1060,6 @@ test('a job of the release that holds a key takes each artifact by the id its ow
       'android',
       'tv',
       'mobile-update',
-      'linux-desktop',
       'mac-sign',
     ],
   });
@@ -1078,9 +1070,8 @@ test('the release files are every artifact expected, and none brings a file anot
     /name: Gather the release files\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n          # The server/.exec(
       jobs.sign,
     )[1];
-  const all =
-    'server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host linux-desktop';
-  const gather = ({ without, extra = [], built = 'true' } = {}) => {
+  const all = 'server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host';
+  const gather = ({ without, extra = [] } = {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-gather-'));
     for (const name of all.split(' ').filter((n) => n !== without)) {
       mkdirSync(join(dir, 'artifacts', name), { recursive: true });
@@ -1090,16 +1081,14 @@ test('the release files are every artifact expected, and none brings a file anot
     const { status, stderr } = spawnSync('bash', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, LINUX_BUILT: built },
+      env: { PATH: process.env.PATH },
     });
     const files = status === 0 ? readdirSync(join(dir, 'assets')).length : undefined;
     rmSync(dir, { recursive: true });
     return { status, stderr, files };
   };
-  assert.equal(gather().files, 8);
-  assert.equal(gather({ without: 'linux-desktop', built: 'false' }).files, 7);
-  for (const without of ['linux-desktop', 'host-linux-arm64'])
-    assert.notEqual(gather({ without }).status, 0, without);
+  assert.equal(gather().files, 7);
+  assert.notEqual(gather({ without: 'host-linux-arm64' }).status, 0);
   const replaced = gather({ extra: ['mac-host.bin'] });
   assert.notEqual(replaced.status, 0);
   assert.match(replaced.stderr, /more than one job made mac-host\.bin/);

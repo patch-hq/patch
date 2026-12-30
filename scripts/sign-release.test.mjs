@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { checkReleaseFile, isStableRelease, verifyRelease } from '../packages/auth/dist/release.js';
 import { promote, throwawaySigner } from './lib/release-fixture.mjs';
 import { stableManifest } from './promote.mjs';
-import { replaceMacApp, signRelease } from './sign-release.mjs';
+import { replaceApps, signRelease } from './sign-release.mjs';
 
 const VERSION = '1.1.42';
 const CHECK = fileURLToPath(new URL('check-release.sh', import.meta.url));
@@ -384,8 +384,8 @@ test('only a release the stable key signed is stable', async () => {
   assert.ok(verifyRelease(files()[0], first, signer.publicKey));
 });
 
-/** A Mac app of `version` in `dir`, complete for `release`. */
-function macApp(dir, version, release) {
+/** The desktop apps of `version` in `dir`, the Mac's complete for `release`. */
+function apps(dir, version, release) {
   mkdirSync(dir, { recursive: true });
   const file = `Patch-${version}-arm64-mac.zip`;
   const dmg = `Patch-${version}-arm64.dmg`;
@@ -394,17 +394,26 @@ function macApp(dir, version, release) {
   writeFileSync(join(dir, dmg), `dmg ${version}`);
   writeFileSync(join(dir, 'latest-mac.yml'), `path: ${file}\n`);
   writeFileSync(join(dir, 'desktop-latest.json'), JSON.stringify({ version, file, dmg, release }));
+  const linux = {
+    version,
+    file: `Patch-${version}-x86_64.AppImage`,
+    deb: `Patch-${version}-amd64.deb`,
+  };
+  writeFileSync(join(dir, linux.file), `image ${version}`);
+  writeFileSync(join(dir, linux.deb), `deb ${version}`);
+  writeFileSync(join(dir, 'latest-linux.yml'), `path: ${linux.file}\n`);
+  writeFileSync(join(dir, 'desktop-linux-latest.json'), JSON.stringify(linux));
 }
 
-test('a Mac app that lands later replaces the carried one, and nothing else said of the release changes', async () => {
+test('desktop apps that land later replace the carried ones, and nothing else said of the release changes', async () => {
   const r = built();
-  macApp(r.dir, '1.1.40', '1.1.40');
+  apps(r.dir, '1.1.40', '1.1.40');
   await signRelease(r.args);
   const before = JSON.parse(read(r, 'release.json'));
   const appDir = join(r.root, 'app');
-  macApp(appDir, VERSION, VERSION);
+  apps(appDir, VERSION, VERSION);
   const args = { dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
-  await replaceMacApp(args);
+  await replaceApps(args);
 
   const after = verifyRelease(
     read(r, 'release.json'),
@@ -418,9 +427,10 @@ test('a Mac app that lands later replaces the carried one, and nothing else said
     [...names, 'release.json', 'release.json.sig'].sort(),
   );
   assert.ok(names.includes(`Patch-${VERSION}-arm64-mac.zip.blockmap`));
+  assert.ok(names.includes(`Patch-${VERSION}-x86_64.AppImage`));
   assert.ok(!names.some((n) => n.includes('1.1.40')));
   for (const name of names) checkReleaseFile(after, name, sha256(read(r, name)));
-  const isApp = (n) => /^Patch-|^latest-mac|^desktop-latest/.test(n);
+  const isApp = (n) => /^Patch-|^latest-|^desktop-/.test(n);
   const others = (m) => Object.entries(m.files).filter(([n]) => !isApp(n));
   assert.deepEqual(others(after), others(before));
   assert.deepEqual({ ...after, files: 0 }, { ...before, files: 0 });
@@ -428,13 +438,13 @@ test('a Mac app that lands later replaces the carried one, and nothing else said
 
 test('an older Mac app never replaces a newer one', async () => {
   const r = built();
-  macApp(r.dir, '1.1.41', '1.1.41');
+  apps(r.dir, '1.1.41', '1.1.41');
   await signRelease(r.args);
   const args = { dir: r.dir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
   const app = (version) => {
     const appDir = join(r.root, `app-${version}`);
-    macApp(appDir, version, version);
-    return replaceMacApp({ ...args, appDir });
+    apps(appDir, version, version);
+    return replaceApps({ ...args, appDir });
   };
   const signed = read(r, 'release.json').toString();
   await assert.rejects(app('1.1.9'), /already has a newer Mac app: 1\.1\.41, not 1\.1\.9/);
@@ -443,27 +453,35 @@ test('an older Mac app never replaces a newer one', async () => {
   assert.equal((await app(VERSION)).app, `Patch-${VERSION}-arm64-mac.zip`);
 });
 
-test('a Mac app is refused when it is not whole, or brings anything else', async () => {
+test('desktop apps are refused when not whole, of two versions, or with anything else beside them', async () => {
   const r = built();
   await signRelease(r.args);
   const appDir = join(r.root, 'app');
-  macApp(appDir, VERSION, VERSION);
+  apps(appDir, VERSION, VERSION);
   const args = { dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
   writeFileSync(join(appDir, 'install.sh'), 'x');
-  await assert.rejects(replaceMacApp(args), /not part of a Mac app: install.sh/);
+  await assert.rejects(replaceApps(args), /not part of a desktop app: install.sh/);
   rmSync(join(appDir, 'install.sh'));
   rmSync(join(appDir, `Patch-${VERSION}-arm64.dmg`));
-  await assert.rejects(replaceMacApp(args), /the Mac app has no Patch-1\.1\.42-arm64\.dmg/);
+  await assert.rejects(replaceApps(args), /the desktop apps have no Patch-1\.1\.42-arm64\.dmg/);
+  apps(appDir, VERSION, VERSION);
+  rmSync(join(appDir, `Patch-${VERSION}-x86_64.AppImage`));
+  await assert.rejects(
+    replaceApps(args),
+    /the desktop apps have no Patch-1\.1\.42-x86_64\.AppImage/,
+  );
+  writeFileSync(join(appDir, 'desktop-linux-latest.json'), '{"version":"1.1.41"}');
+  await assert.rejects(replaceApps(args), /the Mac app is 1\.1\.42 and the Linux app 1\.1\.41/);
 });
 
 test('a release whose other files changed since it was signed is not signed again', async () => {
   const r = built();
   await signRelease(r.args);
   const appDir = join(r.root, 'app');
-  macApp(appDir, VERSION, VERSION);
+  apps(appDir, VERSION, VERSION);
   writeFileSync(join(r.dir, 'install.sh'), 'something else');
   await assert.rejects(
-    replaceMacApp({ dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root }),
+    replaceApps({ dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root }),
     /install\.sh is not the file the release was signed over/,
   );
 });

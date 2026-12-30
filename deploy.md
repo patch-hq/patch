@@ -41,7 +41,7 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    (`update-proof.yml`), and does not wait for the full tests; releases are one at a time,
    and those that queue meanwhile collapse into one for the newest commit (one that lands within six minutes
    of a release starting cancels it and goes at once, `restart-release.yml`): the
-   server and web release, the Linux and macOS hosts, the Linux desktop app, the
+   server and web release, the Linux and macOS hosts, the
    APK and the phone's over-the-air update. When all of it
    builds, one job signs the lot with the project release key and publishes it
    as the prerelease `dev-<version>` (spec/11 § Release verification), onto
@@ -53,10 +53,10 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    removes it. The public relay is deployed by `full-tests.yml` when its code
    changed and every test passed, and then tried at its live address in a run of its own
    (`relay-check.yml`).
-   The Mac app follows. When something inside it changed, the release goes out
-   carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
-   notarises and checks the new one, waits for the release to be out, and publishes the
-   newest release again with that app in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
+   The desktop apps, for the Mac and for Linux, follow. When something inside them changed, the
+   release goes out carrying the last ones and `.github/workflows/mac-app.yml` builds, signs,
+   notarises and checks the new ones, waits for the release to be out, and publishes the
+   newest release again with those apps in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
    being signed and checked. While it is checked, a job that holds no key uploads the
    large files to a draft release, as a release's own does. That job and the publishing one
@@ -88,7 +88,7 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
 
 A merge is published once it has built and been signed, and later when main's previous
 release is still going. A
-changed Mac app follows in its own time (step 1).
+changed desktop app follows in its own time (step 1).
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`

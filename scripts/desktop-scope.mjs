@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Does this release change anything inside the Mac app?
+// Does this release change anything inside the desktop apps? The Linux app is built with the
+// Mac's and carries the same things, so what follows goes for both.
 //
 // The Mac app is not just its shell: it carries the whole server, the web UI
 // and a host (for running Patch entirely on one Mac), so almost any change to

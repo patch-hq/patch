@@ -652,25 +652,25 @@ verify against the committed key, and every carried file must be one it was sign
 So a carried app is the bytes an earlier run built and checked, whatever has been done to
 the published files since.
 
-The Mac app follows its release. `release.yml` publishes without waiting for the
-app: the release carries the last one published, and starts `mac-app.yml` to build
-the new one. Once the app is
-signed, notarised and run, and the commit's own release is out, that workflow's
+The desktop apps, for the Mac and for Linux, follow their release. `release.yml` publishes
+without waiting for them: the release carries the last ones published, and starts `mac-app.yml`
+to build the new ones, always both from one commit. Once the Mac's is
+signed, notarised and run, the Linux one has started, and the commit's own release is out, that workflow's
 `publish` job takes a copy of the newest dev release, checks its signature and every file,
-swaps the Mac app's files, signs `release.json` again with the same release key and
+swaps the apps' files, signs `release.json` again with the same release key and
 publishes the whole as a release of its own, tagged `dev-<the app's version>-mac`. The
 version, the commit and every other file stay as they were. The two publishing jobs share
-a lock. So that the app has it for well under a minute, its large files are uploaded while
-it is being checked, to a draft that is trusted no more than a release's own is. An app
-older than the one the release has is refused. An app that fails
-publishes nothing, and the newest release keeps the last app. A server that already
+a lock. So that the apps have it for well under a minute, their large files are uploaded while
+they are being checked, to a draft that is trusted no more than a release's own is. Apps
+older than those the release has are refused. If either fails, neither is
+published, and the newest release keeps the last ones. A server that already
 serves that version fetches only the files that changed.
 
 A published release is never changed. Each is filled as a draft and published once,
 complete, by `scripts/publish-release.sh` (`promote.yml` publishes a stable one the same
 way, through `gh release create`). So of the dev releases of one version, the last
 published holds the newest of everything (`scripts/newest-release.sh`): it is what the
-next release carries its apps from, what the next Mac app is put into, and what the update
+next release carries its apps from, what the next desktop apps are put into, and what the update
 proof updates from. A release that holds no build, such as `install-1`, is never taken for one.
 
 Three jobs publish builds, and no other: `sign` in `release.yml`, `publish` in `mac-app.yml`
