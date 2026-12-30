@@ -1,0 +1,33 @@
+# When a commit lands while a release is in its first minutes, cancels that release so that the
+# newer one starts at once instead of waiting for it (scripts/restart-release.mjs). It cannot be a
+# job of release.yml, whose newer run is held back until the older one ends.
+#
+# Its token can cancel and start runs. It installs nothing and runs that one script, which
+# imports nothing from outside this repository.
+
+name: restart release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  restart:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/restart-release.mjs
