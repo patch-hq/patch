@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 it('connects an app and shows its key', async () => {
-  const app = { id: 'a1', name: 'To do', createdAt: 1, items: 0 };
+  const app = { id: 'a1', name: 'To do', sendsAsUser: true, createdAt: 1, items: 0 };
   const apps: object[] = [];
   let body: unknown;
   vi.stubGlobal(
@@ -28,10 +28,13 @@ it('connects an app and shows its key', async () => {
   await waitFor(() => expect(screen.getByTestId('apps-empty')).toBeTruthy());
   fireEvent.click(screen.getByTestId('app-add'));
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'To do' } });
+  fireEvent.click(screen.getByTestId('app-sends-as-user'));
   fireEvent.submit(screen.getByTestId('app-form'));
   await waitFor(() => expect(screen.getByLabelText('Key for To do')).toHaveValue('patchapp_abc'));
-  expect(body).toEqual({ name: 'To do' });
+  expect(body).toEqual({ name: 'To do', sendsAsUser: true });
   await waitFor(() =>
-    expect(screen.getByTestId('app-a1')).toHaveTextContent('0 items · Never used'),
+    expect(screen.getByTestId('app-a1')).toHaveTextContent(
+      '0 items · Never used · Sends messages as you',
+    ),
   );
 });

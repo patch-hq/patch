@@ -36,7 +36,11 @@ beforeAll(async () => {
   await stack.setSetting({ timezone: 'Europe/London' });
   await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
   const updateUrl = `http://127.0.0.1:${(app.address() as AddressInfo).port}/`;
-  const made = await stack.api<{ key: string }>('POST', '/api/apps', { name: 'To do', updateUrl });
+  const made = await stack.api<{ key: string }>('POST', '/api/apps', {
+    name: 'To do',
+    updateUrl,
+    sendsAsUser: true,
+  });
   key = made.body.key;
 }, 180_000);
 afterAll(async () => {

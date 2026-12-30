@@ -25,6 +25,7 @@ const StoredApp = z.object({
   id: z.string(),
   name: z.string(),
   updateUrl: z.string().optional(),
+  sendsAsUser: z.boolean().optional(),
   keyHash: z.string(),
   createdAt: z.number(),
   lastUsedAt: z.number().optional(),

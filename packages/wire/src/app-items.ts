@@ -64,7 +64,7 @@ export type AppItemTie = z.infer<typeof AppItemTie>;
 export const AppItemMessage = z
   .object({
     message: z.string().trim().min(1).max(100_000),
-    /** The person wrote these words in the app: the chat takes them as the person's own. */
+    /** The person wrote these words in the app: the chat takes them as the person's own. Needs `sendsAsUser`. */
     byUser: z.boolean().optional(),
     /** The app's own id for the message: sent again, it is not delivered twice. */
     id: z.string().min(1).max(200).optional(),
@@ -73,7 +73,12 @@ export const AppItemMessage = z
 
 /** `POST /api/apps`. */
 export const ConnectedAppCreate = z
-  .object({ name: line(60), updateUrl: webAddress.optional() })
+  .object({
+    name: line(60),
+    updateUrl: webAddress.optional(),
+    /** The app may send messages as the person's own (`byUser`). */
+    sendsAsUser: z.boolean().optional(),
+  })
   .strict();
 export type ConnectedAppCreate = z.infer<typeof ConnectedAppCreate>;
 
@@ -82,6 +87,7 @@ export const ConnectedApp = z.object({
   id: z.string(),
   name: z.string(),
   updateUrl: z.string().optional(),
+  sendsAsUser: z.boolean().optional(),
   createdAt: z.number(),
   lastUsedAt: z.number().optional(),
   items: z.number(),

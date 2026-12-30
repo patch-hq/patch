@@ -256,6 +256,16 @@ export const answerDecision: Subject = async ({ method, url, params, body }, loo
   );
 };
 
+/** Connecting an app: one that may send messages as the person is asked about by name. */
+export const connectApp: Subject = (req, look) =>
+  field(req.body, 'sendsAsUser') === true
+    ? need(
+        'account.app-as-user',
+        { app: textField(req.body, 'name') ?? '', updates: textField(req.body, 'updateUrl') },
+        { shows: ['name', 'updateUrl', 'sendsAsUser'] },
+      )
+    : askInterface(req, look);
+
 const templateNow = ({ templateId, name, owner, updatedAt }: Template) => ({
   template: named(name, templateId),
   chat: owner,

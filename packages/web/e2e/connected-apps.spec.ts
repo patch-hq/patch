@@ -17,6 +17,7 @@ test('connects an app, shows its key once, and fits its page', async ({ page }) 
   await page.getByTestId('app-add').click();
   await page.getByLabel('Name', { exact: true }).fill('To do');
   await page.getByLabel('Update address (optional)').fill('https://todo.example/patch');
+  await page.getByLabel('Can send messages as you').press('Space');
   await page.screenshot({ path: 'test-results/apps-form.png' });
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.getByLabel('Key for To do')).toHaveValue(/^patchapp_k+$/);

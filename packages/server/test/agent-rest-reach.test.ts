@@ -543,6 +543,18 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(gone.status).toBe(200);
   });
 
+  it('an app that may send messages as the person is asked about under every setting', async () => {
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      const body = { name: 'To do', sendsAsUser: true };
+      const res = await rig.bridge(HOST, 'POST', '/api/apps', body, AGENT);
+      const { card } = ApprovalRequired.parse(res.body);
+      expect(card.title).toBe('Connect an app that can send messages as you');
+      expect(card.canAlways, mode).toBe(false);
+      await cancel(res.body);
+    }
+  });
+
   it('a voice note, which is the person speaking, is asked about every time', async () => {
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);

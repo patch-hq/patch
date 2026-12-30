@@ -21,7 +21,8 @@ export function registerAppsCommands(program: Command): void {
         if (opts.json) return emitJson(res);
         if (res.apps.length === 0) return emitText('(no connected apps)');
         for (const a of res.apps) {
-          emitText(`${a.id}  ${a.name}  ${a.items} item${a.items === 1 ? '' : 's'}`);
+          const speaks = a.sendsAsUser === true ? '  sends as you' : '';
+          emitText(`${a.id}  ${a.name}  ${a.items} item${a.items === 1 ? '' : 's'}${speaks}`);
           if (a.updateError !== undefined) emitText(`  last update failed: ${a.updateError}`);
         }
       });
@@ -31,19 +32,23 @@ export function registerAppsCommands(program: Command): void {
     .command('connect <name>')
     .description('Connect an app and print its key, which is shown only this once')
     .option('--update-url <url>', 'where Patch tells the app that an item changed')
+    .option('--sends-as-user', 'let the app send messages as your own')
     .option('--json', 'JSON output')
-    .action(async (name: string, opts: CommonOpts & { updateUrl?: string }) => {
-      await run(opts, async () => {
-        const t = getTransport({ ...opts, remote: true });
-        const { updateUrl } = opts;
-        const res = await t.post<{ app: ConnectedApp; key: string }>('/api/apps', {
-          name,
-          ...(updateUrl === undefined ? {} : { updateUrl }),
+    .action(
+      async (name: string, opts: CommonOpts & { updateUrl?: string; sendsAsUser?: boolean }) => {
+        await run(opts, async () => {
+          const t = getTransport({ ...opts, remote: true });
+          const { updateUrl, sendsAsUser } = opts;
+          const res = await t.post<{ app: ConnectedApp; key: string }>('/api/apps', {
+            name,
+            ...(updateUrl === undefined ? {} : { updateUrl }),
+            ...(sendsAsUser === true ? { sendsAsUser } : {}),
+          });
+          if (opts.json) emitJson(res);
+          else emitText(res.key);
         });
-        if (opts.json) emitJson(res);
-        else emitText(res.key);
-      });
-    });
+      },
+    );
 
   apps
     .command('remove <id>')

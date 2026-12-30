@@ -206,7 +206,8 @@ describe('app item routes', () => {
     try {
       const person = await signIn('web');
       const mail = (await call(person, 'POST', '/api/apps', { name: 'Mail' })).body.key;
-      const todo = (await call(person, 'POST', '/api/apps', { name: 'To do' })).body.key;
+      const todo = (await call(person, 'POST', '/api/apps', { name: 'To do', sendsAsUser: true }))
+        .body.key;
       const tie = { chatId: 'c1', title: 'Bus game' };
       expect((await call(null, 'PUT', '/api/app/items/t1', tie)).status).toBe(401);
       expect((await call(person, 'PUT', '/api/app/items/t1', tie)).status).toBe(401);
@@ -221,6 +222,12 @@ describe('app item routes', () => {
       expect(
         (await call(todo, 'PUT', '/api/app/items/t2', { ...tie, chatId: 'nope' })).status,
       ).toBe(404);
+
+      await call(mail, 'PUT', '/api/app/items/m1', tie);
+      const asUser = { message: 'Approve', byUser: true };
+      expect((await call(mail, 'POST', '/api/app/items/m1/messages', asUser)).status).toBe(403);
+      expect(sent.filter((e) => e.type === 'chat.input')).toEqual([]);
+      await call(mail, 'DELETE', '/api/app/items/m1');
 
       const say = (body: object) => call(todo, 'POST', '/api/app/items/t1/messages', body);
       expect((await say({ message: 'Approve', byUser: true, id: 'a1' })).status).toBe(200);

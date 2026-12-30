@@ -62,7 +62,7 @@ function withSetup<T>(
 
 test('connect prints the key and nothing else; remove asks first', async () => {
   const seen: Array<[string, string, unknown]> = [];
-  const shown = { id: 'a1', name: 'To do', createdAt: 1, items: 1 };
+  const shown = { id: 'a1', name: 'To do', createdAt: 1, items: 1, sendsAsUser: true };
   await withSetup(
     ({ url, method, body }) => {
       seen.push([method, url, body]);
@@ -71,18 +71,18 @@ test('connect prints the key and nothing else; remove asks first', async () => {
     },
     async (env) => {
       const made = await runCli(
-        ['apps', 'connect', 'To do', '--update-url', 'https://x.test/u'],
+        ['apps', 'connect', 'To do', '--update-url', 'https://x.test/u', '--sends-as-user'],
         env,
       );
       assert.equal(made.stdout.trim(), 'patchapp_k');
       const listed = await runCli(['apps', 'list'], env);
-      assert.match(listed.stdout, /a1 {2}To do {2}1 item\n/);
+      assert.match(listed.stdout, /a1 {2}To do {2}1 item {2}sends as you\n/);
       assert.notEqual((await runCli(['apps', 'remove', 'a1'], env)).code, 0);
       assert.equal((await runCli(['apps', 'remove', 'a1', '--yes'], env)).code, 0);
     },
   );
   assert.deepEqual(seen, [
-    ['POST', '/api/apps', { name: 'To do', updateUrl: 'https://x.test/u' }],
+    ['POST', '/api/apps', { name: 'To do', updateUrl: 'https://x.test/u', sendsAsUser: true }],
     ['GET', '/api/apps', undefined],
     ['DELETE', '/api/apps/a1', undefined],
   ]);
