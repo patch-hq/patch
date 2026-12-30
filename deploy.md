@@ -26,7 +26,7 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    signature (spec/11 § Release verification).
    There is no merge queue. The whole gate, every package and the browser layer, runs on `main`
    about once an hour (`full-tests.yml`, started by `start-full-tests.yml` on the newest commit it has
-   not run on). It stops neither merges nor dev releases, so what a PR's own tests missed can be out on the
+   not run on; after a merge that is too soon, that job waits for the hour to be up). It stops neither merges nor dev releases, so what a PR's own tests missed can be out on the
    dev channel for up to an hour or so before it is found; the fix goes out like any other
    change. A stable release and the public relay do wait for it. The desktop app's first run on a
    Mac is part of the Mac app's own run.

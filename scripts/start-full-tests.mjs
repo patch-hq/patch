@@ -1,47 +1,58 @@
 #!/usr/bin/env node
 // Starts the full tests on main's newest commit, about once an hour. Run by
-// .github/workflows/start-full-tests.yml, which asks more often than that.
-// Needs GITHUB_TOKEN (actions: write), GITHUB_REPOSITORY and GITHUB_SHA.
+// .github/workflows/start-full-tests.yml after each merge: when it is too soon for another run it
+// waits until it is not, so the last commit before a quiet spell is tested too.
+// Needs GITHUB_TOKEN (actions: write) and GITHUB_REPOSITORY.
 import { isMain } from './lib/is-main.mjs';
 
-/** A quarter-hourly question answered yes from here on starts a run about every hour. */
 export const APART_MINUTES = 50;
 
 /**
- * Why not to start one now, or null.
+ * How many minutes until they should start: 0 is now, null not at all.
  * @param {{head_sha: string, status: string, conclusion: string|null, created_at: string}[]} runs
  *   full-tests.yml's newest runs on main
  * @param {string} sha main's newest commit
  * @param {number} now
  */
-export function whyNot(runs, sha, now) {
+export function minutesUntil(runs, sha, now) {
   const counted = runs.filter((r) => r.conclusion !== 'cancelled');
-  if (counted.some((r) => r.status !== 'completed')) return 'they are running';
-  if (counted.some((r) => r.head_sha === sha)) return `they have run on ${sha.slice(0, 9)}`;
+  if (counted.some((r) => r.head_sha === sha)) return null;
   const last = Math.max(0, ...counted.map((r) => Date.parse(r.created_at)));
-  const ago = Math.floor((now - last) / 60_000);
-  return ago < APART_MINUTES ? `they last started ${ago} minutes ago` : null;
+  const left = Math.ceil(APART_MINUTES - (now - last) / 60_000);
+  if (left > 0) return left;
+  // One that is still going after all that time is not run beside.
+  return counted.some((r) => r.status !== 'completed') ? 5 : 0;
 }
 
 async function main() {
-  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha } = process.env;
+  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo } = process.env;
   const api = async (method, path, body) => {
-    const res = await fetch(
-      `https://api.github.com/repos/${repo}/actions/workflows/full-tests.yml/${path}`,
-      {
-        method,
-        headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
-        body: body && JSON.stringify(body),
-      },
-    );
+    const res = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
+      method,
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+      body: body && JSON.stringify(body),
+    });
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
     return method === 'GET' ? res.json() : null;
   };
-  const { workflow_runs: runs } = await api('GET', 'runs?branch=main&per_page=30');
-  const why = whyNot(runs, sha, Date.now());
-  if (why) return console.log(`not started: ${why}`);
-  await api('POST', 'dispatches', { ref: 'main' });
-  console.log(`started on main, at ${sha.slice(0, 9)} or newer`);
+  const wait = (minutes) => new Promise((r) => setTimeout(r, minutes * 60_000));
+  const workflow = 'actions/workflows/full-tests.yml';
+  for (;;) {
+    // Read again each time: more may have landed meanwhile.
+    const { object } = await api('GET', 'git/ref/heads/main');
+    const { workflow_runs: runs } = await api('GET', `${workflow}/runs?branch=main&per_page=30`);
+    const minutes = minutesUntil(runs, object.sha, Date.now());
+    if (minutes === null) return console.log(`they have run on ${object.sha.slice(0, 9)}`);
+    if (minutes === 0) {
+      await api('POST', `${workflow}/dispatches`, { ref: 'main' });
+      console.log(`started on main, at ${object.sha.slice(0, 9)} or newer`);
+      // Until the list has it, the next look would start another.
+      await wait(1);
+      continue;
+    }
+    console.log(`${object.sha.slice(0, 9)} is tested in ${minutes} minutes`);
+    await wait(minutes);
+  }
 }
 
 if (isMain(import.meta.url)) await main();

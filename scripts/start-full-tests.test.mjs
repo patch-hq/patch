@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { whyNot } from './start-full-tests.mjs';
+import { APART_MINUTES, minutesUntil } from './start-full-tests.mjs';
 
 const at = (minute) => new Date(Date.UTC(2026, 0, 1, 12, 0) + minute * 60_000).toISOString();
 const run = (head_sha, created, conclusion = 'success', status = 'completed') => ({
@@ -10,44 +10,41 @@ const run = (head_sha, created, conclusion = 'success', status = 'completed') =>
   conclusion,
   status,
 });
-const ask = (runs, minute = 60) => whyNot(runs, 'new', Date.parse(at(minute)));
+const ask = (runs, minute = 60) => minutesUntil(runs, 'new', Date.parse(at(minute)));
 
-test('they start on a new commit once the hour is about up', () => {
-  assert.equal(ask([]), null);
-  assert.equal(ask([run('old', 0)]), null);
-  assert.equal(ask([run('old', 0, 'failure')]), null);
-  assert.match(ask([run('old', 20)]), /40 minutes ago/);
+test('they start on a new commit once the hour is about up, whichever way the last went', () => {
+  assert.equal(ask([]), 0);
+  assert.equal(ask([run('old', 0)]), 0);
+  assert.equal(ask([run('old', 0, 'failure')]), 0);
+});
+
+test('too soon, a commit waits its turn and is not passed over', () => {
+  assert.equal(ask([run('old', 20)]), 10);
+  assert.equal(ask([run('old', 55, null, 'in_progress')]), 45);
 });
 
 test('they do not run twice on one commit, whichever way it went', () => {
-  assert.match(ask([run('new', 0)]), /have run on new/);
-  assert.match(ask([run('new', 0, 'failure')]), /have run on new/);
+  assert.equal(ask([run('new', 0)]), null);
+  assert.equal(ask([run('new', 0, 'failure')]), null);
+  assert.equal(ask([run('new', 59, null, 'queued')]), null);
 });
 
 test('they do not run beside themselves', () => {
-  assert.match(ask([run('old', 0, null, 'in_progress')]), /are running/);
-  assert.match(ask([run('old', 0, null, 'queued')]), /are running/);
+  assert.ok(ask([run('old', 0, null, 'in_progress')]) > 0);
 });
 
 test('a run that was cancelled tested nothing', () => {
-  assert.equal(ask([run('new', 55, 'cancelled')]), null);
+  assert.equal(ask([run('new', 55, 'cancelled')]), 0);
 });
 
-test('they do not wait for GitHub to keep a schedule', () => {
+test('every merge asks, and the job outlasts the longest wait', () => {
   const yml = readFileSync(
     new URL('../.github/workflows/start-full-tests.yml', import.meta.url),
     'utf8',
   );
   assert.match(yml, /\n  push:\n    branches: \[main\]\n/);
-  const [, names] = /\n  workflow_run:\n    workflows: \[(.*)\]\n/.exec(yml);
-  // A workflow_run names a workflow by its title, and one that no longer exists is never missed.
-  const titles = ['release', 'mac-app'].map(
-    (file) =>
-      /^name: (.*)$/m.exec(
-        readFileSync(new URL(`../.github/workflows/${file}.yml`, import.meta.url), 'utf8'),
-      )[1],
-  );
-  assert.deepEqual(names.split(', '), titles);
+  assert.match(yml, /\n  cancel-in-progress: false\n/);
+  assert.ok(Number(/timeout-minutes: (\d+)\n    permissions/.exec(yml)[1]) > APART_MINUTES + 20);
 });
 
 test('the job that can start runs installs nothing', () => {
