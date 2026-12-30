@@ -122,6 +122,7 @@ describe('who may ask, and what is asked about', () => {
   it('a subagent only reads the chat it works for unasked, whatever else an action does to it', async () => {
     const FIELDS = {
       ...{ change: 'x', text: 'x', what: 'recent', until: 'x', template: 'x', saved: 'x' },
+      ...{ method: 'POST', path: '/x' },
       ...{ chat: 'me', fromChat: 'helper', toChat: 'me' },
     };
     for (const action of ACTION_IDS) {
@@ -174,6 +175,8 @@ describe('who may ask, and what is asked about', () => {
       toChat: 'me',
       template: 'x',
       saved: 'x',
+      method: 'POST',
+      path: '/x',
     };
     for (const mode of ['ask', 'always'] as const) {
       for (const chat of ['me', 'child', 'helper']) {
