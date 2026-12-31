@@ -43,8 +43,8 @@ const StoredItem = z.object({
   title: z.string(),
   url: z.string().optional(),
   posts: z.array(AppPost),
-  /** Set when the app had its chat started: whether the first message has gone, and whether Patch keeps quiet about it. */
-  start: z.object({ sent: z.boolean(), quiet: z.boolean() }).optional(),
+  /** Set when the app had its chat started: whether the first message has gone. */
+  start: z.object({ sent: z.boolean() }).optional(),
   /** When the app last sent a message about it, and last sent the person's own words. */
   sentAt: z.number().optional(),
   answeredAt: z.number().optional(),
@@ -174,7 +174,7 @@ export class AppItemStore {
 
   /** Whether the app that started this chat tells the person about it itself. A file that cannot be read keeps nothing quiet. */
   isQuiet(chatId: string): boolean {
-    return this.data.items.some((i) => i.chatId === chatId && i.start?.quiet === true);
+    return this.data.items.some((i) => i.chatId === chatId && i.start !== undefined);
   }
 
   tie(appId: string, id: string, { chatId, title, url }: AppItemTie): StoredItem {
@@ -193,15 +193,22 @@ export class AppItemStore {
   }
 
   /** Ties an item to the chat about to be started for it, before anything is sent. */
-  tieNew(appId: string, id: string, tie: AppItemTie, quiet: boolean): StoredItem {
-    const item: StoredItem = { ...this.untied(appId, id), ...tie, start: { sent: false, quiet } };
+  tieNew(appId: string, id: string, tie: AppItemTie): StoredItem {
+    const item: StoredItem = { ...this.untied(appId, id), ...tie, start: { sent: false } };
     this.replace(undefined, item);
     return item;
   }
 
+  /** Keeps the person's answers on the post they are to. */
+  answered(item: StoredItem, post: AppPost): StoredItem {
+    const next = { ...item, posts: item.posts.map((p) => (p.id === post.id ? post : p)) };
+    this.replace(item, next);
+    return next;
+  }
+
   /** The first message of the chat started for it has gone. */
   started(item: StoredItem): void {
-    if (item.start) this.replace(item, { ...item, start: { ...item.start, sent: true } });
+    if (item.start) this.replace(item, { ...item, start: { sent: true } });
   }
 
   private untied(appId: string, id: string): Omit<StoredItem, 'chatId' | 'title'> {
@@ -239,7 +246,10 @@ export class AppItemStore {
   }
 
   /** Keeps an agent's post on the item it named, or on the chat's only one. */
-  post(chatId: string, { item: ref, ...parts }: AppPostBody): { item: StoredItem; post: AppPost } {
+  post(
+    chatId: string,
+    { item: ref, needs, decisions, ...parts }: AppPostBody,
+  ): { item: StoredItem; post: AppPost } {
     const items = this.itemsOfChat(chatId);
     if (items.length === 0) {
       throw new AppItemError(
@@ -256,7 +266,13 @@ export class AppItemStore {
       );
     }
     const held = named[0]!;
-    const post: AppPost = { id: randomBytes(8).toString('hex'), at: this.o.now(), ...parts };
+    const post: AppPost = {
+      id: randomBytes(8).toString('hex'),
+      at: this.o.now(),
+      ...parts,
+      needs: needs ?? decisions?.map((d) => d.question).join('\n') ?? null,
+      ...(decisions ? { decisions: decisions.map((d, i) => ({ id: `d${i + 1}`, ...d })) } : {}),
+    };
     const item = { ...held, posts: [...held.posts, post].slice(-POSTS_KEPT) };
     this.replace(held, item);
     return { item, post };

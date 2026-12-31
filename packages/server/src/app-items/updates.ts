@@ -25,6 +25,7 @@ export interface AppUpdatesDeps {
 
 export class AppUpdates {
   private readonly errors = new Map<string, string>();
+  /** The state each item was last seen in, by its ref. */
   private readonly states = new Map<string, AppItemState>();
   /** Items each app is still to be told of. */
   private readonly owed = new Map<string, Set<string>>();
@@ -66,6 +67,9 @@ export class AppUpdates {
   }
 
   changed(appId: string, itemId: string): void {
+    // Whatever state its chat is seen in next is news: one that worked and ended between two looks has changed too.
+    const ref = this.o.store.find(appId, itemId)?.ref;
+    if (ref !== undefined) this.states.delete(ref);
     const app = this.o.store.apps().find((a) => a.id === appId);
     if (app?.updateUrl === undefined || this.stopped) return;
     const items = this.owed.get(appId) ?? new Set();
@@ -100,8 +104,8 @@ export class AppUpdates {
           const state = stateOf(item, row, { alone: items.length === 1, now: this.o.now() });
           if (!isRestarting(row)) this.o.store.seen(item, state);
           if (this.states.get(item.ref) === state) continue;
-          this.states.set(item.ref, state);
           this.changed(item.appId, item.id);
+          this.states.set(item.ref, state);
         }
       }
       const last = rows.at(-1)?.feedPos;

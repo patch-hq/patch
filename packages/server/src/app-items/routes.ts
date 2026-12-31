@@ -7,20 +7,22 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
+  AppItemAnswers,
   AppItemMessage,
   AppItemStart,
   AppItemTie,
   AppPostBody,
   ConnectedAppCreate,
   type AppItemView,
+  type AppOptions,
   type ConnectedApp,
 } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
-import type { ItemChats } from './chats.js';
+import { mayStart, type ItemChats } from './chats.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
-import { isRestarting, stateOf } from './state.js';
+import { endedOf, isRestarting, stateOf } from './state.js';
 import type { AppUpdates } from './updates.js';
 
 const ITEM_ID_MAX = 200;
@@ -33,6 +35,7 @@ export interface AppItemRoutesDeps {
   store: AppItemStore;
   updates: AppUpdates;
   chats: ItemChats;
+  options: () => Promise<AppOptions>;
   publicUrl: () => string;
   now: () => number;
 }
@@ -78,6 +81,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       title: item.title,
       ...(item.url !== undefined ? { url: item.url } : {}),
       state,
+      ended: state === 'done' ? endedOf(item, row) : null,
       lastActiveAt: row?.lastActivityAt ?? null,
       chatUrl: origin === '' ? null : `${origin}/app/chats/${encodeURIComponent(item.chatId)}`,
       posts: item.posts,
@@ -100,6 +104,14 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
         if (!from) throw new AppItemError(401, 'not the key of a connected app');
         return handler(from, req, reply);
       });
+
+  app.get(
+    '/api/app/options',
+    byKey((from) => {
+      mayStart(from);
+      return deps.options();
+    }),
+  );
 
   app.get(
     '/api/app/items',
@@ -144,7 +156,17 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     '/api/app/items/:id/stop',
     byKey(async (from, req) => {
       await chats.stop(from, req.params.id);
-      return { ok: true };
+      return view(store.item(from.id, req.params.id));
+    }),
+  );
+
+  app.post(
+    '/api/app/items/:id/answers',
+    byKey(async (from, req) => {
+      const { id } = req.params;
+      await chats.answer(from, id, parse(AppItemAnswers, req.body));
+      updates.changed(from.id, id);
+      return view(store.item(from.id, id));
     }),
   );
 

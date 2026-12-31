@@ -1,5 +1,5 @@
 // spec/01 § App items: an app has a chat started for its item on a real host. The item is tied before anything is
-// sent, asking twice makes one chat, and Patch is silent about a chat the app keeps quiet.
+// sent, asking twice makes one chat, and Patch is silent about a chat an app started.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppItemView, NotifyEvent } from '@patch/wire';
@@ -28,14 +28,19 @@ async function rig(opts: HarnessOptions = {}) {
     ask('POST', `${id}/start`, {
       title: 'Bus game',
       message: 'Build it',
-      hostId: h.hostId,
+      host: h.hostId,
       folder: h.folder,
-      permissionMode: 'auto',
       ...over,
     });
   const reads = (id: string, state: string) =>
     until(async () => (await ask('GET', id)).body.state === state, 10_000, `${id} is ${state}`);
-  return { ask, start, reads };
+  return {
+    ask,
+    start,
+    reads,
+    person,
+    call,
+  };
 }
 
 const inputsOf = (chatId: string) => h.inputsReceived.filter((i) => i.chatId === chatId);
@@ -73,8 +78,9 @@ describe('e2e: a connected app starts a chat for its item', () => {
       5000,
       'the turn runs',
     );
-    expect((await ask('POST', 't1/stop')).status).toBe(200);
+    expect((await ask('POST', 't1/stop')).body.id).toBe('t1');
     await reads('t1', 'done');
+    expect((await ask('GET', 't1')).body.ended).toEqual({ how: 'stopped' });
 
     // A message to a stopped chat sets it going again.
     await ask('POST', 't1/messages', { message: 'Carry on' });
@@ -86,10 +92,11 @@ describe('e2e: a connected app starts a chat for its item', () => {
     await reads('t1', 'active');
     expect((await h.built.store.roster.get(chatId))?.hidden).toBe(true);
 
-    // An item tied by hand is not one the app may start over or stop.
+    // An item that has a chat by any other way is answered with it.
     await ask('PUT', 't2', { chatId, title: 'Tied by hand' });
-    expect((await start('t2')).status).toBe(409);
-    expect((await ask('POST', 't2/stop')).status).toBe(403);
+    expect((await start('t2')).body.chatId).toBe(chatId);
+    expect((await ask('POST', 't2/stop')).status).toBe(200);
+    await reads('t2', 'done');
   }, 40_000);
 
   it('a start its host refuses leaves no item, so it can be asked again put right', async () => {
@@ -97,24 +104,22 @@ describe('e2e: a connected app starts a chat for its item', () => {
     const refused = await start('t1', { folder: '/no/such/folder' });
     expect(refused).toMatchObject({ status: 400, body: { error: /folder/ } });
     expect((await ask('GET', 't1')).status).toBe(404);
-    expect((await start('t1', { hostId: 'nobody' })).status).toBe(404);
+    expect((await start('t1', { host: 'nobody' })).status).toBe(404);
     expect((await start('t1')).status).toBe(200);
   }, 30_000);
 
-  it('a start for a host that is away waits for it', async () => {
-    const { start, reads } = await rig({ hostBackoffMs: [900, 900] });
+  it('refuses a host that is away, and leaves no item', async () => {
+    const { ask, start } = await rig({ hostBackoffMs: [900, 900] });
     h.dropHostLink();
     await h.waitHostOffline();
-    const made = await start('t1');
-    expect(made).toMatchObject({ status: 200, body: { state: 'active' } });
-    expect((await start('t1')).body.chatId).toBe(made.body.chatId);
+    expect(await start('t1')).toMatchObject({ status: 503, body: { error: /offline/ } });
+    expect((await ask('GET', 't1')).status).toBe(404);
     await h.waitHostOnline(8000);
-    await until(() => inputsOf(made.body.chatId).length > 0, 8000, 'the host has the message');
-    await reads('t1', 'done');
+    expect((await start('t1')).status).toBe(200);
   }, 30_000);
 
-  it('Patch notifies of nothing in a chat the app keeps quiet, and of the others as ever', async () => {
-    const { start, reads } = await rig({ turnDelayMs: 100 });
+  it('Patch notifies of nothing in a chat an app started, and of the others as ever', async () => {
+    const { start, reads, person, call } = await rig({ turnDelayMs: 100 });
     const delivered: string[] = [];
     vi.spyOn(
       h.built.notificationRouter as unknown as {
@@ -122,10 +127,10 @@ describe('e2e: a connected app starts a chat for its item', () => {
       },
       'deliver',
     ).mockImplementation(async (_channel, event) => void delivered.push(event.chatId));
-    const quiet = (await start('t1', { byUser: true, quiet: true })).body.chatId;
-    const loud = (await start('t2', { byUser: true })).body.chatId;
+    const quiet = (await start('t1')).body.chatId;
     await reads('t1', 'done');
-    await reads('t2', 'done');
+    const own = { hostId: h.hostId, folder: h.folder, prompt: 'hello' };
+    const loud = (await call<{ chatId: string }>(person, 'POST', '/api/chats', own)).body.chatId;
     for (const chatId of [quiet, loud]) {
       h.link.send({ type: 'notify', chatId, message: 'Look' });
     }

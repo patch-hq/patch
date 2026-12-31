@@ -4,7 +4,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import type { AppItemView } from '@patch/wire';
+import type { AppItemView, AppOptions } from '@patch/wire';
 import { RealStack, sleep, until } from './harness.js';
 
 const stack = new RealStack({ name: 'appitems' });
@@ -65,7 +65,7 @@ it('a message reaches the agent, its post reaches the app, and activity follows 
   const post = { about: 'The bus game', happened: 'It is built.', needs: 'Try it.' };
   const refused = await stack.hostControl(chatId, 'POST', '/internal/app-post', {
     about: 'x',
-    happened: 'y',
+    needs: 'y',
   });
   expect(refused.status).toBe(400);
   expect((await stack.hostControl(chatId, 'POST', '/internal/app-post', post)).status).toBe(200);
@@ -143,16 +143,19 @@ it("a job ties its chat to the app's item, so the chat can post while the app is
   stack.release('job');
 }, 90_000);
 
-it('an app has a chat started, reads several decisions from it, and stops it', async () => {
+it('an app has a chat started, answers its decisions one at a time, and stops it', async () => {
   const ask = {
     title: 'The shed',
     message: '[hold:shed] Plan the shed',
-    hostId: stack.hostId,
+    host: stack.hostId,
     folder: stack.folder,
-    permissionMode: 'auto',
     hidden: true,
-    quiet: true,
   };
+  const headers = { authorization: `Bearer ${key}` };
+  const offered = await fetch(`${stack.serverHttp}/api/app/options`, { headers });
+  expect(((await offered.json()) as AppOptions).hosts).toMatchObject([
+    { id: stack.hostId, online: true },
+  ]);
   const { chatId } = await call('POST', 's1/start', ask);
   await until('the agent to read it', 30_000, () =>
     stack.received().find((r) => r.text.includes('Plan the shed')),
@@ -166,11 +169,7 @@ it('an app has a chat started, reads several decisions from it, and stops it', a
   const post = {
     about: 'The shed',
     happened: 'Two things are open.',
-    needs: 'Choose the wood and the roof.',
-    decisions: [
-      { question: 'Which wood?', options: ['Oak', 'Pine'] },
-      { question: 'Which roof?', options: ['Felt', 'Tin', 'Living'], multi: true },
-    ],
+    decisions: [{ question: 'Which wood?', options: ['Oak', 'Pine'] }, { question: 'Which roof?' }],
   };
   // The host links up again on its own time after the restart.
   await until('the post to be kept', 30_000, async () => {
@@ -179,7 +178,21 @@ it('an app has a chat started, reads several decisions from it, and stops it', a
   });
   expect(await call('GET', 's1')).toMatchObject({ state: 'pending', posts: [post] });
 
-  await call('POST', 's1/stop');
+  const postId = (await call('GET', 's1')).posts[0]!.id;
+  const answer = (id: string, decisionId: string, text: string) =>
+    call('POST', 's1/answers', { postId, id, answers: [{ decisionId, text }] });
+  expect((await answer('a1', 'd1', 'Oak, unless it is dear')).state).toBe('pending');
+  await answer('a2', 'd2', 'Tin [hold:roof]');
+  stack.release('shed');
+  const got = await until('the agent to read the answers', 30_000, () =>
+    stack.received().find((r) => r.text.includes('Tin')),
+  );
+  expect(got.text).toContain('Which wood?\nOak, unless it is dear\n\nWhich roof?\nTin');
+
+  told.length = 0;
+  expect((await call('POST', 's1/stop')).chatId).toBe(chatId);
   await reads('s1', 'done');
+  expect((await call('GET', 's1')).ended?.how).toBe('stopped');
+  await until('the app to be told', 30_000, () => told.includes('s1'));
   expect(stack.received().filter((r) => r.text.includes('Plan the shed'))).toHaveLength(1);
 }, 120_000);

@@ -10,11 +10,13 @@ import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { ChatSummary, WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
-import { stateOf } from '../src/app-items/state.js';
+import { startOptions } from '../src/app-items/options.js';
+import { endedOf, stateOf } from '../src/app-items/state.js';
 import { AppItemStore, APP_ITEMS_FILE } from '../src/app-items/store.js';
 import { AppUpdates } from '../src/app-items/updates.js';
 import { admitsHost } from '../src/caller/authority.js';
 import { ROUTES } from '../src/caller/routes.js';
+import type { ModelRead } from '../src/model-catalogues.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -67,10 +69,10 @@ describe('AppItemStore', () => {
     expect(() => s.tieFor('Gone', 't1', tie)).toThrow(/no connected app named Gone/);
   });
 
-  it('keeps a chat quiet for as long as it is the one the app had started', () => {
+  it('is quiet about the chat the app had started, while the item is tied to it', () => {
     const s = open();
     const { app } = s.addApp({ name: 'To do', startsChats: true });
-    s.tieNew(app.id, 't1', { chatId: 'c1', title: 'Bus game' }, true);
+    s.tieNew(app.id, 't1', { chatId: 'c1', title: 'Bus game' });
     s.tie(app.id, 't2', { chatId: 'c2', title: 'Mine' });
     expect([s.isQuiet('c1'), s.isQuiet('c2')]).toEqual([true, false]);
     s.tie(app.id, 't1', { chatId: 'c1', title: 'New name' });
@@ -134,9 +136,8 @@ describe('stateOf', () => {
   });
 
   it('is active while its chat is being started', () => {
-    const start = { sent: false, quiet: false };
-    expect(stateOf({ ...plain, start }, undefined, at)).toBe('active');
-    expect(stateOf({ ...plain, start: { ...start, sent: true } }, undefined, at)).toBe('done');
+    expect(stateOf({ ...plain, start: { sent: false } }, undefined, at)).toBe('active');
+    expect(stateOf({ ...plain, start: { sent: true } }, undefined, at)).toBe('done');
   });
 
   it('a restart leaves an item as it was', () => {
@@ -162,7 +163,49 @@ describe('stateOf', () => {
   it('a message just sent is work before the chat shows it, for a minute', () => {
     const sent = { ...asked, sentAt: 150, answeredAt: 150 };
     expect(stateOf(sent, row('idle'), at)).toBe('active');
+    expect(stateOf(sent, row('failed'), at)).toBe('active');
     expect(stateOf(sent, row('idle'), { ...at, now: 150 + 60_000 })).toBe('done');
+  });
+
+  it('says how work that is done ended', () => {
+    const failed = row('failed', { chatStatus: { state: 'failed', message: 'No credit' } });
+    const told = { ...plain, posts: [post(null)] };
+    expect(endedOf(told, row('idle'))).toEqual({ how: 'finished' });
+    expect(endedOf(told, failed)).toEqual({ how: 'failed', reason: 'No credit' });
+    expect(endedOf(asked, row('idle'))).toEqual({ how: 'stopped' });
+    expect(endedOf(plain, undefined)).toEqual({ how: 'stopped' });
+  });
+});
+
+describe('startOptions', () => {
+  it('offers every host with its folders, and each model once', async () => {
+    const opus = { id: 'opus', label: 'Opus', backend: 'claude' };
+    const gpt = { id: 'gpt', label: 'GPT', backend: 'codex' };
+    const lists: Record<string, ModelRead> = {
+      home: { hostId: 'home', models: [opus], errors: [] },
+      work: { hostId: 'work', models: [opus, gpt], errors: [] },
+      new: 'unanswered',
+    };
+    const options = await startOptions({
+      registry: { listedHostIds: () => Object.keys(lists), hostLabel: (id) => `The ${id} one` },
+      hostLink: { isOnline: (id) => id === 'home' },
+      folders: {
+        forHost: (hostId) =>
+          hostId === 'home' ? { hostId, roots: ['/a'], recent: ['/a', '/b'] } : null,
+      },
+      modelCatalogues: { read: async (id) => lists[id]! },
+    });
+    expect(options).toEqual({
+      hosts: [
+        { id: 'home', name: 'The home one', online: true, folders: ['/a', '/b'] },
+        { id: 'work', name: 'The work one', online: false, folders: [] },
+        { id: 'new', name: 'The new one', online: false, folders: [] },
+      ],
+      models: [
+        { id: 'opus', name: 'Opus' },
+        { id: 'gpt', name: 'GPT' },
+      ],
+    });
   });
 });
 
@@ -197,14 +240,23 @@ describe('AppUpdates', () => {
     await vi.waitFor(() => expect(updates.errorOf(app.id)).toBeUndefined());
     expect(bodies[0]).toEqual({ type: 'items.changed', items: ['t1'] });
     const told = bodies.length;
-    rows.push({
-      chatId: 'c1',
-      status: 'active',
-      decisions: [],
-      feedPos: 1,
-      chatStatus: { state: 'running' },
-    } as never);
+    const look = (feedPos: number, state: string) =>
+      rows.push({
+        chatId: 'c1',
+        status: 'active',
+        decisions: [],
+        feedPos,
+        chatStatus: { state },
+      } as never);
+    look(1, 'running');
     await vi.waitFor(() => expect(bodies.length).toBe(told + 1));
+    look(2, 'idle');
+    await vi.waitFor(() => expect(bodies.length).toBe(told + 2));
+    // Work that began and ended between two looks is told of too.
+    updates.changed(app.id, 't1');
+    await vi.waitFor(() => expect(bodies.length).toBe(told + 3));
+    look(3, 'idle');
+    await vi.waitFor(() => expect(bodies.length).toBe(told + 4));
     updates.stop();
   });
 });
@@ -277,28 +329,84 @@ describe('app item routes', () => {
       expect(inputs[1]).toMatchObject({ origin: 'machine' });
 
       const post = (body: object) => call(person, 'POST', '/api/app-items/post', body);
-      expect((await post({ chatId: 'c1', ...POST, needs: undefined })).body.error).toMatch(/needs/);
+      const { happened: _, ...partial } = POST;
+      expect((await post({ chatId: 'c1', ...partial })).body.error).toMatch(/happened/);
       expect((await post({ chatId: 'c1', ...POST })).status).toBe(200);
       expect((await call(todo, 'GET', '/api/app/items/t1')).body.posts).toMatchObject([POST]);
 
-      const options = ['Oak', 'Pine'];
-      const asks = { ...POST, needs: 'Two choices', decisions: [{ question: 'Wood?', options }] };
-      expect((await post({ chatId: 'c1', ...asks, needs: null })).body.error).toMatch(/^needs:/);
-      const one = [{ question: 'Wood?', options: ['Oak'] }];
-      expect((await post({ chatId: 'c1', ...asks, decisions: one })).status).toBe(400);
-      expect((await post({ chatId: 'c1', ...asks })).status).toBe(200);
-      const asked = (await call(todo, 'GET', '/api/app/items/t1')).body;
-      expect(asked).toMatchObject({ state: 'pending', posts: [POST, asks] });
+      expect((await call(todo, 'GET', '/api/app/items/t1')).body.ended).toEqual(null);
 
-      const start = { title: 'x', message: 'y', hostId: 'd1', folder: '/', permissionMode: 'auto' };
+      const start = { title: 'x', message: 'y', host: 'd1', folder: '/' };
       expect((await call(todo, 'POST', '/api/app/items/t9/start', start)).status).toBe(403);
       expect((await call(todo, 'POST', '/api/app/items/t1/stop')).status).toBe(403);
+      expect((await call(todo, 'GET', '/api/app/options')).status).toBe(403);
 
       const { apps } = (await call(person, 'GET', '/api/apps')).body;
       expect(JSON.stringify(apps)).not.toContain(todo);
       const { id } = apps.find((a: { name: string }) => a.name === 'To do');
       expect((await call(person, 'DELETE', `/api/apps/${id}`)).status).toBe(200);
       expect((await call(todo, 'GET', '/api/app/items')).status).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('takes the answers to a post one at a time, and tells the agent once, with all of them', async () => {
+    const { app, call, sent, signIn } = await rig();
+    try {
+      const person = await signIn('web');
+      const connect = async (body: object) =>
+        (await call(person, 'POST', '/api/apps', body)).body.key;
+      const key = await connect({ name: 'To do', sendsAsUser: true });
+      const mute = await connect({ name: 'Mail' });
+      await call(key, 'PUT', '/api/app/items/t1', { chatId: 'c1', title: 'Shed' });
+      const post = (decisions: object[]) =>
+        call(person, 'POST', '/api/app-items/post', {
+          chatId: 'c1',
+          about: 'The shed',
+          happened: 'Two things are open.',
+          context: 'Oak lasts longer.',
+          decisions,
+        });
+      expect((await post([{ question: 'Wood?', options: ['Oak'] }])).status).toBe(400);
+      const wood = { question: 'Wood?', options: ['Oak', 'Pine'] };
+      expect((await post([wood, { question: 'Name?' }])).status).toBe(200);
+      const read = (await call(key, 'GET', '/api/app/items/t1')).body;
+      expect(read).toMatchObject({
+        state: 'pending',
+        ended: null,
+        posts: [
+          {
+            context: 'Oak lasts longer.',
+            needs: 'Wood?\nName?',
+            decisions: [{ id: 'd1', ...wood }, { id: 'd2' }],
+          },
+        ],
+      });
+
+      const postId = read.posts[0].id;
+      const answer = (id: string, answers: object[], as = key) =>
+        call(as, 'POST', '/api/app/items/t1/answers', { postId, id, answers });
+      const inputs = () => sent.filter((e) => e.type === 'chat.input');
+      const oak = { decisionId: 'd1', option: 'Oak' };
+      expect((await answer('a1', [oak], mute)).status).toBe(403);
+      expect((await answer('a1', [{ decisionId: 'd1' }])).status).toBe(400);
+      expect((await answer('a1', [{ ...oak, option: 'Elm' }])).status).toBe(400);
+      expect((await answer('a1', [oak, { decisionId: 'd9', text: 'x' }])).status).toBe(404);
+
+      const first = await answer('a1', [oak]);
+      expect(first.body).toMatchObject({ state: 'pending' });
+      expect(first.body.posts[0].decisions[0].answer).toEqual({ id: 'a1', option: 'Oak' });
+      expect((await answer('a1', [oak])).status).toBe(200);
+      expect((await answer('a2', [oak])).status).toBe(409);
+      expect(inputs()).toEqual([]);
+
+      const last = [{ decisionId: 'd2', text: 'Oakley' }];
+      expect((await answer('a3', last)).body.state).toBe('active');
+      expect((await answer('a3', last)).status).toBe(200);
+      expect(inputs()).toHaveLength(1);
+      expect(inputs()[0]!.message).toContain('Wood?\nOak\n\nName?\nOakley');
+      expect(inputs()[0]).not.toHaveProperty('origin');
     } finally {
       await app.close();
     }
@@ -335,6 +443,7 @@ describe('app item routes, an unexpected failure', () => {
       registry: {} as Registry,
       roster: { get: async () => undefined },
       chats: {} as never,
+      options: async () => ({ hosts: [], models: [] }),
       publicUrl: () => '',
       now: () => 0,
     });
