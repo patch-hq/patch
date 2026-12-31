@@ -1,8 +1,9 @@
 import React from 'react';
-import { KeyboardAvoidingView, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, X } from 'lucide-react-native';
 import type { Gallery, Preview } from '@patch/client';
+import { useCoveredBottom } from '../../lib/keyboardInset';
 import { isRelayed } from '../../lib/servedFile';
 import { fixed, radii, space, typography } from '../../lib/theme';
 import { openOutside, openServed } from '../ArtifactViewer';
@@ -25,18 +26,19 @@ export function PreviewViewer({
 }): React.ReactElement {
   const { previews, index, step, close } = gallery;
   const insets = useSafeAreaInsets();
+  const coveredBottom = useCoveredBottom();
   const preview = previews[index]!;
   const isPage = preview.kind === 'page';
   return (
     <Viewer testID="preview-viewer" transparent animationType="fade" onClose={close}>
       {/* A Modal is its own window: the keyboard does not resize it, and it draws under the system bars. */}
-      <KeyboardAvoidingView
-        behavior="padding"
+      <View
+        testID="preview-frame"
         style={{
           flex: 1,
           backgroundColor: fixed.lightbox,
           paddingTop: insets.top,
-          paddingBottom: insets.bottom,
+          paddingBottom: coveredBottom,
         }}
       >
         <View style={{ ...bar, zIndex: 1 }}>
@@ -83,7 +85,7 @@ export function PreviewViewer({
             />
           </View>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
     </Viewer>
   );
 }

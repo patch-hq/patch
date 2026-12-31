@@ -4,6 +4,8 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
+import { galleryOf, type Preview } from '@patch/client';
+import { PreviewViewer } from '../src/components/preview/PreviewViewer';
 import { actAsync, actSync, byTestId, findHost, renderRN } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __emitKeyboardEvent } from './stubs/react-native';
@@ -41,14 +43,19 @@ describe('QuickMessageBox in the artifact viewer', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('sits above the navigation bar, and above the keyboard while it is open', async () => {
+  const pageUrl = 'http://h/api/chats/c9/artifact/a';
+  const page: Preview = { kind: 'page', url: pageUrl, name: 'Page', file: null };
+  it.each([
+    ['artifact-viewer-frame', <ArtifactViewerHost chatId="c9" />],
+    ['preview-frame', <PreviewViewer chatId="c9" gallery={galleryOf(page, () => {})} />],
+  ])('in %s sits above the navigation bar, and the open keyboard', async (frame, viewer) => {
     const was = Platform.OS;
     Platform.OS = 'android';
     try {
-      const r = renderRN(<ArtifactViewerHost chatId="c9" />);
-      await actAsync(() => openArtifactViewer('http://h/api/chats/c9/artifact/a', 'Page'));
-      const bottom = (): unknown =>
-        findHost(r.root, byTestId('artifact-viewer-frame')).props.style.paddingBottom;
+      const r = renderRN(viewer);
+      await actAsync(() => openArtifactViewer(pageUrl, 'Page'));
+      findHost(r.root, byTestId('quick-message'));
+      const bottom = (): unknown => findHost(r.root, byTestId(frame)).props.style.paddingBottom;
       expect(bottom()).toBe(10);
       actSync(() => __emitKeyboardEvent('keyboardDidShow', { endCoordinates: { height: 300 } }));
       expect(bottom()).toBe(310);
