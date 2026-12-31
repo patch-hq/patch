@@ -1,14 +1,14 @@
 import React from 'react';
-import { Animated, Dimensions, PanResponder, Pressable, Text, View } from 'react-native';
+import { Animated, Dimensions, PanResponder, Pressable, View } from 'react-native';
 import { Copy, X } from 'lucide-react-native';
 import { copyImageToClipboard } from '../../MessageActions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fixed, space, textMin, useTheme } from '../../../lib/theme';
-import { useLocalUri } from '../../../lib/servedFile';
+import { fixed, space } from '../../../lib/theme';
+import { ServedImage } from './ServedImage';
 import { Viewer } from '../../ui/Viewer';
 
 // spec/15 § Composer — a full-screen pinch-zoom viewer inside the app, never a browser tab. One PanResponder
-// drives pinch (scale) and drag (pan) on an Animated.Image; a double-tap resets. No native gesture dependency.
+// drives pinch (scale) and drag (pan) on the image; a double-tap resets. No native gesture dependency.
 export function ZoomableImageViewer({
   url,
   name,
@@ -20,8 +20,6 @@ export function ZoomableImageViewer({
 }): React.ReactElement {
   const { width, height } = Dimensions.get('window');
   const insets = useSafeAreaInsets();
-  const { uri: shown, error } = useLocalUri(url);
-  const colors = useTheme();
   const scale = React.useRef(new Animated.Value(1)).current;
   const translateX = React.useRef(new Animated.Value(0)).current;
   const translateY = React.useRef(new Animated.Value(0)).current;
@@ -101,30 +99,21 @@ export function ZoomableImageViewer({
     <Viewer transparent animationType="fade" onClose={onClose}>
       <View style={{ flex: 1, backgroundColor: fixed.lightbox }}>
         <View style={{ flex: 1 }} {...responder.panHandlers}>
-          {shown ? (
-            <Animated.Image
-              source={{ uri: shown }}
+          <Animated.View
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              transform: [{ translateX }, { translateY }, { scale }],
+            }}
+          >
+            <ServedImage
+              url={url}
+              name={name}
               resizeMode="contain"
               accessibilityLabel={name}
-              style={{
-                width,
-                height,
-                transform: [{ translateX }, { translateY }, { scale }],
-              }}
+              style={{ width, height }}
             />
-          ) : error !== null ? (
-            <Text
-              testID="image-viewer-error"
-              style={{
-                color: colors.red,
-                fontSize: textMin,
-                marginTop: insets.top + 72,
-                paddingHorizontal: space.md,
-              }}
-            >
-              {error}
-            </Text>
-          ) : null}
+          </Animated.View>
         </View>
         <Pressable
           onPress={onClose}

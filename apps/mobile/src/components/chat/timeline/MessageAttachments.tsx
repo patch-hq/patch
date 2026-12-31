@@ -3,7 +3,7 @@ import type { AttachmentRef } from '@patch/wire';
 import { FileText } from 'lucide-react-native';
 import type { ChatEventEntry, LocalAttachment } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
-import { ServedImage } from './FileCards';
+import { ServedImage } from './ServedImage';
 import { ZoomableImageViewer } from './ZoomableImageViewer';
 import { openServed } from '../../ArtifactViewer';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
@@ -41,6 +41,7 @@ export function MessageAttachments({
             >
               <ServedImage
                 url={url}
+                name={att.name}
                 style={{ width: 180, height: 180, borderRadius: radii.sm }}
                 resizeMode="cover"
                 accessibilityLabel={att.name}

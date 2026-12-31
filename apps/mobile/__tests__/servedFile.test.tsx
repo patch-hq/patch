@@ -10,6 +10,7 @@ import {
   actAsync,
   actSync,
   byTestId,
+  findAllHost,
   findHost,
   flush,
   queryHost,
@@ -24,7 +25,7 @@ import {
   __getLinkingOpenedUrls,
   __resetLinkingOpenedUrls,
 } from './stubs/react-native';
-import { readAsStringAsync } from './stubs/expo-file-system';
+import { readAsStringAsync, writeAsStringAsync } from './stubs/expo-file-system';
 import { setRoute } from '../src/config';
 import {
   __resetServedFiles,
@@ -33,7 +34,7 @@ import {
   servedUrl,
   useLocalUri,
 } from '../src/lib/servedFile';
-import { ServedImage } from '../src/components/chat/timeline/FileCards';
+import { ServedImage } from '../src/components/chat/timeline/ServedImage';
 import { ZoomableImageViewer } from '../src/components/chat/timeline/ZoomableImageViewer';
 import { clearCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';
@@ -249,12 +250,14 @@ describe('a server file that cannot be linked', () => {
     const r = renderRN(
       <>
         <ServedImage url={PATH} />
+        <ServedImage url={PATH} name="x.svg" />
         <ZoomableImageViewer url={PATH} name="x.png" onClose={() => {}} />
       </>,
     );
     await actAsync(flush);
-    expect(textOf(findHost(r.root, byTestId('served-image-error')))).toMatch(/no_such_file/);
-    expect(textOf(findHost(r.root, byTestId('image-viewer-error')))).toMatch(/no_such_file/);
+    const errors = findAllHost(r.root, byTestId('served-image-error')).map(textOf);
+    expect(errors).toHaveLength(3);
+    for (const error of errors) expect(error).toMatch(/no_such_file/);
   });
 
   it('says so instead of handing the OS an address that will not open', async () => {
@@ -272,6 +275,48 @@ describe('a server file that cannot be linked', () => {
     expect(peekMediaLink(PATH)).not.toBeNull();
     clearCredential();
     expect(peekMediaLink(PATH)).toBeNull();
+  });
+});
+
+describe('an SVG, which a native image view cannot draw', () => {
+  const PATH = '/api/chats/c1/attachment/a1';
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"/>';
+  const EMBEDDED = `data:image/svg+xml;base64,${btoa(SVG)}`;
+
+  it.each([
+    ['a direct', false],
+    ['a relayed', true],
+  ])('is drawn by a WebView that runs no script, on %s route', async (_, relay) => {
+    if (relay) setRoute(RELAY);
+    serveLinks(async () => new Response(SVG));
+    const r = renderRN(
+      <>
+        <ServedImage url={PATH} name="Plan.SVG" />
+        <ZoomableImageViewer url={PATH} name="plan.svg" onClose={() => {}} />
+      </>,
+    );
+    await actAsync(flush);
+    const drawn = findAllHost(r.root, byTestId('served-svg'));
+    expect(drawn).toHaveLength(2);
+    for (const { props } of drawn) {
+      expect(props.source.html).toContain(EMBEDDED);
+      expect(props.javaScriptEnabled).toBe(false);
+    }
+  });
+
+  it('is drawn from the phone’s own copy before it is sent', async () => {
+    await writeAsStringAsync('file:///cache/plan.svg', btoa(SVG));
+    const r = renderRN(<ServedImage url="file:///cache/plan.svg" name="plan.svg" />);
+    await actAsync(flush);
+    expect(findHost(r.root, byTestId('served-svg')).props.source.html).toContain(EMBEDDED);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves every other image to the native view', async () => {
+    serveLinks();
+    const r = renderRN(<ServedImage url={PATH} name="photo.png" />);
+    await actAsync(flush);
+    expect(queryHost(r.root, byTestId('served-svg'))).toBeNull();
   });
 });
 

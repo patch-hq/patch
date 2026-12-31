@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { FileText, Pencil, X } from 'lucide-react-native';
 import { radii, space, textMin, useTheme } from '../../lib/theme';
 import { ImageAnnotatorModal } from '../ImageAnnotatorModal';
-import { ServedImage } from '../chat/timeline/FileCards';
+import { ServedImage } from '../chat/timeline/ServedImage';
 import { ZoomableImageViewer } from '../chat/timeline/ZoomableImageViewer';
 import type { Attachments } from './useAttachments';
 
@@ -53,6 +53,7 @@ export function AttachmentStrip({
                 >
                   <ServedImage
                     url={(a.previewUrl ?? a.url)!}
+                    name={a.name}
                     style={{ width: 36, height: 36, borderRadius: 4 }}
                   />
                 </Pressable>

@@ -5,7 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { MoreHorizontal } from 'lucide-react-native';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { AnchoredMenu, type AnchoredMenuItem } from './AnchoredMenu';
-import { ServedImage } from './chat/timeline/FileCards';
+import { ServedImage } from './chat/timeline/ServedImage';
 import { usePopover } from './ui/Popover';
 
 export function ArtifactRow({
