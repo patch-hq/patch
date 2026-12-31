@@ -127,6 +127,7 @@ const mobileExempt = {
   ],
   alert: ['src/lib/dialogs.ts'],
   mono: [
+    'src/components/chat/timeline/ReadStrip.tsx',
     'src/lib/theme.ts',
     'src/components/ChatMarkdown.tsx',
     'src/components/UnifiedDiff.tsx',

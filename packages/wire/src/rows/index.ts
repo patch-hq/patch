@@ -1,4 +1,5 @@
 export * from './summary.js';
+export { fitFiles, readFiles, type ReadFile, type ReadPreview } from './readFiles.js';
 export { userTurnLine } from './turnLine.js';
 export { permissionEndOf, stripVoicePrefix } from './fold.js';
 export {
