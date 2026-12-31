@@ -54,6 +54,7 @@ import {
 import { readArtifactStorage, registerArtifactStorageRoutes } from './artifact-storage.js';
 import { serveContent, type Content } from './http/content.js';
 import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
+import { SCROLL_SHIM } from './http/scroll-shim.js';
 import { pageCors } from './http/page-cors.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
@@ -94,7 +95,7 @@ export interface ArtifactRoutesDeps {
 const LIVE_BEAT_MS = 25_000;
 
 /** What the artifact pane asks of the page it frames: links open outside (by the app where the frame
- * may open nothing, as in the desktop app), and Back/Forward, find and scroll position travel as messages. */
+ * may open nothing, as in the desktop app), and Back/Forward and find travel as messages. */
 const ARTIFACT_CHROME = `<script>(function(){
 var open=window.open;window.open=function(u){try{parent.postMessage({type:'patch:open-link',url:new URL(u,location.href).href},'*')}catch(_){}return open.apply(window,arguments)};
 addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented)return;var h=a.getAttribute('href');if(!h||h.charAt(0)==='#'||!/^(https?:|mailto:|tel:)/i.test(a.href))return;e.preventDefault();window.open(a.href,'_blank','noopener')});
@@ -102,8 +103,6 @@ function nav(){parent.postMessage({type:'patch:artifact-nav',canGoBack:navigatio
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-go')return;if(d.dir==='back')history.back();else if(d.dir==='forward')history.forward()});
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-find')return;var ok=false;if(d.query===''){getSelection().removeAllRanges()}else{ok=find(d.query,false,d.backwards===true,true)}parent.postMessage({type:'patch:artifact-find-result',found:ok},'*')});
 addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='f'){e.preventDefault();parent.postMessage({type:'patch:artifact-find-open'},'*')}});
-var st=null;addEventListener('scroll',function(){if(st===null)st=setTimeout(function(){st=null;parent.postMessage({type:'patch:artifact-scroll',x:scrollX,y:scrollY},'*')},100)},{passive:true});
-addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-restore-scroll')return;var n=0;(function t(){scrollTo(d.x,d.y);if(n++<20&&Math.abs(scrollY-d.y)>1)setTimeout(t,50)})()});
 if(window.navigation){nav();navigation.addEventListener('navigatesuccess',nav)}
 })();</script>`;
 
@@ -294,6 +293,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         base: artifactPath(chatId, artifactId),
         acts: writes,
       }) +
+      SCROLL_SHIM +
       ARTIFACT_CHROME;
     return serveContent(reply, {
       body: injectIntoHead(readFileSync(file, 'utf8'), shim),

@@ -924,7 +924,9 @@ browser tab. An artifact already open is
 focused, not duplicated. The tab has a slim address row: reload, the
 artifact's title and file, and open in the real browser. The page sits in a
 sandboxed frame; Back and Forward (§ Back and Forward) do not
-step inside it, and the tab reloads itself when the artifact is republished. Plain external links
+step inside it, and the tab reloads itself when the artifact is republished. A page that loads
+again, for that or any other reason, opens where it was, in the document and in every element of
+it that scrolls, on web and phone. Plain external links
 keep their § Links and web tabs behaviour. Republishing updates
 the existing card's timestamp rather than adding a second one for the same
 `artifactId`. Every artifact the chat has ever published stays reachable above
