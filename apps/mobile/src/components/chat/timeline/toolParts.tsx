@@ -5,6 +5,7 @@ import { formatStopwatch } from '@patch/wire';
 import { useOpenFile, type FileAt } from '../../../lib/workspace';
 import { openLink } from '../../../lib/openLink';
 import { space, typography, useTheme } from '../../../lib/theme';
+import { LinkedText } from '../../markdown/LinkedText';
 import { StateChip } from '../../ui/StateChip';
 import { useNow } from '@patch/client';
 
@@ -81,8 +82,10 @@ export function OpenFileRow({
 export function ToolCodeText({ value }: { value: unknown }): React.ReactElement {
   const colors = useTheme();
   return (
-    <Text style={{ ...typography.code, color: colors.ink2 }} selectable>
-      {JSON.stringify(value, null, 2)}
-    </Text>
+    <LinkedText
+      style={{ ...typography.code, color: colors.ink2 }}
+      selectable
+      text={JSON.stringify(value, null, 2) ?? ''}
+    />
   );
 }

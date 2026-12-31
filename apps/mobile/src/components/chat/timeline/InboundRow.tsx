@@ -18,6 +18,7 @@ import {
 } from '@patch/wire/rows';
 import { radii, textMin, useTheme } from '../../../lib/theme';
 import { type ChatEventEntry } from '@patch/client';
+import { LinkedText } from '../../markdown/LinkedText';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { useChatName } from '../../AgentMessageCard';
 import { clock } from '../status/useAwareItems';
@@ -41,9 +42,11 @@ function Item({ item }: { item: InboundItem }): React.ReactElement {
         </Text>
       </Pressable>
       {open ? (
-        <Text selectable style={{ fontSize: textMin, color: colors.ink2, marginVertical: 4 }}>
-          {item.text}
-        </Text>
+        <LinkedText
+          selectable
+          style={{ fontSize: textMin, color: colors.ink2, marginVertical: 4 }}
+          text={item.text}
+        />
       ) : null}
     </View>
   );

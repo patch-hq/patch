@@ -475,9 +475,9 @@ describe('Markdown chat links', () => {
     expect(hrefs).toEqual(['/pads/x1', '/chats/abc']);
   });
 
-  it('does not link bare patch:// text inside inline code', () => {
+  it('links a patch:// address inside inline code', () => {
     const { container } = renderLinked('run `patch://pads/x1`');
-    expect(container.querySelector('a')).toBeNull();
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/pads/x1');
   });
 
   it('does not open an unknown patch:// route', () => {
@@ -488,5 +488,53 @@ describe('Markdown chat links', () => {
   it('leaves protocol-relative and external links alone', () => {
     const { container } = renderLinked('[a](//example.com/x) [b](https://example.com/x)');
     expect(container.querySelector('a[data-chat-link]')).toBeNull();
+  });
+});
+
+describe('Markdown — every address is a link', () => {
+  const linksIn = (content: string) => {
+    const { container } = render(<Markdown content={content} />);
+    const anchors = [...container.querySelectorAll('a:not(.md-link-external)')];
+    return { container, hrefs: anchors.map((a) => a.getAttribute('href')) };
+  };
+
+  it('links a bare address, a local one included', () => {
+    expect(linksIn('at https://example.com/a and http://localhost:3000/b.').hrefs).toEqual([
+      'https://example.com/a',
+      'http://localhost:3000/b',
+    ]);
+  });
+
+  it('links inline code that is an address, and one inside longer code', () => {
+    const { container, hrefs } = linksIn('`https://example.com/a` or `GET https://example.com/b`');
+    expect(hrefs).toEqual(['https://example.com/a', 'https://example.com/b']);
+    expect([...container.querySelectorAll('.md-inline-code')].map((c) => c.textContent)).toEqual([
+      'https://example.com/a',
+      'GET https://example.com/b',
+    ]);
+  });
+
+  it('never puts a link inside a link', () => {
+    const { container, hrefs } = linksIn(
+      '[run `GET https://example.com/b`](https://example.com/a)',
+    );
+    expect(hrefs).toEqual(['https://example.com/a']);
+    expect(container.querySelector('a a')).toBeNull();
+  });
+
+  it('links an address in a fenced block, keeping the code and its colours', () => {
+    const code = 'const a = "https://example.com/a?b=1&c=2"; // see https://example.com/d <x>';
+    const { container, hrefs } = linksIn('```js\n' + code + '\n```');
+    expect(hrefs).toEqual(['https://example.com/a?b=1&c=2', 'https://example.com/d']);
+    expect(container.querySelector('.md-pre')?.textContent?.trimEnd()).toBe(code);
+    expect(container.querySelector('a .hljs-string')?.textContent).toBe(
+      'https://example.com/a?b=1&c=2',
+    );
+  });
+
+  it('links an address the highlighter cut into differently coloured parts', () => {
+    const { container, hrefs } = linksIn('```js\nopen(https://example.com/a)\n```');
+    expect(hrefs).toEqual(['https://example.com/a']);
+    expect(container.querySelector('.md-pre a')?.textContent).toBe('https://example.com/a');
   });
 });

@@ -2,8 +2,9 @@ import React from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Hand } from 'lucide-react-native';
 import { Text } from 'react-native';
-import { openLink } from '../../../lib/openLink';
+import { canOpenLink } from '../../../lib/linkRouter';
 import { space, typography, useTheme } from '../../../lib/theme';
+import { LinkText } from '../../markdown/LinkedText';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 import { splitActionText } from '@patch/wire';
@@ -12,18 +13,17 @@ export function ActionText({ text }: { text: string }): React.ReactElement {
   const colors = useTheme();
   return (
     <Text style={{ ...typography.body, color: colors.ink }} selectable>
-      {splitActionText(text).map((seg, i) => {
+      {splitActionText(text, canOpenLink).map((seg, i) => {
         if (seg.kind === 'link') {
           return (
-            <Text
+            <LinkText
               key={i}
               testID="ask-human-link"
-              accessibilityRole="link"
+              href={seg.href}
               style={{ color: colors.leaf, textDecorationLine: 'underline' }}
-              onPress={() => openLink(seg.href)}
             >
               {seg.text}
-            </Text>
+            </LinkText>
           );
         }
         if (seg.kind === 'code') {

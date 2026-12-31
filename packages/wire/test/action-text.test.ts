@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { splitActionText, parseAskHuman } from '../src/index.js';
 
+const anywhere = (): boolean => true;
+
 describe('splitActionText', () => {
   it('splits a device-code login into text, link and code', () => {
     const segs = splitActionText(
       'Open https://device.sso.eu-west-2.amazonaws.com/?user_code=ABCD-EFGH. Enter ABCD-EFGH to approve',
+      anywhere,
     );
     expect(segs.filter((s) => s.kind === 'link')).toEqual([
       {
@@ -19,20 +22,20 @@ describe('splitActionText', () => {
     );
   });
   it('drops the backticks around a link or code written as markdown', () => {
-    expect(splitActionText('Sign in at `https://example.com/login` and enter `WDJB-MJHT`')).toEqual(
-      [
-        { kind: 'text', text: 'Sign in at ' },
-        { kind: 'link', text: 'https://example.com/login', href: 'https://example.com/login' },
-        { kind: 'text', text: ' and enter ' },
-        { kind: 'code', text: 'WDJB-MJHT' },
-      ],
-    );
+    expect(
+      splitActionText('Sign in at `https://example.com/login` and enter `WDJB-MJHT`', anywhere),
+    ).toEqual([
+      { kind: 'text', text: 'Sign in at ' },
+      { kind: 'link', text: 'https://example.com/login', href: 'https://example.com/login' },
+      { kind: 'text', text: ' and enter ' },
+      { kind: 'code', text: 'WDJB-MJHT' },
+    ]);
   });
   it('leaves plain prose, lowercase hyphenations and dates alone', () => {
-    expect(splitActionText('plug in the well-known 2026-10-20 cable')).toEqual([
+    expect(splitActionText('plug in the well-known 2026-10-20 cable', anywhere)).toEqual([
       { kind: 'text', text: 'plug in the well-known 2026-10-20 cable' },
     ]);
-    expect(splitActionText('')).toEqual([]);
+    expect(splitActionText('', anywhere)).toEqual([]);
   });
 });
 

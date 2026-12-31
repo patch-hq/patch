@@ -22,6 +22,13 @@
 .md a {
   color: var(--accent-strong);
 }
+.text-link,
+.md-pre .text-link span {
+  color: var(--accent-strong);
+}
+.md a .md-inline-code {
+  color: inherit;
+}
 .md .md-link-external {
   display: inline-flex;
   vertical-align: -1px;

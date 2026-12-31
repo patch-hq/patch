@@ -45,7 +45,7 @@ import { leafRules } from './rules';
 // constructed one on every render it isn't given — but that's the library
 // being slightly wasteful under its own component API, not something this
 // direct path needs to copy.
-const markdownIt = configureMarkdownIt(MarkdownIt({ typographer: true }));
+const markdownIt = configureMarkdownIt(MarkdownIt({ typographer: true, linkify: true }));
 
 // Reproduces `getStyle` from the library's index.js (not itself exported —
 // these ~15 lines are the whole of it): merge OUR style keys over the

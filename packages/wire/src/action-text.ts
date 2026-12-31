@@ -2,13 +2,12 @@
 // to open, a device code to type. Both surfaces draw it as a card, so the
 // split lives here and neither re-derives what counts as a link or a code.
 
+import { splitLinks } from './links.js';
+
 export type ActionSegment =
   | { kind: 'text'; text: string }
   | { kind: 'link'; text: string; href: string }
   | { kind: 'code'; text: string };
-
-/** http(s) URLs up to whitespace or a backtick; trailing sentence punctuation is not part of the link. */
-const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
 
 /**
  * A device/verification code: groups of 3-6 capitals/digits joined by hyphens
@@ -17,18 +16,13 @@ const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
  */
 const CODE_RE = /(?<![A-Za-z0-9-])[A-Z0-9]{3,6}(?:-[A-Z0-9]{3,6})+(?![A-Za-z0-9-])/g;
 
-const TRAILING_PUNCT = /[.,;:!?)\]]+$/;
-
-export function splitActionText(input: string): ActionSegment[] {
+export function splitActionText(input: string, opens: (href: string) => boolean): ActionSegment[] {
   const marks: { start: number; end: number; seg: ActionSegment }[] = [];
-  for (const m of input.matchAll(URL_RE)) {
-    const raw = m[0];
-    const trimmed = raw.replace(TRAILING_PUNCT, '');
-    marks.push({
-      start: m.index,
-      end: m.index + trimmed.length,
-      seg: { kind: 'link', text: trimmed, href: trimmed },
-    });
+  let start = 0;
+  for (const { text, href } of splitLinks(input, opens)) {
+    const end = start + text.length;
+    if (href !== null) marks.push({ start, end, seg: { kind: 'link', text, href } });
+    start = end;
   }
   for (const m of input.matchAll(CODE_RE)) {
     const start = m.index;
