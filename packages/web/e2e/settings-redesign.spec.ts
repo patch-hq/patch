@@ -595,13 +595,13 @@ test.describe('Settings — behaviour', () => {
   });
 });
 
-test('Settings → Goals holds the judge instructions, judge model and needs-you reminder, and nothing else', async ({
+test('Settings → Goals holds the judge instructions and judge model, and nothing else', async ({
   page,
 }) => {
   await stubSettingsApi(page, {});
   await page.goto(settingsUrl('goals'));
   await expect(page.getByTestId('prompt-goal.judge.guidance-open')).toBeVisible();
   await expect(page.getByTestId('goal-model')).toBeVisible();
-  await expect(page.getByTestId('needs-you-reminder')).toBeVisible();
+  await expect(page.getByTestId('needs-you-reminder')).toHaveCount(0);
   await expect(page.getByTestId('prompt-goal.judge.core-open')).toHaveCount(0);
 });

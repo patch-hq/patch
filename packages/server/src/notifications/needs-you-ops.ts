@@ -1,28 +1,27 @@
-// The needs-you reminders' database work: one row per chat that needs the user.
+// The database work of the asks the user has been told of: one row per chat.
 
 import { defineOps, defineStatements } from '../db/registry.js';
 
 const S = defineStatements('needsYou', {
-  put: `INSERT INTO needs_you (chat_id, asks, pushed_at) VALUES (:chatId, :asks, :pushedAt)
-    ON CONFLICT (chat_id) DO UPDATE SET asks = excluded.asks, pushed_at = excluded.pushed_at`,
+  put: `INSERT INTO needs_you (chat_id, asks) VALUES (:chatId, :asks)
+    ON CONFLICT (chat_id) DO UPDATE SET asks = excluded.asks`,
   remove: 'DELETE FROM needs_you WHERE chat_id = :chatId',
-  page: `SELECT chat_id AS chatId, asks, pushed_at AS pushedAt FROM needs_you
+  page: `SELECT chat_id AS chatId, asks FROM needs_you
     WHERE chat_id > :after ORDER BY chat_id LIMIT :n`,
 });
 
-export interface StoredReminder {
+export interface StoredAsks {
   chatId: string;
   asks: string;
-  pushedAt: number | null;
 }
 
 export const NEEDS_YOU = defineOps('needsYou', {
-  put: (tx, p: StoredReminder) => {
+  put: (tx, p: StoredAsks) => {
     tx.run(S.put, { ...p });
   },
   remove: (tx, p: { chatId: string }) => {
     tx.run(S.remove, p);
   },
-  page: (tx, p: { after: string; limit: number }): StoredReminder[] =>
-    tx.all(S.page, { after: p.after, n: p.limit }) as unknown as StoredReminder[],
+  page: (tx, p: { after: string; limit: number }): StoredAsks[] =>
+    tx.all(S.page, { after: p.after, n: p.limit }) as unknown as StoredAsks[],
 });

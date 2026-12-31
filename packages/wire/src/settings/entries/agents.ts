@@ -8,11 +8,7 @@ import {
   SENSITIVE_ACTIONS_OPTION_LABELS,
 } from '../../sensitive/setting.js';
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
-import {
-  CONTEXT_NOTES_LABELS,
-  MANAGER_WAKE_INTERVAL_CHOICES,
-  NEEDS_YOU_REMINDER_CHOICES,
-} from '../../events.js';
+import { CONTEXT_NOTES_LABELS, MANAGER_WAKE_INTERVAL_CHOICES } from '../../events.js';
 import { permissionModeStartNote } from '../../permissionModeCopy.js';
 import { choice, custom, local, model, number, prompt, time, toggle } from '../define.js';
 import { hourOptions, minutesLabel, permissionModeOptions } from '../choices.js';
@@ -115,15 +111,6 @@ export const AGENT_ENTRIES = {
     path: 'goalModel',
     label: 'Judge model',
     hint: 'Judges every chat, whatever model the chat runs.',
-  }),
-  'needs-you-reminder': choice({
-    path: 'needsYouReminderMinutes',
-    label: 'Remind me when a chat needs me',
-    hint: 'Until I answer or open it. Never while it is snoozed.',
-    options: NEEDS_YOU_REMINDER_CHOICES.map((value) => ({
-      value,
-      label: value === 0 ? 'Off' : `Every ${minutesLabel(value)}`,
-    })),
   }),
   'prompt:goal.judge.guidance': prompt({
     promptId: 'goal.judge.guidance',

@@ -219,7 +219,6 @@ export function buildHubArea(
       roster: core.store.roster,
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
-      onChatOpened: (chatId) => notifications.needsYou.opened(chatId),
       viewPosition: drafts.viewPosition,
       listView: drafts.listView,
       readMarks: core.readMarks,

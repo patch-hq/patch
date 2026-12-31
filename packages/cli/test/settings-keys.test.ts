@@ -18,6 +18,7 @@ const RETIRED = new Set<string>([
   'sweepSpeak',
   'chatNameInterval',
   'linkSummaryPrompt',
+  'needsYouReminderMinutes',
   'backup',
   'agentsControlChats',
   'managerContextWindow',

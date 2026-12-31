@@ -47,7 +47,7 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined, inFront: b
   }, [chatId, inFront]);
 
   // spec/09 § `### push` — tell the server which chat is in front, so a notification for any OTHER chat
-  // still reaches the user and a chat's needs-you reminders stop once it is opened. Only while this screen is
+  // still reaches the user. Only while this screen is
   // focused, its chat tab showing and the app foregrounded: a screen pushed over the chat (a Pad) or a file
   // tab in front of it is not the chat open.
   useFocusEffect(

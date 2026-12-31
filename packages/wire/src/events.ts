@@ -3036,16 +3036,6 @@ export const PauseWhenQuietMinutes = z.union([
 ]);
 export type PauseWhenQuietMinutes = z.infer<typeof PauseWhenQuietMinutes>;
 
-/** The choices Settings offers for the needs-you reminder interval, in minutes; 0 is off. */
-export const NEEDS_YOU_REMINDER_CHOICES = [0, 10, 30, 60] as const;
-export const NeedsYouReminderMinutes = z.union([
-  z.literal(0),
-  z.literal(10),
-  z.literal(30),
-  z.literal(60),
-]);
-export type NeedsYouReminderMinutes = z.infer<typeof NeedsYouReminderMinutes>;
-
 /** When finished chats are sent to the Manager (spec/06 § Finished chats). */
 export const ManagerWake = z.enum(['off', 'each', 'batched']);
 export type ManagerWake = z.infer<typeof ManagerWake>;
@@ -3064,6 +3054,9 @@ const UNREAD_SETTINGS = {
   sweepSpeak: z.boolean().optional(),
   chatNameInterval: z.number().int().nonnegative().optional(),
   linkSummaryPrompt: z.string().min(1).optional(),
+  needsYouReminderMinutes: z
+    .union([z.literal(0), z.literal(10), z.literal(30), z.literal(60)])
+    .optional(),
   // The built-in backups, removed: their snapshots stay on disk untouched.
   backup: z
     .object({
@@ -3510,8 +3503,6 @@ export const SharedSettings = z
      * either side after which a call pauses. 0 is off.
      */
     pauseWhenQuietMinutes: PauseWhenQuietMinutes.default(0),
-    /** How often a chat that still needs the user is pushed to again, in minutes; 0 is off (spec/09 § Waiting on you). */
-    needsYouReminderMinutes: NeedsYouReminderMinutes.default(30),
     /** Call sound volume (spec/07 § Call sounds): 0 is silent, 100 the loudest. */
     callSoundVolume: z
       .number()
@@ -3743,7 +3734,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
-  needsYouReminderMinutes: 30,
   callSoundVolume: CALL_SOUND_VOLUME_DEFAULT,
   handsFreeFollowUpSeconds: 30,
 };

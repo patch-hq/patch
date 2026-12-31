@@ -478,7 +478,7 @@ A turn that stops rather than finishes is the other thing the server notifies on
 
 Delivery is identical to chat completion: one normal notification, routed as any other (§ Reaching the user).
 
-It fires on the transition into waiting for the user, so a re-sent state frame is silent while a chat that blocks a second time in the same turn rings again. Deleted chats are skipped, and snoozed ones (§ Snoozed chats), as are the special threads. Archived is not a case that arises: a chat blocking on the user leaves Archived as it does so (`04-chats-and-folders.md` § Chat model).
+Each ask notifies once: when it opens, and never again for as long as it stays open, however long it waits and whatever turns the chat runs meanwhile. A new ask in the same chat notifies for itself. What the user has been told of is saved, so a server restart does not repeat it. A chat that comes out of a snooze is told afresh. Deleted chats are skipped, and snoozed ones (§ Snoozed chats), as are the special threads. Archived is not a case that arises: a chat blocking on the user leaves Archived as it does so (`04-chats-and-folders.md` § Chat model).
 
 Origin is deliberately not consulted here. A machine turn is silent when it finishes because nobody was waiting on it; a machine turn that stops to ask is the opposite — it is the run nobody is watching, and it stays stopped until a human answers. This is the same judgement that unarchives such a chat.
 

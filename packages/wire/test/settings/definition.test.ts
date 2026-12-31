@@ -46,6 +46,7 @@ const RETIRED = [
   'sweepSpeak',
   'chatNameInterval',
   'linkSummaryPrompt',
+  'needsYouReminderMinutes',
 ];
 
 describe('the settings definition', () => {

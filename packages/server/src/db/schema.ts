@@ -209,7 +209,7 @@ const ROOT_BRANCHES = `
   WHERE kind = 'q' AND json_extract(json, '$.branchId') IS NULL;
 `;
 
-/** The chats that need the user and when each was last pushed to (null once the user has seen it); re-derived from the chats' own status when a row is missing. */
+/** The open asks the user has been told of, by chat; re-derived from the chats' own status when a row is missing. */
 const NEEDS_YOU = `
   CREATE TABLE needs_you (
     chat_id TEXT PRIMARY KEY,
@@ -246,5 +246,6 @@ export const SCHEMA: Schema = {
         `),
     },
     { version: 7, up: (db) => db.exec(NEEDS_YOU) },
+    { version: 8, up: (db) => db.exec('ALTER TABLE needs_you DROP COLUMN pushed_at') },
   ],
 };
