@@ -29,28 +29,12 @@ afterAll(() => browser.close());
 async function inFrame(): Promise<Shown> {
   const pg = await browser.newPage();
   await pg.setContent(
-    `<script>var at;addEventListener('message',function(e){if(e.data.type==='patch:artifact-scroll')at=e.data.at})</script><iframe sandbox="allow-scripts" style="width:400px;height:400px"></iframe>`,
+    `<script>var at;addEventListener('message',function(e){if(e.data.type==='patch:artifact-scroll')at=e.data.at});function show(html){return new Promise(function(done){var f=document.querySelector('iframe');f.onload=function(){if(at)f.contentWindow.postMessage({type:'patch:artifact-restore-scroll',at:at},'*');done()};f.srcdoc=html})}</script><iframe sandbox="allow-scripts" style="width:400px;height:400px"></iframe>`,
   );
   return {
     pg,
     load: async (body) => {
-      await pg.evaluate(
-        (html) =>
-          new Promise<void>((done) => {
-            const w = window as unknown as { at: unknown };
-            const f = document.querySelector('iframe')!;
-            f.onload = () => {
-              if (w.at)
-                f.contentWindow!.postMessage(
-                  { type: 'patch:artifact-restore-scroll', at: w.at },
-                  '*',
-                );
-              done();
-            };
-            f.srcdoc = html;
-          }),
-        page(body),
-      );
+      await pg.evaluate(`show(${JSON.stringify(page(body)).replace(/</g, '\\u003c')})`);
       return pg.frames()[1]!;
     },
     at: () => pg.evaluate('at'),
@@ -75,10 +59,9 @@ async function inWebView(): Promise<Shown> {
       body = next;
       await pg.goto('http://artifact.test/');
       if (at)
-        await pg.evaluate((m) => window.postMessage(m, '*'), {
-          type: 'patch:artifact-restore-scroll',
-          at,
-        });
+        await pg.evaluate(
+          `window.postMessage(${JSON.stringify({ type: 'patch:artifact-restore-scroll', at })},'*')`,
+        );
       return pg.mainFrame();
     },
     at: async () => at,
