@@ -492,6 +492,8 @@ A request can be approved from a notification only when the notification holds a
 
 A snoozed chat (`04-chats-and-folders.md` § Snooze) produces no notification of any kind on any channel — push/FCM, desktop, the in-app toast and the bell — for completion, `patch_report`, `patch_notify`, `patch_ask_human`, `patch_call`, permissions, questions and errors. The rule is applied once, where every notification is routed (the server's notification router, the bell's log and the call orchestrator), by looking the chat up at the moment the notification would be sent. A dropped notification is logged, is not queued and is not replayed when the snooze ends; the Back state replaces it (`04-chats-and-folders.md` § Back). A permission prompt that expires still expires, and finished chats (`06-threads-manager-speakers.md` § Finished chats) skips snoozed chats.
 
+A chat a connected app started and keeps quiet (`01-server.md` § App items) is silent in the same way, for as long as the app's item is tied to it.
+
 ## Batch check-in
 
 A running batch's check-in (`14-design-web.md` § Batch mode) fires exactly one notification, `Batch ready: N done, M still running`, on the time elapsing or (for `When all done`) every member finishing — whichever comes first. Delivery is the same as § Chat completion, and it opens the batch view rather than a chat. Pressing `Check in now` reaches the same checked-in state without firing it — the user is already looking at the view. `End batch` ends the batch with no notification at all.

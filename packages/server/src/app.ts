@@ -9,6 +9,7 @@ import { buildActivityArea } from './areas/activity.js';
 import { openToAgents } from './areas/agent-requests.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
+import { buildAppItemsArea, openAppItems } from './areas/app-items.js';
 import { buildChatsArea } from './areas/chats.js';
 import { buildCoreArea } from './areas/core.js';
 import { buildDevicesArea } from './areas/devices.js';
@@ -240,7 +241,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const memories = buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
-  const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
+  const appItems = openAppItems(core);
+  const notifications = buildNotificationsArea(app, core, settings, devices, jobs, appItems);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const artifacts = buildArtifactsArea(app, core, settings);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
@@ -253,7 +255,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
     permissions,
   });
-  const manager = buildManagerArea(app, core, { settings, notifications, hub });
+  const manager = buildManagerArea(app, core, { settings, notifications, hub, appItems });
   const rehome = buildRehome(core, { hub });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
@@ -265,7 +267,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { devices, hub });
-  buildChatsArea(app, opts, core, {
+  const { chatStarter } = buildChatsArea(app, opts, core, {
     hub,
     serverQueue,
     settings,
@@ -274,6 +276,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     rehome,
     permissions,
   });
+  const { tieAppItem } = buildAppItemsArea(app, core, { store: appItems, chatStarter });
   buildAccountsArea(app, opts, core, { settings, permissions });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
@@ -284,7 +287,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     jobs,
     settings,
     permissions,
-    tieAppItem: drafts.tieAppItem,
+    tieAppItem,
   });
   const { signInLabel } = buildAuthArea(app, opts, core, {
     removeHost: hosts.removeHost,

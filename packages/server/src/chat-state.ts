@@ -57,6 +57,7 @@ export interface ChatState {
     hostId: string;
     folder: string;
     localId: string | undefined;
+    hidden: boolean;
   }): Promise<ChatStateEvent>;
   recordSpawnLocalId(chatId: string, localId: string): Promise<void>;
   markHeldExpired(chatId: string, message: string): Promise<ChatStateEvent | null>;

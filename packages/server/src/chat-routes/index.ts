@@ -5,8 +5,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import type { ChatInputEvent, ChatStateEvent, ReportedBackend } from '@patch/wire';
-import type { HeldRefusalDeps } from '../held-refusal.js';
+import type { ChatStateEvent } from '@patch/wire';
+import type { ChatStarter } from '../chat-starter.js';
 import type { ChatMove } from '../chat-rehome.js';
 import type { Registry } from '../registry.js';
 import type { ServerQueue } from '../server-queue.js';
@@ -44,13 +44,10 @@ export interface ChatRoutesDeps {
   attachmentsDir: string;
   /** Drop the messages and requests the server holds for a chat that was deleted. */
   dropHeld: (chatId: string) => void;
-  /** The messages the server holds for a chat, read without taking them. */
-  heldMessages: (chatId: string) => readonly ChatInputEvent[];
   /** Sends a message and says what became of it (`ServerQueue.outcomeOf`). */
   outcomeOf: ServerQueue['outcomeOf'];
-  /** Where a refused first message goes so it is not lost, and what the spawn that was refused asked for. */
-  heldRefusal: HeldRefusalDeps;
   hostAsks: HostAsks;
+  chatStarter: ChatStarter;
   /** Where artifacts (and their archived-state) live. */
   artifactsDir: string;
   /** The data of open pages, and what is done on them. */
@@ -58,11 +55,6 @@ export interface ChatRoutesDeps {
   /** Moves a chat that keeps its id to another host: what sending a draft that continues one does. */
   rehome: (move: ChatMove) => Promise<void>;
   idGenerator: () => string;
-  /** The account's `defaultModel`: the model a spawn that names none runs on. */
-  defaultModel?: () => string | undefined;
-  /** What a host last reported for one backend's accounts; lets a model-less spawn skip a provider with nothing able to run. */
-  accountReport?: (hostId: string, backendId: string) => ReportedBackend | undefined;
-  spawnErrorWaitMs?: number;
   refuseAway: RefuseAway;
   /** Override the wait for a host's answer to a change (tests). */
   hostAnswerWaitMs?: number;

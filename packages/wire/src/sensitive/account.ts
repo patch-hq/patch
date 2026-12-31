@@ -160,12 +160,16 @@ export const ACCOUNT_ACTIONS = {
       ...quote('Sends', s.body),
     ],
   }),
-  /** Its key can speak as the person from then on, with nothing more asked. */
-  'account.app-as-user': action({
+  /** Its key can speak as the person, or run agents on their computers, from then on with nothing more asked. */
+  'account.app-with-powers': action({
     area: 'account',
     everyTime: () => true,
-    title: 'Connect an app that can send messages as you',
-    subject: strict({ app: str, updates: optStr }),
+    title: (s) =>
+      `Connect an app that can ${[
+        ...(s.speaks ? ['send messages as you'] : []),
+        ...(s.starts ? ['start chats on your computers'] : []),
+      ].join(' and ')}`,
+    subject: strict({ app: str, updates: optStr, speaks: z.boolean(), starts: z.boolean() }),
     details: (s) => [...quote('App', s.app), ...text('Sends updates to', s.updates)],
   }),
   'account.interface': action({

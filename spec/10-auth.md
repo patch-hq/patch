@@ -457,7 +457,7 @@ Some things still ask under Always allow and in a chat always allowed the area. 
 - Changing Sensitive actions, inside a larger settings write included.
 - The person speaking or answering: a voice note, a mark, a Send, a button on a page, an answer to a decision card, and the TV's PIN, which the card leaves out. The card for an answer shows what the decision card asks. The chat reads an answer or a voice note an agent sent this way as an automatic message.
 - Changing a TV's bedtime, by a tool, over the API or on a call with the Manager. While the bedtime lock is up an agent cannot change it at all (`16-voice-device.md` § TV).
-- Connecting an app that may send messages as the person (`01-server.md` § App items): its key speaks for them from then on.
+- Connecting an app that may send messages as the person, or start chats on their computers (`01-server.md` § App items): its key does so from then on.
 - What a person does in their app that others act on: seeing or turning away a device that waits to sign in, reporting a bug, and switching automatic bug reports on or off. The card shows the whole report, or the device. A report an agent files says on GitHub that an agent wrote it.
 - Input to the Patch app on a host's screen, its global shortcuts included, and opening, acting in, or reading or writing the stored sign-in of the account's own Patch in the agent browser (`02-host.md` § Screen control — The Patch app).
 

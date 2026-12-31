@@ -58,6 +58,8 @@ export type SendFinishedOutcome =
 
 export interface ManagerFinishedDeps {
   chats: Pick<ChatState, 'open' | 'held'>;
+  /** An app tells the person about this chat itself (spec/01 § App items). */
+  isQuiet?: (chatId: string) => boolean;
   settings: () => AccountSettings;
   /** Whether a host's link is up. */
   hostOnline: (hostId: string) => boolean;
@@ -259,7 +261,7 @@ export class ManagerFinishedCollector {
 
   /**
    * Whether a chat is one the Manager is told about: active, not snoozed, not
-   * hidden, not a special thread, and either waiting on the user or idle with
+   * hidden, not kept quiet by an app, not a special thread, and either waiting on the user or idle with
    * no goal in progress. Checked when it finishes and again when the delivery goes.
    */
   private eligible(chatId: string): boolean {
@@ -269,6 +271,7 @@ export class ManagerFinishedCollector {
     if (chat.status !== 'active') return false;
     if (isSnoozedAt(chat, this.now())) return false;
     if (chat.hidden) return false;
+    if (this.deps.isQuiet?.(chatId)) return false;
     // Waiting on the user: the Manager fields it, whatever its turn or goal.
     if (this.waitingOnUser.has(chatId)) return true;
     // As the host last said: the registry's own activity is the server's verdict.

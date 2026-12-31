@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import type { AppItemStore } from '../app-items/store.js';
 import { ManagerFinishedCollector } from '../manager-finished.js';
 import { registerManagerFinishedRoutes } from '../manager-finished-routes.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
@@ -26,13 +27,19 @@ export interface ManagerArea {
 export function buildManagerArea(
   app: FastifyInstance,
   core: CoreArea,
-  deps: { settings: SharedSettingsService; notifications: NotificationsArea; hub: WsHub },
+  deps: {
+    settings: SharedSettingsService;
+    notifications: NotificationsArea;
+    hub: WsHub;
+    appItems: Pick<AppItemStore, 'isQuiet'>;
+  },
 ): ManagerArea {
   const { log, registry, accountDir, now, idGenerator, chatState, hostLink } = core;
   const { settings, notifications, hub } = deps;
 
   const managerFinished = new ManagerFinishedCollector({
     chats: chatState,
+    isQuiet: (chatId) => deps.appItems.isQuiet(chatId),
     settings: () => settings.current(),
     hostOnline: (id) => hostLink.onlineHostIds().includes(id),
     hostDescribed: (hostId) => hub.hostDescribed(hostId),

@@ -51,7 +51,7 @@ export interface NotificationRouterDeps {
    * True while the chat is snoozed. A snoozed chat is silent on every channel
    * (spec/09 § Snoozed chats): nothing routed for it is delivered or replayed.
    */
-  isChatSnoozed?: (chatId: string) => Promise<boolean>;
+  isChatSilent?: (chatId: string) => Promise<boolean>;
   /**
    * How much one signed-in device is notified (Settings → Notifications). Unset,
    * or a device with no entry, reads as `all`.
@@ -97,7 +97,7 @@ export class NotificationRouter {
 
   /** Route a `notify` event: to its own channel if it names one, else to every computer and, when the user is away from them, the phones. */
   async route(event: NotifyEvent): Promise<void> {
-    if (await this.deps.isChatSnoozed?.(event.chatId)) {
+    if (await this.deps.isChatSilent?.(event.chatId)) {
       this.deps.logger.info(
         { chatId: event.chatId, kind: event.kind },
         'notify dropped: chat is snoozed',

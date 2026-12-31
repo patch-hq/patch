@@ -67,11 +67,24 @@ describe('AppItemStore', () => {
     expect(() => s.tieFor('Gone', 't1', tie)).toThrow(/no connected app named Gone/);
   });
 
+  it('keeps a chat quiet for as long as it is the one the app had started', () => {
+    const s = open();
+    const { app } = s.addApp({ name: 'To do', startsChats: true });
+    s.tieNew(app.id, 't1', { chatId: 'c1', title: 'Bus game' }, true);
+    s.tie(app.id, 't2', { chatId: 'c2', title: 'Mine' });
+    expect([s.isQuiet('c1'), s.isQuiet('c2')]).toEqual([true, false]);
+    s.tie(app.id, 't1', { chatId: 'c1', title: 'New name' });
+    expect(s.isQuiet('c1')).toBe(true);
+    s.tie(app.id, 't1', { chatId: 'c3', title: 'New name' });
+    expect([s.isQuiet('c1'), s.isQuiet('c3')]).toEqual([false, false]);
+  });
+
   it('refuses every call on a file it cannot read, and leaves the file', () => {
     writeFileSync(join(dir, APP_ITEMS_FILE), '{broken');
     const s = open();
     expect(() => s.apps()).toThrow(/could not be read/);
     expect(() => s.addApp({ name: 'x' })).toThrow(/could not be read/);
+    expect(s.isQuiet('c1')).toBe(false);
     expect(readFileSync(join(dir, APP_ITEMS_FILE), 'utf8')).toBe('{broken');
   });
 });
@@ -118,6 +131,12 @@ describe('stateOf', () => {
     const old = { status: 'active', lastActivityAt: 100, chatStatus: { state: 'idle', since: 1 } };
     expect(stateOf(plain, old as unknown as ChatSummary, at)).toBe('done');
     expect(stateOf(asked, old as unknown as ChatSummary, at)).toBe('pending');
+  });
+
+  it('is active while its chat is being started', () => {
+    const start = { sent: false, quiet: false };
+    expect(stateOf({ ...plain, start }, undefined, at)).toBe('active');
+    expect(stateOf({ ...plain, start: { ...start, sent: true } }, undefined, at)).toBe('done');
   });
 
   it('a restart leaves an item as it was', () => {
@@ -262,6 +281,19 @@ describe('app item routes', () => {
       expect((await post({ chatId: 'c1', ...POST })).status).toBe(200);
       expect((await call(todo, 'GET', '/api/app/items/t1')).body.posts).toMatchObject([POST]);
 
+      const options = ['Oak', 'Pine'];
+      const asks = { ...POST, needs: 'Two choices', decisions: [{ question: 'Wood?', options }] };
+      expect((await post({ chatId: 'c1', ...asks, needs: null })).body.error).toMatch(/^needs:/);
+      const one = [{ question: 'Wood?', options: ['Oak'] }];
+      expect((await post({ chatId: 'c1', ...asks, decisions: one })).status).toBe(400);
+      expect((await post({ chatId: 'c1', ...asks })).status).toBe(200);
+      const asked = (await call(todo, 'GET', '/api/app/items/t1')).body;
+      expect(asked).toMatchObject({ state: 'pending', posts: [POST, asks] });
+
+      const start = { title: 'x', message: 'y', hostId: 'd1', folder: '/', permissionMode: 'auto' };
+      expect((await call(todo, 'POST', '/api/app/items/t9/start', start)).status).toBe(403);
+      expect((await call(todo, 'POST', '/api/app/items/t1/stop')).status).toBe(403);
+
       const { apps } = (await call(person, 'GET', '/api/apps')).body;
       expect(JSON.stringify(apps)).not.toContain(todo);
       const { id } = apps.find((a: { name: string }) => a.name === 'To do');
@@ -302,9 +334,8 @@ describe('app item routes, an unexpected failure', () => {
       updates: {} as AppUpdates,
       registry: {} as Registry,
       roster: { get: async () => undefined },
-      hostLink: { send: () => undefined } as never,
+      chats: {} as never,
       publicUrl: () => '',
-      idGenerator: () => 'x',
       now: () => 0,
     });
     const res = await app.inject({

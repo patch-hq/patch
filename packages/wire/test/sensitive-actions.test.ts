@@ -124,7 +124,12 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.refuse-sign-in': { device: 'd' },
   'account.bug-reporting': { on: true },
   'account.bug-report': { title: 't', report: 'r', also: 'a' },
-  'account.app-as-user': { app: 'To do', updates: 'https://todo.example' },
+  'account.app-with-powers': {
+    app: 'To do',
+    updates: 'https://todo.example',
+    speaks: true,
+    starts: true,
+  },
   'account.as-person': {
     method: 'POST',
     path: '/api/voice/note',
@@ -205,7 +210,7 @@ describe('the list of sensitive actions', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
-      'account.app-as-user',
+      'account.app-with-powers',
       'account.as-person',
       'account.auto-answer',
       'account.bug-report',

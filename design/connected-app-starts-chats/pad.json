@@ -1,0 +1,19 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Connect an app",
+   "path": "index.html"
+  },
+  {
+   "id": "form-on",
+   "name": "Both switched on",
+   "path": "form-on.html"
+  },
+  {
+   "id": "connected",
+   "name": "App connected",
+   "path": "connected.html"
+  }
+ ]
+}

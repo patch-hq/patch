@@ -26,6 +26,7 @@ const StoredApp = z.object({
   name: z.string(),
   updateUrl: z.string().optional(),
   sendsAsUser: z.boolean().optional(),
+  startsChats: z.boolean().optional(),
   keyHash: z.string(),
   createdAt: z.number(),
   lastUsedAt: z.number().optional(),
@@ -42,6 +43,8 @@ const StoredItem = z.object({
   title: z.string(),
   url: z.string().optional(),
   posts: z.array(AppPost),
+  /** Set when the app had its chat started: whether the first message has gone, and whether Patch keeps quiet about it. */
+  start: z.object({ sent: z.boolean(), quiet: z.boolean() }).optional(),
   /** When the app last sent a message about it, and last sent the person's own words. */
   sentAt: z.number().optional(),
   answeredAt: z.number().optional(),
@@ -155,8 +158,12 @@ export class AppItemStore {
     return this.readable().items.filter((i) => i.appId === appId);
   }
 
+  find(appId: string, id: string): StoredItem | undefined {
+    return this.readable().items.find((i) => i.appId === appId && i.id === id);
+  }
+
   item(appId: string, id: string): StoredItem {
-    const item = this.items(appId).find((i) => i.id === id);
+    const item = this.find(appId, id);
     if (!item) throw new AppItemError(404, `no item ${id}`);
     return item;
   }
@@ -165,17 +172,40 @@ export class AppItemStore {
     return this.readable().items.filter((i) => i.chatId === chatId);
   }
 
+  /** Whether the app that started this chat tells the person about it itself. A file that cannot be read keeps nothing quiet. */
+  isQuiet(chatId: string): boolean {
+    return this.data.items.some((i) => i.chatId === chatId && i.start?.quiet === true);
+  }
+
   tie(appId: string, id: string, { chatId, title, url }: AppItemTie): StoredItem {
-    const held = this.items(appId).find((i) => i.id === id);
-    const { url: _was, ...kept } = held ?? {
-      ref: randomBytes(4).toString('hex'),
-      appId,
-      id,
-      posts: [],
+    const held = this.find(appId, id);
+    const { url: _url, start, ...kept } = held ?? this.untied(appId, id);
+    const item: StoredItem = {
+      ...kept,
+      chatId,
+      title,
+      ...(url !== undefined ? { url } : {}),
+      // Tied to another chat, it is no longer the one the app had started.
+      ...(start !== undefined && held?.chatId === chatId ? { start } : {}),
     };
-    const item: StoredItem = { ...kept, chatId, title, ...(url !== undefined ? { url } : {}) };
     this.replace(held, item);
     return item;
+  }
+
+  /** Ties an item to the chat about to be started for it, before anything is sent. */
+  tieNew(appId: string, id: string, tie: AppItemTie, quiet: boolean): StoredItem {
+    const item: StoredItem = { ...this.untied(appId, id), ...tie, start: { sent: false, quiet } };
+    this.replace(undefined, item);
+    return item;
+  }
+
+  /** The first message of the chat started for it has gone. */
+  started(item: StoredItem): void {
+    if (item.start) this.replace(item, { ...item, start: { ...item.start, sent: true } });
+  }
+
+  private untied(appId: string, id: string): Omit<StoredItem, 'chatId' | 'title'> {
+    return { ref: randomBytes(4).toString('hex'), appId, id, posts: [] };
   }
 
   /** Ties an item for a job, which names the app as the person did. */
@@ -191,14 +221,16 @@ export class AppItemStore {
   }
 
   /** A message about the item was sent to its chat. */
-  sent(item: StoredItem, byUser: boolean): void {
+  sent(item: StoredItem, byUser: boolean): StoredItem {
     const at = this.o.now();
-    this.replace(item, {
+    const next: StoredItem = {
       ...item,
       sentAt: at,
       ...(byUser ? { answeredAt: at } : {}),
       was: 'active',
-    });
+    };
+    this.replace(item, next);
+    return next;
   }
 
   /** Remembers the state its chat gave it, for while the chat's computer restarts. */

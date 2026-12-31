@@ -606,6 +606,8 @@ export const ROUTES = {
   'GET /api/app/items/:id': 'public',
   'PUT /api/app/items/:id': 'public',
   'DELETE /api/app/items/:id': 'public',
+  'POST /api/app/items/:id/start': 'public',
+  'POST /api/app/items/:id/stop': 'public',
   'POST /api/app/items/:id/messages': 'public',
   'GET /api/apps': agent(['person'], askInterface),
   'POST /api/apps': agent(['person'], connectApp),

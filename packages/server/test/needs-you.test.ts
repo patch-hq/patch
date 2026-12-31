@@ -53,7 +53,7 @@ async function rigWith(minutes: () => number, rig?: StateRig, requests: WireEven
       router: { route: async (e: NotifyEvent) => void pushed.push(e) },
       openRequests: async () => requests,
       bell: (e) => void bell.push(e),
-      isSnoozed: (row) => row.snoozedUntil !== null && row.snoozedUntil > Date.now(),
+      isSilent: (row) => row.snoozedUntil !== null && row.snoozedUntil > Date.now(),
       reminderMinutes: minutes,
       logger: quiet,
       now: Date.now,
@@ -226,7 +226,7 @@ describe('a chat that needs the user', () => {
         return [];
       },
       bell: () => {},
-      isSnoozed: () => false,
+      isSilent: () => false,
       reminderMinutes: () => 30,
       logger,
       now: Date.now,

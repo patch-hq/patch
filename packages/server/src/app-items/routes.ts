@@ -8,16 +8,17 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
   AppItemMessage,
+  AppItemStart,
   AppItemTie,
   AppPostBody,
   ConnectedAppCreate,
   type AppItemView,
   type ConnectedApp,
 } from '@patch/wire';
-import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
+import type { ItemChats } from './chats.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
 import { isRestarting, stateOf } from './state.js';
 import type { AppUpdates } from './updates.js';
@@ -29,25 +30,20 @@ export interface AppItemRoutesDeps {
   logger: Logger;
   registry: Registry;
   roster: Pick<Roster, 'get'>;
-  hostLink: Pick<HostLink, 'send'>;
   store: AppItemStore;
   updates: AppUpdates;
+  chats: ItemChats;
   publicUrl: () => string;
-  idGenerator: () => string;
   now: () => number;
 }
 
-/** What the agent reads: which app and item it is about, the words, and how to answer there. */
-export function itemMessage(app: StoredApp, item: StoredItem, message: string): string {
-  return (
-    `About "${item.title}" in ${app.name} (item ${item.ref}):\n\n${message}\n\n` +
-    `[${app.name} shows the user only what you post with patch_post, with item "${item.ref}". ` +
-    'Post when you need something from them, when you have a result, and when the work is finished.]'
-  );
+function itemId(id: string): string {
+  if (id.length <= ITEM_ID_MAX) return id;
+  throw new AppItemError(400, `an item's id is at most ${ITEM_ID_MAX} characters`);
 }
 
 export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesDeps): void {
-  const { store, updates, logger } = deps;
+  const { store, updates, chats, logger } = deps;
 
   const parse = <T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, value: unknown): T => {
     const parsed = schema.safeParse(value);
@@ -118,13 +114,11 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
   app.put(
     '/api/app/items/:id',
     byKey(async (from, req) => {
-      if (req.params.id.length > ITEM_ID_MAX) {
-        throw new AppItemError(400, `an item's id is at most ${ITEM_ID_MAX} characters`);
-      }
+      const id = itemId(req.params.id);
       const body = parse(AppItemTie, req.body);
       const row = await deps.roster.get(body.chatId);
       if (!row || row.status === 'deleted') throw new AppItemError(404, `no chat ${body.chatId}`);
-      return view(store.tie(from.id, req.params.id, body));
+      return view(store.tie(from.id, id, body));
     }),
   );
 
@@ -137,28 +131,29 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
   );
 
   app.post(
+    '/api/app/items/:id/start',
+    byKey(async (from, req) => {
+      const id = itemId(req.params.id);
+      await chats.start(from, id, parse(AppItemStart, req.body));
+      updates.changed(from.id, id);
+      return view(store.item(from.id, id));
+    }),
+  );
+
+  app.post(
+    '/api/app/items/:id/stop',
+    byKey(async (from, req) => {
+      await chats.stop(from, req.params.id);
+      return { ok: true };
+    }),
+  );
+
+  app.post(
     '/api/app/items/:id/messages',
     byKey(async (from, req) => {
-      const body = parse(AppItemMessage, req.body);
-      if (body.byUser === true && from.sendsAsUser !== true) {
-        throw new AppItemError(403, `${from.name} may not send messages as the user`);
-      }
-      const item = store.item(from.id, req.params.id);
-      const row = await deps.roster.get(item.chatId);
-      if (!row || row.status === 'deleted') throw new AppItemError(410, 'the chat is gone');
-      const localId = body.id === undefined ? deps.idGenerator() : `app-${from.id}-${body.id}`;
-      const sent = deps.hostLink.send(`app-${from.id}`, {
-        type: 'chat.input',
-        chatId: item.chatId,
-        message: itemMessage(from, item, body.message),
-        localId,
-        ...(body.byUser === true ? {} : { origin: 'machine' as const }),
-      });
-      if (!sent) throw new AppItemError(503, 'No host took the message');
-      // Read again: it may have been written while the chat was looked up.
-      store.sent(store.item(from.id, item.id), body.byUser === true);
-      updates.changed(from.id, item.id);
-      return { ok: true, id: localId };
+      const id = await chats.send(from, req.params.id, parse(AppItemMessage, req.body));
+      updates.changed(from.id, req.params.id);
+      return { ok: true, id };
     }),
   );
 
@@ -185,6 +180,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       name: a.name,
       ...(a.updateUrl !== undefined ? { updateUrl: a.updateUrl } : {}),
       ...(a.sendsAsUser === true ? { sendsAsUser: true } : {}),
+      ...(a.startsChats === true ? { startsChats: true } : {}),
       createdAt: a.createdAt,
       ...(a.lastUsedAt !== undefined ? { lastUsedAt: a.lastUsedAt } : {}),
       items: store.items(a.id).length,

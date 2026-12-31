@@ -3,4 +3,5 @@ Post to the app an item came from: only for a chat that was sent a message 'Abou
 [param] about: What this is: the job in plain words, for someone who has forgotten it.
 [param] happened: What happened: the result or the problem, with what they need to decide.
 [param] needs: The one thing they are asked to do, or null when nothing is needed.
+[param] decisions: When they have several separate things to decide: each with its question, the 2 to 8 answers to choose from, and multi when more than one may be chosen. `needs` then sums them up in a line.
 [param] link: The web address of what to look at: the design, product or page.
