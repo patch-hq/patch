@@ -19,6 +19,7 @@ const lineOf = (a: ConnectedApp): string =>
     `${a.items} ${a.items === 1 ? 'item' : 'items'}`,
     a.lastUsedAt === undefined ? 'Never used' : `Used ${relativeTime(a.lastUsedAt)}`,
     a.sendsAsUser === true ? 'Sends messages as you' : null,
+    a.startsChats === true ? 'Starts chats' : null,
     a.updateError === undefined ? null : `Updates failing: ${a.updateError}`,
   ]
     .filter((x) => x !== null)
@@ -33,6 +34,7 @@ export function ConnectedAppsGroup(): JSX.Element {
   const [name, setName] = useState('');
   const [updateUrl, setUpdateUrl] = useState('');
   const [sendsAsUser, setSendsAsUser] = useState(false);
+  const [startsChats, setStartsChats] = useState(false);
   const [made, setMade] = useState<{ name: string; key: string } | null>(null);
   const refresh = (): void => void qc.invalidateQueries({ queryKey: KEY });
 
@@ -42,6 +44,7 @@ export function ConnectedAppsGroup(): JSX.Element {
         name: name.trim(),
         ...(updateUrl.trim() === '' ? {} : { updateUrl: updateUrl.trim() }),
         ...(sendsAsUser ? { sendsAsUser } : {}),
+        ...(startsChats ? { startsChats } : {}),
       }),
     onSuccess: ({ app, key }) => {
       setMade({ name: app.name, key });
@@ -49,6 +52,7 @@ export function ConnectedAppsGroup(): JSX.Element {
       setName('');
       setUpdateUrl('');
       setSendsAsUser(false);
+      setStartsChats(false);
       refresh();
     },
     onError: (e) => pushError(errorCopy.failed('save'), { detail: e as Error }),
@@ -157,6 +161,14 @@ export function ConnectedAppsGroup(): JSX.Element {
               ariaLabel="Can send messages as you"
               testid="app-sends-as-user"
               onChange={setSendsAsUser}
+            />
+          </Row>
+          <Row title="Can start chats on your computers">
+            <Toggle
+              checked={startsChats}
+              ariaLabel="Can start chats on your computers"
+              testid="app-starts-chats"
+              onChange={setStartsChats}
             />
           </Row>
           <div className="set-inline">
