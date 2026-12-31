@@ -6,10 +6,11 @@
 // by path) are within limits.
 //
 // An image already within the cap is returned UNCHANGED (spec — "keep originals
-// only if small"). NO FALLBACK: a manipulate failure propagates so the composer
+// only if small"), and so is an SVG, which has no pixels to cap. NO FALLBACK: a manipulate failure propagates so the composer
 // surfaces it and keeps the attachment rather than uploading an over-limit file.
 
 import * as ImageManipulator from 'expo-image-manipulator';
+import { isSvg } from '@patch/client';
 
 /** Cap the longest edge to Claude's recommended max (spec § Composer). */
 export const MAX_IMAGE_EDGE = 1568;
@@ -37,6 +38,7 @@ export async function downscaleImage(opts: {
   width?: number;
   height?: number;
 }): Promise<ResizedImage> {
+  if (isSvg(opts.name)) return { uri: opts.uri, mimeType: opts.mimeType, name: opts.name };
   let width = opts.width;
   let height = opts.height;
 

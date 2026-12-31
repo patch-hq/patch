@@ -7,10 +7,12 @@
 //
 // A small image (already within the cap) is returned UNCHANGED — no needless
 // re-encode, and PNG transparency / original quality is preserved (spec — "keep
-// originals only if small").
+// originals only if small"). So is an SVG, which has no pixels to cap.
 //
 // NO FALLBACK: a decode failure throws so the composer surfaces it and keeps the
 // attachment, rather than silently uploading an over-limit or corrupt file.
+
+import { isSvg } from '@patch/client';
 
 /** Cap the longest edge to Claude's recommended max (spec § Composer). */
 export const MAX_IMAGE_EDGE = 1568;
@@ -23,6 +25,7 @@ const JPEG_QUALITY = 0.85;
  * Only images are resized; the caller passes image files only.
  */
 export async function downscaleImageFile(file: File): Promise<File> {
+  if (isSvg(file.name)) return file;
   const bitmap = await loadBitmap(file);
   try {
     const { width, height } = bitmap;

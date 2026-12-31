@@ -57,7 +57,7 @@ function Drawing({
   );
 }
 
-function ImageError({ error }: { error: string }): React.ReactElement {
+export function ImageError({ error }: { error: string }): React.ReactElement {
   const colors = useTheme();
   return (
     <Text testID="served-image-error" style={{ color: colors.red, fontSize: textMin }}>

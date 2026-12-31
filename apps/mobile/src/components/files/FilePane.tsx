@@ -23,10 +23,11 @@ import { FileMenu } from './FileMenu';
 import { FileStatusBar } from './FileStatusBar';
 import { NotLoaded } from '../NotLoaded';
 import { HeaderButton, ScreenHeader } from '../ScreenHeader';
-import { ServedImage } from '../chat/timeline/ServedImage';
+import { ImageError, ServedImage } from '../chat/timeline/ServedImage';
 import { TabRow } from '../workspace/TabRow';
 import { baseName, folderOf, isImagePath } from '../../lib/filePaths';
 import { radii, space, typography, useTheme } from '../../lib/theme';
+import { useHostImage } from '../../lib/servedFile';
 import { useEditingChat } from '../../lib/useEditingChat';
 import { PaneActiveContext, useOpenFileScreen, useOpenFolder } from '../../lib/workspace';
 
@@ -34,6 +35,23 @@ import { PaneActiveContext, useOpenFileScreen, useOpenFolder } from '../../lib/w
 function lineOf(text: string | null | undefined, find: string): number | null {
   const at = text ? text.indexOf(find) : -1;
   return at < 0 ? null : text!.slice(0, at).split('\n').length;
+}
+
+function HostImage({ hostId, path }: { hostId: string; path: string }): React.ReactElement {
+  const { uri, error } = useHostImage(hostId, path);
+  const style = { width: '100%', aspectRatio: 1 } as const;
+  if (error !== null) return <ImageError error={error} />;
+  if (uri === null) return <View style={style} />;
+  const name = baseName(path);
+  return (
+    <ServedImage
+      url={uri}
+      name={name}
+      style={style}
+      resizeMode="contain"
+      accessibilityLabel={name}
+    />
+  );
 }
 
 function FilePaneView({
@@ -185,13 +203,7 @@ function FilePaneView({
         <TabRow onClose={close} />
         {image ? (
           <ScrollView contentContainerStyle={{ padding: space.lg }}>
-            <ServedImage
-              url={`/api/hosts/${encodeURIComponent(hostId)}/files/raw?path=${encodeURIComponent(path)}`}
-              name={baseName(path)}
-              style={{ width: '100%', aspectRatio: 1 }}
-              resizeMode="contain"
-              accessibilityLabel={baseName(path)}
-            />
+            <HostImage hostId={hostId} path={path} />
           </ScrollView>
         ) : (
           <>
