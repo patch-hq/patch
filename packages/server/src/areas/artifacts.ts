@@ -4,7 +4,7 @@ import { oneLine } from '@patch/wire';
 import { artifactsDirOf } from '../account-data.js';
 import { loadLinkSecret } from '../artifact-links.js';
 import { ArtifactLibrary } from '../artifact-library.js';
-import { ArtifactLive, pageMessage } from '../artifact-live.js';
+import { ArtifactLive, pageMessage, type SentBy } from '../artifact-live.js';
 import { latestArtifacts } from '../chat-routes/artifacts.js';
 import { registerArtifactRoutes } from '../artifacts.js';
 import { CaptureStore, registerCaptureRoutes } from '../captures.js';
@@ -41,8 +41,8 @@ export function buildArtifactsArea(
     chatId: string,
     artifactId: string,
     message: (page: { title: string; path: string }) => string,
-    /** The user's Send; absent when Patch says it. */
-    sendId?: string,
+    /** What the page sent; absent when Patch says it. */
+    sent?: { id: string; by: SentBy },
   ): Promise<boolean> => {
     const page = (await latestArtifacts(core.store.records, chatId)).get(artifactId);
     if (!page) throw new Error(`no published page ${artifactId} in chat ${chatId}`);
@@ -50,16 +50,19 @@ export function buildArtifactsArea(
       type: 'chat.input',
       chatId,
       message: message({ title: oneLine(page.title), path: oneLine(page.path) }),
-      localId: sendId ?? idGenerator(),
-      ...(sendId === undefined ? { origin: 'machine' } : {}),
+      localId: sent?.id ?? idGenerator(),
+      ...(sent?.by !== 'user' ? { origin: 'machine' } : {}),
       source: { kind: 'view', viewId: artifactId, name: page.title },
     });
   };
   const live = new ArtifactLive({
     artifactsDir,
     // A Send repeated because its answer was lost is the same message.
-    deliver: (chatId, artifactId, action) =>
-      tell(chatId, artifactId, (p) => pageMessage(p, action), `page:${artifactId}:${action.id}`),
+    deliver: (chatId, artifactId, action, by) =>
+      tell(chatId, artifactId, (p) => pageMessage(p, action, by), {
+        id: `page:${artifactId}:${action.id}`,
+        by,
+      }),
     tellBroken: (chatId, artifactId, why) =>
       tell(
         chatId,

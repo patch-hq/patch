@@ -133,6 +133,34 @@ test('open in browser opens the page with the link that can save its state', asy
   expect(new URL(opened.url()).search).toBe('?link=harness-write');
 });
 
+const ASK_FIRST = { error: 'ask_first', why: 'changed', version: 'v1' };
+
+test('what an agent’s page sends goes by itself, under one quiet line', async ({ page }, info) => {
+  await page.route(PAGE_URL, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<h1>Dinner</h1><script>for(const n of [1,2])parent.postMessage({type:'patch:artifact-action',id:'x'+n,text:'Step done {"step":'+n+'}\\nPage state: {"done":'+n+'}'},'*')</script>`,
+    }),
+  );
+  const sent: unknown[] = [];
+  await page.route('**/api/chats/chat_artifact/artifact/art001/auto', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto(HARNESS);
+  await page.getByTestId('artifact-card').click();
+  const line = page.getByTestId('page-sends');
+  await expect(line).toHaveText('2 changes waiting');
+  await expect(line).toHaveText('2 changes sent');
+  await page.screenshot({ path: info.outputPath('sent.png') });
+  const text = 'Step done {"step":1}\nStep done {"step":2}\nPage state: {"done":2}';
+  expect(sent).toEqual([{ id: 'x2', text }]);
+  await line.getByRole('button', { name: '2 changes sent' }).click();
+  await expect(page.getByTestId('page-sends-text')).toContainText('Page state: {"done":2}');
+  await page.screenshot({ path: info.outputPath('sent-open.png') });
+});
+
 test('what the page asks to send goes only when Send is pressed outside the frame', async ({
   page,
 }, info) => {
@@ -145,6 +173,9 @@ test('what the page asks to send goes only when Send is pressed outside the fram
     }),
   );
   const sent: unknown[] = [];
+  await page.route('**/api/chats/chat_artifact/artifact/art001/auto', (route) =>
+    route.fulfill({ status: 403, json: ASK_FIRST }),
+  );
   await page.route('**/api/chats/chat_artifact/artifact/art001/action', (route) => {
     sent.push(route.request().postDataJSON());
     return route.fulfill({ status: 204 });
@@ -152,8 +183,8 @@ test('what the page asks to send goes only when Send is pressed outside the fram
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto(HARNESS);
   await page.getByTestId('artifact-card').click();
-  await expect(page.getByTestId('page-ask-text')).toHaveText(text);
-  const send = page.getByTestId('page-ask').getByRole('button', { name: 'Send' });
+  await expect(page.getByTestId('page-ask-text')).toHaveText(`Changed outside Patch${text}`);
+  const send = page.getByTestId('page-ask').getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeEnabled();
   await page.screenshot({ path: info.outputPath('ask.png') });
   expect(sent).toEqual([]);

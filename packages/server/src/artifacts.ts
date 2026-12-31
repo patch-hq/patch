@@ -13,8 +13,8 @@
 //   3. Per-artifact key-value storage (`artifact-storage.ts`), which stands in for the page's
 //      `localStorage`.
 //   4. A page's live side (`artifact-live.ts`): `GET .../live` tells an open page what
-//      changed, `POST .../ui` keeps its state, and `POST .../action` takes what was done on it
-//      from the surface that shows it, never from the page.
+//      changed, `POST .../ui` keeps its state, and `POST .../action` and `.../auto` take what
+//      was done on it from the surface that shows it, never from the page.
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -30,7 +30,8 @@ import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
+import { z } from 'zod';
+import { PatchArtifactPublishRequestEvent, type PageAskFirst, type WireEvent } from '@patch/wire';
 import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import {
   artifactPath,
@@ -77,6 +78,11 @@ interface RawArtifactSidecar {
   filename?: string;
 }
 
+const SendsBody = z.discriminatedUnion('on', [
+  z.object({ on: z.literal(true), version: z.string() }).strict(),
+  z.object({ on: z.literal(false) }).strict(),
+]);
+
 export interface ArtifactRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
@@ -117,6 +123,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
 
   const published = (chatId: string, artifactId: string): boolean =>
     ID_RE.test(artifactId) && artifactPublished(deps.artifactsDir, chatId, artifactId);
+  const isPage = (chatId: string, artifactId: string): boolean =>
+    existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`));
   createMediaLinks(deps.linkSecret).registerRoutes(app, links);
   registerLibraryRoutes(app, { ...deps, links });
   const forOwner = (caller: Caller): boolean =>
@@ -143,7 +151,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       });
       return;
     }
-    const { requestId, chatId, artifactId, html, raw } = parsed.data;
+    const { requestId, chatId, artifactId, html, raw, vouched } = parsed.data;
     if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
       reply({
         type: 'patch.artifact.publish_response',
@@ -188,6 +196,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         );
       } else {
         writeFileSync(join(dir, `${artifactId}.html`), html!, 'utf8');
+        if (vouched) deps.library.published(chatId, artifactId);
       }
     } catch (err) {
       deps.logger.error(
@@ -346,24 +355,61 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       .send(stream);
   });
 
-  // An action wakes the agent, so it takes the surface's credential: the surface has shown the
-  // user the text and they have pressed Send, on a control the page cannot reach.
-  app.post<{ Params: { chatId: string; artifactId: string } }>(
-    '/api/chats/:chatId/artifact/:artifactId/action',
-    { bodyLimit: MAX_ACTION_BYTES },
+  // An action wakes the agent, so it takes the surface's credential, which the page cannot reach:
+  // `/action` once the user has been shown the text and pressed Send, `/auto` for a page that may
+  // send by itself, which is judged here on the page as it is now.
+  for (const by of ['user', 'page'] as const) {
+    app.post<{ Params: { chatId: string; artifactId: string } }>(
+      `/api/chats/:chatId/artifact/:artifactId/${by === 'user' ? 'action' : 'auto'}`,
+      { bodyLimit: MAX_ACTION_BYTES },
+      async (req, reply) => {
+        const { chatId, artifactId } = req.params;
+        if (!published(chatId, artifactId)) {
+          return reply.code(404).send({ error: 'artifact not found' });
+        }
+        const parsed = PageAction.safeParse(req.body);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
+        }
+        if (!forOwner(req.caller)) {
+          return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
+        }
+        if (by === 'page') {
+          if (!isPage(chatId, artifactId)) {
+            return reply.code(404).send({ error: 'artifact not found' });
+          }
+          const { why, version } = deps.library.standing(chatId, artifactId);
+          if (why !== null) {
+            return reply
+              .code(403)
+              .send({ error: 'ask_first', why, version } satisfies PageAskFirst);
+          }
+        }
+        await deps.live.send(chatId, artifactId, parsed.data, by);
+        return reply.code(204).send();
+      },
+    );
+  }
+
+  // The user's word on whether a page may send by itself.
+  app.put<{ Params: { chatId: string; artifactId: string } }>(
+    '/api/chats/:chatId/artifact/:artifactId/auto',
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
-      if (!published(chatId, artifactId)) {
+      if (!published(chatId, artifactId) || !isPage(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      const parsed = PageAction.safeParse(req.body);
+      const parsed = SendsBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
       }
-      if (!forOwner(req.caller)) {
-        return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
+      const { version } = deps.library.standing(chatId, artifactId);
+      if (parsed.data.on && parsed.data.version !== version) {
+        return reply
+          .code(409)
+          .send({ error: 'page_changed', message: 'The page has changed since. Try again.' });
       }
-      await deps.live.send(chatId, artifactId, parsed.data);
+      deps.library.setSends(chatId, artifactId, parsed.data.on);
       return reply.code(204).send();
     },
   );

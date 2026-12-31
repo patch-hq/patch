@@ -78,6 +78,31 @@ describe('a message an MCP app asks to send', () => {
   });
 });
 
+it('goes by itself once the person lets that app send, until they stop it', async () => {
+  localStorage.clear();
+  sendMessage.mockClear();
+  const { from } = await drawApp();
+  const ask = (id: number, text: string): void =>
+    from(id, 'ui/message', { role: 'user', content: { type: 'text', text } });
+  ask(1, 'One');
+  const always = await screen.findByRole('button', { name: 'Always send' });
+  await waitFor(() => expect(always).toBeEnabled());
+  fireEvent.click(always);
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+  await screen.findByText('1 change sent');
+  ask(2, 'Two');
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+  // What it asks to run is still asked about.
+  from(3, 'tools/call', { name: 'delete_all' });
+  await screen.findByRole('button', { name: 'Allow' });
+  fireEvent.click(screen.getByRole('button', { name: '1 change sent' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ask first' }));
+  await waitFor(() => expect(screen.queryByTestId('page-sends')).toBeNull());
+  ask(4, 'Three');
+  await screen.findByRole('button', { name: 'Always send' });
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+});
+
 describe('a tool call and a link an MCP app asks for', () => {
   it('happen only when the person clicks Allow, and are shown in full first', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);

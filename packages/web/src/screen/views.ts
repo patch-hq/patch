@@ -17,7 +17,15 @@ import {
   type ScreenChats,
   type ThreadItem,
 } from './chats.js';
-import { formatDuration, relativeTime, type ChatRow, type PageAsksShown } from '@patch/client';
+import {
+  ASK_WHY,
+  formatDuration,
+  relativeTime,
+  sendsLine,
+  wordsOf,
+  type ChatRow,
+  type PageAsksShown,
+} from '@patch/client';
 import { icon, type IconName } from './icons.js';
 import { drawMessage } from './richText.js';
 
@@ -610,7 +618,7 @@ export interface PageAskView {
   away(away: boolean): void;
 }
 
-/** What a page asks to put to its agent, over the page's foot: nothing goes until Send is pressed. */
+/** What a page puts to its agent, over the page's foot: the bar that asks, or one quiet line once it sends by itself. */
 export function pageAskView(
   send: () => void,
   discard: () => void,
@@ -621,7 +629,8 @@ export function pageAskView(
   root.setAttribute('aria-label', 'Send');
   const text = el('div', 'page-ask-text');
   const go = button('btn pri', 'Send', send);
-  root.append(text, button('btn', 'Discard', discard), go);
+  const no = button('btn', 'Discard', discard);
+  root.append(text, no, go);
   let unwatch = (): void => undefined;
   let drawn: PageAsksShown['asks'] = [];
   let any = false;
@@ -630,15 +639,31 @@ export function pageAskView(
   draw();
   return {
     root,
-    show: ({ asks, ready }) => {
-      any = asks.length > 0;
+    show: (asked) => {
+      const { asks, ready, why } = asked;
+      const line = sendsLine(asked);
+      const asking = asks.length > 0;
+      any = asking || line !== null;
+      root.classList.toggle('page-sends', !asking);
+      no.hidden = go.hidden = !asking;
       go.disabled = !ready;
       draw();
+      if (!asking) {
+        unwatch();
+        unwatch = () => undefined;
+        drawn = asks;
+        text.textContent = line;
+        return;
+      }
       if (asks === drawn) return;
       drawn = asks;
       unwatch();
-      text.replaceChildren(...asks.map((a) => el('div', '', a.text)));
-      unwatch = any ? watchEndShown(text, reachedEnd) : () => undefined;
+      const head = why === null ? null : ASK_WHY[why];
+      text.replaceChildren(
+        ...(head === null ? [] : [el('div', 'page-ask-from', head)]),
+        ...wordsOf(asks).map((line) => el('div', '', line)),
+      );
+      unwatch = watchEndShown(text, reachedEnd);
     },
     away: (is) => {
       hidden = is;

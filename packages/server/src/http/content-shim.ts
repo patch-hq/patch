@@ -67,7 +67,7 @@ export interface LiveSide {
  * On a screen it tells the display the colour at its foot, which the app carries on behind the system's navigation bar.
  * It holds one event stream while the page is in view (a browser allows few per server); each time that opens the page is given
  * whatever changed meanwhile. An action is put to the app showing the page, with the page's state when that has
- * changed since the last one: the app shows the user that text and sends it when they press Send.
+ * changed since the last one; the app sends it, or shows the user that text and sends it when they press Send.
  * A page still open as its link runs out asks for a new one.
  */
 export function liveShim(side: LiveSide): string {

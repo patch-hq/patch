@@ -856,31 +856,50 @@ have yet to be taken. A page that does not listen for `data` reloads
 when it changes. While it is in view a page holds one event stream (`GET
 …/artifact/:artifactId/live`), and on coming back is given what it missed.
 
-Page actions. What the user does in a page reaches its chat when they send it.
+Page actions. What the user does in a page reaches its chat, and only the chat that published it.
 `patch.state(value)` keeps the page's state (an object, 10,000 characters at most) with its
 `localStorage` and sends nothing. `patch.act(name, detail)` wakes the agent when the page
 declares that name with `wake: true`, in a JSON script with the id `patch-actions`; one
 declared without it sends nothing, and an undeclared one throws. The page decides what
 wakes its agent, so ticking ten ingredients can wake nobody.
 
-Only the user can wake the agent, and script in the page is not the user, so an action is
-never sent by the page: no link can, whatever its scope. The page asks the surface that shows
-it (`patch:artifact-action`, by `postMessage`), which shows the text on a bar of its own
-outside the page, with Discard and Send. What is shown is what is sent, so a hidden character
-is shown, and sent, as a mark (`‹U+202E›`). Several asked for together are one list and one
-Send, 20,000 characters at most. Send does nothing until the end of the list has been on screen, so a
-long one is scrolled through first, nor for half a second after it changes,
-so a page cannot put words, or Send itself, under a press already on its way. An MCP app's
-message (§ MCP Apps) goes through the same gate.
+The page cannot send: no link can, whatever its scope. It asks the surface that shows it
+(`patch:artifact-action`, by `postMessage`), which sends with its own credential and tells the page
+the outcome. A page open in a browser tab of its own has no surface, so `patch.acts` is false
+there. When the page's state has changed since its last action, the action ends with it
+(`Page state: {…}`); a message carries the state once, as it was last. A hidden character is
+shown, and sent, as a mark (`‹U+202E›`). A message is 20,000 characters at most.
 
-On Send the surface posts the list to `POST …/artifact/:artifactId/action` with its own
-credential and tells the page the outcome. An agent that asks to press Send for the user is asked
-about every time, whatever the account's setting for sensitive actions. The same goes
-for a Pad's Send and a View's marks and Send. Each Send is one message at once, marked as coming
-from the page. When the page's state has changed since its last action, the action's text ends
-with it (`Page state: {…}`), so the user reads it on the bar before it goes. Nothing a page's
-script made reaches the agent any other way: a message typed in the chat carries none of it. A page open in a browser tab of its own has no surface, so
-`patch.acts` is false there.
+- By itself. A page the user's own agent published sends without asking
+  (`POST …/artifact/:artifactId/auto`). What is done within 3 seconds of the last thing goes as one
+  message, and nothing waits longer than 15; what is waiting also goes when the page is closed or
+  the app is put away. One that could not be sent stays waiting, is said once as an error, and is
+  tried again every 15 seconds, exactly as it was. Under the page is one quiet line, `2 changes
+waiting` then `2 changes sent`; pressing it shows the words that went, and `Ask first`, which stops
+  the page sending by itself. A wall screen has the line only. After 20 messages in 10 minutes the
+  user is asked instead (`This page is sending a lot`), so a page and its agent cannot set each other off for ever.
+- Asked first. For any other page the surface shows the text on a bar of its own outside the page,
+  with Discard, Always send and Send, and says why: `Not known to be your agents' page`, or
+  `Changed outside Patch`. Send (`POST …/action`) does nothing until the end of the text has
+  been on screen, so a long one is scrolled through first, nor for half a second after it changes, so a page
+  cannot put words, or Send itself, under a press already on its way. Always send lets that version
+  of the page send by itself. It is not offered on a wall screen or for a page sending too much.
+
+Whose page it is. The server keeps, beside each page, the hash of the version that may send by
+itself (`<id>.sends.json`), and compares it with the page as it is at every send. An agent's
+`patch_artifact` sets it, and so does the republish after an agent's own edit or a save in Patch's
+editor. Nothing else does: a page whose file on the server was changed by anything else no longer matches, and one only
+shown with `view_file`, or published by a host from before this, never had it. A template is
+judged the same way: an agent's `patch_template_save` sets it, a template saved by the user is as trusted
+as the page it was saved from, and a page that is still exactly its template's is only as trusted as
+the template. The user's answer (`PUT …/auto`: Always send for the version they were asked about, or Ask first) covers the
+page and the template it is still the exact page of. Ask first holds through later versions until
+Always send. No agent may give that answer, or send as the page. An agent publishing a file answers for what is in it, whoever wrote it.
+
+A page never speaks for the user. Its message is labelled as the page's, says whether the user pressed
+Send, and says that it approves nothing; one that went by itself does not count as the user's activity. An
+agent that asks to send for the user is asked about every time, whatever the account's setting for
+sensitive actions. The same goes for a Pad's Send and a View's marks and Send.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
 and a search. Artifacts lists every chat's, newest first, without archived ones and
@@ -939,7 +958,7 @@ both in `03-wire-protocol.md`.
 
 ## MCP Apps
 
-A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains, so a link in it opens nothing by itself. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools the chat has not switched off), `ui/message` (the same bar as a page's action, above the frame: only the person's Send puts it into the chat; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link` (http(s) only), size changes and theme changes. A tool call and a link wait on the same bar with Allow, each shown in full (`Run refresh {"by":5}`, `Open https://…`), whatever the chat's permission mode: script in the frame may have come from the data it shows, so nothing it asks for happens until the person clicks outside it. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
+A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains, so a link in it opens nothing by itself. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools the chat has not switched off), `ui/message` (the same bar as a page's action, above the frame: the person's Send puts it into the chat, and Always send lets that server's apps send their messages by themselves on this device, with the same quiet line, limit and Ask first as a page; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link` (http(s) only), size changes and theme changes. A tool call and a link wait on the same bar with Allow, each shown in full (`Run refresh {"by":5}`, `Open https://…`), whatever the chat's permission mode: script in the frame may have come from the data it shows, so nothing it asks to run or open happens until the person clicks outside it. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
 
 ## Inbox
 

@@ -3237,6 +3237,7 @@
     "patch.artifact.publish_request:raw.filename": {"kind":"string","optional":true},
     "patch.artifact.publish_request:requestId": {"kind":"string"},
     "patch.artifact.publish_request:title": {"kind":"string"},
+    "patch.artifact.publish_request:vouched": {"kind":"literal:true","optional":true},
     "patch.artifact.publish_response:": {"kind":"event"},
     "patch.artifact.publish_response:error": {"kind":"object","optional":true},
     "patch.artifact.publish_response:error.code": {"kind":"enum","values":["invalid_data","internal"]},

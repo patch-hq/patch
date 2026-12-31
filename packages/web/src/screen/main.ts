@@ -81,7 +81,7 @@ import {
   PageAskGate,
   pageAskIn,
   proofNow,
-  sendPageAsks,
+  pageSends,
   requirePreferences,
   useChatStore,
   type ChatRow,
@@ -657,7 +657,7 @@ function syncArtifact(open: ChatArtifact | null): void {
     );
     const gate = new PageAskGate({
       most: MAX_PAGE_ASKS,
-      send: (asks) => sendPageAsks(url, asks),
+      ...pageSends(url),
       changed: (asked) => ask.show(asked),
       failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
     });
