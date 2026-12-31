@@ -68,7 +68,6 @@ export function useAttachments({
 
   const [annotating, setAnnotating] = React.useState<PendingAttachment | null>(null);
   const [sketching, setSketching] = React.useState(false);
-  const [viewing, setViewing] = React.useState<{ url: string; name: string } | null>(null);
 
   async function pick(
     kind: 'attach' | 'photo',
@@ -106,8 +105,6 @@ export function useAttachments({
     setAnnotating,
     sketching,
     setSketching,
-    viewing,
-    setViewing,
     finishAnnotation(next: AnnotatedImage): void {
       const original = annotating;
       setAnnotating(null);

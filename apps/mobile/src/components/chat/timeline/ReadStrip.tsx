@@ -1,11 +1,12 @@
 import React from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
 import { FileText } from 'lucide-react-native';
+import { readPreviews, useGallery } from '@patch/client';
 import { fitFiles, type ReadFile, type ReadPreview } from '@patch/wire/rows';
 import { useOpenFile } from '../../../lib/workspace';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
+import { PreviewViewer } from '../../preview/PreviewViewer';
 import { ServedImage } from './ServedImage';
-import { ZoomableImageViewer } from './ZoomableImageViewer';
 
 const SLOTS = 3;
 const THUMB_HEIGHT = 76;
@@ -22,11 +23,14 @@ export function ReadStrip({
   onMore: () => void;
 }): React.ReactElement | null {
   const openFile = useOpenFile();
-  const [viewing, setViewing] = React.useState<{ url: string; name: string } | null>(null);
+  const { gallery, show } = useGallery();
   if (files.length === 0) return null;
   const { shown, more } = fitFiles(files, SLOTS);
-  const press = ({ path, name, preview }: ReadFile): (() => void) | undefined => {
-    if (preview.kind === 'image') return () => setViewing({ url: preview.image.src, name });
+  const press = ({ path, preview }: ReadFile): (() => void) | undefined => {
+    if (preview.kind === 'image') {
+      const { src } = preview.image;
+      return () => show(readPreviews(files), src);
+    }
     return hostId === undefined ? undefined : () => openFile(hostId, path);
   };
   return (
@@ -50,13 +54,7 @@ export function ReadStrip({
           <More count={more} />
         </Tile>
       ) : null}
-      {viewing ? (
-        <ZoomableImageViewer
-          url={viewing.url}
-          name={viewing.name}
-          onClose={() => setViewing(null)}
-        />
-      ) : null}
+      {gallery ? <PreviewViewer gallery={gallery} /> : null}
     </View>
   );
 }

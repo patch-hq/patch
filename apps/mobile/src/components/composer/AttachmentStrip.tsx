@@ -1,10 +1,11 @@
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { attachmentPreviews, useGallery } from '@patch/client';
 import { FileText, Pencil, X } from 'lucide-react-native';
 import { radii, space, textMin, useTheme } from '../../lib/theme';
 import { ImageAnnotatorModal } from '../ImageAnnotatorModal';
 import { ServedImage } from '../chat/timeline/ServedImage';
-import { ZoomableImageViewer } from '../chat/timeline/ZoomableImageViewer';
+import { PreviewViewer } from '../preview/PreviewViewer';
 import type { Attachments } from './useAttachments';
 
 /** Removable chips above the input, and the viewer and annotator they open. */
@@ -17,6 +18,7 @@ export function AttachmentStrip({
   disabled: boolean;
 }): React.ReactElement {
   const colors = useTheme();
+  const { gallery, show } = useGallery();
   return (
     <>
       {att.all.length > 0 ? (
@@ -45,9 +47,7 @@ export function AttachmentStrip({
               {a.kind === 'image' && (a.previewUrl ?? a.url) ? (
                 <Pressable
                   testID="composer-attachment-view"
-                  onPress={() => {
-                    att.setViewing({ url: (a.previewUrl ?? a.url)!, name: a.name });
-                  }}
+                  onPress={() => show(attachmentPreviews(att.all), (a.previewUrl ?? a.url)!)}
                   accessibilityRole="imagebutton"
                   accessibilityLabel={`View ${a.name}`}
                 >
@@ -104,13 +104,7 @@ export function AttachmentStrip({
           ))}
         </ScrollView>
       ) : null}
-      {att.viewing !== null ? (
-        <ZoomableImageViewer
-          url={att.viewing.url}
-          name={att.viewing.name}
-          onClose={() => att.setViewing(null)}
-        />
-      ) : null}
+      {gallery ? <PreviewViewer gallery={gallery} /> : null}
       <ImageAnnotatorModal
         attachment={att.annotating}
         onDone={att.finishAnnotation}

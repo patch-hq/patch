@@ -1,10 +1,9 @@
 import type { JSX } from 'react';
 import { SandboxedFrame } from '../../../components/SandboxedFrame.js';
 import { useEffect, useRef, useState } from 'react';
-import { useChatStore } from '@patch/client';
+import { useChatStore, useOpenPreview, viewFilePreview, type ViewFileView } from '@patch/client';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
-import { Download, ExternalLink, FileText, FolderOpen } from 'lucide-react';
-import { ImageLightbox } from '../../../components/ImageLightbox.js';
+import { Download, ExternalLink, FileText, FolderOpen, Maximize2 } from 'lucide-react';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
 import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
@@ -12,75 +11,6 @@ import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
 import { ArtifactAsk } from '../../../components/PageAsk.js';
 import { FileError, ServerFile, useFileUrl, usePageUrl } from '../../../components/ServerFile.js';
-
-/** What `view_file` hands back: where the rendered page lives, and what it is. */
-interface ViewFileView {
-  kind: 'image' | 'pdf' | 'audio' | 'video' | 'html' | 'file';
-  /** Server-relative URL of the wrapped page (`/api/chats/:id/artifact/:aid`). */
-  url: string;
-  name: string;
-  /** An image's real pixel size, so its box is held before it loads. */
-  width?: number | undefined;
-  height?: number | undefined;
-  /** A downloadable file's size in bytes. */
-  size?: number | undefined;
-  /** A `file`'s inline preview page, when the host could build one. */
-  previewUrl?: string | undefined;
-  /** Why a previewable file has no preview. */
-  previewError?: string | undefined;
-  /** Where the file sits on the host's disk — what open file / open folder act on. */
-  absPath?: string | undefined;
-}
-
-/** Parse a `view_file` tool result. */
-export function viewFilePayload(result: unknown): ViewFileView | null {
-  const direct = asViewFile(result);
-  if (direct) return direct;
-  if (typeof result !== 'object' || result === null) return null;
-  const content = Array.isArray(result) ? result : (result as Record<string, unknown>)['content'];
-  if (!Array.isArray(content)) return null;
-  for (const block of content) {
-    if (typeof block !== 'object' || block === null) continue;
-    const text = (block as Record<string, unknown>)['text'];
-    if (typeof text !== 'string') continue;
-    try {
-      const parsed = asViewFile(JSON.parse(text));
-      if (parsed) return parsed;
-    } catch {
-      // Not this block — a `view_file` ack is always valid JSON, so a block that isn't simply is not the ack.
-    }
-  }
-  return null;
-}
-
-function asViewFile(value: unknown): ViewFileView | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const v = value as Record<string, unknown>;
-  const kind = v['kind'];
-  const url = v['url'];
-  const name = v['name'];
-  if (
-    kind !== 'image' &&
-    kind !== 'pdf' &&
-    kind !== 'audio' &&
-    kind !== 'video' &&
-    kind !== 'html' &&
-    kind !== 'file'
-  )
-    return null;
-  if (typeof url !== 'string' || !url.startsWith('/api/')) return null;
-  if (typeof name !== 'string' || name.length === 0) return null;
-  const width = typeof v['width'] === 'number' ? v['width'] : undefined;
-  const height = typeof v['height'] === 'number' ? v['height'] : undefined;
-  const size = typeof v['size'] === 'number' ? v['size'] : undefined;
-  const previewUrl =
-    typeof v['previewUrl'] === 'string' && v['previewUrl'].startsWith('/api/')
-      ? v['previewUrl']
-      : undefined;
-  const previewError = typeof v['previewError'] === 'string' ? v['previewError'] : undefined;
-  const absPath = typeof v['absPath'] === 'string' ? v['absPath'] : undefined;
-  return { kind, url, name, width, height, size, previewUrl, previewError, absPath };
-}
 
 /** A `view_file` result, rendered where it happened. */
 export function ViewFileCard({
@@ -91,7 +21,8 @@ export function ViewFileCard({
   chatId: string;
 }): JSX.Element {
   const [expanded, setExpanded] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const openPreview = useOpenPreview();
+  const preview = viewFilePreview(view);
   const [openError, setOpenError] = useState<string | null>(null);
   // Set once open/reveal reports the path is gone: both buttons then stay disabled.
   const [fileGone, setFileGone] = useState(false);
@@ -153,6 +84,18 @@ export function ViewFileCard({
       <FolderOpen size={14} aria-hidden />
     </button>
   ) : null;
+  const fullScreenButton = preview ? (
+    <button
+      type="button"
+      className="view-file-download"
+      data-testid="view-file-full-screen"
+      aria-label={`View ${view.name} full screen`}
+      title="Full screen"
+      onClick={() => openPreview(preview.url)}
+    >
+      <Maximize2 size={14} aria-hidden />
+    </button>
+  ) : null;
   const openErrorBox =
     openError !== null ? (
       <div className="view-file-error" data-testid="view-file-open-error" role="alert">
@@ -172,6 +115,7 @@ export function ViewFileCard({
               {formatBytes(view.size)}
             </span>
           ) : null}
+          {fullScreenButton}
           {view.absPath !== undefined ? (
             <OpenInFiles chatId={chatId} path={view.absPath} testId="view-file-in-files" />
           ) : null}
@@ -293,6 +237,7 @@ export function ViewFileCard({
         {isImage ? (
           <CopyImageButton url={view.url} className="view-file-download view-file-copy" />
         ) : null}
+        {isPage ? fullScreenButton : null}
         {revealButton}
         <a
           className="view-file-open"
@@ -313,7 +258,7 @@ export function ViewFileCard({
           className="view-file-img-btn"
           data-testid="view-file-image"
           aria-label={`View ${view.name}`}
-          onClick={() => setLightboxOpen(true)}
+          onClick={() => openPreview(view.url)}
         >
           <img
             className="view-file-img"
@@ -337,9 +282,6 @@ export function ViewFileCard({
           loading="lazy"
         />
       )}
-      {isImage && lightboxOpen ? (
-        <ImageLightbox url={view.url} alt={view.name} onClose={() => setLightboxOpen(false)} />
-      ) : null}
     </div>
   );
 }

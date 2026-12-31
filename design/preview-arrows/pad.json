@@ -1,0 +1,49 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop: picture, 2 of 5",
+   "path": "index.html"
+  },
+  {
+   "id": "desktop-document",
+   "name": "Desktop: next is a document, 3 of 5",
+   "path": "desktop-document.html"
+  },
+  {
+   "id": "desktop-pdf",
+   "name": "Desktop: a PDF, 4 of 5",
+   "path": "desktop-pdf.html"
+  },
+  {
+   "id": "desktop-last",
+   "name": "Desktop: last one, right arrow off",
+   "path": "desktop-last.html"
+  },
+  {
+   "id": "desktop-single",
+   "name": "Desktop: only one in the chat, no arrows",
+   "path": "desktop-single.html"
+  },
+  {
+   "id": "desktop-missing",
+   "name": "Desktop: a file that cannot load",
+   "path": "desktop-missing.html"
+  },
+  {
+   "id": "phone-picture",
+   "name": "Phone: picture, arrows or swipe",
+   "path": "phone-picture.html"
+  },
+  {
+   "id": "phone-document",
+   "name": "Phone: document",
+   "path": "phone-document.html"
+  },
+  {
+   "id": "phone-first",
+   "name": "Phone: first one, left arrow off",
+   "path": "phone-first.html"
+  }
+ ]
+}

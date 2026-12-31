@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, forgetAccount } from '@patch/client';
+import { api, forgetAccount, viewFilePayload } from '@patch/client';
 import {
   actSync,
   byTestId,
@@ -16,7 +16,6 @@ import { serveLinks } from './testUtils/mediaLinks';
 import { TEST_SERVER_URL } from './stubs/mmkv';
 import * as VideoStub from './stubs/expo-video';
 import { ViewFileCard } from '../src/components/chat/timeline/FileCards';
-import { viewFilePayload } from '../src/components/chat/timeline/helpers';
 import { useReadAloud } from '../src/lib/readAloud';
 import { useSoundFile } from '../src/lib/soundFile';
 

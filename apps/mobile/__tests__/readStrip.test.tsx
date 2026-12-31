@@ -6,7 +6,7 @@ import { act } from 'react-test-renderer';
 import { useChatStore, type ChatEventEntry } from '@patch/client';
 import { ToolCallItem } from '../src/components/chat/timeline/ToolCallItem';
 import { ReadStrip } from '../src/components/chat/timeline/ReadStrip';
-import { renderRN } from './testUtils/render';
+import { renderRN, textOf } from './testUtils/render';
 
 beforeEach(() => {
   useChatStore.getState()._reset();
@@ -46,5 +46,24 @@ describe('ReadStrip', () => {
     const more = r.root.findAll((n) => n.props['accessibilityLabel'] === '3 more files')[0]!;
     act(() => (more.props['onPress'] as () => void)());
     expect(opened).toBe(1);
+  });
+
+  it('opens a picture in the viewer, among the pictures of its box', () => {
+    const picture = (name: string) => ({
+      path: `/${name}`,
+      name,
+      preview: { kind: 'image' as const, image: { src: `/api/chats/c1/blob/${name}` } },
+    });
+    const files = [
+      picture('a.png'),
+      { path: '/b.ts', name: 'b.ts', preview: { kind: 'file' as const } },
+      picture('c.png'),
+    ];
+    const r = renderRN(<ReadStrip hostId="h1" files={files} onMore={() => undefined} />);
+    act(() => (tiles(r)[2]!.props['onPress'] as () => void)());
+    const said = (id: string) =>
+      textOf(r.root.findAll((n) => typeof n.type === 'string' && n.props['testID'] === id)[0]!);
+    expect(said('preview-name')).toBe('c.png');
+    expect(said('preview-position')).toBe('2 of 2');
   });
 });

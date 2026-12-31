@@ -1,0 +1,148 @@
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim-media);
+  color: var(--white);
+  overflow: hidden;
+  touch-action: none;
+}
+.lightbox-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lightbox-img {
+  max-width: calc(100vw - 192px);
+  max-height: calc(100vh - 144px);
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
+}
+.lightbox-page {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, calc(100vw - 192px));
+  height: calc(100vh - 144px);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--white);
+  color: var(--ink);
+}
+.lightbox-page iframe {
+  flex: 1;
+  width: 100%;
+  border: none;
+}
+.lightbox-file {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+}
+.lightbox-open-file {
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--black);
+  text-decoration: none;
+}
+.lightbox-error {
+  padding: 0 var(--space-md);
+  text-align: center;
+}
+/* The controls lie over the preview, which a zoomed picture can fill. */
+.lightbox-name,
+.lightbox-actions,
+.lightbox-nav,
+.lightbox-pos {
+  position: absolute;
+  z-index: 1;
+}
+.lightbox-name,
+.lightbox-pos {
+  border-radius: var(--radius-pill);
+  background: var(--lightbox-control);
+}
+.lightbox-name {
+  top: 18px;
+  left: 24px;
+  max-width: calc(100vw - 208px);
+  box-sizing: border-box;
+  padding: 7px 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lightbox-actions {
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: var(--space-sm);
+}
+.lightbox-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: var(--lightbox-control);
+  color: var(--white);
+  cursor: pointer;
+}
+.lightbox-btn:hover:not([disabled]) {
+  background: var(--black);
+}
+.lightbox-nav {
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  transform: translateY(-50%);
+}
+.lightbox-nav:first-child {
+  left: 24px;
+}
+.lightbox-nav:last-child {
+  right: 24px;
+}
+.lightbox-nav[disabled] {
+  color: rgba(255, 255, 255, 0.35);
+  cursor: default;
+}
+.lightbox-pos {
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-xs) 12px;
+}
+@media (max-width: 760px) {
+  .lightbox-name {
+    left: var(--space-md);
+  }
+  .lightbox-img {
+    max-width: 100vw;
+    max-height: calc(100vh - 176px);
+  }
+  .lightbox-page {
+    width: 100vw;
+    height: calc(100vh - 160px);
+    border-radius: 0;
+  }
+  .lightbox-nav {
+    top: auto;
+    bottom: 24px;
+    transform: none;
+  }
+  .lightbox-pos {
+    bottom: 34px;
+  }
+}

@@ -5,7 +5,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { mediaApi } from '../../../client/dist/rest/endpoints/media.js';
 import { ServerFile, usePageUrl, FileError } from '../components/ServerFile.js';
-import { ImageLightbox } from '../components/ImageLightbox.js';
+import { galleryOf, imagePreview } from '@patch/client';
+import { PreviewViewer } from '../components/preview/PreviewViewer.js';
 import { Markdown } from '../components/Markdown.js';
 import { copyImageToClipboard } from '../lib/copyImage.js';
 import { captureDocument } from '../lib/padCapture.js';
@@ -88,7 +89,7 @@ describe('the lightbox', () => {
         }),
     );
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    render(<ImageLightbox url={file} alt="x" onClose={() => {}} />);
+    render(<PreviewViewer gallery={galleryOf(imagePreview(file, 'x'), () => {})} />);
     fireEvent.contextMenu(screen.getByTestId('image-lightbox'));
     expect(screen.queryByText('Download image')).toBeNull();
     await waitFor(() => expect(mediaApi.mediaLinks).toHaveBeenCalled());

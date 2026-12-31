@@ -1,15 +1,16 @@
 import { FileText, Pencil } from 'lucide-react';
 import type { JSX } from 'react';
+import { attachmentPreviews, useGallery } from '@patch/client';
 import { CloseIcon } from '../icons.js';
 import { ImageAnnotator } from '../ImageAnnotator.js';
-import { ImageLightbox } from '../ImageLightbox.js';
+import { PreviewViewer } from '../preview/PreviewViewer.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 import { ServerFile } from '../ServerFile.js';
 
 /** The attached files as chips, and the preview, markup and sketch overlays opened from them. */
 export function AttachmentChips({ att }: { att: ComposerAttachments }): JSX.Element {
-  const { annotating, previewing, resolving } = att;
-  const previewUrl = previewing ? (previewing.previewUrl ?? previewing.url) : undefined;
+  const { annotating, resolving } = att;
+  const { gallery, show } = useGallery();
   return (
     <>
       {att.visible.length > 0 ? (
@@ -27,7 +28,7 @@ export function AttachmentChips({ att }: { att: ComposerAttachments }): JSX.Elem
                   data-testid="composer-attachment-preview"
                   aria-label={`preview ${a.name}`}
                   title="Preview image"
-                  onClick={() => att.setPreviewing(a)}
+                  onClick={() => show(attachmentPreviews(att.visible), (a.previewUrl ?? a.url)!)}
                 >
                   <ServerFile address={a.previewUrl ?? a.url ?? null}>
                     {(src) => <img src={src} alt={a.name} />}
@@ -83,14 +84,7 @@ export function AttachmentChips({ att }: { att: ComposerAttachments }): JSX.Elem
           ))}
         </div>
       ) : null}
-      {previewing && previewUrl ? (
-        <ImageLightbox
-          url={previewUrl}
-          alt={previewing.name}
-          downloadName={previewing.name}
-          onClose={() => att.setPreviewing(null)}
-        />
-      ) : null}
+      {gallery ? <PreviewViewer gallery={gallery} /> : null}
       {annotating?.file ? (
         <ImageAnnotator
           file={annotating.file}

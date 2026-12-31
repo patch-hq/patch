@@ -103,19 +103,23 @@ describe('view_file tool row', () => {
     expect(findAllHost(r.root, byTestId('view-file'))).toHaveLength(1);
   });
 
-  it('opens the in-app viewer when the image is tapped', () => {
+  it('opens the picture in the preview viewer when it is tapped', () => {
     emitViewFile('image', block(ack('image')));
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('view-file')).props.onPress());
-    expect(findAllHost(r.root, byTestId('artifact-viewer'))).toHaveLength(1);
+    expect(textOf(findHost(r.root, byTestId('preview-name')))).toBe('x.png');
+    expect(findAllHost(r.root, byTestId('preview-position'))).toHaveLength(0);
   });
 
-  it('gives a pdf a tappable card that opens the viewer', () => {
+  it('gives a pdf a tappable card whose viewer opens it outside', async () => {
     emitViewFile('pdf', block(ack('pdf')));
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, (n) => n.type === 'Image')).toHaveLength(0);
     actSync(() => findHost(r.root, byTestId('view-file')).props.onPress());
-    expect(findAllHost(r.root, byTestId('artifact-viewer'))).toHaveLength(1);
+    __resetLinkingOpenedUrls();
+    actSync(() => findHost(r.root, byTestId('preview-open-pdf')).props.onPress());
+    await flush();
+    expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}${URL_PATH}?link=read`]);
   });
 
   it('gives a downloadable file a card with its size that opens the download link', async () => {

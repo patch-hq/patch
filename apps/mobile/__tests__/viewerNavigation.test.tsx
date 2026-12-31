@@ -13,6 +13,8 @@ vi.mock('../src/lib/otaUpdates', () => ({
 vi.mock('../src/lib/nativeShare', () => ({ initShareIntent: vi.fn() }));
 
 import RootLayout from '../app/_layout';
+import { useChatStore } from '@patch/client';
+import { ChatPreviews } from '../src/components/chat/ChatPreviews';
 import { MessageAttachments } from '../src/components/chat/timeline/MessageAttachments';
 import { openLink } from '../src/lib/openLink';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
@@ -24,11 +26,20 @@ const label = (name: string) => (i: { props: Record<string, unknown> }) =>
   i.props['accessibilityLabel'] === name;
 
 function openImage(): ReturnType<typeof renderRN> {
+  useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+  useChatStore.getState().applyEvent({
+    type: 'chat.message',
+    chatId: 'c1',
+    seq: 1,
+    role: 'user',
+    content: '',
+    attachments: [{ id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' }],
+  });
   const chat = renderRN(
-    <MessageAttachments
-      chatId="c1"
-      entry={{ attachments: [{ id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' }] }}
-    />,
+    <ChatPreviews chatId="c1">
+      <MessageAttachments chatId="c1" entry={useChatStore.getState().timelines['c1']![0]!} />
+    </ChatPreviews>,
   );
   actSync(() => findHost(chat.root, label('View x.png')).props.onPress());
   expect(viewers(chat)).toBe(1);
@@ -36,7 +47,7 @@ function openImage(): ReturnType<typeof renderRN> {
 }
 
 const viewers = (r: ReturnType<typeof renderRN>): number =>
-  findAllHost(r.root, label('Close image viewer')).length;
+  findAllHost(r.root, label('Close viewer')).length;
 
 beforeEach(() => {
   __resetRouterMock();

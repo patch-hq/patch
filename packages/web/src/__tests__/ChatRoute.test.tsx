@@ -1235,7 +1235,7 @@ describe('ChatRoute regression', () => {
       ),
     );
     expect(link.getAttribute('download')).toBe('image.png');
-    expect(link.getAttribute('aria-label')).toBe('Download original image');
+    expect(link.getAttribute('aria-label')).toBe('Download');
   });
 
   it('fetches the body the moment the row is opened — no second click to read a tool result', async () => {

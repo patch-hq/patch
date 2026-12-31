@@ -10,7 +10,7 @@
 //                  thing rather than being two competing implementations.
 //
 // No react-native-gesture-handler dependency: this codebase already solves
-// its one other real gesture (ZoomableImageViewer's pinch/pan) with plain
+// its one other real gesture (ZoomableImage's pinch/pan) with plain
 // PanResponder + Animated, so the swipe tray follows the same convention
 // rather than introducing a new native module.
 

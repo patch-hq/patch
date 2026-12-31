@@ -1,7 +1,8 @@
-import { useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import { FileText } from 'lucide-react';
+import { readPreviews, useGallery } from '@patch/client';
 import { fitFiles, type ReadFile, type ReadPreview } from '@patch/wire/rows';
-import { ImageLightbox } from '../../../components/ImageLightbox.js';
+import { PreviewViewer } from '../../../components/preview/PreviewViewer.js';
 import { ServerFile } from '../../../components/ServerFile.js';
 import { openChatFile } from '../../../files/openFile.js';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
@@ -20,14 +21,9 @@ export function ReadStrip({
   files: readonly ReadFile[];
   onMore(): void;
 }): JSX.Element | null {
-  const [viewing, setViewing] = useState<string | null>(null);
+  const { gallery, show } = useGallery();
   if (files.length === 0) return null;
   const { shown, more } = fitFiles(files, SLOTS);
-  const images = files.flatMap(({ path, name, preview }) =>
-    preview.kind === 'image' ? [{ path, name, src: preview.image.src }] : [],
-  );
-  const at = images.findIndex((i) => i.path === viewing);
-  const image = images[at];
   return (
     <div className="read-strip" data-testid="read-strip">
       {shown.map(({ path, name, preview }) => (
@@ -38,7 +34,11 @@ export function ReadStrip({
           data-testid="read-tile"
           data-kind={preview.kind}
           title={path}
-          onClick={() => (preview.kind === 'image' ? setViewing(path) : openChatFile(chatId, path))}
+          onClick={() =>
+            preview.kind === 'image'
+              ? show(readPreviews(files), preview.image.src)
+              : openChatFile(chatId, path)
+          }
         >
           <span className="read-thumb">
             <Thumb preview={preview} />
@@ -57,19 +57,7 @@ export function ReadStrip({
           <span className="read-thumb read-more">+{more}</span>
         </button>
       ) : null}
-      {image ? (
-        <ImageLightbox
-          url={image.src}
-          alt={image.name}
-          downloadName={image.name}
-          onClose={() => setViewing(null)}
-          gallery={{
-            index: at,
-            count: images.length,
-            onStep: (d) => setViewing(images[at + d]?.path ?? null),
-          }}
-        />
-      ) : null}
+      {gallery ? <PreviewViewer gallery={gallery} /> : null}
     </div>
   );
 }

@@ -2,7 +2,13 @@ import React from 'react';
 import { AskHumanCard } from './AskHumanCard';
 import { DeepLinkRow, OpenFileRow, ToolCodeText, ToolTurnClock } from './toolParts';
 import { editedFile } from '../../../lib/fileLink';
-import { type ChatEventEntry, isTurnOpen, useChatStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  isTurnOpen,
+  linkFilePayload,
+  useChatStore,
+  viewFilePayload,
+} from '@patch/client';
 import { DelegateToolCallItem } from './DelegateToolCallItem';
 import { LinkFileCard, ViewFileCard } from './FileCards';
 import { ReadStrip } from './ReadStrip';
@@ -21,7 +27,6 @@ import {
   toolLabel,
   toolSource,
 } from '@patch/wire';
-import { linkFilePayload, viewFilePayload } from './helpers';
 import { showMessageActions } from '../../MessageActions';
 import { readFiles, toolCallSummary } from '@patch/wire/rows';
 import { turnStartOf } from '@patch/wire';

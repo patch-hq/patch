@@ -17,6 +17,8 @@ import { api } from '../api/rest.js';
 import {
   type ChatEventEntry,
   sendScreenDrive,
+  galleryOf,
+  imagePreview,
   useChatStore,
   useHostName,
   useNow,
@@ -25,7 +27,7 @@ import {
 import { useUiStore } from '../stores/uiStore.js';
 import { sendBrowser } from '../lib/browserView.js';
 import { HandBackChip, TakeOverChip } from './DriveChips.js';
-import { ImageLightbox } from './ImageLightbox.js';
+import { PreviewViewer } from './preview/PreviewViewer.js';
 import { formatStopwatch } from '../lib/elapsed.js';
 
 const EMPTY: readonly ChatEventEntry[] = [];
@@ -170,10 +172,10 @@ function SessionBar({
       )}
       {stop}
       {shot ? (
-        <ImageLightbox
-          url={shot.src}
-          alt="The agent's latest screenshot"
-          onClose={() => setWatching(false)}
+        <PreviewViewer
+          gallery={galleryOf(imagePreview(shot.src, "The agent's latest screenshot"), () =>
+            setWatching(false),
+          )}
         />
       ) : null}
     </div>

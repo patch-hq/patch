@@ -76,6 +76,7 @@ import { rowsOf, rowsStateOf, type AttemptSelection } from '@patch/wire/rows';
 import { LoadEarlier, WakeHoldBubble } from '../chat/timeline/TurnStatus.js';
 import { ProviderContextPanel } from '../chat/timeline/messageParts.js';
 import { EMPTY_TIMELINE, ApprovalSweepContext } from '../chat/timeline/timelineShared.js';
+import { ChatPreviews } from '../chat/ChatPreviews.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
@@ -255,64 +256,68 @@ function ChatPane({
           it cannot tell you that the other twenty are stuck too. */}
       <OutOfUsageBanner hostId={row.hostId} model={row.model ?? undefined} chatId={chatId} />
       <MeetingLayout chatId={chatId}>
-        <BlobChatIdContext.Provider value={chatId}>
-          <ApprovalSweepContext.Provider value={approvalSweep}>
-            <section
-              className="chat-stream"
-              data-testid="chat-stream"
-              ref={streamRef}
-              {...scroll.streamProps}
-            >
-              <div className="chat-stream-content" ref={contentRef}>
-                {timeline.length === 0 && !showThinking ? (
-                  history.view === 'shown' ? (
-                    <EmptyChat
-                      line={chatId === SPECIAL_THREAD_IDS.manager ? MANAGER_EMPTY_LINE : undefined}
-                    />
+        <ChatPreviews chatId={chatId}>
+          <BlobChatIdContext.Provider value={chatId}>
+            <ApprovalSweepContext.Provider value={approvalSweep}>
+              <section
+                className="chat-stream"
+                data-testid="chat-stream"
+                ref={streamRef}
+                {...scroll.streamProps}
+              >
+                <div className="chat-stream-content" ref={contentRef}>
+                  {timeline.length === 0 && !showThinking ? (
+                    history.view === 'shown' ? (
+                      <EmptyChat
+                        line={
+                          chatId === SPECIAL_THREAD_IDS.manager ? MANAGER_EMPTY_LINE : undefined
+                        }
+                      />
+                    ) : (
+                      <LoadState
+                        view={history.view}
+                        failed={{ text: history.error ?? '' }}
+                        onRetry={() => ws?.requestHistory(chatId, { force: true })}
+                      />
+                    )
                   ) : (
-                    <LoadState
-                      view={history.view}
-                      failed={{ text: history.error ?? '' }}
-                      onRetry={() => ws?.requestHistory(chatId, { force: true })}
-                    />
-                  )
-                ) : (
-                  <>
-                    <ContinuationDivider row={row} edge="start" />
-                    <LoadEarlier chatId={chatId} />
-                    {renderRows(shown, view)}
-                  </>
-                )}
-                <SignInCard chatId={chatId} />
-                {showThinking ? (
-                  <div
-                    className="msg msg-assistant thinking"
-                    data-testid="thinking-indicator"
-                    aria-live="polite"
-                  >
-                    <div className="content thinking-dots" aria-label="assistant is thinking">
-                      <span />
-                      <span />
-                      <span />
+                    <>
+                      <ContinuationDivider row={row} edge="start" />
+                      <LoadEarlier chatId={chatId} />
+                      {renderRows(shown, view)}
+                    </>
+                  )}
+                  <SignInCard chatId={chatId} />
+                  {showThinking ? (
+                    <div
+                      className="msg msg-assistant thinking"
+                      data-testid="thinking-indicator"
+                      aria-live="polite"
+                    >
+                      <div className="content thinking-dots" aria-label="assistant is thinking">
+                        <span />
+                        <span />
+                        <span />
+                      </div>
                     </div>
-                  </div>
-                ) : null}
-                {renderRows(model.queued, view)}
-                <ModelSwitchRule chatId={chatId} />
-                <ContinuationDivider row={row} edge="end" />
-                {/* The limit notice belongs HERE, under the last message, not
+                  ) : null}
+                  {renderRows(model.queued, view)}
+                  <ModelSwitchRule chatId={chatId} />
+                  <ContinuationDivider row={row} edge="end" />
+                  {/* The limit notice belongs HERE, under the last message, not
                     in the banner stack above the transcript. It is about the
                     turn you just sent — the reply that is not coming yet — so
                     it reads as the next thing in the conversation. Up in the
                     chrome it was one more permanent-looking strip among six. */}
-                <RateLimitCard row={row} />
-                <WakeHoldBubble row={row} />
-                <DecisionDock chatId={chatId} answerer={answerRef} />
-              </div>
-              <ScrollControls scroll={scroll} request={needsYouWords(row)} />
-            </section>
-          </ApprovalSweepContext.Provider>
-        </BlobChatIdContext.Provider>
+                  <RateLimitCard row={row} />
+                  <WakeHoldBubble row={row} />
+                  <DecisionDock chatId={chatId} answerer={answerRef} />
+                </div>
+                <ScrollControls scroll={scroll} request={needsYouWords(row)} />
+              </section>
+            </ApprovalSweepContext.Provider>
+          </BlobChatIdContext.Provider>
+        </ChatPreviews>
         <div className="chat-foot">
           <TaskBar key={`tasks-${row.chatId}`} row={row} />
           {composerBlocked ? (

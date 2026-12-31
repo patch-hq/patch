@@ -35,7 +35,7 @@ import {
   useLocalUri,
 } from '../src/lib/servedFile';
 import { ServedImage } from '../src/components/chat/timeline/ServedImage';
-import { ZoomableImageViewer } from '../src/components/chat/timeline/ZoomableImageViewer';
+import { ZoomableImage } from '../src/components/preview/ZoomableImage';
 import { clearCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';
 import {
@@ -251,7 +251,7 @@ describe('a server file that cannot be linked', () => {
       <>
         <ServedImage url={PATH} />
         <ServedImage url={PATH} name="x.svg" />
-        <ZoomableImageViewer url={PATH} name="x.png" onClose={() => {}} />
+        <ZoomableImage url={PATH} name="x.png" onSwipe={() => {}} />
       </>,
     );
     await actAsync(flush);
@@ -292,7 +292,7 @@ describe('an SVG, which a native image view cannot draw', () => {
     const r = renderRN(
       <>
         <ServedImage url={PATH} name="Plan.SVG" />
-        <ZoomableImageViewer url={PATH} name="plan.svg" onClose={() => {}} />
+        <ZoomableImage url={PATH} name="plan.svg" onSwipe={() => {}} />
       </>,
     );
     await actAsync(flush);
