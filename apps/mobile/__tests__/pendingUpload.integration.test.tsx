@@ -369,7 +369,10 @@ describe('a pending message draws its attachments from the local copies', () => 
     );
     const img = findHost(
       r.root,
-      (i) => i.type === 'Animated.Image' && i.props['accessibilityLabel'] === 'a.png',
+      (i) =>
+        i.type === 'Image' &&
+        i.props['resizeMode'] === 'contain' &&
+        i.props['accessibilityLabel'] === 'a.png',
     );
     expect((img.props['source'] as { uri: string }).uri).toBe('file:///cache/a.png');
   });
