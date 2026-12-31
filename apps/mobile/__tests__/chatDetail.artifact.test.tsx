@@ -23,7 +23,7 @@ import {
 } from './testUtils/render';
 import { serveLinks } from './testUtils/mediaLinks';
 import { PAGE_ASKS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
-import { __injected } from './stubs/webview';
+import { __injected, __resetWebView } from './stubs/webview';
 import {
   __getLinkingOpenedUrls,
   __resetLinkingOpenedUrls,
@@ -290,6 +290,26 @@ describe('Artifact card', () => {
     expect(after.props.source.uri).toBe(
       `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
     );
+  });
+
+  it('a page that loads again is told where it was scrolled to, and one never scrolled is not', async () => {
+    useChatStore.getState().applyEvent(artifactEvent('scrolled', 'Dinner', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    const page = () => findHost(r.root, byTestId('artifact-viewer-webview')).props;
+    __resetWebView();
+    actSync(() => page().onLoad());
+    expect(__injected).toEqual([]);
+    const at = { '#steps': [0, 420] };
+    const data = JSON.stringify({ type: 'patch:artifact-scroll', at });
+    actSync(() => page().onMessage({ nativeEvent: { data } }));
+    actSync(() => useChatStore.getState().applyEvent(artifactEvent('scrolled', 'Dinner', 2)));
+    await flush();
+    actSync(() => page().onLoad());
+    expect(__injected).toEqual([
+      `window.postMessage(${JSON.stringify({ type: 'patch:artifact-restore-scroll', at })},'*');true;`,
+    ]);
   });
 
   it('a Pad card opens the Pad screen, from the card and from its row in the sheet, never the viewer', () => {

@@ -42,6 +42,9 @@ Object.defineProperty(window,'sessionStorage',{value:make({},function(){}),confi
 })();</script>`;
 }
 
+/** Script: `surface()` is how a page tells whatever shows it something, or null in a browser tab of its own. */
+export const SURFACE_JS = `function surface(){var n=window.ReactNativeWebView;return n?function(m){n.postMessage(JSON.stringify(m))}:parent!==window?function(m){parent.postMessage(m,'*')}:null}`;
+
 /** The user reads the page's state before it is sent, so it is kept to what can be read. */
 const MAX_STATE_CHARS = 10_000;
 
@@ -71,7 +74,7 @@ export function liveShim(side: LiveSide): string {
   const json = JSON.stringify(side).replace(/</g, '\\u003c');
   return `<script>(function(){
 var side=${json},q=location.search,on={data:[],saved:[],sent:[]},es=null,dial=null,seen=false,asked={},shown=null,ends=parseInt((new URLSearchParams(q).get('link')||'').split('.')[1],36);
-function surface(){var n=window.ReactNativeWebView;return n?function(m){n.postMessage(JSON.stringify(m))}:parent!==window?function(m){parent.postMessage(m,'*')}:null}
+${SURFACE_JS}
 function waiting(){return Object.keys(asked).length}
 function acts(){return side.acts&&!!surface()}
 if(window.name==='patch-screen'){document.documentElement.dataset.patch='screen';

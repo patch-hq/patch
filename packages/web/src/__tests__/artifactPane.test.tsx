@@ -198,7 +198,7 @@ describe('artifact scroll position', () => {
       window.dispatchEvent(
         new MessageEvent('message', {
           source: f1.contentWindow as Window,
-          data: { type: 'patch:artifact-scroll', x: 0, y: 420 },
+          data: { type: 'patch:artifact-scroll', at: { '#steps': [0, 420] } },
         }),
       );
     });
@@ -211,7 +211,10 @@ describe('artifact scroll position', () => {
       value: { postMessage: post },
     });
     fireEvent.load(f2);
-    expect(post).toHaveBeenCalledWith({ type: 'patch:artifact-restore-scroll', x: 0, y: 420 }, '*');
+    expect(post).toHaveBeenCalledWith(
+      { type: 'patch:artifact-restore-scroll', at: { '#steps': [0, 420] } },
+      '*',
+    );
   });
 });
 

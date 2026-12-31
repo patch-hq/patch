@@ -11,7 +11,13 @@ import { SandboxedFrame } from './SandboxedFrame.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
-import { asksForLink, pageLink, useChatStore } from '@patch/client';
+import {
+  asksForLink,
+  keepPageScroll,
+  pageLink,
+  restorePageScroll,
+  useChatStore,
+} from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { LoadState } from './LoadState.js';
 import { useQueryView } from '../lib/useQueryView.js';
@@ -23,10 +29,6 @@ import { FileError } from './ServerFile.js';
 import { ArtifactFind, isFindChord } from './ArtifactFind.js';
 import { ArtifactAsk } from './PageAsk.js';
 import { ArtifactShare } from './ArtifactShare.js';
-
-/** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
- * would otherwise reload at the top. */
-const savedScroll = new Map<string, { x: number; y: number }>();
 
 /** The tab holds only the ids; the server says where the page is served. */
 export function ArtifactPane({
@@ -95,26 +97,17 @@ function ArtifactFrame({
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
       if (asksForLink(e.data)) load();
-      const d = e.data as {
-        type?: string;
-        x?: number;
-        y?: number;
-      };
-      if (d?.type === 'patch:artifact-scroll')
-        savedScroll.set(artifactId, { x: d.x ?? 0, y: d.y ?? 0 });
-      else if (d?.type === 'patch:artifact-find-open') setFindOpen(true);
+      keepPageScroll(url, e.data);
+      if ((e.data as { type?: unknown } | null)?.type === 'patch:artifact-find-open')
+        setFindOpen(true);
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [artifactId, load]);
+  }, [url, load]);
 
   const restoreScroll = (): void => {
-    const pos = savedScroll.get(artifactId);
-    if (pos)
-      frameRef.current?.contentWindow?.postMessage(
-        { type: 'patch:artifact-restore-scroll', ...pos },
-        '*',
-      );
+    const restore = restorePageScroll(url);
+    if (restore) frameRef.current?.contentWindow?.postMessage(restore, '*');
   };
 
   useEffect(
