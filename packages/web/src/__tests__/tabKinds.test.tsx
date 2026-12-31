@@ -7,6 +7,7 @@ const samples: Ref[] = [
   { kind: 'chat', chatId: 'a b/c?d' },
   { kind: 'newChat' },
   { kind: 'newChat', draft: 'd1', folder: '/a b', host: 'h', model: 'm' },
+  { kind: 'newChat', text: 'a & b?\n\n50% + é #1' },
   { kind: 'terminal', chatId: 'c1' },
   { kind: 'browser', chatId: 'c1' },
   { kind: 'jobs' },
@@ -58,6 +59,8 @@ describe('addresses that already exist keep working', () => {
     ['/chats/abc?seq=4', { kind: 'chat', chatId: 'abc' }],
     ['/chats/new', { kind: 'newChat' }],
     ['/chats/new?draft=d9', { kind: 'newChat', draft: 'd9' }],
+    ['/new-chat', { kind: 'newChat' }],
+    ['/new-chat?text=one%0Atwo', { kind: 'newChat', text: 'one\ntwo' }],
     ['/jobs', { kind: 'jobs' }],
     ['/jobs/new', { kind: 'job', jobId: 'new' }],
     ['/jobs/j7', { kind: 'job', jobId: 'j7' }],
@@ -99,7 +102,7 @@ describe('addresses that already exist keep working', () => {
 
 describe('field lists drive the ref', () => {
   it('names fields without the optional marker', () => {
-    expect(fieldNames('newChat')).toEqual(['draft', 'folder', 'host', 'model']);
+    expect(fieldNames('newChat')).toEqual(['draft', 'folder', 'host', 'model', 'text']);
   });
 
   it.each([
