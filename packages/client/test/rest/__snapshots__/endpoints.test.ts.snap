@@ -187,6 +187,8 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/media/links {"paths":"x"}",
   "POST /api/chats/x/artifact/x/view",
   "POST /api/chats/x/artifact/x/action "x"",
+  "POST /api/chats/x/artifact/x/auto "x"",
+  "PUT /api/chats/x/artifact/x/auto "x"",
   "GET /api/artifacts",
   "GET /api/artifact-templates",
   "POST /api/artifact-templates {"chatId":"x","artifactId":"x"}",

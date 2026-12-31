@@ -894,7 +894,7 @@ judged the same way: an agent's `patch_template_save` sets it, a template saved 
 as the page it was saved from, and a page that is still exactly its template's is only as trusted as
 the template. The user's answer (`PUT …/auto`: Always send for the version they were asked about, or Ask first) covers the
 page and the template it is still the exact page of. Ask first holds through later versions until
-Always send. No agent may give that answer. An agent publishing a file answers for what is in it, whoever wrote it.
+Always send. No agent may give that answer, or send as the page. An agent publishing a file answers for what is in it, whoever wrote it.
 
 A page never speaks for the user. Its message is labelled as the page's, says whether the user pressed
 Send, and says that it approves nothing; one that went by itself does not count as the user's activity. An

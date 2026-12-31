@@ -277,7 +277,7 @@ export const ROUTES = {
     changeChat('Open an artifact'),
   ),
   'POST /api/chats/:chatId/artifact/:artifactId/action': agent(['person', 'screen'], asPerson),
-  'POST /api/chats/:chatId/artifact/:artifactId/auto': agent(['person', 'screen'], asPerson),
+  'POST /api/chats/:chatId/artifact/:artifactId/auto': agent(['person', 'screen'], 'never'),
   'PUT /api/chats/:chatId/artifact/:artifactId/auto': agent(['person'], 'never'),
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
