@@ -276,7 +276,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     rehome,
     permissions,
   });
-  const { tieAppItem } = buildAppItemsArea(app, core, { store: appItems, chatStarter });
+  const { tieAppItem } = buildAppItemsArea(app, core, {
+    store: appItems,
+    chatStarter,
+    folders: hosts.folderRegistry,
+  });
   buildAccountsArea(app, opts, core, { settings, permissions });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,

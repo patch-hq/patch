@@ -1,15 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { ItemChats } from '../app-items/chats.js';
+import { startOptions } from '../app-items/options.js';
 import { registerAppItemRoutes } from '../app-items/routes.js';
 import { AppItemStore } from '../app-items/store.js';
 import { AppUpdates } from '../app-items/updates.js';
 import type { ChatStarter } from '../chat-starter.js';
+import type { FolderRegistry } from '../folder-registry.js';
 import { configuredPublicUrl } from '../public-url.js';
 import type { CoreArea } from './core.js';
 
 const logOf = (core: CoreArea) => core.log.child({ component: 'app-items' });
 
-/** Opened ahead of its area: notifications ask it which chats an app keeps quiet. */
+/** Opened ahead of its area: notifications ask it which chats an app started. */
 export const openAppItems = (core: CoreArea): AppItemStore =>
   new AppItemStore({ dir: core.accountDir, now: core.now, logger: logOf(core) });
 
@@ -22,7 +24,11 @@ export interface AppItemsArea {
 export function buildAppItemsArea(
   app: FastifyInstance,
   core: CoreArea,
-  { store, chatStarter }: { store: AppItemStore; chatStarter: ChatStarter },
+  {
+    store,
+    chatStarter,
+    folders,
+  }: { store: AppItemStore; chatStarter: ChatStarter; folders: FolderRegistry },
 ): AppItemsArea {
   const { registry, hostLink, idGenerator, now } = core;
   const { roster } = core.store;
@@ -43,6 +49,8 @@ export function buildAppItemsArea(
       chatStarter,
       idGenerator,
     }),
+    options: () =>
+      startOptions({ registry, hostLink, folders, modelCatalogues: core.modelCatalogues }),
     publicUrl: configuredPublicUrl,
     now,
   });

@@ -770,7 +770,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_post",
       "description": "Post to the app an item came from: only for a chat that was sent a message 'About \"…\" in <app> (item …)'. The user sees your posts there, in a list of tasks, days later and without this chat: nothing else you write reaches them. Post when you need something from them (a question, a plan to approve, a design to look at, a captcha to press, something to buy), when you have a result, and when the work is finished, including when you gave up. Do not post progress. Write each part for someone who has forgotten what this is: plain words, no bare ticket or PR numbers, error codes or file names. Their answer arrives here as a message. Returns { id }.",
       "blurb": "Posts a result or a request to the app that sent this chat an item.",
-      "signature": "item?: string, about: string, happened: string, needs: string, decisions?: object[], link?: string",
+      "signature": "item?: string, about: string, happened: string, context?: string, needs?: string, decisions?: object[], link?: string",
       "params": [
         {
           "path": "item",
@@ -785,12 +785,16 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
           "description": "What happened: the result or the problem, with what they need to decide."
         },
         {
+          "path": "context",
+          "description": "Background they may want, kept folded away."
+        },
+        {
           "path": "needs",
           "description": "The one thing they are asked to do, or null when nothing is needed."
         },
         {
           "path": "decisions",
-          "description": "When they have several separate things to decide: each with its question, the 2 to 8 answers to choose from, and multi when more than one may be chosen. `needs` then sums them up in a line."
+          "description": "What they have to decide, one entry for each separate decision: its question and, when there are set answers, 2 to 8 options to choose from. Their answers arrive together, once all are given."
         },
         {
           "path": "link",

@@ -95,13 +95,7 @@ export class ChatStarter {
         ...(continuedFrom !== undefined ? { continuedFrom } : {}),
       });
       this.deps.broadcastChatState?.(
-        await this.deps.chatState.holdSpawn({
-          chatId,
-          hostId,
-          folder,
-          localId,
-          hidden: chat.hidden === true,
-        }),
+        await this.deps.chatState.holdSpawn({ chatId, hostId, folder, localId }),
       );
       this.deps.logger.info({ chatId, hostId, folder }, 'spawn held for an offline host');
       return 'held';

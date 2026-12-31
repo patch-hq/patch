@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DECISION_LIMITS, PostDecision } from '@patch/wire';
+import { PostDecisionInput } from '@patch/wire';
 import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
@@ -95,19 +95,26 @@ export function registerVoice(ctx: ToolCtx): void {
           .min(1)
           .max(2000)
           .describe('What happened: the result or the problem, with what they need to decide.'),
+        context: z
+          .string()
+          .min(1)
+          .max(10_000)
+          .optional()
+          .describe('Background they may want, kept folded away.'),
         needs: z
           .string()
           .min(1)
           .max(600)
           .nullable()
+          .optional()
           .describe('The one thing they are asked to do, or null when nothing is needed.'),
         decisions: z
-          .array(PostDecision)
+          .array(PostDecisionInput)
           .min(1)
-          .max(DECISION_LIMITS.cards)
+          .max(10)
           .optional()
           .describe(
-            'When they have several separate things to decide: each with its question, the 2 to 8 answers to choose from, and multi when more than one may be chosen. `needs` then sums them up in a line.',
+            'What they have to decide, one entry for each separate decision: its question and, when there are set answers, 2 to 8 options to choose from. Their answers arrive together, once all are given.',
           ),
         link: z
           .string()

@@ -2,7 +2,7 @@
 // Pending comes first: a question stands even while the agent works on, or
 // sleeps until a timer.
 
-import { pendingWork, type AppItemState, type ChatSummary } from '@patch/wire';
+import { pendingWork, type AppItemEnded, type AppItemState, type ChatSummary } from '@patch/wire';
 import type { StoredItem } from './store.js';
 
 /** How long a message counts as work before the chat shows it was taken. */
@@ -25,11 +25,12 @@ function asks(item: StoredItem, row: ChatSummary, alone: boolean): boolean {
 function works(item: StoredItem, row: ChatSummary, now: number): boolean {
   const state = row.chatStatus?.state;
   if (state !== undefined && WORKING.has(state)) return true;
+  // What the chat last said is from before the message.
+  const sent = item.sentAt ?? 0;
+  if (sent > row.lastActivityAt && now - sent < TAKING_MS) return true;
   if (state !== undefined && HALTED.has(state)) return false;
   // Paused at a usage limit: it carries on by itself only when the host says when.
   if (state === 'paused') return row.chatStatus?.limit?.resumeAt !== undefined;
-  const sent = item.sentAt ?? 0;
-  if (sent > row.lastActivityAt && now - sent < TAKING_MS) return true;
   const { wake, goal, watches, agents } = pendingWork(row);
   return wake !== null || goal !== null || (watches ?? 0) > 0 || (agents ?? 0) > 0;
 }
@@ -53,4 +54,12 @@ export function stateOf(
   // A restart, the server's or the computer's, says nothing about the work: it is as it was.
   if (isRestarting(row)) return item.was === 'done' ? 'done' : 'active';
   return works(item, row, now) ? 'active' : 'done';
+}
+
+/** How the work of an item that is `done` ended. */
+export function endedOf(item: StoredItem, row: ChatSummary | undefined): AppItemEnded {
+  const message = row?.chatStatus?.message;
+  const reason = message === undefined ? {} : { reason: message };
+  if (row?.chatStatus?.state === 'failed') return { how: 'failed', ...reason };
+  return item.posts.at(-1)?.needs === null ? { how: 'finished' } : { how: 'stopped', ...reason };
 }
