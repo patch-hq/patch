@@ -335,7 +335,8 @@ export function pageSends(address: string): {
   send: (asks: readonly PageAsk[]) => Promise<unknown>;
   auto: AutoSend;
 } {
-  const of = artifactOf(address);
+  // A direct route opens the page by its full address; the artifact is named by the path.
+  const of = artifactOf(address.replace(/^https?:\/\/[^/?#]+/, ''));
   if (!of) throw new Error(`not an artifact's address: ${address}`);
   const { chatId, artifactId } = of;
   // Named by its last ask, so the same message tried again is the same message.

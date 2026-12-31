@@ -134,9 +134,11 @@ describe('useLocalUri', () => {
 describe('the artifact viewer', () => {
   it('opens the server URL in the WebView and offers the browser, on a direct route', () => {
     const r = renderRN(<ArtifactViewerHost chatId="c1" />);
-    return actAsync(async () => openArtifactViewer('https://patch.test/a', 'A')).then(() => {
+    return actAsync(async () =>
+      openArtifactViewer('https://patch.test/api/chats/c1/artifact/a', 'A'),
+    ).then(() => {
       expect(findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri).toBe(
-        'https://patch.test/a',
+        'https://patch.test/api/chats/c1/artifact/a',
       );
       expect(findHost(r.root, byTestId('artifact-viewer-open-browser'))).toBeTruthy();
     });
@@ -172,7 +174,9 @@ describe('the artifact viewer', () => {
   it('opens nothing outside for the page until the person has seen the address and said yes', async () => {
     __clearLastAlert();
     const r = renderRN(<ArtifactViewerHost chatId="c1" />);
-    await actAsync(async () => openArtifactViewer('https://patch.test/a', 'A'));
+    await actAsync(async () =>
+      openArtifactViewer('https://patch.test/api/chats/c1/artifact/a', 'A'),
+    );
     const view = findHost(r.root, byTestId('artifact-viewer-webview')).props;
     // Whatever this list left out, the WebView library would open unasked.
     expect(view.originWhitelist).toEqual(['*']);
