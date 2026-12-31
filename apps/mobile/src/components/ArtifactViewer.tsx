@@ -10,18 +10,11 @@
 // both triggers share one modal instance).
 
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  AppState,
-  KeyboardAvoidingView,
-  Linking,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { QuickMessageBox } from './QuickMessageBox';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { useCoveredBottom } from '../lib/keyboardInset';
 import { PINCH_ZOOM_JS } from '../lib/pinchZoom';
 import { ExternalLink, Share2, X } from 'lucide-react-native';
 import { PageAskBar, PageSendsLine } from './PageAskBar';
@@ -92,7 +85,8 @@ export function __resetArtifactViewer(): void {
  */
 export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.ReactElement | null {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
+  const top = useSafeAreaInsets().top;
+  const covered = useCoveredBottom();
   const artifact = useArtifactViewerStore((s) => s.artifact);
   const close = useArtifactViewerStore((s) => s.close);
   const rev = useArtifactViewerStore((s) => s.rev);
@@ -144,13 +138,13 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
     <Viewer testID="artifact-viewer" animationType="slide" onClose={close}>
       {/* A Modal is its own window: the keyboard does not resize it (pad past it) and
           it draws under the status and navigation bars (pad past both). */}
-      <KeyboardAvoidingView
-        behavior="padding"
+      <View
+        testID="artifact-viewer-frame"
         style={{
           flex: 1,
           backgroundColor: colors.paper,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
+          paddingTop: top,
+          paddingBottom: covered,
         }}
       >
         <View
@@ -222,7 +216,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
         />
         <PageSendsLine {...gate} />
         {talkTo === undefined ? null : <QuickMessageBox chatId={talkTo} />}
-      </KeyboardAvoidingView>
+      </View>
     </Viewer>
   );
 }

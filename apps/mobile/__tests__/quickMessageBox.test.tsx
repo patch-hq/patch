@@ -3,8 +3,10 @@
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { actAsync, byTestId, findHost, renderRN } from './testUtils/render';
+import { Platform } from 'react-native';
+import { actAsync, actSync, byTestId, findHost, renderRN } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { __emitKeyboardEvent } from './stubs/react-native';
 import {
   ArtifactViewerHost,
   __resetArtifactViewer,
@@ -37,5 +39,23 @@ describe('QuickMessageBox in the artifact viewer', () => {
     const send = findHost(r.root, byTestId('quick-message-send'));
     expect(send.props.onPress).toBeUndefined();
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sits above the navigation bar, and above the keyboard while it is open', async () => {
+    const was = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      const r = renderRN(<ArtifactViewerHost chatId="c9" />);
+      await actAsync(() => openArtifactViewer('http://h/api/chats/c9/artifact/a', 'Page'));
+      const bottom = (): unknown =>
+        findHost(r.root, byTestId('artifact-viewer-frame')).props.style.paddingBottom;
+      expect(bottom()).toBe(10);
+      actSync(() => __emitKeyboardEvent('keyboardDidShow', { endCoordinates: { height: 300 } }));
+      expect(bottom()).toBe(310);
+      actSync(() => __emitKeyboardEvent('keyboardDidHide'));
+      expect(bottom()).toBe(10);
+    } finally {
+      Platform.OS = was;
+    }
   });
 });
