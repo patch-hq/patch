@@ -75,7 +75,6 @@ import type { CallRecord } from '@patch/wire/call-model';
 import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
 import { callSoundsQuiet, playCallSound, syncCallSoundLoop } from './callSounds';
 import { waitForCallOutputs } from './callOutputs';
-import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { ensurePermission } from './permissionGate';
 import { errorCopy } from '@patch/wire';
@@ -677,9 +676,6 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
     callSurface.endHeld();
     return;
   }
-  // A reply the phone is already reading aloud is cut: the call reads from here on, and the
-  // clip's media session would hold the audio the call's own voice needs.
-  useReadAloud.getState().stop();
   const spec: Spec =
     call?.callId === record.callId
       ? call

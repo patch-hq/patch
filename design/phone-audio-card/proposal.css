@@ -1,0 +1,11 @@
+.a-card { background: var(--paper-raised); border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
+.a-btn { width: 48px; height: 48px; flex: none; border-radius: 50%; background: var(--accent-tint); color: var(--leaf); display: grid; place-items: center; }
+.a-main { flex: 1; min-width: 0; }
+.a-name { font-size: 15px; font-weight: 500; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a-line { display: flex; align-items: center; gap: 10px; height: 24px; }
+.a-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--divider); }
+.a-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--leaf); }
+.a-knob { position: absolute; top: -5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--leaf); }
+.a-time { font-size: 14px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.a-err { font-size: 14px; line-height: 24px; color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a-btn .p-spin { width: 20px; height: 20px; border-top-color: var(--leaf); }
