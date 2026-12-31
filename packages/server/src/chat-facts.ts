@@ -9,6 +9,7 @@ import {
   deriveStatus,
   emptyFacts,
   isAllowedTransition,
+  LOST_CHAT,
   nextStatus,
   type AccountStateLookup,
   type AwayHost,
@@ -40,18 +41,27 @@ export const NO_LOOKUPS: StatusLookups = {
  * True when the facts say nothing is going on, so none need keeping. A host states its facts in its own key
  * order and with fields of its own (`lastEnd`, `waitingForConnection`), so they are read by value.
  */
-export function isAtRest({ host, heldExpired }: ChatStatusFacts): boolean {
+export function isAtRest({ host, heldExpired, lost }: ChatStatusFacts): boolean {
   const { lastEnd, waitingForConnection, ...rest } = host;
   return (
-    heldExpired === null && !lastEnd && !waitingForConnection && isDeepStrictEqual(rest, AT_REST)
+    heldExpired === null &&
+    lost === null &&
+    !lastEnd &&
+    !waitingForConnection &&
+    isDeepStrictEqual(rest, AT_REST)
   );
 }
 
-/** A chat's facts when none are held: the host's are at rest, and a held message that expired is read from the status it caused. */
+/** A chat's facts when none are held: the host's are at rest, and the server's own are read from the status they caused. */
 export function factsOfRow(row: ChatSummary | undefined): ChatStatusFacts {
   const status = row?.chatStatus;
-  if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return emptyFacts();
-  return { ...emptyFacts(), heldExpired: status.message ?? '' };
+  if (status?.state !== 'failed') return emptyFacts();
+  const message = status.message ?? '';
+  return {
+    ...emptyFacts(),
+    ...(status.reason === 'held_message_expired' ? { heldExpired: message } : {}),
+    ...(status.reason === LOST_CHAT ? { lost: message } : {}),
+  };
 }
 
 /**

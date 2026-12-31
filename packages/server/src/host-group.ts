@@ -5,6 +5,7 @@
 import type { ChatStateEvent, HostChatFacts } from '@patch/wire';
 import {
   AT_REST,
+  emptyFacts,
   factsOnHostSnapshot,
   isInterruptible,
   isMidTurn,
@@ -121,9 +122,9 @@ export class HostGroup {
     complete: boolean,
     changed: (written: Written) => void,
   ): Promise<void> {
+    const spoken = new Set(chats.map(({ chatId }) => chatId));
     const named = new Map(chats.map(({ chatId, ...host }) => [chatId, host]));
-    for (const [chatId, host] of named)
-      this.s.heard(chatId, !isAtRest({ host, heldExpired: null }));
+    for (const [chatId, host] of named) this.s.heard(chatId, !isAtRest({ ...emptyFacts(), host }));
     if (complete) {
       for (const [chatId, entry] of this.s.entries()) {
         if (entry.hostId === hostId && !named.has(chatId)) named.set(chatId, AT_REST);
@@ -135,7 +136,7 @@ export class HostGroup {
     for (const [chatId, host] of named) {
       const row = await this.s.open(chatId);
       if (!row) continue;
-      const facts = factsOnHostSnapshot(this.s.factsOf(chatId), host);
+      const facts = factsOnHostSnapshot(this.s.factsOf(chatId), host, spoken.has(chatId));
       changed(this.s.refresh(chatId, facts, { tell: true, own: false }));
       this.s.onHostFacts(chatId, this.s.held(chatId)?.hostId ?? row.hostId);
     }

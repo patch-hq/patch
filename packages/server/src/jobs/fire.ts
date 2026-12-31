@@ -28,7 +28,8 @@ export const TRANSITIONS: Record<FireState, readonly FireState[]> = {
   queued: ['sent', 'waiting_chat'],
   waiting_host: ['sent', 'queued', 'waiting_chat'],
   waiting_chat: ['sent'],
-  sent: ['running', 'unanswered'],
+  /** Into itself or `waiting_chat` when the host no longer has the chat, and it goes again to make it. */
+  sent: ['sent', 'waiting_chat', 'running', 'unanswered'],
   running: ['unanswered'],
   unanswered: [],
 };

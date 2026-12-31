@@ -183,23 +183,27 @@ describe('deriveStatus: every status from its facts', () => {
 
 describe('a host snapshot replaces the host facts whole', () => {
   test('nothing of the last one is added to', async () => {
-    const running = factsOnHostSnapshot(emptyFacts(), {
-      ...AT_REST,
-      turns: [turn],
-      requests: [ask(true)],
-    });
-    const later = factsOnHostSnapshot(running, { ...AT_REST, pending: 2 });
+    const running = factsOnHostSnapshot(
+      emptyFacts(),
+      {
+        ...AT_REST,
+        turns: [turn],
+        requests: [ask(true)],
+      },
+      true,
+    );
+    const later = factsOnHostSnapshot(running, { ...AT_REST, pending: 2 }, true);
     expect(later.host).toEqual({ ...AT_REST, pending: 2 });
   });
 
   test('a turn running clears an expired message', async () => {
     const prev = facts({}, { heldExpired: 'x' });
-    const next = factsOnHostSnapshot(prev, { ...AT_REST, turns: [turn] });
+    const next = factsOnHostSnapshot(prev, { ...AT_REST, turns: [turn] }, true);
     expect(next.heldExpired).toBeNull();
   });
 
   test('a snapshot without a turn leaves an expired message as it was', async () => {
-    const next = factsOnHostSnapshot(facts({}, { heldExpired: 'x' }), AT_REST);
+    const next = factsOnHostSnapshot(facts({}, { heldExpired: 'x' }), AT_REST, false);
     expect(next.heldExpired).toBe('x');
   });
 
@@ -619,12 +623,15 @@ describe('isAtRest', () => {
       declaredQuestion,
       toolSince,
     };
-    expect(isAtRest({ host: stated, heldExpired: null })).toBe(true);
-    expect(isAtRest({ host: { ...stated, pending: 1 }, heldExpired: null })).toBe(false);
+    expect(isAtRest({ host: stated, heldExpired: null, lost: null })).toBe(true);
+    expect(isAtRest({ host: { ...stated, pending: 1 }, heldExpired: null, lost: null })).toBe(
+      false,
+    );
     expect(
       isAtRest({
         host: { ...stated, lastEnd: { turnId: 't', cause: 'completed' } },
         heldExpired: null,
+        lost: null,
       }),
     ).toBe(false);
   });
