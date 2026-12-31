@@ -5,6 +5,7 @@ import { goalLineIsEvent } from '@patch/wire';
 import { describeLine, type DescribableLine, type LineBody } from '@patch/wire/rows';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { type ChatEventEntry } from '@patch/client';
+import { LinkedText } from '../../markdown/LinkedText';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { FORMAT, ICONS } from './lineIcons';
 import { useLineActions } from './useLineActions';
@@ -18,15 +19,14 @@ function Body({ body }: { body: LineBody }): React.ReactElement {
       ? body.rows.map(([label, value]) => `${label}: ${value}`).join('\n')
       : body.text;
   return (
-    <Text
+    <LinkedText
       selectable
       style={{
         ...(body.format === 'text' ? typography.code : typography.meta),
         color: colors.ink2,
       }}
-    >
-      {text}
-    </Text>
+      text={text}
+    />
   );
 }
 

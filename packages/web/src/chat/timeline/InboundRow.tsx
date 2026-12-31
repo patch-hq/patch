@@ -16,6 +16,7 @@ import {
   type InboundItem,
 } from '@patch/wire/rows';
 import { useChatName } from '../../components/AgentMessageCard.js';
+import { LinkedText } from '../../components/LinkedText.js';
 import { Markdown } from '../../components/Markdown.js';
 import { OpenableButton } from '../../components/OpenableLink.js';
 import { formatClock } from '../../lib/formatDateTime.js';
@@ -36,7 +37,11 @@ function Item({ item }: { item: InboundItem }): JSX.Element {
         <span className="inbound-item-label">{item.label}</span>
         <span className="inbound-item-sum">{inboundItemSummary(item)}</span>
       </button>
-      {open ? <div className="inbound-item-text">{item.text}</div> : null}
+      {open ? (
+        <div className="inbound-item-text">
+          <LinkedText text={item.text} />
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -58,7 +63,9 @@ function EventFields({ event }: { event: InboundEvent }): JSX.Element {
           {shown.map(([label, key]) => (
             <Fragment key={key}>
               <dt>{label}</dt>
-              <dd>{event[key]}</dd>
+              <dd>
+                <LinkedText text={event[key] ?? ''} />
+              </dd>
             </Fragment>
           ))}
         </dl>
@@ -74,7 +81,7 @@ function EventFields({ event }: { event: InboundEvent }): JSX.Element {
       </button>
       {raw ? (
         <pre className="inbound-payload" data-testid="inbound-payload">
-          {event.raw}
+          <LinkedText text={event.raw} />
         </pre>
       ) : null}
     </>

@@ -1,0 +1,14 @@
+.tool-detail .url, .md-pre .url { color: var(--accent-strong); }
+.md a .md-inline-code { color: inherit; }
+@media (max-width: 759px) { .sb, .sidebar-backdrop { display: none !important; } }
+.screen a { color: var(--leaf); text-decoration: underline; overflow-wrap: anywhere; }
+.screen .p-stream { font-size: 16px; line-height: 1.5; }
+.xl { margin-left: 2px; vertical-align: -1px; }
+.screen code { font: 14px/1.4 ui-monospace, monospace; background: var(--line-soft); border-radius: 4px; padding: 0 4px; }
+.screen pre { font: 14px/1.5 ui-monospace, monospace; margin: 0; color: var(--ink2); }
+.p-agent pre { background: var(--paper-raised); border: 1px solid var(--line-soft); border-radius: 10px; padding: 12px; overflow-x: auto; }
+.tool { background: var(--paper-raised); border: 1px solid var(--divider); border-radius: 18px; overflow: hidden; }
+.tool .row { display: flex; gap: 10px; padding: 10px 14px; font-size: 15px; overflow-wrap: anywhere; }
+.tool .ok { color: var(--leaf); } .tool .src { color: var(--ink3); font-size: 14px; }
+.screen .detail { padding: 0 14px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.screen .res { color: var(--ink3); }

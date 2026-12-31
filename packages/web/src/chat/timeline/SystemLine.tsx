@@ -26,6 +26,7 @@ import {
 import { goalLineIsEvent, type SystemLine as Line } from '@patch/wire';
 import { describeLine, type LineBody, type LineFormat, type LineIcon } from '@patch/wire/rows';
 import { OpenableLink } from '../../components/OpenableLink.js';
+import { LinkedText } from '../../components/LinkedText.js';
 import { Markdown } from '../../components/Markdown.js';
 import { approvalWord } from '../../lib/approvalModes.js';
 import { formatClock } from '../../lib/formatDateTime.js';
@@ -82,7 +83,9 @@ function Body({ body }: { body: LineBody }): JSX.Element {
       <Markdown content={body.text} />
     </div>
   ) : (
-    <code>{body.text}</code>
+    <code>
+      <LinkedText text={body.text} />
+    </code>
   );
 }
 

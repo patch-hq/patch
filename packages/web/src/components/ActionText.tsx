@@ -4,12 +4,12 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { splitActionText } from '@patch/wire';
-import { ContentLink } from './ContentLink.js';
+import { canOpenLink, ContentLink } from './ContentLink.js';
 
 export function ActionText({ text }: { text: string }): JSX.Element {
   return (
     <>
-      {splitActionText(text).map((seg, i) => {
+      {splitActionText(text, canOpenLink).map((seg, i) => {
         if (seg.kind === 'link') {
           return (
             <ContentLink

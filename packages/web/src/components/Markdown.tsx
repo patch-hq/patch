@@ -13,12 +13,14 @@ import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
-import { Check, Copy, X } from 'lucide-react';
 import { appLinkPath, MessageLink } from './ContentLink.js';
 import { filePathOfHref, SKILL_HREF_PREFIX } from '@patch/client';
 import { SkillRef } from './SkillRef.js';
 import { FileRef } from '../files/FileRef.js';
 import { ServerFile } from './ServerFile.js';
+import { CodeBlock } from './markdown/CodeBlock.js';
+import { linkHtml, type HtmlPiece } from './markdown/linkHtml.js';
+import { remarkLinks } from './markdown/remarkLinks.js';
 
 // react-markdown's `components` map supplies the `code`/`pre`/`a` overrides as
 // the ELEMENT TYPE for those tags — react-markdown (and the cached tree below)
@@ -26,7 +28,7 @@ import { ServerFile } from './ServerFile.js';
 // per actual mount. So caching the tree does not save a highlight.js re-run on
 // a remount, only the caching HERE does: keyed on the same (text, lang) that
 // determines the output, unaffected by which chat or how many times it mounts.
-const highlightCache = new Map<string, string>();
+const highlightCache = new Map<string, readonly HtmlPiece[]>();
 const HIGHLIGHT_CACHE_LIMIT = 2000;
 /**
  * And a BYTE budget, because an entry limit alone does not bound memory.
@@ -41,7 +43,10 @@ const HIGHLIGHT_CACHE_LIMIT = 2000;
 const HIGHLIGHT_CACHE_BYTE_LIMIT = 4 * 1024 * 1024;
 let highlightCacheBytes = 0;
 
-function highlightCached(text: string, lang: string | undefined): string {
+const htmlBytes = (pieces: readonly HtmlPiece[]): number =>
+  pieces.reduce((sum, { html }) => sum + html.length, 0);
+
+function highlightCached(text: string, lang: string | undefined): readonly HtmlPiece[] {
   const key = `${lang ?? ''}\u0000${text}`;
   const hit = highlightCache.get(key);
   if (hit !== undefined) {
@@ -60,58 +65,19 @@ function highlightCached(text: string, lang: string | undefined): string {
     // escaped source so the code is still readable + visible.
     html = escapeHtml(text);
   }
-  highlightCache.set(key, html);
-  highlightCacheBytes += key.length + html.length;
+  const pieces = linkHtml(html, text);
+  highlightCache.set(key, pieces);
+  highlightCacheBytes += key.length + htmlBytes(pieces);
   while (
     highlightCache.size > HIGHLIGHT_CACHE_LIMIT ||
     (highlightCacheBytes > HIGHLIGHT_CACHE_BYTE_LIMIT && highlightCache.size > 1)
   ) {
     const oldest = highlightCache.keys().next().value;
     if (oldest === undefined) break;
-    highlightCacheBytes -= oldest.length + (highlightCache.get(oldest)?.length ?? 0);
+    highlightCacheBytes -= oldest.length + htmlBytes(highlightCache.get(oldest) ?? []);
     highlightCache.delete(oldest);
   }
-  return html;
-}
-
-const BARE_PATCH_LINK = /patch:\/\/[^\s<>()[\]]+/g;
-const TRAILING_PUNCT = /[.,;:!?'"]+$/;
-
-interface MdNode {
-  type: string;
-  value?: string;
-  url?: string;
-  children?: MdNode[];
-}
-
-// remark plugin: bare `patch://...` text is not a GFM autolink, so turn each
-// one that names a real app route into a link node. Text inside links and code
-// is untouched (code is not a text node; links are skipped).
-function remarkPatchLinks() {
-  const visit = (node: MdNode): void => {
-    if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
-    const out: MdNode[] = [];
-    for (const child of node.children) {
-      if (child.type !== 'text' || !child.value?.includes('patch://')) {
-        visit(child);
-        out.push(child);
-        continue;
-      }
-      const text = child.value;
-      let last = 0;
-      for (const m of text.matchAll(BARE_PATCH_LINK)) {
-        const raw = m[0].replace(TRAILING_PUNCT, '');
-        if (!appLinkPath(raw)) continue;
-        const at = m.index ?? 0;
-        if (at > last) out.push({ type: 'text', value: text.slice(last, at) });
-        out.push({ type: 'link', url: raw, children: [{ type: 'text', value: raw }] });
-        last = at + raw.length;
-      }
-      if (last < text.length) out.push({ type: 'text', value: text.slice(last) });
-    }
-    node.children = out;
-  };
-  return (tree: MdNode) => visit(tree);
+  return pieces;
 }
 
 const components = {
@@ -125,6 +91,8 @@ const components = {
     children?: unknown;
     node?: unknown;
   }) {
+    // Inline code with a link in it arrives already split into its parts.
+    if (Array.isArray(children)) return <code className="md-inline-code">{children}</code>;
     const text = String(children ?? '');
     // Fenced block: className like `language-ts`. Inline code has no
     // language and (in our content) no newline.
@@ -140,9 +108,12 @@ const components = {
       );
     }
     const lang = match?.[1];
-    const html = highlightCached(text, lang);
     return (
-      <CodeBlock source={text} className={`hljs ${lang ? `language-${lang}` : ''}`} html={html} />
+      <CodeBlock
+        source={text}
+        className={`hljs ${lang ? `language-${lang}` : ''}`}
+        pieces={highlightCached(text, lang)}
+      />
     );
   },
   // react-markdown wraps a fenced block's `code` in its own `pre`, and
@@ -267,7 +238,7 @@ export function Markdown({
   // agent's pipe-tables render as raw `| col | col |` text.
   const started = performance.now();
   const element = ReactMarkdown({
-    remarkPlugins: [remarkGfm, remarkPatchLinks],
+    remarkPlugins: [remarkGfm, remarkLinks],
     components,
     urlTransform: (url) =>
       appLinkPath(url) || url.startsWith(SKILL_HREF_PREFIX) || filePathOfHref(url) !== null
@@ -385,75 +356,6 @@ export function __resetMarkdownCachesForTest(): void {
   highlightCache.clear();
   renderCacheBytes = 0;
   highlightCacheBytes = 0;
-}
-
-// spec/14 § Main chat panel — a fenced block carries an icon-only copy control
-// in its corner. Its own component because it holds the confirmation state, and
-// `Markdown` memoises the tree it sits in.
-type CopyState = 'idle' | 'copied' | 'failed';
-
-const COPY_STATES: Record<CopyState, { Icon: typeof Copy; label: string }> = {
-  idle: { Icon: Copy, label: 'Copy' },
-  copied: { Icon: Check, label: 'Copied' },
-  failed: { Icon: X, label: 'Copy failed' },
-};
-
-/** How long the button holds its confirmation before settling back. */
-const COPY_SETTLE_MS = 2000;
-
-function CodeBlock({
-  source,
-  className,
-  html,
-}: {
-  source: string;
-  className: string;
-  html: string;
-}): JSX.Element {
-  const [state, setState] = useState<CopyState>('idle');
-  const settleTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(settleTimer.current), []);
-
-  const copy = (): void => {
-    const settle = (next: CopyState): void => {
-      setState(next);
-      window.clearTimeout(settleTimer.current);
-      settleTimer.current = window.setTimeout(() => setState('idle'), COPY_SETTLE_MS);
-    };
-    // NO fallback path: a browser with no clipboard API, and a write the user
-    // or the page's permissions refuse, both land on `failed` and say so on the
-    // button — a copy that silently did nothing is the worst outcome here.
-    void Promise.resolve()
-      .then(() => navigator.clipboard.writeText(source))
-      .then(
-        () => settle('copied'),
-        () => settle('failed'),
-      );
-  };
-
-  const { Icon, label } = COPY_STATES[state];
-  return (
-    <div className="md-code">
-      <pre className="md-pre">
-        <code
-          className={className}
-          // highlight.js returns sanitised HTML for the known grammar.
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-      </pre>
-      <button
-        type="button"
-        className="md-copy"
-        data-testid="code-copy"
-        data-state={state}
-        title={label}
-        aria-label={label}
-        onClick={copy}
-      >
-        <Icon size={14} aria-hidden />
-      </button>
-    </div>
-  );
 }
 
 function escapeHtml(s: string): string {

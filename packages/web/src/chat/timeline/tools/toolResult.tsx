@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useState } from 'react';
 import { toolSource } from '@patch/wire';
 import { requestResponse, type ChatEventEntry } from '@patch/client';
 import { toolCallSummary } from '@patch/wire/rows';
+import { LinkedText } from '../../../components/LinkedText.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { chatNameOf } from '../timelineShared.js';
 import {
@@ -24,7 +25,11 @@ export function ToolFields({ value }: { value: unknown }): JSX.Element {
   const image = imageDataUri(value, chatId);
   if (image) return <ToolImage {...image} />;
   if (typeof value !== 'object') {
-    return <span className="tool-field-scalar">{formatFieldScalar(value)}</span>;
+    return (
+      <span className="tool-field-scalar">
+        <LinkedText text={formatFieldScalar(value)} />
+      </span>
+    );
   }
   // An array's positions are not field names.
   if (Array.isArray(value)) {
@@ -61,7 +66,7 @@ function ToolFieldValue({ value }: { value: unknown }): JSX.Element {
   const image = imageDataUri(value, chatId);
   if (image) return <ToolImage {...image} />;
   if (value !== null && typeof value === 'object') return <ToolFields value={value} />;
-  return <>{formatFieldScalar(value)}</>;
+  return <LinkedText text={formatFieldScalar(value)} />;
 }
 
 function formatFieldScalar(v: unknown): string {
@@ -107,7 +112,11 @@ function ToolBlobBody({ blob }: { blob: ToolBlobRef }): JSX.Element {
 
   return (
     <div className="tool-blob" data-testid="tool-blob">
-      {blob.preview ? <span className="tool-field-scalar">{blob.preview}</span> : null}
+      {blob.preview ? (
+        <span className="tool-field-scalar">
+          <LinkedText text={blob.preview} />
+        </span>
+      ) : null}
       {state.phase === 'failed' ? (
         <>
           <span className="tool-blob-error" data-testid="tool-blob-error">

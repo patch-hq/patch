@@ -1,6 +1,7 @@
 import React from 'react';
 import { type ChatEventEntry, request, useScreenLoad, waitWords } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
+import { LinkedText } from '../../markdown/LinkedText';
 import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
 import { asBlobRef } from './helpers';
@@ -25,13 +26,12 @@ export function ToolResultBody({
   const colors = useTheme();
   const blob = asBlobRef(value);
   const body = (text: string): React.ReactElement => (
-    <Text
+    <LinkedText
       testID="tool-call-result"
       style={{ ...typography.code, color: colors.ink3, marginTop: space.xs }}
       selectable
-    >
-      {text}
-    </Text>
+      text={text}
+    />
   );
 
   const sha = blob?.$blob;

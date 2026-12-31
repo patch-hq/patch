@@ -90,6 +90,9 @@ export function routeLink(url: string): LinkDecision {
     : { kind: 'screen', route };
 }
 
+/** Whether a link would open anything here. */
+export const canOpenLink = (url: string): boolean => routeLink(url).kind !== 'refused';
+
 /** The server's own address; a phone on a relay does not know it. */
 function serverAddress(): string | null {
   const route = getRoute();

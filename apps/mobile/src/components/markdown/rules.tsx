@@ -1,16 +1,15 @@
 // How each markdown node of a message is drawn, where the library's own rule does not do.
 
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
-import { ExternalLink } from 'lucide-react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { type ASTNode, type RenderRules } from 'react-native-markdown-display';
 import { useRouter } from 'expo-router';
-import { chatLinkRoute, routeLink } from '../../lib/linkRouter';
-import { openLink } from '../../lib/openLink';
+import { canOpenLink, chatLinkRoute } from '../../lib/linkRouter';
 import { ChatHostContext, fileLinkTarget } from '../../lib/fileLink';
 import { useOpenFile, type FileAt } from '../../lib/workspace';
-import { copyMessageText } from '../MessageActions';
 import { filePathOfHref, SKILL_HREF_PREFIX } from '@patch/client';
+import { splitLinks } from '@patch/wire';
+import { LinkedText, LinkText } from './LinkedText';
 import { FileChip } from '../FileChip';
 import { SkillChip } from '../SkillChip';
 import { space } from '../../lib/theme';
@@ -170,24 +169,9 @@ export function leafRules(selectable: boolean): RenderRules {
         );
       }
       return (
-        <Text
-          key={node.key}
-          style={styles['link']}
-          onPress={() => openLink(href)}
-          onLongPress={() => void copyMessageText(href)}
-        >
+        <LinkText key={node.key} href={href} style={styles['link']} icon>
           {children}
-          {routeLink(href).kind === 'browser' ? (
-            // Inside a line of Text only a View's own box is laid out: a margin is ignored.
-            <View style={{ paddingLeft: 2, transform: [{ translateY: 1 }] }}>
-              <ExternalLink
-                testID="link-external"
-                size={13}
-                color={StyleSheet.flatten<TextStyle>(styles['link'])?.color}
-              />
-            </View>
-          ) : null}
-        </Text>
+        </LinkText>
       );
     },
     text: (node: ASTNode, _children, _parent, styles, inheritedStyles = {}) => (
@@ -195,23 +179,42 @@ export function leafRules(selectable: boolean): RenderRules {
         {node.content}
       </Text>
     ),
-    code_inline: (node: ASTNode, _children, _parent, styles, inheritedStyles = {}) => (
-      <Text key={node.key} selectable={selectable} style={[inheritedStyles, styles.code_inline]}>
-        {node.content}
-      </Text>
-    ),
+    code_inline: (node: ASTNode, _children, parents, styles, inheritedStyles = {}) => {
+      const style = [inheritedStyles, styles.code_inline];
+      const inLink = parents.some((parent: ASTNode) => parent.type === 'link');
+      return (
+        <Text key={node.key} selectable={selectable} style={style}>
+          {inLink
+            ? node.content
+            : splitLinks(node.content, canOpenLink).map((seg, i) =>
+                seg.href === null ? (
+                  seg.text
+                ) : (
+                  <LinkText key={i} href={seg.href} style={styles['link']} icon>
+                    {seg.text}
+                  </LinkText>
+                ),
+              )}
+        </Text>
+      );
+    },
     code_block: (node: ASTNode, _children, _parent, styles, inheritedStyles = {}) => (
-      <Text key={node.key} selectable={selectable} style={[inheritedStyles, styles.code_block]}>
-        {trimTrailingNewline(node.content)}
-      </Text>
+      <LinkedText
+        key={node.key}
+        selectable={selectable}
+        style={[inheritedStyles, styles.code_block]}
+        text={trimTrailingNewline(node.content)}
+      />
     ),
     // A fenced block never wraps: long lines (a box-drawn table, a command)
     // scroll sideways, as a table does.
     fence: (node: ASTNode, _children, _parent, styles, inheritedStyles = {}) => (
       <TableScroll key={node.key}>
-        <Text selectable={selectable} style={[inheritedStyles, styles.fence]}>
-          {trimTrailingNewline(node.content)}
-        </Text>
+        <LinkedText
+          selectable={selectable}
+          style={[inheritedStyles, styles.fence]}
+          text={trimTrailingNewline(node.content)}
+        />
       </TableScroll>
     ),
   };
