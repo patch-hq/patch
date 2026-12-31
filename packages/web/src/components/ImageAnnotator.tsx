@@ -3,7 +3,7 @@
 // pencil affordance on an image thumbnail in the composer; on save it hands
 // back a flattened PNG File that replaces the pending attachment.
 //
-// Portalled to <body> for the same reason as ImageLightbox (ChatRoute.tsx) —
+// Portalled to <body> for the same reason as PreviewViewer —
 // `.chat-main` has `contain: layout`, which would clip a `position: fixed`
 // overlay to the chat panel instead of covering the window.
 //

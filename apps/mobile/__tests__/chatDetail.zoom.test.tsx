@@ -1,4 +1,4 @@
-// app/chats/[chatId].tsx — ZoomableImageViewer's PanResponder gesture math
+// app/chats/[chatId].tsx — ZoomableImage's PanResponder gesture math
 // (spec/15 § Composer — "tapping an image opens an in-app pinch-zoomable
 // viewer"). The PanResponder stub hands back its config object AS the
 // panHandlers (see __tests__/stubs/react-native.ts), so a test can call
@@ -106,7 +106,7 @@ function shown(root: ReturnType<typeof renderRN>['root']): { scale: number; x: n
   return { scale: scale.getValue(), x: translateX.getValue(), y: translateY.getValue() };
 }
 
-describe('ZoomableImageViewer — PanResponder gesture', () => {
+describe('ZoomableImage — PanResponder gesture', () => {
   it('onStartShouldSetPanResponder / onMoveShouldSetPanResponder both claim the gesture', () => {
     const r = renderRN(<ChatDetailScreen />);
     openViewer(r.root);
@@ -212,16 +212,13 @@ describe('ZoomableImageViewer — PanResponder gesture', () => {
     const r = renderRN(<ChatDetailScreen />);
     openViewer(r.root);
     expect(
-      findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Close image viewer'),
+      findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Close viewer'),
     ).toHaveLength(1);
     actSync(() => {
-      findHost(
-        r.root,
-        (i) => i.props['accessibilityLabel'] === 'Close image viewer',
-      ).props.onPress();
+      findHost(r.root, (i) => i.props['accessibilityLabel'] === 'Close viewer').props.onPress();
     });
     expect(
-      findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Close image viewer'),
+      findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Close viewer'),
     ).toHaveLength(0);
   });
 
@@ -235,5 +232,53 @@ describe('ZoomableImageViewer — PanResponder gesture', () => {
       findHost(r.root, (i) => i.props['accessibilityLabel'] === 'Copy image').props.onPress();
     });
     await vi.waitFor(() => expect(__lastCopiedImage()).toBe('iVBORw=='));
+  });
+
+  it('a sideways swipe or the arrows step through the chat’s pictures, and stop at the ends', async () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 2,
+      role: 'user',
+      content: '',
+      attachments: [{ id: 'a2', name: 'y.png', mimeType: 'image/png', kind: 'image' }],
+    });
+    const root = await openLoadedImage();
+    const at = (): string =>
+      [findHost(root, (i) => i.props['testID'] === 'preview-position').props.children]
+        .flat()
+        .join('');
+    const swipe = (dx: number, dy = 0): void =>
+      actSync(() => {
+        const { props } = gestureSurface(root);
+        props['onPanResponderGrant'](touchEvent([{ pageX: 0, pageY: 0 }]));
+        props['onPanResponderStart']();
+        props['onPanResponderMove'](touchEvent([{ pageX: dx, pageY: dy }]), { dx, dy });
+        props['onPanResponderRelease']();
+      });
+    const press = (label: string): void =>
+      actSync(() => findHost(root, (i) => i.props['accessibilityLabel'] === label).props.onPress());
+    expect(at()).toBe('1 of 2');
+    swipe(-20);
+    swipe(-100, 200);
+    expect(at()).toBe('1 of 2');
+    swipe(-100);
+    expect(at()).toBe('2 of 2');
+    swipe(-100);
+    expect(at()).toBe('2 of 2');
+    press('Previous');
+    expect(at()).toBe('1 of 2');
+    press('Next');
+    expect(at()).toBe('2 of 2');
+  });
+
+  it('a pinch that drifts sideways is not a swipe', async () => {
+    const root = await openLoadedImage();
+    const { props } = gestureSurface(root);
+    props['onPanResponderGrant'](touchEvent([{ pageX: 0, pageY: 0 }]));
+    pinch(root, 100, 90);
+    props['onPanResponderMove'](touchEvent([{ pageX: 200, pageY: 0 }]), { dx: 200, dy: 0 });
+    props['onPanResponderRelease']();
+    expect(shown(root).scale).toBe(1);
   });
 });

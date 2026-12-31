@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { CalendarClock, ExternalLink } from 'lucide-react';
 import { parseAskHuman, sendToCall, todoCardItems, toolLabel } from '@patch/wire';
-import { type ChatEventEntry } from '@patch/client';
+import { linkFilePayload, viewFilePayload, type ChatEventEntry } from '@patch/client';
 import { AskHumanCard } from '../../../components/AskHumanCard.js';
 import { canOpenLink, ContentLink } from '../../../components/ContentLink.js';
 import { Markdown } from '../../../components/Markdown.js';
@@ -12,8 +12,8 @@ import { ToolDisclosure, boxTime } from '../../../components/ToolDisclosure.js';
 import { TodoCard } from '../MessageAttachments.js';
 import { SentToCard } from '../NoticeLines.js';
 import { DelegateToolCall } from './DelegateToolCall.js';
-import { LinkFileCard, linkFilePayload } from './LinkFileCard.js';
-import { ViewFileCard, viewFilePayload } from './ViewFileCard.js';
+import { LinkFileCard } from './LinkFileCard.js';
+import { ViewFileCard } from './ViewFileCard.js';
 import { JOB_CALL_VERBS, jobCallRow } from './jobAcks.js';
 import { ToolFields } from './toolResult.js';
 

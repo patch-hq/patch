@@ -3,11 +3,12 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { imagePreview, useGallery } from '@patch/client';
 import type { DecisionView } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { ServedImage } from '../timeline/ServedImage';
-import { ZoomableImageViewer } from '../timeline/ZoomableImageViewer';
+import { PreviewViewer } from '../../preview/PreviewViewer';
 import { TodoItems } from '../TodoItems';
 import { DecisionDraft } from './DecisionDraft';
 import { DecisionRefs } from './DecisionRefs';
@@ -22,7 +23,8 @@ export function DecisionBody({
   card: DecisionView;
 }): React.ReactElement {
   const colors = useTheme();
-  const [viewer, setViewer] = React.useState<{ url: string; name: string } | null>(null);
+  const { gallery, show } = useGallery();
+  const images = (card.images ?? []).map((img) => imagePreview(img.url, img.name));
   // Items ticked here that the host has not yet confirmed.
   const [ticking, setTicking] = React.useState<ReadonlySet<string>>(new Set());
   const tick = async (item: string): Promise<void> => {
@@ -45,15 +47,15 @@ export function DecisionBody({
           <ChatMarkdown content={card.context} color={colors.ink2} selectable={false} />
         </View>
       ) : null}
-      {card.images && card.images.length > 0 ? (
+      {images.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-          {card.images.map((img, i) => (
+          {images.map((img, i) => (
             <Pressable
               key={`${i}-${img.url}`}
               testID="decision-image"
               accessibilityRole="imagebutton"
               accessibilityLabel={`View ${img.name}`}
-              onPress={() => setViewer({ url: img.url, name: img.name })}
+              onPress={() => show(images, img.url)}
             >
               <ServedImage
                 url={img.url}
@@ -69,9 +71,7 @@ export function DecisionBody({
       {card.refs && card.refs.length > 0 ? <DecisionRefs refs={card.refs} /> : null}
       {card.questions ? <FormQuestions chatId={chatId} card={card} /> : null}
       {card.draft ? <DecisionDraft chatId={chatId} cardId={card.id} draft={card.draft} /> : null}
-      {viewer ? (
-        <ZoomableImageViewer url={viewer.url} name={viewer.name} onClose={() => setViewer(null)} />
-      ) : null}
+      {gallery ? <PreviewViewer gallery={gallery} /> : null}
     </View>
   );
 }

@@ -4,9 +4,9 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { Pencil } from 'lucide-react';
-import { useDeckStore } from '@patch/client';
+import { imagePreview, useDeckStore, useGallery } from '@patch/client';
 import type { DecisionView } from '@patch/wire';
-import { ImageLightbox } from '../ImageLightbox.js';
+import { PreviewViewer } from '../preview/PreviewViewer.js';
 import { Markdown } from '../Markdown.js';
 import { ServerFile } from '../ServerFile.js';
 import { TodoItems } from '../TodoItems.js';
@@ -63,8 +63,7 @@ function Draft({ chatId, card }: { chatId: string; card: DecisionView }): JSX.El
 }
 
 function Images({ images }: { images: NonNullable<DecisionView['images']> }): JSX.Element {
-  const [open, setOpen] = useState<number | null>(null);
-  const shown = open === null ? undefined : images[open];
+  const { gallery, show } = useGallery();
   return (
     <>
       <div className="dc-images">
@@ -75,24 +74,18 @@ function Images({ images }: { images: NonNullable<DecisionView['images']> }): JS
             className="dc-thumb"
             data-testid="decision-image"
             aria-label={`Open image ${i + 1}: ${img.name}`}
-            onClick={() => setOpen(i)}
+            onClick={() =>
+              show(
+                images.map((each) => imagePreview(each.url, each.name)),
+                img.url,
+              )
+            }
           >
             <ServerFile address={img.url}>{(src) => <img src={src} alt={img.name} />}</ServerFile>
           </button>
         ))}
       </div>
-      {open !== null && shown ? (
-        <ImageLightbox
-          url={shown.url}
-          alt={shown.name}
-          onClose={() => setOpen(null)}
-          gallery={{
-            index: open,
-            count: images.length,
-            onStep: (d) => setOpen((i) => (i === null ? null : i + d)),
-          }}
-        />
-      ) : null}
+      {gallery ? <PreviewViewer gallery={gallery} /> : null}
     </>
   );
 }

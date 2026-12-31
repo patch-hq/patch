@@ -1034,6 +1034,21 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
+  // A chat with several pictures and files (spec/14 § Previews): the arrows step through all of them.
+  {
+    chatId: 'chat_previews',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'previews-fixture',
+    folder: '/home/tom/projects/portfolio',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    lastActivityAt: 0,
+  },
   // A `view_file` call showing an image inline (spec/14 § Viewing files) —
   // drives the click-to-lightbox e2e.
   {
@@ -3011,6 +3026,31 @@ useChatStore.setState((s) => ({
         at: 1,
       },
     ],
+    chat_previews: [
+      { kind: 'image', url: 'pic', name: 'kitchen.png' },
+      { kind: 'file', url: 'doc', previewUrl: 'doc-page', name: 'kitchen-quote.docx' },
+      { kind: 'pdf', url: 'pdf', name: 'floor-plan.pdf' },
+    ].flatMap(({ url, previewUrl, ...ack }, i) => {
+      const at = (id: string) => `/api/chats/chat_previews/artifact/${id}`;
+      const callId = `call-previews-${i}`;
+      const toolResult = {
+        ok: true,
+        ...ack,
+        url: at(url),
+        ...(previewUrl ? { previewUrl: at(previewUrl) } : {}),
+      };
+      return [
+        { seq: i * 2, kind: 'tool_call' as const, tool: 'view_file', toolArgs: {}, callId, at: i },
+        {
+          seq: i * 2 + 1,
+          kind: 'tool_result' as const,
+          tool: 'view_file',
+          toolResult,
+          callId,
+          at: i,
+        },
+      ];
+    }),
     chat_view_file_docx: [
       {
         seq: 0,

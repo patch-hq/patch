@@ -209,17 +209,7 @@ function MessageEntryBody({
   // A queued answer is drawn as its record too, without the queue's edit and cancel: the card is
   // already settled on the host, so changing the queued turn would leave the agent unanswered.
   const decision = entry.role === 'user' ? parseDecisionTurn(text) : null;
-  // A turn sent from this browser draws its files from the local copies — they are on screen before any upload lands.
-  const attachments =
-    entry.localAttachments && entry.localAttachments.length > 0 ? (
-      <MessageAttachments
-        chatId={chatId}
-        attachments={entry.localAttachments}
-        {...(entry.attachments ? { refs: entry.attachments } : {})}
-      />
-    ) : entry.attachments && entry.attachments.length > 0 ? (
-      <MessageAttachments chatId={chatId} attachments={entry.attachments} />
-    ) : null;
+  const attachments = <MessageAttachments chatId={chatId} entry={entry} />;
   const deliveryLine =
     delivery && deliveryId ? (
       <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />

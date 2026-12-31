@@ -1,15 +1,13 @@
 import type { JSX } from 'react';
-import { useState } from 'react';
 import { ArtifactOpenButton } from '../../components/ArtifactOpenButton.js';
-import { type TodoCardItem, type AttachmentRef } from '@patch/wire';
+import { type TodoCardItem } from '@patch/wire';
 import { isVoiceTool } from '@patch/wire';
-import { isSvg, type ChatEventEntry, type LocalAttachment } from '@patch/client';
+import { isSvg, sentAttachments, useOpenPreview, type ChatEventEntry } from '@patch/client';
 import { PadCard } from '../../components/PadCard.js';
 import { ViewCard } from '../../components/ViewCard.js';
 import { FileText, LayoutTemplate, Check } from 'lucide-react';
 import { McpAppCard } from '../../components/McpAppCard.js';
 import { parseMcpToolName } from '../../lib/mcpApps.js';
-import { ImageLightbox } from '../../components/ImageLightbox.js';
 import { thumbUrl } from '../../lib/thumbUrl.js';
 import { CopyImageButton } from './messageParts.js';
 import { ServerFile } from '../../components/ServerFile.js';
@@ -40,49 +38,42 @@ export function ArtifactCard({
   );
 }
 
-// Inline attachments carried by a user turn.
+// Inline attachments carried by a user turn. A picture opens in the chat's gallery, never a new browser tab.
 export function MessageAttachments({
   chatId,
-  attachments,
-  refs,
+  entry,
 }: {
   chatId: string;
-  attachments: AttachmentRef[] | LocalAttachment[];
-  refs?: AttachmentRef[];
-}): JSX.Element {
-  // Tapping an inline image opens an IN-APP zoomable lightbox, never a new browser tab.
-  const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
+  entry: Pick<ChatEventEntry, 'attachments' | 'localAttachments'>;
+}): JSX.Element | null {
+  const openPreview = useOpenPreview();
+  const files = sentAttachments(chatId, entry);
+  if (files.length === 0) return null;
   return (
     <div className="msg-attachments" data-testid="msg-attachments">
-      {attachments.map((att: AttachmentRef | LocalAttachment, i) => {
-        const ref = 'id' in att ? att : refs?.[i];
-        const served =
-          ref === undefined
-            ? undefined
-            : `/api/chats/${encodeURIComponent(chatId)}/attachment/${encodeURIComponent(ref.id)}`;
-        const itemKey = `${i}-${att.name}`;
-        if (att.kind === 'image') {
-          const url = 'id' in att ? served! : att.uri!;
+      {files.map(({ name, served, preview }, i) => {
+        const itemKey = `${i}-${name}`;
+        if (preview?.kind === 'image') {
           return (
             <span key={itemKey} className="msg-attachment-img-wrap">
               <button
                 type="button"
                 className="msg-attachment-img-btn"
                 data-testid="msg-attachment-img"
-                aria-label={`View ${att.name}`}
-                onClick={() => setLightbox({ url, alt: att.name })}
+                aria-label={`View ${name}`}
+                onClick={() => openPreview(preview.url)}
               >
-                <ServerFile address={thumbUrl(url)}>
+                <ServerFile address={thumbUrl(preview.url)}>
                   {(src) => (
                     <img
-                      className={`msg-attachment-img${isSvg(att.name) ? ' svg' : ''}`}
+                      className={`msg-attachment-img${isSvg(name) ? ' svg' : ''}`}
                       src={src}
-                      alt={att.name}
+                      alt={name}
                     />
                   )}
                 </ServerFile>
               </button>
-              <CopyImageButton url={url} className="img-copy-overlay" />
+              <CopyImageButton url={preview.url} className="img-copy-overlay" />
             </span>
           );
         }
@@ -97,15 +88,12 @@ export function MessageAttachments({
                 data-testid="msg-attachment-file"
               >
                 <FileText size={14} aria-hidden />
-                {att.name}
+                {name}
               </a>
             )}
           </ServerFile>
         );
       })}
-      {lightbox ? (
-        <ImageLightbox url={lightbox.url} alt={lightbox.alt} onClose={() => setLightbox(null)} />
-      ) : null}
     </div>
   );
 }

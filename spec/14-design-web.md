@@ -1081,11 +1081,9 @@ viewing a page never overwrites the artifact card published from it.
 
 In the chat, a `view_file` call renders as the file itself: the tool's row IS
 the picture or the page, with the filename above it. An image renders as an
-actual `<img>`, click-to-open in the same full-screen lightbox as any other
-inline image (§ Attachments); an HTML page renders in a
+actual `<img>`, click-to-open in the viewer (§ Previews); an HTML page renders in a
 `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"` iframe (no `allow-same-origin` — the credential is
-unreachable from both sides of the boundary), with an expand control above it,
-since it is not a lightbox candidate. A PDF is not shown inline: it is its
+unreachable from both sides of the boundary), with an expand control and a full-screen one above it. A PDF is not shown inline: it is its
 filename and an open control that loads it in a tab of its own (the user's
 browser, from the desktop app), because a browser's PDF viewer does not run in
 a sandboxed frame and nothing is framed without one. Every frame the app shows
@@ -1104,6 +1102,15 @@ because it is not publishing a destination — it is showing something where the
 conversation is. A `view_file` whose result is not a valid ack (an error, say)
 falls back to the ordinary tool row so the failure is visible; it never
 renders an empty frame.
+
+## Previews
+
+One viewer shows a picture or a file full screen, over the whole window. Opened from a chat, it holds every picture and file preview in the transcript that is loaded, in the order they appear and each once: a turn's pictures and PDFs, and what `view_file` and `link_file` showed. Audio, video and files with no preview are not in it, and neither are the pictures inside a tool call's own details, which open alone. The list is taken when the viewer opens and holds still until it closes.
+
+- The side arrows and ← / → step through the set and stop at either end, where that arrow is off. `2 of 5` sits at the bottom. With one preview there are no arrows and no count.
+- The name is top left. Top right: Download when there is a file to save, Copy for a picture, Open in a new tab for a page or document, and Close.
+- A picture starts fitted each time it is stepped to. A document is the host's preview page with no script; an agent's HTML page is its own page, with what it asks to send above it. A PDF is its icon and Open PDF, since no sandboxed frame can show one. One that cannot be loaded says so, and the arrows still work.
+- A file's card has a full-screen button that opens the viewer at it. A decision card's images and the composer's pictures are sets of their own in the same viewer.
 
 ## Action requests
 

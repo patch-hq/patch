@@ -1,5 +1,10 @@
 import React from 'react';
-import { LinkFileView, ViewFileView } from './helpers';
+import {
+  useOpenPreview,
+  viewFilePreview,
+  type LinkFileView,
+  type ViewFileView,
+} from '@patch/client';
 import { formatBytes } from '@patch/wire';
 import { openArtifactViewer, openOutside } from '../../ArtifactViewer';
 import { useOpenFile, useOpenFolder } from '../../../lib/workspace';
@@ -8,21 +13,24 @@ import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 import { ServedImage } from './ServedImage';
 
-/** An image shows inline; a pdf/html file is a row. Either opens the in-app artifact viewer. */
+/** An image shows inline; any other file is a row. One with a preview opens in the chat's gallery. */
 export function ViewFileCard({ view }: { view: ViewFileView }): React.ReactElement {
+  const openPreview = useOpenPreview();
+  const preview = viewFilePreview(view);
+  const open = (): void => {
+    if (preview) openPreview(preview.url);
+    // No page to view: the system saves it and offers to open it.
+    else if (view.kind === 'file') openOutside(view.url);
+    else openArtifactViewer(view.url, view.name, undefined, false);
+  };
   const title = view.size !== undefined ? `${view.name} · ${formatBytes(view.size)}` : view.name;
   return (
     <Group style={{ marginBottom: space.sm }}>
       <Row
         testID="view-file"
-        accessibilityLabel={`${view.kind === 'file' ? 'Download' : 'View'} ${view.name}`}
+        accessibilityLabel={`${view.kind === 'file' && !preview ? 'Download' : 'View'} ${view.name}`}
         title={title}
-        // A downloadable file has no page to view: the system saves it and offers to open it.
-        onPress={() =>
-          view.kind === 'file'
-            ? openOutside(view.url)
-            : openArtifactViewer(view.url, view.name, undefined, view.kind === 'html')
-        }
+        onPress={open}
       >
         {view.kind === 'image' ? (
           <ServedImage

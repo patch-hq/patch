@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChatPreviews } from '../../src/components/chat/ChatPreviews';
 import { ArtifactViewerHost } from '../../src/components/ArtifactViewer';
 import { BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ChatErrorBoundary } from '../../src/components/ChatErrorBoundary';
@@ -163,18 +164,20 @@ function ChatTab(): React.ReactElement {
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Transcript
-            chatId={chatId}
-            row={row}
-            rows={transcript.invertedRows}
-            working={transcript.working}
-            queuedEntries={transcript.queuedEntries}
-            queuedEdit={transcript.queuedEdit}
-            onQueuedDraft={transcript.onQueuedDraft}
-            onEditQueued={transcript.onEditQueued}
-            onAttemptAt={onAttemptAt}
-            scroll={scroll}
-          />
+          <ChatPreviews chatId={chatId}>
+            <Transcript
+              chatId={chatId}
+              row={row}
+              rows={transcript.invertedRows}
+              working={transcript.working}
+              queuedEntries={transcript.queuedEntries}
+              queuedEdit={transcript.queuedEdit}
+              onQueuedDraft={transcript.onQueuedDraft}
+              onEditQueued={transcript.onEditQueued}
+              onAttemptAt={onAttemptAt}
+              scroll={scroll}
+            />
+          </ChatPreviews>
           <ComposerArea chatId={chatId} folder={row?.folder} agents={status.agents} />
         </KeyboardAvoidingView>
         <MessageActionsHost />

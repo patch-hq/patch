@@ -9,40 +9,21 @@
 // chat-detail screen (the same store + Host split as MessageActions.tsx, so
 // both triggers share one modal instance).
 
-import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { QuickMessageBox } from './QuickMessageBox';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useCoveredBottom } from '../lib/keyboardInset';
-import { PINCH_ZOOM_JS } from '../lib/pinchZoom';
 import { ExternalLink, Share2, X } from 'lucide-react-native';
-import { PageAskBar, PageSendsLine } from './PageAskBar';
+import { ServedPage } from './ServedPage';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import {
-  asksForLink,
-  keepPageScroll,
-  pageAskIn,
-  pageLink,
-  restorePageScroll,
-  useRetryView,
-  usePageAsks,
-} from '@patch/client';
-import { NotLoaded } from './NotLoaded';
+import { pageLink } from '@patch/client';
 import { errorCopy } from '@patch/wire';
-import {
-  absoluteUrl,
-  isRelayed,
-  servedUrl,
-  usePageSource,
-  type PageSource,
-} from '../lib/servedFile';
-import { heldTo } from '../lib/heldWebView';
+import { absoluteUrl, isRelayed, servedUrl } from '../lib/servedFile';
 import { useUiStore } from '../stores/uiStore';
 import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
-import { Spinner } from './ui/Spinner';
 import { Viewer } from './ui/Viewer';
 
 /** Open the full-screen artifact viewer for the file at the server path `url`. */
@@ -90,35 +71,6 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
   const artifact = useArtifactViewerStore((s) => s.artifact);
   const close = useArtifactViewerStore((s) => s.close);
   const rev = useArtifactViewerStore((s) => s.rev);
-  const { source, error } = usePageSource(artifact?.url ?? null, artifact?.page === true, rev);
-  const webView = useRef<React.ComponentRef<typeof WebView>>(null);
-  const gate = usePageAsks(artifact?.page ? artifact.url : null, (e) =>
-    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
-  );
-  const { ask, flush } = gate;
-  // The app may be stopped once it is put away, before what waits has gone.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s !== 'active') flush();
-    });
-    return () => sub.remove();
-  }, [flush]);
-  // A WebView page has no parent window: its own is where it listens for what the app says.
-  const tellPage = (message: object): void =>
-    webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(message)},'*');true;`);
-  // Any frame inside the page can post here too, so nothing it says is more than a request.
-  const onPageMessage = (e: WebViewMessageEvent): void => {
-    let said: unknown;
-    try {
-      said = JSON.parse(e.nativeEvent.data);
-    } catch {
-      return;
-    }
-    const asked = pageAskIn(said, tellPage);
-    if (asked) ask(asked);
-    if (asksForLink(said)) useArtifactViewerStore.setState({ rev: rev + 1 });
-    if (artifact) keepPageScroll(artifact.url, said);
-  };
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
   const key = artifact?.key;
@@ -201,102 +153,14 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
           </Pressable>
         </View>
         {key && sharing ? <ArtifactSharePanel artifact={key} onShared={setShared} /> : null}
-        <PageAskBar {...gate} />
-        <ArtifactBody
-          key={`${artifact.url}#${rev}`}
-          source={source}
-          error={error}
+        <ServedPage
+          url={artifact.url}
+          page={artifact.page}
           rev={rev}
-          webView={webView}
-          onMessage={onPageMessage}
-          onLoad={() => {
-            const restore = restorePageScroll(artifact.url);
-            if (restore) tellPage(restore);
-          }}
+          onReload={() => useArtifactViewerStore.setState({ rev: rev + 1 })}
         />
-        <PageSendsLine {...gate} />
         {talkTo === undefined ? null : <QuickMessageBox chatId={talkTo} />}
       </View>
     </Viewer>
-  );
-}
-
-function Loading(): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <View
-      testID="artifact-viewer-loading"
-      style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }}
-    >
-      <Spinner color={colors.ink2} size={32} />
-    </View>
-  );
-}
-
-/** The scheme and host of a URL. */
-const ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i;
-
-/** The page area: spinner while fetching or loading, a message if either fails. */
-function ArtifactBody({
-  source,
-  error,
-  rev,
-  webView,
-  onMessage,
-  onLoad,
-}: {
-  source: PageSource | null;
-  error: string | null;
-  rev: number;
-  webView: React.Ref<React.ComponentRef<typeof WebView>>;
-  onMessage: (e: WebViewMessageEvent) => void;
-  onLoad: () => void;
-}): React.ReactElement {
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const message = error ?? loadError;
-  const { view, retry } = useRetryView(
-    {
-      hasValue: !!source && loadError === null,
-      pending: message === null,
-      error: message === null ? null : `Could not load this file: ${message}`,
-    },
-    () => useArtifactViewerStore.setState({ rev: rev + 1 }),
-  );
-  if (view === 'failed' || view === 'waiting' || view === 'slow') {
-    return (
-      <View testID={view === 'failed' ? 'artifact-viewer-error' : 'artifact-viewer-waiting'}>
-        <NotLoaded
-          view={view}
-          error={message === null ? null : `Could not load this file: ${message}`}
-          onRetry={retry}
-        />
-      </View>
-    );
-  }
-  if (!source) return <Loading />;
-  const uri = 'uri' in source ? source.uri : null;
-  // A copy in this app's cache (servedFile.ts), beside every other file the app was served.
-  const isCopy = uri?.startsWith('file:') === true;
-  return (
-    <WebView
-      key={rev}
-      ref={webView}
-      onMessage={onMessage}
-      onLoad={onLoad}
-      testID="artifact-viewer-webview"
-      source={source}
-      {...heldTo(uri === null ? null : `${ORIGIN.exec(uri)![0]}/`)}
-      // Nothing that may read files may run script (an SVG can carry one).
-      allowFileAccess={isCopy}
-      javaScriptEnabled={!isCopy}
-      scalesPageToFit
-      injectedJavaScriptBeforeContentLoaded={PINCH_ZOOM_JS}
-      injectedJavaScript={PINCH_ZOOM_JS}
-      startInLoadingState
-      renderLoading={() => <Loading />}
-      onError={(e) => setLoadError(e.nativeEvent.description)}
-      onHttpError={(e) => setLoadError(`HTTP ${e.nativeEvent.statusCode}`)}
-      style={{ flex: 1 }}
-    />
   );
 }

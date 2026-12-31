@@ -47,7 +47,6 @@ export function useComposerAttachments({
   const [dragDepth, setDragDepth] = useState(0);
   const [annotating, setAnnotating] = useState<DraftAttachment | null>(null);
   const [sketching, setSketching] = useState(false);
-  const [previewing, setPreviewing] = useState<DraftAttachment | null>(null);
 
   function addFiles(files: FileList | File[]): void {
     const list = Array.from(files);
@@ -126,8 +125,6 @@ export function useComposerAttachments({
     setAnnotating,
     sketching,
     setSketching,
-    previewing,
-    setPreviewing,
     remove: (key: string) => store.getState().remove(scope.key, scope.target, key),
     retry: (key: string) => store.getState().retry(scope.key, scope.target, key),
     replaceFile: (key: string, file: File) =>

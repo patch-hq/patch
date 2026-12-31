@@ -11,6 +11,7 @@
 
   --scrim: rgba(20, 20, 20, 0.55);
   --scrim-media: rgba(0, 0, 0, 0.82);
+  --lightbox-control: #1c1c1c;
 
   --find-hit: rgb(255 214 0 / 0.45);
   --find-current: rgb(255 140 0 / 0.8);

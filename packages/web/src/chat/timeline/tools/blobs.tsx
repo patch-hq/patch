@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
 import { createContext, useState } from 'react';
-import { ImageLightbox, imageDownloadName } from '../../../components/ImageLightbox.js';
+import { galleryOf, imagePreview } from '@patch/client';
+import { PreviewViewer } from '../../../components/preview/PreviewViewer.js';
+import { imageFileName } from '../../../lib/imageFileName.js';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
 import { ServerFile } from '../../../components/ServerFile.js';
 
@@ -92,11 +94,10 @@ export function ToolImage({ src, width, height, mediaType }: ToolImageSource): J
         </ServerFile>
       </button>
       {open ? (
-        <ImageLightbox
-          url={src}
-          alt="Tool image"
-          downloadName={mediaType ? imageDownloadName(mediaType) : undefined}
-          onClose={() => setOpen(false)}
+        <PreviewViewer
+          gallery={galleryOf(imagePreview(src, imageFileName(mediaType ?? src)), () =>
+            setOpen(false),
+          )}
         />
       ) : null}
     </>
