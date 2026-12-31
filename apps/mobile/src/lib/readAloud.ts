@@ -1,10 +1,10 @@
-// The phone's way of playing a read-aloud clip: an expo-video media session, so Android shows a
-// media notification and the lock screen and headphone buttons control it.
+// The phone's way of playing a read-aloud clip.
 
-import { createVideoPlayer, type VideoPlayer } from 'expo-video';
+import type { VideoPlayer } from 'expo-video';
 import * as FileSystem from 'expo-file-system/legacy';
 import { createReadAloud, type ClipPlayer } from '@patch/client';
 import { bytesToBase64 } from './base64';
+import { openMediaPlayer } from './mediaPlayer';
 import { useReadRate } from './readRate';
 
 /** One message being read: one player for all its clips, so the media session lasts from first to last. */
@@ -17,16 +17,12 @@ interface Session {
 }
 
 function openPlayer(session: Session, uri: string): VideoPlayer {
-  const p = createVideoPlayer({ uri });
-  p.showNowPlayingNotification = true;
-  p.staysActiveInBackground = true;
-  p.audioMixingMode = 'doNotMix';
+  const p = openMediaPlayer(
+    { uri },
+    { ended: () => session.ended(), failed: (e) => session.failed(e) },
+  );
   p.playbackRate = useReadRate.getState().rate;
   p.preservesPitch = true;
-  p.addListener('playToEnd', () => session.ended());
-  p.addListener('statusChange', ({ status, error }) => {
-    if (status === 'error') session.failed(new Error(error?.message ?? 'the clip would not play'));
-  });
   return p;
 }
 

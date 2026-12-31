@@ -18,7 +18,7 @@ export function asBlobRef(value: unknown): ToolBlobRef | null {
 }
 
 export interface ViewFileView {
-  kind: 'image' | 'pdf' | 'video' | 'html' | 'file';
+  kind: 'image' | 'pdf' | 'audio' | 'video' | 'html' | 'file';
   /** Server-relative URL of the wrapped page (`/api/chats/:id/artifact/:aid`). */
   url: string;
   name: string;
@@ -32,7 +32,14 @@ export interface ViewFileView {
 function asViewFile(v: unknown): ViewFileView | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
   const { kind, url, name } = v as Record<string, unknown>;
-  if (kind !== 'image' && kind !== 'pdf' && kind !== 'video' && kind !== 'html' && kind !== 'file')
+  if (
+    kind !== 'image' &&
+    kind !== 'pdf' &&
+    kind !== 'audio' &&
+    kind !== 'video' &&
+    kind !== 'html' &&
+    kind !== 'file'
+  )
     return null;
   if (typeof url !== 'string' || !url.startsWith('/api/')) return null;
   if (typeof name !== 'string' || name === '') return null;

@@ -157,12 +157,13 @@ describe('a call that starts while the agent is replying', () => {
   });
 });
 
-describe('read aloud and a call', () => {
-  it('starting a call cuts a reply being read aloud', async () => {
+describe('other sound and a call', () => {
+  it('starting a call cuts a reply being read aloud and a sound file', async () => {
     const { useReadAloud } = await import('../src/lib/readAloud');
-    const stop = vi.spyOn(useReadAloud.getState(), 'stop');
+    const { useSoundFile } = await import('../src/lib/soundFile');
+    const stops = [useReadAloud, useSoundFile].map((s) => vi.spyOn(s.getState(), 'stop'));
     await start();
-    expect(stop).toHaveBeenCalled();
+    for (const stop of stops) expect(stop).toHaveBeenCalled();
     await endDirectCall();
   });
 });

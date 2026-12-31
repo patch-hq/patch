@@ -6,10 +6,12 @@ import { useOpenFile, useOpenFolder } from '../../../lib/workspace';
 import { radii, space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
+import { SoundCard } from './SoundCard';
 import { ServedImage } from './ServedImage';
 
-/** An image shows inline; a pdf/html file is a row. Either opens the in-app artifact viewer. */
+/** An image shows inline, a sound plays inline, and any other file is a row that opens it. */
 export function ViewFileCard({ view }: { view: ViewFileView }): React.ReactElement {
+  if (view.kind === 'audio') return <SoundCard url={view.url} name={view.name} />;
   const title = view.size !== undefined ? `${view.name} · ${formatBytes(view.size)}` : view.name;
   return (
     <Group style={{ marginBottom: space.sm }}>

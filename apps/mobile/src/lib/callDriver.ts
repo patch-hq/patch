@@ -20,6 +20,8 @@ import { callSurface, mySurfaceId, quiet } from './callSurface';
 import { playCallSound } from './callSounds';
 import { holdCallService } from './callService';
 import { nativeCallClock } from './callTransport';
+import { useReadAloud } from './readAloud';
+import { useSoundFile } from './soundFile';
 import { dialDirect, directLine, followDirect, hangUpDirect, reannounceDirect } from './directCall';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
@@ -86,8 +88,13 @@ function hangUpAgent(): void {
 
 const driver: CallDriver = {
   line: () => (agent !== null ? { callId: agent.callId } : directLine()),
-  dial: (record) =>
-    record.kind === 'direct' ? void dialDirect(record, holdCallService) : dialAgent(record),
+  dial: (record) => {
+    // A media session would hold the audio the call's own voice needs.
+    useReadAloud.getState().stop();
+    useSoundFile.getState().stop();
+    if (record.kind === 'direct') void dialDirect(record, holdCallService);
+    else dialAgent(record);
+  },
   hangUp: () => {
     hangUpAgent();
     hangUpDirect();

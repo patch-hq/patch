@@ -192,7 +192,8 @@ describe('formatElapsed', () => {
     expect(formatElapsed(0)).toBe('0:00');
     expect(formatElapsed(5_400)).toBe('0:05');
     expect(formatElapsed(83_000)).toBe('1:23');
-    expect(formatElapsed(3_600_000)).toBe('60:00');
+    expect(formatElapsed(3_599_000)).toBe('59:59');
+    expect(formatElapsed(3_760_000)).toBe('1:02:40');
   });
 
   it('never goes negative on a skewed clock', () => {

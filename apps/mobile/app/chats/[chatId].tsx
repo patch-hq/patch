@@ -31,6 +31,7 @@ import {
 } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
 import { useReadAloud } from '../../src/lib/readAloud';
+import { useSoundFile } from '../../src/lib/soundFile';
 import { useVoiceStore } from '../../src/stores/voiceStore';
 import { ChatHostContext } from '../../src/lib/fileLink';
 import { useTheme } from '../../src/lib/theme';
@@ -118,9 +119,12 @@ function ChatTab(): React.ReactElement {
 
   useChatOpen(chatId, row, inFront);
   const transcript = useTranscriptRows(chatId, row);
-  // A live call reads the replies itself; a second reader would talk over it.
+  // A live call reads the replies itself, and a reply never cuts off a sound the user started.
   const callLive = useVoiceStore((s) => s.activeSession !== null);
-  useReadEverything(useReadAloud, chatId, transcript.timeline, callLive || !inFront);
+  const soundOn = useSoundFile(
+    ({ sound }) => sound?.phase === 'loading' || sound?.phase === 'playing',
+  );
+  useReadEverything(useReadAloud, chatId, transcript.timeline, callLive || soundOn || !inFront);
   const waiting = React.useMemo(
     () => waitingCards(row, transcript.timeline),
     [row, transcript.timeline],
