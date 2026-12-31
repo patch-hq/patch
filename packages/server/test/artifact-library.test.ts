@@ -1,12 +1,13 @@
 // spec/14 § Artifacts — The library: every artifact, templates, and their pictures.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
+import { ArtifactLibrary } from '../src/artifact-library.js';
 import { KEEP_THUMB_MS, ThumbDrawer } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -57,6 +58,7 @@ async function page(
   title: string,
   at: number,
   html = PAGE,
+  vouched = false,
 ): Promise<void> {
   await hostLink.emit({
     type: 'patch.artifact.publish_request',
@@ -66,6 +68,7 @@ async function page(
     title,
     path: `${title}.html`,
     html,
+    ...(vouched ? { vouched: true as const } : {}),
   });
   await hostLink.emit({
     type: 'chat.artifact',
@@ -204,4 +207,58 @@ it('draws one picture for all who ask at once, and does not try a page again tha
   await expect(drawer.draw(address, out)).rejects.toThrow('no page');
   vi.useRealTimers();
   expect(address).toHaveBeenCalledTimes(2);
+});
+
+it('a page that is still its template’s is as trusted as the template, which an outside change ends', async () => {
+  const sends = async (chatId: string, id: string, n: number) =>
+    built.app
+      .inject({
+        method: 'POST',
+        url: `/api/chats/${chatId}/artifact/${id}/auto`,
+        headers: { authorization },
+        payload: { id: `m${n}`, text: 'Done' },
+      })
+      .then((r) => (r.statusCode === 204 ? 'sent' : (r.json() as { why: string }).why));
+  const asked = async (chatId: string, id: string) =>
+    (await call('POST', `/api/chats/${chatId}/artifact/${id}/auto`, { id: 'v', text: 'Done' }))
+      .body['version'] as string;
+
+  await page('c1', 'a1', 'Meal', 1, PAGE, true);
+  const saved = await call('POST', '/api/artifact-templates', { chatId: 'c1', artifactId: 'a1' });
+  const id = saved.body['templateId'] as string;
+  const useIn = async (artifactId: string, at: number, html: string) => {
+    // What the host says when an agent takes a template (`/used`).
+    new ArtifactLibrary(
+      join(dir, 'artifacts'),
+      { onCommit: () => () => undefined } as never,
+      {} as never,
+    ).madeFrom('c2', artifactId, id);
+    await page('c2', artifactId, `Meal ${artifactId}`, at, html, true);
+  };
+  await useIn('b1', 2, PAGE);
+  expect(await sends('c2', 'b1', 1)).toBe('sent');
+
+  // Something other than Patch rewrites the template.
+  const outside = `${PAGE}<!-- outside -->`;
+  writeFileSync(join(dir, 'artifacts', '_templates', `${id}.html`), outside);
+  await useIn('b2', 3, outside);
+  expect(await sends('c2', 'b2', 1)).toBe('changed');
+  // What was made before is not that version, and an agent's own change to it is the agent's.
+  expect(await sends('c2', 'b1', 2)).toBe('sent');
+  await useIn('b3', 4, `${outside}<p>mine</p>`);
+  expect(await sends('c2', 'b3', 1)).toBe('sent');
+
+  // One yes covers the template, so the next page made from it is not asked about.
+  await built.app.inject({
+    method: 'PUT',
+    url: '/api/chats/c2/artifact/b2/auto',
+    headers: { authorization },
+    payload: {
+      on: true,
+      version: await asked('c2', 'b2'),
+    },
+  });
+  expect(await sends('c2', 'b2', 2)).toBe('sent');
+  await useIn('b4', 5, outside);
+  expect(await sends('c2', 'b4', 1)).toBe('sent');
 });

@@ -64,7 +64,13 @@ vi.mock('@patch/wire', async (importOriginal) => {
 // path is the path marked `?link=test`, so a test sees what the element was
 // handed without every fetch mock having to answer for links.
 vi.mock('../../../client/dist/rest/endpoints/media.js', () => ({
-  mediaApi: { mediaLinks: vi.fn(), viewArtifact: vi.fn(), actOnArtifact: vi.fn() },
+  mediaApi: {
+    mediaLinks: vi.fn(),
+    viewArtifact: vi.fn(),
+    actOnArtifact: vi.fn(),
+    artifactSends: vi.fn(),
+    setArtifactSends: vi.fn(),
+  },
 }));
 beforeEach(async () => {
   // A link kept from the test before would be there at the first render.

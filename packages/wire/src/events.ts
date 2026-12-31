@@ -11195,6 +11195,9 @@ export const PatchArtifactPublishRequestEvent = z
     /** The page source. HTML only — see spec/14 § Artifacts. Exactly one of
      * `html`/`raw` is set. */
     html: z.string().min(1).optional(),
+    /** An agent published this page as its own work, so it may send to its chat by itself
+     * (spec/14 § Artifacts — Page actions). Absent for a file only shown, and from older hosts. */
+    vouched: z.literal(true).optional(),
     /** Non-HTML body served byte-for-byte with its own content-type — an
      * `<img>` tag needs real image bytes, not an HTML page wrapping a data
      * URI, so `view_file` on an image publishes through here instead of
@@ -11212,6 +11215,19 @@ export const PatchArtifactPublishRequestEvent = z
   })
   .strict();
 export type PatchArtifactPublishRequestEvent = z.infer<typeof PatchArtifactPublishRequestEvent>;
+
+/** Why the user is asked before a page sends to its chat: nobody vouched for it, it changed outside Patch, or they turned it off. */
+export const PageAskWhy = z.enum(['unknown', 'changed', 'off']);
+export type PageAskWhy = z.infer<typeof PageAskWhy>;
+
+/** What the server answers a page's own send with when the user has to be asked first. */
+export const PageAskFirst = z.object({
+  error: z.literal('ask_first'),
+  why: PageAskWhy,
+  /** The version of the page this is about: allowing it allows that version only. */
+  version: z.string(),
+});
+export type PageAskFirst = z.infer<typeof PageAskFirst>;
 
 export const PatchArtifactPublishResponseEvent = z
   .object({

@@ -8,7 +8,7 @@ import type { JSX } from 'react';
 import { api } from '../api/rest.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { ApiError, PAGE_QUIET_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { mediaApi } from '../../../client/dist/rest/endpoints/media.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
@@ -105,7 +105,41 @@ describe('ArtifactPane', () => {
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
   });
 
-  it('sends what the page asks only when the user presses Send outside the frame', async () => {
+  const askFirst = (): void =>
+    void vi
+      .spyOn(mediaApi, 'artifactSends')
+      .mockRejectedValue(
+        new ApiError(403, 'ask_first', { error: 'ask_first', why: 'changed', version: 'v1' }),
+      );
+  const waited = { timeout: PAGE_QUIET_MS + 2000 };
+
+  it('says in one line what the page sent by itself, and shows it on a press', async () => {
+    const sends = vi.spyOn(mediaApi, 'artifactSends').mockResolvedValue(null);
+    const set = vi.spyOn(mediaApi, 'setArtifactSends').mockResolvedValue(null);
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    const source = frame.contentWindow;
+    for (const id of ['x1', 'x2']) {
+      const data = { type: 'patch:artifact-action', id, text: `Done ${id}` };
+      act(() => void window.dispatchEvent(new MessageEvent('message', { source, data })));
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('2 changes waiting');
+    await waitFor(
+      () => expect(screen.getByRole('status')).toHaveTextContent('2 changes sent'),
+      waited,
+    );
+    expect(sends.mock.calls).toEqual([[chatId, 'abc', { id: 'x2', text: 'Done x1\nDone x2' }]]);
+    expect(screen.queryByTestId('page-ask')).toBeNull();
+    expect(screen.queryByTestId('page-sends-text')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '2 changes sent' }));
+    expect(screen.getByTestId('page-sends-text')).toHaveTextContent('Done x1Done x2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ask first' }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith(chatId, 'abc', { on: false }));
+    await waitFor(() => expect(screen.queryByTestId('page-sends')).toBeNull());
+  });
+
+  it('sends what a page asks only when the user presses Send outside the frame', async () => {
+    askFirst();
     const act_ = vi.spyOn(mediaApi, 'actOnArtifact').mockResolvedValue(null);
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
@@ -117,9 +151,10 @@ describe('ArtifactPane', () => {
     const say = (source: Window): void =>
       act(() => void window.dispatchEvent(new MessageEvent('message', { source, data: said })));
     say(window);
-    expect(screen.queryByTestId('page-ask')).toBeNull();
+    expect(screen.queryByTestId('page-sends')).toBeNull();
     say(frame.contentWindow as Window);
-    expect(screen.getByTestId('page-ask-text')).toHaveTextContent(said.text);
+    const shown = await screen.findByTestId('page-ask-text', {}, waited);
+    expect(shown).toHaveTextContent(`Changed outside Patch${said.text}`);
     const send = screen.getByRole('button', { name: 'Send' });
     expect(send).toBeDisabled();
     await waitFor(() => expect(send).toBeEnabled());
@@ -131,12 +166,14 @@ describe('ArtifactPane', () => {
   });
 
   it('keeps Send off until the end of a long text has been scrolled into view', async () => {
+    askFirst();
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
     const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
     const data = { type: 'patch:artifact-action', id: 'x2', text: 'long' };
     const source = frame.contentWindow;
     act(() => void window.dispatchEvent(new MessageEvent('message', { source, data })));
+    await screen.findByTestId('page-ask', {}, waited);
     await act(() => new Promise((done) => setTimeout(done, 700)));
     const send = screen.getByRole('button', { name: 'Send' });
     expect(send).toBeDisabled();

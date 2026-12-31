@@ -5,7 +5,8 @@
 // it does, the template runs in a sandboxed frame with an opaque origin and
 // talks to Patch through `McpAppBridge`. Script in the frame only asks: a tool
 // call on its MCP server, a link and a message into the chat each wait for the
-// person's click on Patch's own control outside the frame.
+// person's click on Patch's own control outside the frame, until the person has
+// let that app send its messages by itself.
 //
 // NO FALLBACK: a template that will not load shows the error, not a blank frame.
 
@@ -14,9 +15,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api, ApiError } from '../api/rest.js';
 import { errorCopy } from '@patch/wire';
-import { MAX_PAGE_ASKS, useAskGate, useChatStore, type AskGateControls } from '@patch/client';
+import {
+  AskFirst,
+  MAX_PAGE_ASKS,
+  useAskGate,
+  useChatStore,
+  type AskGateControls,
+  type PageAsk as Asked,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { PageAsk } from './PageAsk.js';
+import { PageAsk, PageSends } from './PageAsk.js';
+import { appMaySend, letAppSend } from '../lib/appSends.js';
 import { uuidV4 } from '../lib/deviceId.js';
 import { sendMessage } from '../lib/outbox.js';
 import { McpAppBridge, buildSrcdoc, parseMcpToolName, toCallToolResult } from '../lib/mcpApps.js';
@@ -149,19 +158,31 @@ function McpAppFrame({
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [callError, setCallError] = useState<string | null>(null);
-  const { ask: askSend, ...message } = useAskGate(chatId, {
+  const sendAsked = ([asked]: readonly Asked[]) =>
+    sendMessage(chatId, asked!.text, [], { fromApp: { server, tool } });
+  const message = useAskGate(chatId, {
     most: 1,
-    send: ([asked]) => sendMessage(chatId, asked!.text, [], { fromApp: { server, tool } }),
+    send: sendAsked,
+    auto: {
+      // The app waits for the answer to each before it says more.
+      quietMs: 0,
+      send: async (asks) => {
+        if (!appMaySend(hostId, server)) throw new AskFirst('unknown', server);
+        await sendAsked(asks);
+      },
+      allow: async () => letAppSend(hostId, server, true),
+      stop: async () => letAppSend(hostId, server, false),
+    },
     failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
   });
-  const { ask: askAllow, ...actions } = useAskGate(chatId, {
+  const actions = useAskGate(chatId, {
     most: MAX_PAGE_ASKS,
     // What was allowed runs as each ask is answered.
     send: () => Promise.resolve(),
     failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
   });
-  const { discard: discardMessage } = message;
-  const { discard: discardActions } = actions;
+  const { ask: askSend, discard: discardMessage } = message;
+  const { ask: askAllow, discard: discardActions } = actions;
   const srcDoc = useMemo(() => buildSrcdoc(tpl.html ?? '', tpl.uiMeta), [tpl]);
   const bordered = tpl.uiMeta?.prefersBorder !== false;
 
@@ -246,6 +267,7 @@ function McpAppFrame({
     >
       {/* Above the frame, so the app cannot move it by resizing itself. */}
       <PageAsk {...message} from={`${server} app`} />
+      <PageSends {...message} />
       <PageAsk {...actions} from={`${server} app`} action="Allow" />
       <SandboxedFrame
         ref={frameRef}

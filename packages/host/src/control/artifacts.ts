@@ -129,6 +129,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
                 title: resolvedTitle,
                 path: relPath,
                 html: toDocument(html, resolvedTitle),
+                vouched: true,
               })
             ).url;
             if (live) {
