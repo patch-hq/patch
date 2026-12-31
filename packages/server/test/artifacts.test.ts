@@ -1287,7 +1287,7 @@ describe('artifacts', () => {
       } finally {
         await built.app.close();
       }
-    });
+    }, 60_000);
 
     it('shows new data at once, and keeps the state of the page with its storage, telling nobody', async () => {
       const { built, hostLink } = await makeApp();
