@@ -1271,11 +1271,13 @@ describe('artifacts', () => {
           const pg = await browser.newPage();
           const errors: string[] = [];
           pg.on('pageerror', (e) => errors.push(e.message));
-          await pg.goto(`http://127.0.0.1:${port}${await viewUrl(built, res.url!)}`);
-          expect(await pg.textContent('#o')).toBe('n=1 len=1');
-          await pg.waitForResponse(
+          // Listened for before the page opens: on a busy machine it has saved before a later wait begins.
+          const saved = pg.waitForResponse(
             (r) => r.url().includes('/storage') && r.request().method() === 'POST',
           );
+          await pg.goto(`http://127.0.0.1:${port}${await viewUrl(built, res.url!)}`);
+          expect(await pg.textContent('#o')).toBe('n=1 len=1');
+          await saved;
           await pg.reload();
           expect(await pg.textContent('#o')).toBe('n=2 len=1');
           expect(errors).toEqual([]);
