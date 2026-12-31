@@ -51,6 +51,7 @@ export function ToolBox({
   time,
   right,
   extra,
+  glance,
   children,
   defaultOpen = false,
   onLongPress,
@@ -69,6 +70,8 @@ export function ToolBox({
   right?: React.ReactNode;
   /** Always visible under the header, open or not (a link that is the point of the row). */
   extra?: React.ReactNode;
+  /** Stands in for the detail while the box is closed; `expand` opens the box. */
+  glance?: (expand: () => void) => React.ReactNode;
   /** The detail a tap opens. */
   children?: React.ReactNode;
   defaultOpen?: boolean;
@@ -103,6 +106,7 @@ export function ToolBox({
         }
       />
       {extra}
+      {open ? null : glance?.(() => setOpen(true))}
       {open && children ? <ScrollDetail>{children}</ScrollDetail> : null}
     </View>
   );

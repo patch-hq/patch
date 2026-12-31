@@ -1329,7 +1329,7 @@ export const ChatToolResultEvent = z
     // model's own conversation, e.g. what `Read` returns for an image file.
     // The host (`chatRunner.ts`, `sdkBackend.ts`, `history.ts`) passes this
     // straight through unmodified rather than flattening it, specifically so
-    // a surface (`packages/web/src/routes/ChatRoute.tsx`'s `imageDataUri`)
+    // a surface (`imageDataUri`, tool-result.ts)
     // can detect an image block and render it as a picture instead of a wall
     // of base64 text. See `ChatToolResultContentBlock` below for that shape —
     // deliberately a plain type, not a schema on this field, so a result that
@@ -1453,8 +1453,7 @@ export type ChatJudgeRulingEvent = z.infer<typeof ChatJudgeRulingEvent>;
 /**
  * One block of a tool result's structured `content`, when it IS Anthropic's
  * content-block shape (see the comment on `ChatToolResultEvent.result`
- * above). Exported so any consumer that wants to detect an image (currently
- * only `ChatRoute.tsx`'s `imageDataUri`) narrows against one documented
+ * above). Exported so any consumer that wants to detect an image (`imageDataUri`) narrows against one documented
  * shape instead of re-deriving field names ad hoc. Deliberately loose
  * (`media_type`/`data` as plain `string`, no `.strict()` zod schema) — a real
  * `ImageBlockParam` may carry additional fields (e.g. `cache_control`) that

@@ -11,6 +11,7 @@ import {
   isScreenTool,
   screenPermissionSteps,
   type ScreenSessionView,
+  imageDataUri,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import {
@@ -24,7 +25,6 @@ import {
 import { useUiStore } from '../stores/uiStore.js';
 import { sendBrowser } from '../lib/browserView.js';
 import { HandBackChip, TakeOverChip } from './DriveChips.js';
-import { imageDataUri } from '../chat/timeline/tools/blobs.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { formatStopwatch } from '../lib/elapsed.js';
 

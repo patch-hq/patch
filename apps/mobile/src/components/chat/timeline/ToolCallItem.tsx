@@ -5,6 +5,7 @@ import { editedFile } from '../../../lib/fileLink';
 import { type ChatEventEntry, isTurnOpen, useChatStore } from '@patch/client';
 import { DelegateToolCallItem } from './DelegateToolCallItem';
 import { LinkFileCard, ViewFileCard } from './FileCards';
+import { ReadStrip } from './ReadStrip';
 import { SentToCard } from './AgentCards';
 import { SkillToolCallItem } from './SkillToolCallItem';
 import { TodoCard } from './TodoCard';
@@ -22,7 +23,7 @@ import {
 } from '@patch/wire';
 import { linkFilePayload, viewFilePayload } from './helpers';
 import { showMessageActions } from '../../MessageActions';
-import { toolCallSummary } from '@patch/wire/rows';
+import { readFiles, toolCallSummary } from '@patch/wire/rows';
 import { turnStartOf } from '@patch/wire';
 
 export function ToolCallItem({
@@ -140,6 +141,13 @@ function PlainToolCall({
           <OpenFileRow hostId={hostId} path={edited.path} at={edited.at} />
         ) : undefined
       }
+      glance={(expand) => (
+        <ReadStrip
+          hostId={hostId}
+          files={readFiles([{ call: entry, result }], chatId, () => turnOpen)}
+          onMore={expand}
+        />
+      )}
     >
       {diff ? <UnifiedDiff pairs={diff} /> : <ToolCodeText value={entry.toolArgs} />}
       {result ? <ToolResultBody chatId={chatId} value={result.toolResult} /> : null}

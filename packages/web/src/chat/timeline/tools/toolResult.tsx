@@ -1,20 +1,19 @@
 import type { JSX } from 'react';
 import { useCallback, useContext, useEffect, useState } from 'react';
-import { toolSource } from '@patch/wire';
+import {
+  asBlobRef,
+  blobUrl,
+  formatBytes,
+  imageDataUri,
+  toolSource,
+  type ToolBlobRef,
+} from '@patch/wire';
 import { requestResponse, type ChatEventEntry } from '@patch/client';
 import { toolCallSummary } from '@patch/wire/rows';
 import { LinkedText } from '../../../components/LinkedText.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { chatNameOf } from '../timelineShared.js';
-import {
-  BlobChatIdContext,
-  ToolImage,
-  asBlobRef,
-  blobUrl,
-  formatBytes,
-  imageDataUri,
-  type ToolBlobRef,
-} from './blobs.js';
+import { BlobChatIdContext, ToolImage } from './blobs.js';
 
 // Generic key/value formatting for a tool call's args or a tool result's payload.
 export function ToolFields({ value }: { value: unknown }): JSX.Element {

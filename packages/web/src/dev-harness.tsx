@@ -959,6 +959,36 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
+  // Runs of file reads (spec/14 § Files read): settled, and one still reading.
+  {
+    chatId: 'chat_read_files',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'read-files-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    lastActivityAt: 0,
+  },
+  {
+    chatId: 'chat_reading',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'reading-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'running', since: 0 },
+    openCallIds: ['rf-live-1'],
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    lastActivityAt: 0,
+  },
   // A tool call folded together with its own result (spec/14 § Tool calls) —
   // drives the "one row, not two" e2e.
   {
@@ -1890,6 +1920,44 @@ const permissionModeAutomaticEntries: ChatEventEntry[] = [
 // the run after it each collapse to a single row, while the edit keeps its own
 // row and inline diff (spec/14 § Main chat panel — "Tool runs collapse to one
 // row").
+const HARNESS_IMAGE = {
+  type: 'image',
+  source: {
+    type: 'base64',
+    media_type: 'image/svg+xml',
+    data: btoa(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#cfddc1"/><rect width="640" height="90" fill="#46802f"/><circle cx="60" cy="45" r="24" fill="#fff"/></svg>',
+    ),
+  },
+};
+const numbered = (...lines: string[]): string => lines.map((l, i) => `${i + 1}\t${l}`).join('\n');
+const READS: [string, unknown][] = [
+  ['shots/desktop.svg', [HARNESS_IMAGE]],
+  ['shots/phone.svg', [HARNESS_IMAGE]],
+  [
+    'src/Header.tsx',
+    numbered(
+      "import { Logo } from './Logo';",
+      '',
+      'export function Header() {',
+      '  return <Logo />;',
+      '}',
+    ),
+  ],
+  ['docs/brand.pdf', 'PDF file read: docs/brand.pdf (1.2MB)'],
+  ['docs/brief.md', numbered('# Header brief', '', 'The header should feel calm.')],
+  ['src/theme.css', numbered(':root {', '  --leaf: #46802f;', '}')],
+];
+function readEntries(id: string, reads: [string, unknown][]): ChatEventEntry[] {
+  return reads.flatMap(([path, toolResult], i) => {
+    const callId = `${id}-${i}`;
+    const file_path = `/home/tom/projects/bus/${path}`;
+    return [
+      { seq: i * 2, kind: 'tool_call', tool: 'Read', toolArgs: { file_path }, callId },
+      { seq: i * 2 + 1, kind: 'tool_result', tool: 'Read', toolResult, callId },
+    ] satisfies ChatEventEntry[];
+  });
+}
 // See `chat_tool_rhythm` above.
 const toolRhythmEntries: ChatEventEntry[] = [
   {
@@ -2864,6 +2932,8 @@ useChatStore.setState((s) => ({
         at: 0,
       },
     ],
+    chat_read_files: readEntries('rf', READS),
+    chat_reading: readEntries('rf-live', READS.slice(0, 2)).slice(0, -1),
     // A call and its own result, correlated by callId — must render as ONE row
     // carrying both halves, never as an invocation row plus a result row.
     chat_tool_paired: [
