@@ -705,10 +705,7 @@ describe('inline attachments (spec/15 § Composer)', () => {
           i.props['accessibilityLabel'] === 'x.png',
       ),
     ).toBeDefined();
-    const closeBtn = findHost(
-      r.root,
-      (i) => i.props['accessibilityLabel'] === 'Close image viewer',
-    );
+    const closeBtn = findHost(r.root, (i) => i.props['accessibilityLabel'] === 'Close viewer');
     closeBtn.props.onPress();
   });
 
