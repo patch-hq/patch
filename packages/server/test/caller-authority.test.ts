@@ -249,6 +249,12 @@ describe('each kind of caller', () => {
         '/api/chats/c1/artifact/a1/action',
         'POST /api/chats/:chatId/artifact/:artifactId/action',
       ],
+      [
+        'POST',
+        '/api/chats/c1/artifact/a1/auto',
+        'POST /api/chats/:chatId/artifact/:artifactId/auto',
+      ],
+      ['PUT', '/api/chats/c1/artifact/a1/auto', 'PUT /api/chats/:chatId/artifact/:artifactId/auto'],
       ['POST', '/api/voice/note', 'POST /api/voice/note'],
       ['POST', '/api/calls/command', 'POST /api/calls/command'],
       ['POST', '/api/voice/direct/turn', 'POST /api/voice/direct/turn'],

@@ -1598,6 +1598,12 @@ test('an artifact puts nothing to its agent until Send is pressed on the screen 
     }),
   );
   const sent: unknown[] = [];
+  let trusted = false;
+  await page.route(`**${base}/auto`, (r) =>
+    trusted
+      ? r.fulfill({ status: 204 })
+      : r.fulfill({ status: 403, json: { error: 'ask_first', why: 'off', version: 'v1' } }),
+  );
   await page.route(`**${base}/action`, (r) => {
     sent.push(r.request().postDataJSON());
     return r.fulfill({ status: 204 });
@@ -1633,5 +1639,15 @@ test('an artifact puts nothing to its agent until Send is pressed on the screen 
   expect(sent).toEqual([]);
   await send.click();
   await expect(ask).toBeHidden();
+  trusted = true;
+  await page
+    .frames()
+    .at(-1)!
+    .evaluate(() => {
+      parent.postMessage({ type: 'patch:artifact-action', id: 'x2', text: 'Next' }, '*');
+    });
+  await expect(ask.locator('.page-ask-text')).toHaveText('1 change sent');
+  await expect(send).toBeHidden();
+  await page.screenshot({ path: info.outputPath('sent.png') });
   expect(sent).toEqual([{ id: 'x1', text: 'Step done' }]);
 });

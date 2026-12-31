@@ -101,11 +101,8 @@ function pinch(root: ReturnType<typeof renderRN>['root'], from: number, to: numb
 
 /** Where the image is drawn: the translation comes before the scale, so it is in screen points. */
 function shown(root: ReturnType<typeof renderRN>['root']): { scale: number; x: number; y: number } {
-  const image = findHost(
-    root,
-    (i) => i.props['accessibilityLabel'] === 'x.png' && i.props.style?.transform !== undefined,
-  );
-  const [{ translateX }, { translateY }, { scale }] = image.props.style.transform;
+  const moved = findHost(root, (i) => i.props.style?.transform?.[0]?.translateX !== undefined);
+  const [{ translateX }, { translateY }, { scale }] = moved.props.style.transform;
   return { scale: scale.getValue(), x: translateX.getValue(), y: translateY.getValue() };
 }
 

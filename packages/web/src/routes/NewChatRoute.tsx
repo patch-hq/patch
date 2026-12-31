@@ -24,7 +24,7 @@ import { useNewChatSend } from './newchat/useNewChatSend.js';
 import { newDraftId, useNewChatDraftStore, useExperimental } from '@patch/client';
 
 interface NewChatRouteProps {
-  /** The tab's ref: its draft, and the folder, host and model the opener asked for. */
+  /** The tab's ref: its draft, and the folder, host, model and text the opener asked for. */
   tabRef: RefOf<'newChat'>;
   tabId: string;
   ws: Connection | null;
@@ -50,9 +50,10 @@ export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Elem
       st.create(tabRef.folder, draftId);
       if (tabRef.host) st.update(draftId, { hostId: tabRef.host });
       if (tabRef.model) st.update(draftId, { model: tabRef.model });
+      if (tabRef.text) st.update(draftId, { text: tabRef.text });
     }
     setMade(true);
-    // Only the draft this screen sits on decides; the ref's folder, host and model seed a new one.
+    // Only the draft this screen sits on decides; the ref's folder, host, model and text seed a new one.
   }, [draftId]);
   // The ref naming a DIFFERENT existing draft is the sidebar switching drafts: adopt it.
   if (

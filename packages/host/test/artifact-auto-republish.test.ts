@@ -72,7 +72,13 @@ describe('ArtifactAutoRepublisher', () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledWith(
-      expect.objectContaining({ chatId: 'c1', artifactId: 'aa', path: 'page.html', title: 'Page' }),
+      expect.objectContaining({
+        chatId: 'c1',
+        artifactId: 'aa',
+        path: 'page.html',
+        title: 'Page',
+        vouched: true,
+      }),
     );
     expect(emitArtifact).toHaveBeenCalledWith('c1', {
       artifactId: 'aa',

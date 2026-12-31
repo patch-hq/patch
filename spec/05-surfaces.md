@@ -137,6 +137,13 @@ Only one desktop process may own a user profile. Launching another copy exits
 that copy and shows the existing window, restoring it if minimised. The saved
 sign-in survives duplicate launches and restarts.
 
+#### Links from other apps
+
+The Mac app answers for `patch://` links. `patch://new-chat?text=<url-encoded text>` opens a new
+chat with the text in the composer, unsent, and `patch://chats/<id>` opens that chat, starting
+Patch first when it is not running. Any app or web page can send a link, so no other page opens
+this way: anything else is refused in a dialog naming it.
+
 #### Window placement
 
 The main window reopens where it was left: same position, same size and on the

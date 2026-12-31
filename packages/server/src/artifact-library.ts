@@ -22,6 +22,7 @@ import { z } from 'zod';
 import type { ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived } from './artifact-archive.js';
 import { latestArtifacts } from './chat-routes/artifacts.js';
+import { PageTrust, type PageStanding } from './page-trust.js';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';
 
@@ -56,12 +57,14 @@ export class ArtifactLibrary {
   /** Each chat's artifacts, read once and again after the chat's record moves. */
   private readonly byChat = new Map<string, Omit<ArtifactRow, 'chatName'>[]>();
   private readonly unsub: () => void;
+  private readonly trust: PageTrust;
 
   constructor(
     private readonly dir: string,
     private readonly records: RecordStore,
     private readonly roster: Pick<Roster, 'get'>,
   ) {
+    this.trust = new PageTrust(dir);
     this.unsub = records.onCommit((ids) => {
       for (const id of ids) this.byChat.delete(id);
     });
@@ -69,6 +72,42 @@ export class ArtifactLibrary {
 
   stop(): void {
     this.unsub();
+  }
+
+  // --- who may send by itself -------------------------------------------------
+
+  standing(chatId: string, artifactId: string): PageStanding {
+    const own = this.trust.standing(chatId, artifactId);
+    if (own.why !== 'unknown') return own;
+    // Nobody has answered for the page itself, so what is known of its template says why.
+    const id = this.unchangedFrom(chatId, artifactId);
+    return id === undefined ? own : { ...own, why: this.trust.standing(TEMPLATES, id).why };
+  }
+
+  /** The template a page is still the exact page of. */
+  private unchangedFrom(chatId: string, artifactId: string): string | undefined {
+    const id = this.templateOf(chatId, artifactId);
+    if (id === undefined || !this.template(id)) return undefined;
+    return this.trust.version(TEMPLATES, id) === this.trust.version(chatId, artifactId)
+      ? id
+      : undefined;
+  }
+
+  /** An agent published the page. A template's page it did not touch is only as good as the template. */
+  published(chatId: string, artifactId: string): void {
+    const id = this.unchangedFrom(chatId, artifactId);
+    if (id !== undefined && this.trust.standing(TEMPLATES, id).why !== null) return;
+    this.trust.vouch(chatId, artifactId);
+  }
+
+  /** The user's answer for this page, and for the template it is the page of. */
+  setSends(chatId: string, artifactId: string, on: boolean): void {
+    const id = this.unchangedFrom(chatId, artifactId);
+    const pages = [[chatId, artifactId], ...(id === undefined ? [] : [[TEMPLATES, id]])];
+    for (const [chat, page] of pages as [string, string][]) {
+      if (on) this.trust.allow(chat, page);
+      else this.trust.turnOff(chat, page);
+    }
   }
 
   // --- artifacts -------------------------------------------------------------
@@ -164,6 +203,8 @@ export class ArtifactLibrary {
   save(
     { chatId, hostId, folder, owner }: Pick<TemplateMeta, 'chatId' | 'hostId' | 'folder' | 'owner'>,
     t: { name: string; html: string; data: unknown; templateId?: string | undefined },
+    /** The page is an agent's own work. */
+    vouched: boolean,
   ): Template {
     const was = t.templateId === undefined ? undefined : this.template(t.templateId);
     if (t.templateId !== undefined && !was) throw new Error(`no template ${t.templateId}`);
@@ -182,6 +223,7 @@ export class ArtifactLibrary {
       createdAt: was?.createdAt ?? now,
       updatedAt: now,
     };
+    if (vouched) this.trust.vouch(TEMPLATES, id);
     // Last: a template is listed once all of it is there.
     write(this.file(id, 'template.json'), JSON.stringify(meta));
     return { templateId: id, ...meta };

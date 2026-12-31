@@ -13,8 +13,8 @@
 //   3. Per-artifact key-value storage (`artifact-storage.ts`), which stands in for the page's
 //      `localStorage`.
 //   4. A page's live side (`artifact-live.ts`): `GET .../live` tells an open page what
-//      changed, `POST .../ui` keeps its state, and `POST .../action` takes what was done on it
-//      from the surface that shows it, never from the page.
+//      changed, `POST .../ui` keeps its state, and `POST .../action` and `.../auto` take what
+//      was done on it from the surface that shows it, never from the page.
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -30,7 +30,8 @@ import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
+import { z } from 'zod';
+import { PatchArtifactPublishRequestEvent, type PageAskFirst, type WireEvent } from '@patch/wire';
 import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import {
   artifactPath,
@@ -54,6 +55,7 @@ import {
 import { readArtifactStorage, registerArtifactStorageRoutes } from './artifact-storage.js';
 import { serveContent, type Content } from './http/content.js';
 import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
+import { SCROLL_SHIM } from './http/scroll-shim.js';
 import { pageCors } from './http/page-cors.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
@@ -76,6 +78,11 @@ interface RawArtifactSidecar {
   filename?: string;
 }
 
+const SendsBody = z.discriminatedUnion('on', [
+  z.object({ on: z.literal(true), version: z.string() }).strict(),
+  z.object({ on: z.literal(false) }).strict(),
+]);
+
 export interface ArtifactRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
@@ -94,7 +101,7 @@ export interface ArtifactRoutesDeps {
 const LIVE_BEAT_MS = 25_000;
 
 /** What the artifact pane asks of the page it frames: links open outside (by the app where the frame
- * may open nothing, as in the desktop app), and Back/Forward, find and scroll position travel as messages. */
+ * may open nothing, as in the desktop app), and Back/Forward and find travel as messages. */
 const ARTIFACT_CHROME = `<script>(function(){
 var open=window.open;window.open=function(u){try{parent.postMessage({type:'patch:open-link',url:new URL(u,location.href).href},'*')}catch(_){}return open.apply(window,arguments)};
 addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented)return;var h=a.getAttribute('href');if(!h||h.charAt(0)==='#'||!/^(https?:|mailto:|tel:)/i.test(a.href))return;e.preventDefault();window.open(a.href,'_blank','noopener')});
@@ -102,8 +109,6 @@ function nav(){parent.postMessage({type:'patch:artifact-nav',canGoBack:navigatio
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-go')return;if(d.dir==='back')history.back();else if(d.dir==='forward')history.forward()});
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-find')return;var ok=false;if(d.query===''){getSelection().removeAllRanges()}else{ok=find(d.query,false,d.backwards===true,true)}parent.postMessage({type:'patch:artifact-find-result',found:ok},'*')});
 addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='f'){e.preventDefault();parent.postMessage({type:'patch:artifact-find-open'},'*')}});
-var st=null;addEventListener('scroll',function(){if(st===null)st=setTimeout(function(){st=null;parent.postMessage({type:'patch:artifact-scroll',x:scrollX,y:scrollY},'*')},100)},{passive:true});
-addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-restore-scroll')return;var n=0;(function t(){scrollTo(d.x,d.y);if(n++<20&&Math.abs(scrollY-d.y)>1)setTimeout(t,50)})()});
 if(window.navigation){nav();navigation.addEventListener('navigatesuccess',nav)}
 })();</script>`;
 
@@ -118,6 +123,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
 
   const published = (chatId: string, artifactId: string): boolean =>
     ID_RE.test(artifactId) && artifactPublished(deps.artifactsDir, chatId, artifactId);
+  const isPage = (chatId: string, artifactId: string): boolean =>
+    existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`));
   createMediaLinks(deps.linkSecret).registerRoutes(app, links);
   registerLibraryRoutes(app, { ...deps, links });
   const forOwner = (caller: Caller): boolean =>
@@ -144,7 +151,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       });
       return;
     }
-    const { requestId, chatId, artifactId, html, raw } = parsed.data;
+    const { requestId, chatId, artifactId, html, raw, vouched } = parsed.data;
     if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
       reply({
         type: 'patch.artifact.publish_response',
@@ -189,6 +196,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         );
       } else {
         writeFileSync(join(dir, `${artifactId}.html`), html!, 'utf8');
+        if (vouched) deps.library.published(chatId, artifactId);
       }
     } catch (err) {
       deps.logger.error(
@@ -294,6 +302,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         base: artifactPath(chatId, artifactId),
         acts: writes,
       }) +
+      SCROLL_SHIM +
       ARTIFACT_CHROME;
     return serveContent(reply, {
       body: injectIntoHead(readFileSync(file, 'utf8'), shim),
@@ -346,24 +355,61 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       .send(stream);
   });
 
-  // An action wakes the agent, so it takes the surface's credential: the surface has shown the
-  // user the text and they have pressed Send, on a control the page cannot reach.
-  app.post<{ Params: { chatId: string; artifactId: string } }>(
-    '/api/chats/:chatId/artifact/:artifactId/action',
-    { bodyLimit: MAX_ACTION_BYTES },
+  // An action wakes the agent, so it takes the surface's credential, which the page cannot reach:
+  // `/action` once the user has been shown the text and pressed Send, `/auto` for a page that may
+  // send by itself, which is judged here on the page as it is now.
+  for (const by of ['user', 'page'] as const) {
+    app.post<{ Params: { chatId: string; artifactId: string } }>(
+      `/api/chats/:chatId/artifact/:artifactId/${by === 'user' ? 'action' : 'auto'}`,
+      { bodyLimit: MAX_ACTION_BYTES },
+      async (req, reply) => {
+        const { chatId, artifactId } = req.params;
+        if (!published(chatId, artifactId)) {
+          return reply.code(404).send({ error: 'artifact not found' });
+        }
+        const parsed = PageAction.safeParse(req.body);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
+        }
+        if (!forOwner(req.caller)) {
+          return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
+        }
+        if (by === 'page') {
+          if (!isPage(chatId, artifactId)) {
+            return reply.code(404).send({ error: 'artifact not found' });
+          }
+          const { why, version } = deps.library.standing(chatId, artifactId);
+          if (why !== null) {
+            return reply
+              .code(403)
+              .send({ error: 'ask_first', why, version } satisfies PageAskFirst);
+          }
+        }
+        await deps.live.send(chatId, artifactId, parsed.data, by);
+        return reply.code(204).send();
+      },
+    );
+  }
+
+  // The user's word on whether a page may send by itself.
+  app.put<{ Params: { chatId: string; artifactId: string } }>(
+    '/api/chats/:chatId/artifact/:artifactId/auto',
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
-      if (!published(chatId, artifactId)) {
+      if (!published(chatId, artifactId) || !isPage(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      const parsed = PageAction.safeParse(req.body);
+      const parsed = SendsBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
       }
-      if (!forOwner(req.caller)) {
-        return reply.code(403).send({ error: 'speaker_not_trusted', message: SCREEN_UNTRUSTED });
+      const { version } = deps.library.standing(chatId, artifactId);
+      if (parsed.data.on && parsed.data.version !== version) {
+        return reply
+          .code(409)
+          .send({ error: 'page_changed', message: 'The page has changed since. Try again.' });
       }
-      await deps.live.send(chatId, artifactId, parsed.data);
+      deps.library.setSends(chatId, artifactId, parsed.data.on);
       return reply.code(204).send();
     },
   );

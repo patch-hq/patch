@@ -2404,6 +2404,22 @@ button:disabled {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.page-ask-from {
+  font-size: 2.4vmin;
+  color: var(--ink-3);
+}
+/* The page stays usable under the quiet line. */
+.page-ask.page-sends {
+  inset: auto 2vmin 2vmin auto;
+  padding: 0.8vmin 1.6vmin;
+  border: 0;
+  border-radius: 99px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.page-sends .page-ask-text {
+  font-size: 2.4vmin;
+}
 .page-ask .btn:disabled {
   opacity: 0.5;
 }

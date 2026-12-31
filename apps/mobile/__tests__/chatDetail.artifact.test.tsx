@@ -22,8 +22,8 @@ import {
   flush,
 } from './testUtils/render';
 import { serveLinks } from './testUtils/mediaLinks';
-import { PAGE_ASKS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
-import { __injected } from './stubs/webview';
+import { PAGE_ASKS_READ_MS, PAGE_QUIET_MS, useChatStore, usePresenceStore } from '@patch/client';
+import { __injected, __resetWebView } from './stubs/webview';
 import {
   __getLinkingOpenedUrls,
   __resetLinkingOpenedUrls,
@@ -136,25 +136,65 @@ describe('Artifact card', () => {
     ]);
   });
 
+  const act = (r: ReturnType<typeof renderRN>, action: { id: string; text: string }): void =>
+    actSync(() =>
+      findHost(r.root, byTestId('artifact-viewer-webview')).props.onMessage({
+        nativeEvent: { data: JSON.stringify({ type: 'patch:artifact-action', ...action }) },
+      }),
+    );
+
+  it('what an agent’s page sends goes by itself, under one line that shows it', async () => {
+    const sent = vi.fn(
+      async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }),
+    );
+    serveLinks((url, init) =>
+      url.endsWith('/auto') ? sent(url, init) : Promise.reject(new Error(`unexpected ${url}`)),
+    );
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Dinner', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    act(r, { id: 'x1', text: 'Step done' });
+    const line = () => findHost(r.root, byTestId('page-sends'));
+    expect(hasText(line(), '1 change waiting')).toBe(true);
+    await actAsync(() => new Promise((done) => setTimeout(done, PAGE_QUIET_MS + 50)));
+    await flush();
+    expect(JSON.parse(sent.mock.calls[0]![1]!.body as string)).toEqual({
+      id: 'x1',
+      text: 'Step done',
+    });
+    expect(hasText(line(), '1 change sent')).toBe(true);
+    expect(hasText(line(), 'Step done')).toBe(false);
+    actSync(() => findHost(r.root, byTestId('page-sends-line')).props.onPress());
+    expect(hasText(line(), 'Step done')).toBe(true);
+    actSync(() => findHost(r.root, byTestId('page-sends-stop')).props.onPress());
+    await flush();
+    expect(JSON.parse(sent.mock.calls[1]![1]!.body as string)).toEqual({ on: false });
+    expect(queryHost(r.root, byTestId('page-sends'))).toBeNull();
+  });
+
   it("what the page asks to send goes only when Send is pressed on the app's own control", async () => {
     const sent = vi.fn(
       async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }),
     );
     serveLinks((url, init) =>
-      url.endsWith('/action') ? sent(url, init) : Promise.reject(new Error(`unexpected ${url}`)),
+      url.endsWith('/action')
+        ? sent(url, init)
+        : url.endsWith('/auto')
+          ? Promise.resolve(
+              Response.json({ error: 'ask_first', why: 'off', version: 'v1' }, { status: 403 }),
+            )
+          : Promise.reject(new Error(`unexpected ${url}`)),
     );
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Dinner', 1));
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const action = { id: 'x1', text: 'Step done' };
-    const data = JSON.stringify({ type: 'patch:artifact-action', ...action });
     __setScrollContent(400);
-    actSync(() =>
-      findHost(r.root, byTestId('artifact-viewer-webview')).props.onMessage({
-        nativeEvent: { data },
-      }),
-    );
+    act(r, action);
+    await actAsync(() => new Promise((done) => setTimeout(done, PAGE_QUIET_MS + 50)));
+    await flush();
     __setScrollContent(100);
     expect(hasText(findHost(r.root, byTestId('page-ask')), 'Step done')).toBe(true);
     await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ASKS_READ_MS + 50)));
@@ -290,6 +330,26 @@ describe('Artifact card', () => {
     expect(after.props.source.uri).toBe(
       `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
     );
+  });
+
+  it('a page that loads again is told where it was scrolled to, and one never scrolled is not', async () => {
+    useChatStore.getState().applyEvent(artifactEvent('scrolled', 'Dinner', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    const page = () => findHost(r.root, byTestId('artifact-viewer-webview')).props;
+    __resetWebView();
+    actSync(() => page().onLoad());
+    expect(__injected).toEqual([]);
+    const at = { '#steps': [0, 420] };
+    const data = JSON.stringify({ type: 'patch:artifact-scroll', at });
+    actSync(() => page().onMessage({ nativeEvent: { data } }));
+    actSync(() => useChatStore.getState().applyEvent(artifactEvent('scrolled', 'Dinner', 2)));
+    await flush();
+    actSync(() => page().onLoad());
+    expect(__injected).toEqual([
+      `window.postMessage(${JSON.stringify({ type: 'patch:artifact-restore-scroll', at })},'*');true;`,
+    ]);
   });
 
   it('a Pad card opens the Pad screen, from the card and from its row in the sheet, never the viewer', () => {

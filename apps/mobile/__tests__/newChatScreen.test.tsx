@@ -356,6 +356,30 @@ describe('NewChat — setup quick picks', () => {
     });
   });
 
+  it('opens with a link’s text in the message box, as a draft, and creates nothing', async () => {
+    const text = 'see https://x.example/a%20b\n\n50%25 off';
+    __setLocalSearchParams({ text });
+    const r = await renderReady();
+    expect(findHost(r.root, byType('TextInput')).props.value).toBe(text);
+    expect(api.createChat).not.toHaveBeenCalled();
+    expect(Object.values(useNewChatDraftStore.getState().drafts).map((d) => d.text)).toEqual([
+      text,
+    ]);
+  });
+
+  it('a second link opened over the screen starts its own draft and keeps the first', async () => {
+    __setLocalSearchParams({ text: 'first' });
+    const r = await renderReady();
+    __setLocalSearchParams({ text: 'second' });
+    await actAsync(async () => {
+      r.update(<NewChat />);
+      await flush();
+    });
+    expect(findHost(r.root, byType('TextInput')).props.value).toBe('second');
+    const texts = Object.values(useNewChatDraftStore.getState().drafts).map((d) => d.text);
+    expect(texts.sort()).toEqual(['first', 'second']);
+  });
+
   it('merely viewing or backing out records nothing', async () => {
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     await renderReady();

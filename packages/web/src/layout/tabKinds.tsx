@@ -126,11 +126,11 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     title: () => 'New chat',
     icon: SquarePen,
     path: (r) =>
-      `/chats/new${query({ draft: r.draft, folder: r.folder, host: r.host, model: r.model })}`,
+      `/chats/new${query({ draft: r.draft, folder: r.folder, host: r.host, model: r.model, text: r.text })}`,
     parse: (url) => {
-      const [head, id, ...rest] = segments(url);
-      return head === 'chats' && id === 'new' && rest.length === 0
-        ? { kind: 'newChat', ...pick(url, ['draft', 'folder', 'host', 'model']) }
+      // `/new-chat` is the path of the `patch://new-chat` link.
+      return url.pathname === '/chats/new' || url.pathname === '/new-chat'
+        ? { kind: 'newChat', ...pick(url, ['draft', 'folder', 'host', 'model', 'text']) }
         : null;
     },
     Content: content(

@@ -58,6 +58,10 @@ mac:
     - from: build/native/patch-check
       to: bin/patch-check
   category: public.app-category.developer-tools
+  # Links from other apps (src/system-link.ts).
+  protocols:
+    - name: Patch
+      schemes: [patch]
   # App icon = the web favicon (build/icon.png, rendered 1024² from
   # packages/web/public/favicon.svg). electron-builder generates the .icns.
   icon: build/icon.png

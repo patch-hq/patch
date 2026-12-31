@@ -11,7 +11,7 @@ import {
   type ArtifactProps,
   type ChatProps,
 } from '../screen/views.js';
-import { type ChatRow } from '@patch/client';
+import { NO_PAGE_ASKS, type ChatRow } from '@patch/client';
 
 const row = {
   chatId: 'c',
@@ -227,16 +227,27 @@ describe('pageAskView', () => {
     const v = pageAskView(send, vi.fn(), vi.fn());
     expect(v.root.hidden).toBe(true);
     const asks = [{ id: '1', text: 'Step done <b>1</b>', answer: vi.fn() }];
-    v.show({ asks, ready: false });
+    v.show({ ...NO_PAGE_ASKS, asks, ready: false });
     expect(v.root.hidden).toBe(false);
     expect(v.root.querySelector('.page-ask-text')!.textContent).toBe('Step done <b>1</b>');
     const go = [...v.root.querySelectorAll('button')].find((b) => b.textContent === 'Send')!;
     go.click();
     expect(send).not.toHaveBeenCalled();
-    v.show({ asks, ready: true });
+    v.show({ ...NO_PAGE_ASKS, asks, ready: true });
     go.click();
     expect(send).toHaveBeenCalledTimes(1);
     v.away(true);
     expect(v.root.hidden).toBe(true);
+  });
+
+  it('has one line and no buttons for a page that sends by itself', () => {
+    const v = pageAskView(vi.fn(), vi.fn(), vi.fn());
+    const sent = [{ id: '1', text: 'Step done', answer: vi.fn() }];
+    v.show({ ...NO_PAGE_ASKS, sent });
+    expect(v.root.hidden).toBe(false);
+    expect(v.root.querySelector('.page-ask-text')!.textContent).toBe('1 change sent');
+    expect([...v.root.querySelectorAll('button')].every((b) => b.hidden)).toBe(true);
+    v.show({ ...NO_PAGE_ASKS, asks: sent });
+    expect([...v.root.querySelectorAll('button')].every((b) => b.hidden)).toBe(false);
   });
 });

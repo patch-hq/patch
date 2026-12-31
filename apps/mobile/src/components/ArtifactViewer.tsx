@@ -10,17 +10,33 @@
 // both triggers share one modal instance).
 
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  AppState,
+  KeyboardAvoidingView,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { QuickMessageBox } from './QuickMessageBox';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { PINCH_ZOOM_JS } from '../lib/pinchZoom';
 import { ExternalLink, Share2, X } from 'lucide-react-native';
-import { PageAskBar } from './PageAskBar';
+import { PageAskBar, PageSendsLine } from './PageAskBar';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import { asksForLink, pageAskIn, pageLink, useRetryView, usePageAsks } from '@patch/client';
+import {
+  asksForLink,
+  keepPageScroll,
+  pageAskIn,
+  pageLink,
+  restorePageScroll,
+  useRetryView,
+  usePageAsks,
+} from '@patch/client';
 import { NotLoaded } from './NotLoaded';
 import { errorCopy } from '@patch/wire';
 import {
@@ -82,9 +98,20 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
   const rev = useArtifactViewerStore((s) => s.rev);
   const { source, error } = usePageSource(artifact?.url ?? null, artifact?.page === true, rev);
   const webView = useRef<React.ComponentRef<typeof WebView>>(null);
-  const { ask, ...asks } = usePageAsks(artifact?.page ? artifact.url : null, (e) =>
+  const gate = usePageAsks(artifact?.page ? artifact.url : null, (e) =>
     useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
   );
+  const { ask, flush } = gate;
+  // The app may be stopped once it is put away, before what waits has gone.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') flush();
+    });
+    return () => sub.remove();
+  }, [flush]);
+  // A WebView page has no parent window: its own is where it listens for what the app says.
+  const tellPage = (message: object): void =>
+    webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(message)},'*');true;`);
   // Any frame inside the page can post here too, so nothing it says is more than a request.
   const onPageMessage = (e: WebViewMessageEvent): void => {
     let said: unknown;
@@ -93,12 +120,10 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
     } catch {
       return;
     }
-    // A WebView page has no parent window: its own is where it listens for the answer.
-    const asked = pageAskIn(said, (answer) =>
-      webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(answer)},'*');true;`),
-    );
+    const asked = pageAskIn(said, tellPage);
     if (asked) ask(asked);
     if (asksForLink(said)) useArtifactViewerStore.setState({ rev: rev + 1 });
+    if (artifact) keepPageScroll(artifact.url, said);
   };
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
@@ -182,7 +207,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
           </Pressable>
         </View>
         {key && sharing ? <ArtifactSharePanel artifact={key} onShared={setShared} /> : null}
-        <PageAskBar {...asks} />
+        <PageAskBar {...gate} />
         <ArtifactBody
           key={`${artifact.url}#${rev}`}
           source={source}
@@ -190,7 +215,12 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
           rev={rev}
           webView={webView}
           onMessage={onPageMessage}
+          onLoad={() => {
+            const restore = restorePageScroll(artifact.url);
+            if (restore) tellPage(restore);
+          }}
         />
+        <PageSendsLine {...gate} />
         {talkTo === undefined ? null : <QuickMessageBox chatId={talkTo} />}
       </KeyboardAvoidingView>
     </Viewer>
@@ -219,12 +249,14 @@ function ArtifactBody({
   rev,
   webView,
   onMessage,
+  onLoad,
 }: {
   source: PageSource | null;
   error: string | null;
   rev: number;
   webView: React.Ref<React.ComponentRef<typeof WebView>>;
   onMessage: (e: WebViewMessageEvent) => void;
+  onLoad: () => void;
 }): React.ReactElement {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const message = error ?? loadError;
@@ -256,6 +288,7 @@ function ArtifactBody({
       key={rev}
       ref={webView}
       onMessage={onMessage}
+      onLoad={onLoad}
       testID="artifact-viewer-webview"
       source={source}
       {...heldTo(uri === null ? null : `${ORIGIN.exec(uri)![0]}/`)}

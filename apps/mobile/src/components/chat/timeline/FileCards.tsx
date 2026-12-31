@@ -1,33 +1,12 @@
 import React from 'react';
-import { Image, Text, View } from 'react-native';
 import { LinkFileView, ViewFileView } from './helpers';
 import { formatBytes } from '@patch/wire';
 import { openArtifactViewer, openOutside } from '../../ArtifactViewer';
 import { useOpenFile, useOpenFolder } from '../../../lib/workspace';
-import { radii, space, textMin, useTheme } from '../../../lib/theme';
+import { radii, space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
-import { useLocalUri } from '../../../lib/servedFile';
-
-/**
- * An image the server serves, by its bare path: shown from its linked URL, or from a local copy when
- * the route is relayed. It holds its space until then, and says why if it cannot be had.
- */
-export function ServedImage({
-  url,
-  ...image
-}: { url: string } & Omit<React.ComponentProps<typeof Image>, 'source'>): React.ReactElement {
-  const colors = useTheme();
-  const { uri, error } = useLocalUri(url);
-  if (error !== null) {
-    return (
-      <Text testID="served-image-error" style={{ color: colors.red, fontSize: textMin }}>
-        {error}
-      </Text>
-    );
-  }
-  return uri ? <Image source={{ uri }} {...image} /> : <View style={image.style} />;
-}
+import { ServedImage } from './ServedImage';
 
 /** An image shows inline; a pdf/html file is a row. Either opens the in-app artifact viewer. */
 export function ViewFileCard({ view }: { view: ViewFileView }): React.ReactElement {
@@ -48,6 +27,7 @@ export function ViewFileCard({ view }: { view: ViewFileView }): React.ReactEleme
         {view.kind === 'image' ? (
           <ServedImage
             url={view.url}
+            name={view.name}
             // The picture's own aspect ratio when the host read it, so the row height is settled before the
             // image loads. 320 is a layout default for a header we do not parse.
             style={{

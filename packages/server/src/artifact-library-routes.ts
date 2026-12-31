@@ -134,14 +134,18 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
           });
         }
         // Another chat allowed to change it does not become the chat that saved it.
-        return library.save(was && byAgent && others ? was : from, b);
+        return library.save(was && byAgent && others ? was : from, b, byAgent);
       }
       const row = (await library.artifacts()).find(
         (a) => a.chatId === b.chatId && a.artifactId === b.artifactId,
       );
       const page = row && library.pageOf(row.chatId, row.artifactId);
       if (!row || !page) return reply.code(404).send({ error: 'artifact_not_found' });
-      const saved = library.save(from, { name: row.title, ...page });
+      const saved = library.save(
+        from,
+        { name: row.title, ...page },
+        library.standing(row.chatId, row.artifactId).why === null,
+      );
       library.madeFrom(row.chatId, row.artifactId, saved.templateId);
       return saved;
     }),

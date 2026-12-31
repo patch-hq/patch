@@ -699,7 +699,10 @@ describe('inline attachments (spec/15 § Composer)', () => {
     expect(
       findHost(
         r.root,
-        (i) => i.type === 'Animated.Image' && i.props['accessibilityLabel'] === 'x.png',
+        (i) =>
+          i.type === 'Image' &&
+          i.props['resizeMode'] === 'contain' &&
+          i.props['accessibilityLabel'] === 'x.png',
       ),
     ).toBeDefined();
     const closeBtn = findHost(

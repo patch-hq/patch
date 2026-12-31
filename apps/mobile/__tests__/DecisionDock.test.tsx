@@ -46,7 +46,7 @@ vi.mock('../src/api/rest', () => ({
     uploadAttachment: vi.fn(),
   },
 }));
-vi.mock('../src/components/chat/timeline/FileCards', () => ({
+vi.mock('../src/components/chat/timeline/ServedImage', () => ({
   ServedImage: (p: { url: string }) => <img data-url={p.url} />,
 }));
 

@@ -58,7 +58,7 @@ vi.mock('@patch/client', async (actual) => ({
   ...(await actual<typeof import('@patch/client')>()),
   acceptOffer: vi.fn(async () => undefined),
 }));
-vi.mock('../src/components/chat/timeline/FileCards', () => ({
+vi.mock('../src/components/chat/timeline/ServedImage', () => ({
   ServedImage: (p: { url: string }) => <img data-url={p.url} />,
 }));
 const canRing = vi.hoisted(() => ({ value: true }));

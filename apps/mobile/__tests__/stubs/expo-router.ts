@@ -76,8 +76,19 @@ let _params: Record<string, string | undefined> = {};
 export function __setLocalSearchParams(p: Record<string, string | undefined>): void {
   _params = p;
 }
+/** As the real hook does, decodes values the router has already decoded once. */
 export function useLocalSearchParams<T = Record<string, string>>(): T {
-  return _params as unknown as T;
+  const decode = (v: string | undefined): string | undefined => {
+    try {
+      return v === undefined ? v : decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  };
+  return Object.fromEntries(Object.entries(_params).map(([k, v]) => [k, decode(v)])) as T;
+}
+export function useRoute(): { params: Record<string, string | undefined> } {
+  return { params: _params };
 }
 
 let _pathname = '/';

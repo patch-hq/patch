@@ -6,7 +6,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { DecisionView } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { ChatMarkdown } from '../../ChatMarkdown';
-import { ServedImage } from '../timeline/FileCards';
+import { ServedImage } from '../timeline/ServedImage';
 import { ZoomableImageViewer } from '../timeline/ZoomableImageViewer';
 import { TodoItems } from '../TodoItems';
 import { DecisionDraft } from './DecisionDraft';

@@ -10,7 +10,7 @@
 //   patch://chats/<id>             → that chat
 //   patch://call?chat=<id>         → that chat (the Manager when none is named)
 //   patch://voice-note?chat=<id>   → that chat (the Manager when none is named)
-//   patch://new-chat               → the new-chat sheet
+//   patch://new-chat?text=<words>  → the new-chat screen, the words (if any) in its message box, unsent
 //   patch://settings/<page>        → a page of the settings registry
 //   <this phone's server>/app/chats/<id> → that chat
 //   any other http(s)://…          → the browser
@@ -55,8 +55,10 @@ function screenOf(url: string): string | null {
       return '/';
     case 'home':
       return '/(tabs)/chats';
-    case 'new-chat':
-      return '/new-chat';
+    case 'new-chat': {
+      const text = query['text'];
+      return typeof text === 'string' ? `/new-chat?text=${encodeURIComponent(text)}` : '/new-chat';
+    }
     case 'chats':
       if (arg !== undefined) return chatScreen(arg, linkedCardId(url));
       return query['view'] === 'unread' ? '/(tabs)/chats?view=unread' : null;

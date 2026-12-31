@@ -107,5 +107,32 @@
 }
 .page-ask-from {
   font-size: var(--text-min);
-  color: var(--text-muted);
+  color: var(--ink-3);
+}
+/* Under the page, so its coming never moves what is being pressed. */
+.page-sends {
+  order: 1;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.page-sends-line {
+  display: block;
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.page-sends-line:hover {
+  color: var(--ink-2);
+}
+.page-sends-more {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm) var(--space-sm);
 }

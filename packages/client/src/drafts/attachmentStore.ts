@@ -68,6 +68,9 @@ export const NO_ATTACHMENTS: never[] = [];
 export const attachmentKindForMime = (mime: string): AttachmentKind =>
   mime.toLowerCase().startsWith('image/') ? 'image' : 'file';
 
+/** A drawing has no pixel size of its own, and a phone's native image view cannot draw one. */
+export const isSvg = (name: string): boolean => /\.svg$/i.test(name);
+
 let seq = 0;
 const tempKey = (): string =>
   `local-${Date.now()}-${(seq += 1)}-${Math.random().toString(36).slice(2, 8)}`;

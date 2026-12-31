@@ -889,6 +889,10 @@ button.msg-skill-chip:hover {
   border: 1px solid var(--line);
   display: block;
 }
+.msg-attachment-img.svg {
+  width: 260px;
+  object-fit: contain;
+}
 .msg-attachment-file {
   display: inline-flex;
   align-items: center;
