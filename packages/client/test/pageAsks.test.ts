@@ -318,8 +318,11 @@ describe('a page that sends by itself', () => {
 });
 
 it('a page at an address that is not an artifact’s is still shown, and refuses only a send', async () => {
-  const { send, auto } = pageSends('https://patch.test/a');
-  const asks = [pageAskIn(said('1'), vi.fn())!];
-  await expect(send(asks)).rejects.toThrow("not an artifact's address");
-  await expect(auto.send(asks)).rejects.toThrow("not an artifact's address");
+  // Another server's page is none of this server's, though its path reads like one.
+  for (const address of ['https://patch.test/a', 'https://other.test/api/chats/c1/artifact/a1']) {
+    const { send, auto } = pageSends(address);
+    const asks = [pageAskIn(said('1'), vi.fn())!];
+    await expect(send(asks)).rejects.toThrow("not an artifact's address");
+    await expect(auto.send(asks)).rejects.toThrow("not an artifact's address");
+  }
 });
