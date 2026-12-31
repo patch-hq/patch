@@ -22,7 +22,10 @@ test.describe('tool-run grouping', () => {
     );
 
     // Collapsed, a group is a single row — not a stack of six.
-    const height = await groups.first().evaluate((el) => el.getBoundingClientRect().height);
+    const height = await groups
+      .first()
+      .getByTestId('tool-group-summary')
+      .evaluate((el) => el.getBoundingClientRect().height);
     expect(height).toBeLessThan(72);
 
     // The six folded rows are genuinely absent; only the edit's row is present.

@@ -1,4 +1,5 @@
 import { toolLabel, type AttachmentRef } from '@patch/wire';
+import type { ReadFile } from '@patch/wire/rows';
 import {
   linkFilePayload,
   viewFilePayload,
@@ -56,6 +57,12 @@ export const attachmentPreviews = (
     const address = file.previewUrl ?? file.url;
     return file.kind === 'image' && address !== undefined ? [imagePreview(address, file.name)] : [];
   });
+
+/** The pictures among the files a tool box read. */
+export const readPreviews = (files: readonly ReadFile[]): Preview[] =>
+  files.flatMap(({ name, preview }) =>
+    preview.kind === 'image' ? [imagePreview(preview.image.src, name)] : [],
+  );
 
 /** A sent file, matched by its place in the turn to what the server stored of it, once it has. */
 export interface SentAttachment {

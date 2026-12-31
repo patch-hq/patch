@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { useChatStore } from '@patch/client';
 import {
+  readFiles,
   toolCallSummary,
   toolRunNarrative,
   type Entry,
@@ -14,6 +15,7 @@ import {
   type ToolBoxState,
 } from '../../../components/ToolDisclosure.js';
 import { chatNameOf, isQuestionTool } from '../timelineShared.js';
+import { ReadStrip } from './ReadStrip.js';
 import { ToolCall } from './ToolCall.js';
 
 // A run of tool calls and results is one line: the host's AI summary once the run closes, otherwise a count by kind.
@@ -73,6 +75,17 @@ export const ToolGroup = memo(
           'data-count': calls.length,
           'data-summary': aiSummary !== null ? 'ai' : aiError !== undefined ? 'failed' : 'count',
         }}
+        glance={(expand) => (
+          <ReadStrip
+            chatId={chatId}
+            files={readFiles(
+              runs,
+              chatId,
+              (c) => c.callId !== undefined && openCallIds?.includes(c.callId) === true,
+            )}
+            onMore={expand}
+          />
+        )}
         detail={
           <div className="tool-group-detail">
             {runs.map((r) => (

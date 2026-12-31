@@ -11,10 +11,15 @@ export class StubPlayer {
   playbackRate = 1;
   preservesPitch = false;
   playing = false;
+  status = 'loading';
+  currentTime = 0;
+  timeUpdateEventInterval = 0;
+  title: string | undefined;
   released = false;
   private listeners = new Map<string, Listener>();
-  constructor(source: { uri: string }) {
+  constructor(source: { uri: string; metadata?: { title?: string } }) {
     this.uri = source.uri;
+    this.title = source.metadata?.title;
   }
   addListener(name: string, fn: Listener): { remove(): void } {
     this.listeners.set(name, fn);
@@ -22,6 +27,9 @@ export class StubPlayer {
   }
   play(): void {
     this.playing = true;
+  }
+  pause(): void {
+    this.playing = false;
   }
   async replaceAsync(source: { uri: string }): Promise<void> {
     this.uri = source.uri;
@@ -39,7 +47,10 @@ export type VideoPlayer = StubPlayer;
 
 let _players: StubPlayer[] = [];
 
-export function createVideoPlayer(source: { uri: string }): StubPlayer {
+export function createVideoPlayer(source: {
+  uri: string;
+  metadata?: { title?: string };
+}): StubPlayer {
   const p = new StubPlayer(source);
   _players.push(p);
   return p;

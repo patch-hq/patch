@@ -11,11 +11,13 @@ import { useOpenFile, useOpenFolder } from '../../../lib/workspace';
 import { radii, space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
+import { SoundCard } from './SoundCard';
 import { ServedImage } from './ServedImage';
 
-/** An image shows inline; any other file is a row. One with a preview opens in the chat's gallery. */
+/** An image shows inline, a sound plays inline, and any other file is a row. One with a preview opens in the chat's gallery. */
 export function ViewFileCard({ view }: { view: ViewFileView }): React.ReactElement {
   const openPreview = useOpenPreview();
+  if (view.kind === 'audio') return <SoundCard url={view.url} name={view.name} />;
   const preview = viewFilePreview(view);
   const open = (): void => {
     if (preview) openPreview(preview.url);

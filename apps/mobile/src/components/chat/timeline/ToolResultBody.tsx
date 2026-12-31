@@ -4,12 +4,11 @@ import { Pressable, Text, View } from 'react-native';
 import { LinkedText } from '../../markdown/LinkedText';
 import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
-import { asBlobRef } from './helpers';
 import { copyableText } from '../../../lib/messageText';
 import { showMessageActions } from '../../MessageActions';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { toolCallSummary } from '@patch/wire/rows';
-import { toolSource, formatBytes } from '@patch/wire';
+import { asBlobRef, blobUrl, formatBytes, toolSource } from '@patch/wire';
 
 /**
  * A tool result's body. Replay sends a reference for bulky output (spec/04 § History — blobs); it
@@ -36,7 +35,7 @@ export function ToolResultBody({
 
   const sha = blob?.$blob;
   const read = useScreenLoad(sha === undefined ? null : `${chatId}:${sha}`, () =>
-    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/blob/${sha}`),
+    request<unknown>(blobUrl(chatId, sha!)),
   );
   const loaded = read.value;
   const error = read.view === 'failed' ? read.error : null;

@@ -636,6 +636,77 @@ button.view-file-download {
 }
 
 /* A tool call that failed says why under its header, whether or not the box is open. */
+/* The files a tool box read, under its header (spec/14 § Files read). Text in a
+   thumbnail is a picture of the page, not text to read. */
+.read-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 14px 12px 54px;
+}
+.read-tile {
+  flex: none;
+  width: 110px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.read-thumb {
+  display: grid;
+  place-items: center;
+  height: 72px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.read-tile:hover .read-thumb {
+  border-color: var(--ink-3);
+}
+.read-thumb img {
+  width: 100%;
+  height: 72px;
+  object-fit: cover;
+  object-position: top;
+}
+.read-text {
+  place-self: start;
+  padding: 7px 8px;
+  font: 6px/8px var(--font-mono);
+  color: var(--ink-2);
+  white-space: pre;
+}
+.read-more {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.read-tile[data-kind='reading'] .read-thumb {
+  animation: read-pulse 1.4s ease-in-out infinite;
+}
+@keyframes read-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.read-name {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--text-min);
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .read-strip {
+    padding-left: 14px;
+    overflow-x: auto;
+  }
+}
 .tool-call-failure {
   font-size: var(--text-min);
   line-height: 1.45;

@@ -5,10 +5,11 @@ import { InToolGroup, StateGlyph, type ToolBoxState, boxTime } from '../../ToolB
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 import { StateChip } from '../../ui/StateChip';
+import { ReadStrip } from './ReadStrip';
 import { ToolCallItem } from './ToolCallItem';
 import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
-import { toolRunNarrative, type ToolCall } from '@patch/wire/rows';
+import { readFiles, toolRunNarrative, type ToolCall } from '@patch/wire/rows';
 import type { LoggedPlacedEntry } from '../../../lib/transcriptRows';
 import { space, useTheme } from '../../../lib/theme';
 
@@ -39,6 +40,7 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
   const aiError = matched?.error;
   const summary = matched?.summary ?? toolRunNarrative(calls);
   const failedCall = runCalls.some((c) => c.result?.toolIsError === true);
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId) || undefined;
   const turnOpen = useChatStore((s) => isTurnOpen(s.chats[chatId]));
   // A call still waiting for its result is in progress while the turn is open, not done.
   const inFlight = turnOpen && runCalls.some((c) => c.result === undefined);
@@ -54,33 +56,42 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
   return (
     <InToolGroup.Provider value>
       <Group testID="tool-group" style={{ marginBottom: space.sm }}>
-        <Row
-          dense
-          testID="tool-group-summary"
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${summary} — tap to ${open ? 'collapse' : 'expand'}`}
-          onPress={() => setOpen((v) => !v)}
-          title={summary}
-          subtitle={sources}
-          subtitleTestID="tool-source"
-          leading={<StateGlyph state={state} />}
-          right={
-            <>
-              {aiError !== undefined ? (
-                <View
-                  testID="tool-group-summary-failed"
-                  accessibilityLabel={`Summary failed: ${aiError}`}
-                >
-                  <CircleAlert size={16} color={colors.red} />
-                </View>
-              ) : null}
-              <StateChip tone="quiet" testID="tool-time">
-                {boxTime(calls[0]?.startedAt) ?? ''}
-              </StateChip>
-              <Chevron size={16} color={colors.ink3} />
-            </>
-          }
-        />
+        <View>
+          <Row
+            dense
+            testID="tool-group-summary"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`${summary} — tap to ${open ? 'collapse' : 'expand'}`}
+            onPress={() => setOpen((v) => !v)}
+            title={summary}
+            subtitle={sources}
+            subtitleTestID="tool-source"
+            leading={<StateGlyph state={state} />}
+            right={
+              <>
+                {aiError !== undefined ? (
+                  <View
+                    testID="tool-group-summary-failed"
+                    accessibilityLabel={`Summary failed: ${aiError}`}
+                  >
+                    <CircleAlert size={16} color={colors.red} />
+                  </View>
+                ) : null}
+                <StateChip tone="quiet" testID="tool-time">
+                  {boxTime(calls[0]?.startedAt) ?? ''}
+                </StateChip>
+                <Chevron size={16} color={colors.ink3} />
+              </>
+            }
+          />
+          {open ? null : (
+            <ReadStrip
+              hostId={hostId}
+              files={readFiles(runCalls, chatId, () => turnOpen)}
+              onMore={() => setOpen(true)}
+            />
+          )}
+        </View>
         {open
           ? runCalls.map(({ call, result }) => (
               <ToolCallItem key={call.key} chatId={chatId} entry={call} result={result} />

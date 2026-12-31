@@ -1,22 +1,3 @@
-/** A whole tool result left in the blob store, as replay sends it. */
-interface ToolBlobRef {
-  $blob: string;
-  bytes: number;
-  preview: string;
-}
-
-export function asBlobRef(value: unknown): ToolBlobRef | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const v = value as Record<string, unknown>;
-  const sha = v['$blob'];
-  if (typeof sha !== 'string' || !/^[0-9a-f]{64}$/.test(sha)) return null;
-  return {
-    $blob: sha,
-    bytes: typeof v['bytes'] === 'number' ? v['bytes'] : 0,
-    preview: typeof v['preview'] === 'string' ? v['preview'] : '',
-  };
-}
-
 /** A `{ id, label }` delegate-create ack, however the tool layer wrapped it. */
 export function delegateAckPayload(result: unknown): { id: string; label: string } | null {
   const asAck = (v: unknown): { id: string; label: string } | null => {

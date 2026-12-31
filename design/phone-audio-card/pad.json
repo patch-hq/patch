@@ -1,0 +1,34 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Ready",
+      "path": "index.html"
+    },
+    {
+      "id": "loading",
+      "name": "Loading",
+      "path": "loading.html"
+    },
+    {
+      "id": "playing",
+      "name": "Playing",
+      "path": "playing.html"
+    },
+    {
+      "id": "paused",
+      "name": "Paused",
+      "path": "paused.html"
+    },
+    {
+      "id": "failed",
+      "name": "Could not play",
+      "path": "failed.html"
+    },
+    {
+      "id": "long",
+      "name": "Long name, two files",
+      "path": "long.html"
+    }
+  ]
+}

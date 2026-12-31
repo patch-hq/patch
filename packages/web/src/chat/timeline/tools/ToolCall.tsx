@@ -1,10 +1,11 @@
 import type { JSX } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { type ChatEventEntry, useChatStore } from '@patch/client';
-import { failureText, toolCallSummary } from '@patch/wire/rows';
+import { failureText, readFiles, toolCallSummary } from '@patch/wire/rows';
 import { ToolDisclosure, boxTime, type ToolBoxState } from '../../../components/ToolDisclosure.js';
 import { chatNameOf, isQuestionTool, matchesPermission } from '../timelineShared.js';
 import { EditToolCall } from './EditToolCall.js';
+import { ReadStrip } from './ReadStrip.js';
 import { isEditToolCall, isFileWriteTool } from './toolKinds.js';
 import { rendererFor } from './toolRenderers.js';
 import { ToolFields } from './toolResult.js';
@@ -102,6 +103,13 @@ export function ToolCall({
             ),
           }
         : {})}
+      glance={(expand) => (
+        <ReadStrip
+          chatId={chatId}
+          files={readFiles([{ call: entry, result }], chatId, () => isCallOpen)}
+          onMore={expand}
+        />
+      )}
       detail={
         <>
           <ToolFields value={entry.toolArgs} />

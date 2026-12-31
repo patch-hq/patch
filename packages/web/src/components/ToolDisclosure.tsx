@@ -62,12 +62,15 @@ export function ToolDisclosure({
   failedReason,
   attrs,
   extra,
+  glance,
   onOpen,
 }: {
   /** The row leads somewhere else (an agent's own chat): a press goes there, and the box has no detail to expand. */
   onOpen?: () => void;
   /** Always visible under the header, whether or not the box is open (a link the point of the row is one click). */
   extra?: JSX.Element;
+  /** Stands in for the detail while the box is closed; `expand` opens the box. */
+  glance?: (expand: () => void) => JSX.Element | null;
   /** Why a run's label failed: shown as a mark on the box, not passed off as the label. */
   failedReason?: string;
   /** Extra data attributes on the box. */
@@ -146,6 +149,7 @@ export function ToolDisclosure({
         ) : null}
       </button>
       {extra}
+      {open ? null : glance?.(() => setOpen(() => true))}
       {open && detail ? (
         <div className="tool-detail" data-testid={`${testid}-detail`}>
           {detail}
