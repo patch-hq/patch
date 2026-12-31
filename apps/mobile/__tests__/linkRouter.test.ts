@@ -36,6 +36,15 @@ describe('routeLink — the screens a link can open', () => {
     expect(routeLink('patch://voice-note')).toEqual(screen('/chats/thread_manager'));
   });
 
+  it('a new-chat link carries its text, whatever is in it', () => {
+    const text = `a & b?\n\n50% + é #1 ${'long '.repeat(1000)}`;
+    const route = `/new-chat?text=${encodeURIComponent(text)}`;
+    expect(routeLink(`patch://new-chat?text=${encodeURIComponent(text)}`)).toEqual(screen(route));
+    expect(routeLink('patch://new-chat?text=hi&call=call&draftId=d1')).toEqual(
+      screen('/new-chat?text=hi'),
+    );
+  });
+
   it('carries no query parameter the route did not name', () => {
     expect(routeLink('patch://chats/c1?command=id&folder=/tmp')).toEqual(screen('/chats/c1'));
     expect(routeLink('patch://settings/updates?install=1')).toEqual(screen('/settings/updates'));

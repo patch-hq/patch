@@ -679,13 +679,14 @@ on the same site.
 An `http(s)` link in a message is followed by a small open-in-browser icon, in the muted ink colour on web and the link's own colour on mobile. The link itself follows the normal link-click rules above; the icon always opens the real browser — on the desktop shell that is the way past the web tab a plain click opens. On mobile, where a tap on the link already opens the browser, the icon is part of the link's tap target. Other links (mailto:, in-app, file paths) carry no icon.
 
 A link to the app itself — `/chats/<id>`, `patch://<route>` for any app route
-(`chats`, `pads`, `jobs`, `settings`, `lifecycle`), or the page's address on
+(`new-chat`, `chats`, `pads`, `jobs`, `settings`, `lifecycle`), or the page's address on
 this app's server (`https://<server>/app/chats/<id>`) — is an in-app link wherever content
 carries it (a message, a decision card's ref, a notification's link), and bare `patch://<route>` text in a
 message becomes one too (not inside code). A plain click opens that page in the current pane without a
 page load. A modified or middle click
 keeps the browser's new-tab meaning. On mobile a tap on such a link opens that
-chat in the app. `patch_list_chats`, `patch_list_open_chats`, `patch_search_chats` and
+chat in the app. `patch://new-chat?text=<url-encoded text>` (`/app/new-chat?text=` in a browser)
+opens a new chat as a fresh draft with the text in the composer, line breaks kept; a link never sends. `patch_list_chats`, `patch_list_open_chats`, `patch_search_chats` and
 `patch_spawn` give an agent each chat's `link` (`patch://chats/<id>`), so it can link to
 any chat it names.
 

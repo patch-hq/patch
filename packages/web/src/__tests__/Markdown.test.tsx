@@ -461,6 +461,12 @@ describe('Markdown chat links', () => {
     expect(shownPath()).toBe('/pads/x1');
   });
 
+  it('a patch://new-chat link opens a new chat holding its text', () => {
+    const { container } = renderLinked('[n](patch://new-chat?text=one%0Atwo%20%26%20three)');
+    fireEvent.click(container.querySelector('a[data-chat-link]')!);
+    expect(shownPath()).toBe('/chats/new?text=one%0Atwo+%26+three');
+  });
+
   it('turns bare patch:// text into an in-app link', () => {
     const { container } = renderLinked('see patch://pads/x1 and patch://chats/abc.');
     const hrefs = [...container.querySelectorAll('a[data-chat-link]')].map((a) =>

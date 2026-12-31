@@ -603,6 +603,15 @@ app.whenReady().then(async () => {
     }
   }
 
+  // --- 10c. a patch:// link from another app → the page it names (spec/05)
+  await mwForNav.webContents.executeJavaScript('window.__nav = []; true;');
+  app.emit('open-url', { preventDefault() {} }, 'patch://new-chat?text=one%0Atwo');
+  await delay(80);
+  const linked = await mwForNav.webContents.executeJavaScript('window.__nav');
+  check('system-link-opens-new-chat-with-text', () =>
+    assert.deepEqual(linked, ['/new-chat?text=one%0Atwo']),
+  );
+
   // --- 11. before-quit sets isQuitting (Cmd+Q quits vs Cmd+W hide) ----
   app.isQuitting = false;
   app.emit('before-quit', {});

@@ -26,7 +26,7 @@
 
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRoute, useRouter } from 'expo-router';
 import { ChevronDown, Folder, ListTodo, Phone, X } from 'lucide-react-native';
 import {
   backendIdForModel,
@@ -77,7 +77,14 @@ import { modeForModel } from '../src/lib/permissionModes';
 import { fonts, radii, space, typography, useTheme } from '../src/lib/theme';
 import { useGoBack } from '../src/lib/goBack';
 
+/** A link's text starts a draft of its own, so a link opened over this screen starts the screen again. */
 export default function NewChat(): React.ReactElement {
+  // Not useLocalSearchParams, which decodes a second time and would turn a `%20` in the text into a space.
+  const { text } = (useRoute().params ?? {}) as { text?: string };
+  return <NewChatScreen key={text} text={text} />;
+}
+
+function NewChatScreen({ text }: { text: string | undefined }): React.ReactElement {
   const router = useRouter();
   const navigation = useNavigation();
   const goBack = useGoBack('/(tabs)/chats');
@@ -133,7 +140,9 @@ export default function NewChat(): React.ReactElement {
   const [draftId] = React.useState<string>(() => {
     const st = useNewChatDraftStore.getState();
     if (hereDraftId && st.get(hereDraftId)) return hereDraftId;
-    return st.create(hereFolder ?? undefined);
+    const id = st.create(hereFolder ?? undefined);
+    if (text) st.update(id, { text });
+    return id;
   });
   // The draft is the first tab of its own workspace; sending hands that workspace to the new chat.
   const subject = React.useMemo<Subject>(() => ({ kind: 'newChat', draft: draftId }), [draftId]);

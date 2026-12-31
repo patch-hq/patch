@@ -6,7 +6,7 @@ import { openLink } from '../lib/open.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 
 // Root-relative paths that are real routes of the SPA.
-const APP_ROUTE = /^\/(?:chats|pads|jobs|settings|lifecycle)(?:[/?#]|$)/;
+const APP_ROUTE = /^\/(?:new-chat|chats|pads|jobs|settings|lifecycle)(?:[/?#]|$)/;
 
 /** The in-app path of a link to one of the app's own pages, else null. */
 export function appLinkPath(href: string): string | null {

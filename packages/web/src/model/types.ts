@@ -8,7 +8,7 @@ import type { Tab as BaseTab, Workspace as BaseWorkspace } from '@patch/client';
  *  `home` says which subject a ref belongs to: itself, its chat, Jobs, Pads or Artifacts. */
 export const KINDS = {
   chat: { id: ['chatId'], data: [], home: 'self' },
-  newChat: { id: ['draft?'], data: ['folder?', 'host?', 'model?'], home: 'self' },
+  newChat: { id: ['draft?'], data: ['folder?', 'host?', 'model?', 'text?'], home: 'self' },
   terminal: { id: ['chatId'], data: [], home: 'chat' },
   browser: { id: ['chatId'], data: [], home: 'chat' },
   jobs: { id: [], data: [], home: 'self' },

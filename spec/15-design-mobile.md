@@ -601,7 +601,7 @@ What the One chat widget offers depends on what the chat waits for:
 
 An answer is sent from a headless task over its own short-lived connection, as a notification's is. The widget or sheet says `Sending…`, then `Sent`, `Not sent — server unreachable. Tap again to retry.` or `Open the chat to answer this`. A reply sent again unchanged keeps its message id, so it is taken once.
 
-A `patch://` link only opens a screen, since any app can send one. The mic, Approve, Deny and a notification row act, so they go to an activity no other app can start.
+A `patch://` link only opens a screen, since any app can send one. `patch://new-chat?text=<url-encoded text>` opens the new-chat screen on a fresh draft with the text in the message box, unsent. The mic, Approve, Deny and a notification row act, so they go to an activity no other app can start.
 
 JS owns which chats these are and when to draw them, for the chip and the widgets together: one owner redraws every surface that shows chats, on two triggers (the roster's `home` channel while the app runs, a chat push while it is put away) and when the notifications master switch changes. A surface is redrawn only when what it would show differs from the last draw. The master switch hides the chip only: these widgets are not notifications. The whole list is handed over, however long; the widgets keep the last one they were given. What waiting chats ask is read from `GET /api/chats/asks` (`09-notifications.md` § Waiting on you), again only when a waiting chat changes. With no chats, a widget says so; not paired, or with the server not answering when last asked, it says that and shows no chats.
 

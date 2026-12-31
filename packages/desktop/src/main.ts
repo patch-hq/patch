@@ -19,6 +19,7 @@
 // fail loudly at boot; if a global hotkey fails to register we throw.
 
 import { notificationClickPath } from './notificationTarget';
+import { systemLinkPath } from './system-link';
 import { parseOpenChat, writeFrontChat } from './front-chat';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
@@ -195,6 +196,8 @@ let webBundleStore: BundleStore | null = null;
 const upstreamUrl = (): string => (upstream ? `${upstream.address}/app/` : SERVER_URL);
 /** The first page the main window loads, when that is not SERVER_URL. */
 let initialUrl: string | null = null;
+/** The page a link asked for before the main window existed; first-run setup comes before it. */
+let launchPath: string | null = null;
 const ipc = createIpcRegistry(ipcMain);
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
 let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' } | null = null;
@@ -356,6 +359,19 @@ export function getTrayPopover(): BrowserWindow | null {
 export function ensureMainWindow(): BrowserWindow {
   if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow();
   return mainWindow;
+}
+
+/** Open a `patch://` link another app sent: in the main window, or in the one still to open. */
+function openSystemLink(link: string): void {
+  const path = systemLinkPath(link);
+  if (path === null) {
+    dialog.showErrorBox('Couldn’t open the link', `There is no screen at ${link.split(/[?#]/)[0]}`);
+  } else if (mainWindow) {
+    raiseMainWindow();
+    sendWhenReady(mainWindow, 'patch:navigate', { path });
+  } else {
+    launchPath = path;
+  }
 }
 
 /**
@@ -2420,6 +2436,11 @@ export function bootstrap(): void {
       win.focus();
     });
   });
+  // macOS sends the link that launches the app before the app is ready.
+  app.on('open-url', (event, link) => {
+    event.preventDefault();
+    openSystemLink(link);
+  });
   app.whenReady().then(async () => {
     // UI activity log beside daemon.log, so a past moment can be reconstructed.
     const uiLogDir = join(app.getPath('home'), '.patch', 'logs');
@@ -2534,6 +2555,7 @@ export function bootstrap(): void {
       agentBrowser?.unavailable(`its browser could not listen (${String(err)})`);
       agentBrowser = null;
     });
+    if (launchPath !== null) initialUrl ??= routeUrl(launchPath);
     mainWindow = createMainWindow();
     console.log('[patch] start: main window open');
     // A password field left focused turns macOS Secure Keyboard Entry on when the
