@@ -11,7 +11,7 @@
 import React from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
 import { toBase64Url } from '@patch/relay';
-import { mediaLink, pageLink, useMediaLink } from '@patch/client';
+import { api, fileErrorText, mediaLink, pageLink, useMediaLink } from '@patch/client';
 import { apiUrl, getRoute } from '../config';
 
 /** True when this device reaches its server through a relay. */
@@ -104,6 +104,7 @@ export async function base64Of(address: string): Promise<string> {
   if (/^(file|content):/.test(uri)) {
     return FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
   }
+  if (uri.startsWith('data:')) return uri.slice(uri.indexOf(',') + 1);
   const res = await fetch(uri);
   if (!res.ok) throw new Error(`${address} returned HTTP ${res.status}`);
   return standardBase64(new Uint8Array(await res.arrayBuffer()));
@@ -155,6 +156,22 @@ export function useLocalUri(address: string | null): { uri: string | null; error
   const copy = useLoaded(relayed ? address : null, () => localUriFor(address!));
   if (relayed) return { uri: copy.value, error: copy.error };
   return { uri: link.url === null ? null : absoluteUrl(link.url), error: link.error };
+}
+
+/** An image on a host's disk, which no link opens: read with the credential, as a data URI. */
+export function useHostImage(
+  hostId: string,
+  path: string,
+): { uri: string | null; error: string | null } {
+  const { value, error } = useLoaded(`${hostId}\n${path}`, async () => {
+    try {
+      const bytes = await new Response(await api.hostFileRaw(hostId, path)).arrayBuffer();
+      return `data:image/*;base64,${standardBase64(new Uint8Array(bytes))}`;
+    } catch (e) {
+      throw new Error(fileErrorText(e));
+    }
+  });
+  return { uri: value, error };
 }
 
 /** `base64Of` as state: null until it is ready, `error` if it failed. */

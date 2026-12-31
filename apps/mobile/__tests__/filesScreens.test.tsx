@@ -24,6 +24,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __injected, __resetWebView } from './stubs/webview';
 import {
+  actAsync,
   actSync,
   byTestId,
   findAllHost,
@@ -596,8 +597,28 @@ describe('a file in the Files tab', () => {
   });
 
   it('shows an image as an image, with no editor', async () => {
+    const raw = vi.spyOn(api, 'hostFileRaw').mockResolvedValue(new Blob(['hi!']));
     const r = await open('/p/pic.png');
+    await actAsync(flush);
     expect(queryHost(r.root, byTestId('file-editor'))).toBeNull();
+    // The server gives no link to a host's file, so an address alone would be refused.
+    expect(raw).toHaveBeenCalledWith(H, '/p/pic.png');
+    const image = findHost(r.root, (i) => i.type === 'Image');
+    expect(image.props['source']).toEqual({ uri: 'data:image/*;base64,aGkh' });
+  });
+
+  it('draws an SVG, and says why an image cannot be read', async () => {
+    const raw = vi.spyOn(api, 'hostFileRaw').mockResolvedValue(new Blob(['<svg/>']));
+    const drawn = await open('/p/plan.svg');
+    await actAsync(flush);
+    expect(findHost(drawn.root, byTestId('served-svg')).props['source'].html).toContain(
+      `data:image/svg+xml;base64,${btoa('<svg/>')}`,
+    );
+    actSync(() => drawn.unmount());
+    raw.mockRejectedValue(new Error('too big'));
+    const failed = await open('/p/big.png');
+    await actAsync(flush);
+    expect(textOf(failed)).toContain('too big');
   });
 });
 

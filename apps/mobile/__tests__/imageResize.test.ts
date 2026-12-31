@@ -22,6 +22,12 @@ beforeEach(() => {
 });
 
 describe('downscaleImage', () => {
+  it('sends an SVG as it is, without decoding it as a bitmap', async () => {
+    const plan = { uri: 'file:///in/plan.svg', name: 'plan.svg', mimeType: 'image/svg+xml' };
+    expect(await downscaleImage(plan)).toEqual(plan);
+    expect(manipulateSpy).not.toHaveBeenCalled();
+  });
+
   it('never asks for a zero-pixel edge on an extreme aspect ratio (a tall strip or a panorama)', async () => {
     manipulateSpy.mockResolvedValue({ uri: 'file:///out/strip.jpg', width: 0, height: 0 });
     await downscaleImage({

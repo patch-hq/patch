@@ -50,6 +50,13 @@ afterEach(() => {
 });
 
 describe('downscaleImageFile', () => {
+  it('sends an SVG as it is, without decoding it as a bitmap', async () => {
+    stubDecode(4000, 3000);
+    const plan = new File(['<svg/>'], 'plan.svg', { type: 'image/svg+xml' });
+    expect(await downscaleImageFile(plan)).toBe(plan);
+    expect(createImageBitmap).not.toHaveBeenCalled();
+  });
+
   it('caps the longest edge and returns a re-encoded JPEG File when too large', async () => {
     stubDecode(4000, 3000);
     const input = new File(['png-bytes'], 'huge.png', { type: 'image/png' });
