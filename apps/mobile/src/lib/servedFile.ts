@@ -98,6 +98,17 @@ function copyOf(address: string): Promise<PageSource> {
   return made;
 }
 
+/** The bytes of the image at `address`, on whichever route the device is on, as base64. */
+export async function base64Of(address: string): Promise<string> {
+  const uri = await localUriFor(address);
+  if (/^(file|content):/.test(uri)) {
+    return FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+  }
+  const res = await fetch(uri);
+  if (!res.ok) throw new Error(`${address} returned HTTP ${res.status}`);
+  return standardBase64(new Uint8Array(await res.arrayBuffer()));
+}
+
 /** Drop the fetched copy of `address` so the next open fetches it again. */
 export function forgetServed(address: string): void {
   copies.delete(fileKey(address));
@@ -144,6 +155,12 @@ export function useLocalUri(address: string | null): { uri: string | null; error
   const copy = useLoaded(relayed ? address : null, () => localUriFor(address!));
   if (relayed) return { uri: copy.value, error: copy.error };
   return { uri: link.url === null ? null : absoluteUrl(link.url), error: link.error };
+}
+
+/** `base64Of` as state: null until it is ready, `error` if it failed. */
+export function useBase64(address: string): { base64: string | null; error: string | null } {
+  const { value, error } = useLoaded(address, () => base64Of(address));
+  return { base64: value, error };
 }
 
 /**

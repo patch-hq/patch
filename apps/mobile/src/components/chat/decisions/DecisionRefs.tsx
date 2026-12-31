@@ -8,7 +8,7 @@ import { api } from '../../../api/rest';
 import { openLink } from '../../../lib/openLink';
 import { padRoute } from '../../../lib/pads';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
-import { ServedImage } from '../timeline/FileCards';
+import { ServedImage } from '../timeline/ServedImage';
 
 type Ref = NonNullable<DecisionView['refs']>[number];
 

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ArtifactOpenButton } from '../../components/ArtifactOpenButton.js';
 import { type TodoCardItem, type AttachmentRef } from '@patch/wire';
 import { isVoiceTool } from '@patch/wire';
-import { type ChatEventEntry, type LocalAttachment } from '@patch/client';
+import { isSvg, type ChatEventEntry, type LocalAttachment } from '@patch/client';
 import { PadCard } from '../../components/PadCard.js';
 import { ViewCard } from '../../components/ViewCard.js';
 import { FileText, LayoutTemplate, Check } from 'lucide-react';
@@ -73,7 +73,13 @@ export function MessageAttachments({
                 onClick={() => setLightbox({ url, alt: att.name })}
               >
                 <ServerFile address={thumbUrl(url)}>
-                  {(src) => <img className="msg-attachment-img" src={src} alt={att.name} />}
+                  {(src) => (
+                    <img
+                      className={`msg-attachment-img${isSvg(att.name) ? ' svg' : ''}`}
+                      src={src}
+                      alt={att.name}
+                    />
+                  )}
                 </ServerFile>
               </button>
               <CopyImageButton url={url} className="img-copy-overlay" />

@@ -23,7 +23,7 @@ import { FileMenu } from './FileMenu';
 import { FileStatusBar } from './FileStatusBar';
 import { NotLoaded } from '../NotLoaded';
 import { HeaderButton, ScreenHeader } from '../ScreenHeader';
-import { ServedImage } from '../chat/timeline/FileCards';
+import { ServedImage } from '../chat/timeline/ServedImage';
 import { TabRow } from '../workspace/TabRow';
 import { baseName, folderOf, isImagePath } from '../../lib/filePaths';
 import { radii, space, typography, useTheme } from '../../lib/theme';
@@ -187,6 +187,7 @@ function FilePaneView({
           <ScrollView contentContainerStyle={{ padding: space.lg }}>
             <ServedImage
               url={`/api/hosts/${encodeURIComponent(hostId)}/files/raw?path=${encodeURIComponent(path)}`}
+              name={baseName(path)}
               style={{ width: '100%', aspectRatio: 1 }}
               resizeMode="contain"
               accessibilityLabel={baseName(path)}
