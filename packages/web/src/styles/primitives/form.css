@@ -31,6 +31,10 @@
   min-height: 52px;
   padding: 13px var(--space-lg);
 }
+/* A form is a row already: the rows in it keep to its edges. */
+.set-form .set-row {
+  padding-inline: 0;
+}
 .set-row.stack {
   flex-direction: column;
   align-items: stretch;
