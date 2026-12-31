@@ -1,0 +1,14 @@
+{
+ "screens": [
+  {
+   "id": "proposed",
+   "name": "Settings → Goals, proposed: no reminder row",
+   "path": "index.html"
+  },
+  {
+   "id": "now",
+   "name": "Settings → Goals, now",
+   "path": "now.html"
+  }
+ ]
+}

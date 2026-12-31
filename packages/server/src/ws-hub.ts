@@ -87,8 +87,6 @@ export interface WsHubDeps {
    * a surface's set/clear frames and fanned out to every surface.
    */
   composerDrafts?: ComposerDraftStore;
-  /** A surface has this chat open now. */
-  onChatOpened?: (chatId: string) => void;
   viewPosition?: ViewPositionStore;
   listView?: ListViewStore;
   /** The account's read marks; a change reaches every surface as the chat's `chat.state`. */

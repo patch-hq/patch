@@ -148,7 +148,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     sections: [
       {
         title: 'Goals',
-        entries: ['prompt:goal.judge.guidance', 'goal-model', 'needs-you-reminder'],
+        entries: ['prompt:goal.judge.guidance', 'goal-model'],
       },
     ],
   },

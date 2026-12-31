@@ -137,7 +137,7 @@ export function buildNotificationsArea(
   });
   hostLink.onEvent(ordinaryChats(chatState, (event) => chatCompletionNotifier.observe(event)));
 
-  // A chat that needs the user is pushed to, and reminded, until it is dealt with.
+  // A chat that needs the user is pushed to, once for each ask.
   const needsYou = new NeedsYouNotifier({
     db: core.store.db,
     chats: chatState,
@@ -151,14 +151,10 @@ export function buildNotificationsArea(
         ...(event.cardId ? { cardId: event.cardId } : {}),
       }),
     isSilent,
-    reminderMinutes: () => settings.current().needsYouReminderMinutes,
     logger: log.child({ component: 'needs-you' }),
-    now,
   });
   needsYou.start();
-  app.addHook('onClose', async () => needsYou.close());
   hostLink.onEvent((event) => needsYou.observe(event));
-  settings.onChanged(() => needsYou.reminderChanged());
 
   // What an agent or host raised: logged on the bell, then routed.
   const routeNotify = async (event: NotifyEvent): Promise<void> => {
