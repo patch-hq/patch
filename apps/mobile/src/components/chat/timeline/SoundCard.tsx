@@ -3,7 +3,7 @@ import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { Pause, Play, RotateCw } from 'lucide-react-native';
 import { formatElapsed } from '../../../lib/callStatus';
 import { useSoundFile, type Sound } from '../../../lib/soundFile';
-import { fonts, radii, space, TAP_TARGET, typography, useTheme } from '../../../lib/theme';
+import { radii, space, TAP_TARGET, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Spinner } from '../../ui/Spinner';
 
@@ -173,9 +173,7 @@ export function SoundCard({ url, name }: { url: string; name: string }): React.R
           <Text
             numberOfLines={1}
             style={{
-              fontFamily: fonts.bodyMedium,
-              fontSize: 15,
-              lineHeight: 21,
+              ...typography.rowTitle,
               color: colors.ink,
             }}
           >
