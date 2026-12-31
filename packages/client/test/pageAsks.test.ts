@@ -316,3 +316,10 @@ describe('a page that sends by itself', () => {
     expect(sendsLine(t.shown())).toBeNull();
   });
 });
+
+it('a page at an address that is not an artifact’s is still shown, and refuses only a send', async () => {
+  const { send, auto } = pageSends('https://patch.test/a');
+  const asks = [pageAskIn(said('1'), vi.fn())!];
+  await expect(send(asks)).rejects.toThrow("not an artifact's address");
+  await expect(auto.send(asks)).rejects.toThrow("not an artifact's address");
+});

@@ -335,25 +335,28 @@ export function pageSends(address: string): {
   send: (asks: readonly PageAsk[]) => Promise<unknown>;
   auto: AutoSend;
 } {
-  const of = artifactOf(address);
-  if (!of) throw new Error(`not an artifact's address: ${address}`);
-  const { chatId, artifactId } = of;
+  // Said when something is sent, not before: a page at any other address is still shown.
+  const at = (): [chatId: string, artifactId: string] => {
+    const of = artifactOf(address);
+    if (!of) throw new Error(`not an artifact's address: ${address}`);
+    return [of.chatId, of.artifactId];
+  };
   // Named by its last ask, so the same message tried again is the same message.
   const action = (asks: readonly PageAsk[]) => ({ id: asks.at(-1)!.id, text: textOf(asks) });
   return {
-    send: (asks) => mediaApi.actOnArtifact(chatId, artifactId, action(asks)),
+    send: async (asks) => mediaApi.actOnArtifact(...at(), action(asks)),
     auto: {
       quietMs: PAGE_QUIET_MS,
       send: async (asks) => {
         try {
-          await mediaApi.artifactSends(chatId, artifactId, action(asks));
+          await mediaApi.artifactSends(...at(), action(asks));
         } catch (e) {
           const first = PageAskFirst.safeParse(e instanceof ApiError ? e.body : null);
           throw first.success ? new AskFirst(first.data.why, first.data.version) : e;
         }
       },
-      allow: (version) => mediaApi.setArtifactSends(chatId, artifactId, { on: true, version }),
-      stop: () => mediaApi.setArtifactSends(chatId, artifactId, { on: false }),
+      allow: async (version) => mediaApi.setArtifactSends(...at(), { on: true, version }),
+      stop: async () => mediaApi.setArtifactSends(...at(), { on: false }),
     },
   };
 }
