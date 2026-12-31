@@ -82,8 +82,8 @@ export interface ChatState {
    * it reads running until the host's facts show that turn, never idle. Cleared when the host refuses it.
    */
   expectSpawn(chatId: string, spawn: { jobId: string | null; owesFirstTurn: boolean }): void;
-  /** The chat's host refused something with `chat_not_found`: it does not hold the chat, until it next speaks of it. */
-  hostLacks(chatId: string, hostId: string): void;
+  /** The chat's host refused something with `chat_not_found`: it does not hold the chat, until it next speaks of it. `message` is what the chat's status says meanwhile. */
+  hostLacks(chatId: string, hostId: string, message: string): Promise<void>;
   lostOnHost(chatId: string): boolean;
   /** A host's complete chat facts have been applied: every status it changes is told before this. */
   onHostSynced(listener: (hostId: string) => void): () => void;

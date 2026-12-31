@@ -14,7 +14,7 @@ import {
   type StatusLookups,
   type TurnDetails,
 } from './chat-facts.js';
-import type { AwayHost, ChatStatusFacts } from './chat-status.js';
+import { AT_REST, LOST_CHAT, type AwayHost, type ChatStatusFacts } from './chat-status.js';
 import type { ChatSummary } from '@patch/wire';
 import { HostGroup } from './host-group.js';
 import type { Roster } from './roster.js';
@@ -43,8 +43,6 @@ export class LiveChatState implements ChatState {
   private readonly spawning = new Map<string, string | null>();
   /** Chats whose spawn carries a first turn the host has not yet shown. */
   private readonly starting = new Set<string>();
-  /** Chats whose host said it does not hold them, until it next speaks of them. */
-  private readonly lost = new Set<string>();
   private readonly syncedListeners = new Set<(hostId: string) => void>();
   private look: StatusLookups = this.owingStarts(NO_LOOKUPS);
   private readMarks: ReadMarkLookup | null = null;
@@ -91,7 +89,6 @@ export class LiveChatState implements ChatState {
       awayOf: (hostId) => this.look.awayOf(hostId),
       onHostFacts: (chatId, hostId) => this.hostFactsListeners.forEach((l) => l(chatId, hostId)),
       heard: (chatId, busy) => {
-        this.lost.delete(chatId);
         if (busy) this.starting.delete(chatId);
       },
       synced: (hostId) => this.syncedListeners.forEach((l) => l(hostId)),
@@ -113,12 +110,20 @@ export class LiveChatState implements ChatState {
     if (spawn.owesFirstTurn) this.starting.add(chatId);
   }
 
-  hostLacks(chatId: string, hostId: string): void {
-    if (this.held(chatId)?.hostId === hostId) this.lost.add(chatId);
+  async hostLacks(chatId: string, hostId: string, message: string): Promise<void> {
+    if (this.held(chatId)?.hostId !== hostId) return;
+    const facts = { ...this.factsOf(chatId), host: AT_REST, lost: message };
+    await this.refresh(chatId, facts, { tell: true, own: true });
   }
 
   lostOnHost(chatId: string): boolean {
-    return this.lost.has(chatId);
+    return this.factsOf(chatId).lost !== null;
+  }
+
+  /** The host spoke of a chat it had said it lacks: it has it again. */
+  private found(chatId: string): Promise<unknown> {
+    const facts = { ...this.factsOf(chatId), lost: null };
+    return this.refresh(chatId, facts, { tell: true, own: true });
   }
 
   onHostSynced(listener: (hostId: string) => void): () => void {
@@ -183,15 +188,22 @@ export class LiveChatState implements ChatState {
   }
 
   observe(event: WireEvent): Promise<ChatSummary | undefined> {
-    if (event.type === 'chat.state' || event.type === 'chat.spawned')
-      this.lost.delete(event.chatId);
+    if (
+      (event.type === 'chat.state' || event.type === 'chat.spawned') &&
+      this.lostOnHost(event.chatId)
+    )
+      void this.found(event.chatId);
     // A turn's end is stamped on its frame: a first turn that ended is not owed, whether or not a busy fact was ever seen.
     if (
       event.type === 'chat.state' &&
       (event.turnSummary !== undefined || event.stoppedBy !== undefined)
     )
       this.starting.delete(event.chatId);
-    if (event.type === 'chat.error') {
+    // A message refused for want of the chat says nothing of the spawn on its way to make it.
+    if (
+      event.type === 'chat.error' &&
+      !(event.error.code === LOST_CHAT && event.rejectedLocalId !== undefined)
+    ) {
       this.starting.delete(event.chatId);
       this.spawning.delete(event.chatId);
     }
@@ -210,7 +222,6 @@ export class LiveChatState implements ChatState {
     this.readMarks?.forget(chatId);
     this.starting.delete(chatId);
     this.spawning.delete(chatId);
-    this.lost.delete(chatId);
     this.facts.delete(chatId);
     this.rows.release(chatId);
     await this.rows.enqueue(chatId, () => this.o.roster.remove(chatId));

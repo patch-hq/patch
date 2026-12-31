@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
 import { ensureChatId, type JobGateTestBody, type JobGateTestResult } from '@patch/wire/jobs';
-import { isFinished } from '../chat-status.js';
+import { isFinished, isLost } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
 import { FireBudget } from './budget.js';
@@ -313,13 +313,38 @@ export class JobDispatcher {
         this.outcomes.chatFailed(event.chatId, event.error, fromHostId);
         return;
       }
+      if (this.sentAgain(f)) return;
       this.outcomes.hostRefused(f, event.error, fromHostId);
       this.finish(f);
-      this.chatNotMade(
-        event.chatId,
-        `the chat it was for was refused: ${event.error.code}: ${event.error.message}`,
-      );
+      if (f.delivery.kind === 'chat' && f.delivery.sentAs === 'spawn')
+        this.chatNotMade(
+          event.chatId,
+          `the chat it was for was refused: ${event.error.code}: ${event.error.message}`,
+        );
     }
+  }
+
+  /**
+   * A message refused because its chat is gone from the host, which a fire that can make the chat now does. It
+   * takes a new `localId`: the chat's record holds the old one as not sent.
+   */
+  private sentAgain(f: LiveFire): boolean {
+    const d = f.delivery;
+    if (d.kind !== 'chat' || d.sentAs !== 'input' || d.create === undefined) return false;
+    if (this.o.chatExists?.(d.chatId) !== false) return false;
+    this.o.logger.warn(
+      { jobId: f.jobId, fireId: f.id, chatId: d.chatId, hostId: d.hostId },
+      'jobs: the host no longer has the chat, making it again for the fire',
+    );
+    this.enqueue(async () => {
+      const seqs = await this.o.chatsReady?.([d.chatId]);
+      if (this.store.get(f.id) === undefined) return;
+      this.launch(
+        { ...f, delivery: { ...d, localId: `${d.localId}-again` } },
+        { takeSlot: f.slot, nextSeq: seqs?.get(d.chatId) },
+      );
+    });
+    return true;
   }
 
   private scriptResult(event: Extract<WireEvent, { type: 'job.exec_result' }>): void {
@@ -391,12 +416,15 @@ export class JobDispatcher {
 
   /** A held slot lasts until a status says its chat has finished. */
   private chatChanged(chatId: string, status: ChatStatusInfo | undefined): void {
-    if (isFinished(status)) this.releaseChat(chatId);
+    if (isFinished(status)) this.releaseChat(chatId, isLost(status));
   }
 
-  private releaseChat(chatId: string): void {
+  private releaseChat(chatId: string, lost: boolean): void {
     const f = this.store.get(this.store.slots.take(chatId, 1)[0]?.[0] ?? '');
-    if (f && f.state !== 'held') this.releaseSlot(f);
+    if (!f || f.state === 'held') return;
+    // A chat gone from its host ends what landed in it; what was only sent is settled by the host's answer.
+    if (lost && f.state === 'sent') return;
+    this.releaseSlot(f);
   }
 
   /** A host was removed from the account: its chats will never report again, so every slot they held is released. */

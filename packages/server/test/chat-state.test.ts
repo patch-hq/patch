@@ -203,13 +203,18 @@ describe('ChatState', () => {
   it('learns a host lacks a chat only from its owner, and forgets it when the host next speaks of it', async () => {
     const { state } = await build();
     await spawn(state, 'a');
-    state.hostLacks('a', 'h2');
+    await state.hostLacks('a', 'h2', 'gone');
     expect(state.lostOnHost('a')).toBe(false);
-    state.hostLacks('a', 'h1');
+    await state.hostLacks('a', 'h1', 'gone');
     expect(state.lostOnHost('a')).toBe(true);
+    expect(state.held('a')?.chatStatus).toMatchObject({
+      state: 'failed',
+      reason: 'chat_not_found',
+      message: 'gone',
+    });
     await state.observe(chatState('a'));
     expect(state.lostOnHost('a')).toBe(false);
-    state.hostLacks('a', 'h1');
+    await state.hostLacks('a', 'h1', 'gone');
     await state.observe(facts('a'));
     expect(state.lostOnHost('a')).toBe(false);
   });

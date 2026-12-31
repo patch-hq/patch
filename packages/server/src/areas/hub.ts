@@ -9,7 +9,7 @@ import { registerCrossHostBridge } from '../cross-host.js';
 import { attachEventsRpcBridge } from '../events-rpc-bridge.js';
 import { HostHealthTracker } from '../host-health.js';
 import { InboundHostLink } from '../host-link.js';
-import { LostChats } from '../lost-chats.js';
+import { LostChats, lostChatText } from '../lost-chats.js';
 import { OrphanLifecycle } from '../orphan-lifecycle.js';
 import { QueueTracker } from '../queue-tracker.js';
 import { ServerQueue } from '../server-queue.js';
@@ -177,6 +177,17 @@ export function buildHubArea(
       await chatState.factsApplied(fromHostId);
     const gated = chatState.gate(event);
     const out = serverQueue.gate(await keepingWords(gated, fromHostId));
+    if (
+      event.type === 'chat.error' &&
+      event.error.code === 'chat_not_found' &&
+      fromHostId !== null
+    ) {
+      await chatState.hostLacks(
+        event.chatId,
+        fromHostId,
+        lostChatText(registry.hostLabel(fromHostId)),
+      );
+    }
     chatState.markApplied(gated, out);
     return out;
   });
@@ -245,12 +256,7 @@ export function buildHubArea(
     logger: log,
     now,
   });
-  hostLink.onEvent((event, from) => {
-    void orphans.heard(event, from);
-    if (event.type === 'chat.error' && event.error.code === 'chat_not_found' && from !== null) {
-      chatState.hostLacks(event.chatId, from);
-    }
-  });
+  hostLink.onEvent((event, from) => void orphans.heard(event, from));
   core.hostInbox.onPersonChange((hostId, event) => {
     orphans.requested(hostId, event);
     const { chatId } = event as { chatId: string };

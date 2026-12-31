@@ -411,7 +411,9 @@ the report. A host that does not answer within twenty seconds (a window that doe
 while the host is away) leaves a `dispatch-error` row; the fire is not sent again, since
 the host's inbox already delivers what it was sent until the host acknowledges it. A
 `continue` fire into a chat the host no longer has, which the server's list still shows,
-fails the same way, and is not decided again.
+is refused by the host (`chat_not_found`) and sent again as the creation of that chat: same
+chat id and record, a new session. A `message` fire has nothing to create its chat from, so
+there the refusal is a `dispatch-error`.
 
 Two axes: where (`spawn` a new chat, `message` an existing one, or `continue` a persistent one) and what (run a `skill`, a `prompt`, or a `skill` driven by a `prompt`). Every combination is valid; the only rule is that an action carries at least one of `skill` / `prompt`.
 

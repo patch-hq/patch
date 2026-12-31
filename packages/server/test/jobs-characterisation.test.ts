@@ -239,7 +239,7 @@ describe('dispatcher characterisation', () => {
       expect(rig.snapshot()).toMatchSnapshot();
     });
 
-    it('a continue refused for a missing session is not resent, a missing chat is a dispatch-error, and a chat the roster lost is spawned again', async () => {
+    it('a continue refused for a missing session is not resent, a missing chat is made again for it, and a chat the roster lost is spawned again', async () => {
       open();
       rig.roster.add(CONTINUE_CHAT);
       const a = await rig.fire(continueJob());
@@ -247,18 +247,28 @@ describe('dispatcher characterisation', () => {
       await rig.emit(refused(chatOf(a), 'claude_session_missing'));
       const b = await rig.fire(continueJob(), 2);
       await rig.emit(refused(chatOf(b), 'chat_not_found', localOf(b)));
+      await rig.disp.settled();
+      await rig.emit(spawned(CONTINUE_CHAT));
       rig.roster.delete(CONTINUE_CHAT);
       await rig.fire(continueJob(), 3);
       expect(rig.snapshot()).toMatchSnapshot();
     });
 
-    it('a continue whose host lost a chat the roster still lists recovers on its next fire', async () => {
+    it('a continue whose host lost a chat the roster still lists is sent again to make it', async () => {
       open();
       rig.roster.add(CONTINUE_CHAT);
       const a = await rig.fire(continueJob());
       await rig.emit(refused(chatOf(a), 'chat_not_found', localOf(a)));
-      const b = await rig.fire(continueJob(), 2);
-      expect(b.event?.type).toBe('chat.spawn_request');
+      await rig.disp.settled();
+      expect(rig.trace.filter((t) => t.startsWith('row'))).toEqual([]);
+      const last = rig.trace.filter((t) => t.startsWith('frame')).at(-1);
+      expect(last).toContain('chat.spawn_request');
+      expect(last).toContain('update 1');
+      // Refused again, as a spawn, it is a dispatch-error: it is sent again once.
+      await rig.emit(refused(chatOf(a)));
+      const rows = rig.trace.filter((t) => t.startsWith('row'));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toContain('dispatch-error');
     });
 
     it('a webhook fire carries its request and the job autonomy, a skill-only job its payload', async () => {

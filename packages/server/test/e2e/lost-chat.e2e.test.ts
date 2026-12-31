@@ -70,6 +70,25 @@ describe('e2e: a chat its host has lost', () => {
     await app.close();
   }, 30_000);
 
+  it('reads failed with why, and still does when its host comes back without it', async () => {
+    h = await startHarness();
+    const jwt = await h.mintSurface('srf-lost-status');
+    const chatId = await lostChat(h, jwt);
+    const status = () => h!.built.chatState.held(chatId)?.chatStatus;
+    await h.built.app.inject({
+      method: 'POST',
+      url: `/api/chats/${chatId}/send-to`,
+      headers: { authorization: `Bearer ${jwt}` },
+      payload: { message: 'hello' },
+    });
+    const lost = { state: 'failed', reason: 'chat_not_found' };
+    expect(status()).toMatchObject(lost);
+    await h.restartHost();
+    await until(() => h!.built.chatState.hasSynced(h!.hostId), 5000, 'host synced');
+    await until(() => status()?.state === 'failed', 5000, 'the status read again');
+    expect(status()).toMatchObject(lost);
+  }, 30_000);
+
   it('a message to a chat its host has is answered once the host took it', async () => {
     h = await startHarness();
     const jwt = await h.mintSurface('srf-live');

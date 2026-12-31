@@ -30,6 +30,8 @@ export type StatusTarget = WithoutSince<ChatStatusInfo> & { state: ChatStatusSta
 
 /** Turn failures that are a missing sign-in, for a chat whose account the server cannot name. */
 const SIGNED_OUT_CODES = new Set(['claude_oauth_missing', 'chatgpt_login_required']);
+/** The failure of a chat its host no longer has. */
+export const LOST_CHAT = 'chat_not_found';
 const SESSION_GONE_CODES = new Set(['claude_session_missing', 'claude_session_invalid']);
 
 /** What the host holds for a chat, as its latest snapshot stated it. */
@@ -54,10 +56,12 @@ export interface ChatStatusFacts {
   host: HostFacts;
   /** A held message expired undelivered: the words of the failure. */
   heldExpired: string | null;
+  /** The host said it does not hold the chat, until it next speaks of it: the words of the failure. */
+  lost: string | null;
 }
 
 export function emptyFacts(): ChatStatusFacts {
-  return { host: AT_REST, heldExpired: null };
+  return { host: AT_REST, heldExpired: null, lost: null };
 }
 
 /** The state of an account by id, as the server holds it; undefined for one it does not know. */
@@ -126,6 +130,11 @@ export function turnPhase(
  */
 export function isFinished(status: { state: string } | undefined): boolean {
   return status?.state === 'idle' || status?.state === 'failed';
+}
+
+/** Whether the status says the chat's host no longer has it. */
+export function isLost(status: { state: string; reason?: string } | undefined): boolean {
+  return status?.state === 'failed' && status.reason === LOST_CHAT;
 }
 
 /**
@@ -242,6 +251,7 @@ function stateOf(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
+  if (facts.lost !== null) return { state: 'failed', reason: LOST_CHAT, message: facts.lost };
   if (owed || isAboutToStart(host)) return { state: 'running' };
   if (host.waitingForConnection) return { state: 'paused', reason: 'no_connection' };
   if (host.retrying) {
@@ -305,14 +315,19 @@ function stateOf(
 /**
  * A host snapshot for a chat: the host's facts are replaced whole. A turn
  * running clears what the server held for the chat, and the host speaking
- * ends its away mark.
+ * ends its away mark. A chat the host `named` is one it has.
  */
-export function factsOnHostSnapshot(prev: ChatStatusFacts, host: HostFacts): ChatStatusFacts {
+export function factsOnHostSnapshot(
+  prev: ChatStatusFacts,
+  host: HostFacts,
+  named: boolean,
+): ChatStatusFacts {
   const started = host.turns.length > 0;
   return {
     ...prev,
     host,
     ...(started ? { heldExpired: null } : {}),
+    ...(named ? { lost: null } : {}),
   };
 }
 
@@ -321,7 +336,7 @@ export function factsOnHostSnapshot(prev: ChatStatusFacts, host: HostFacts): Cha
  * states them whole when it attaches.
  */
 export function restoredFacts(saved: Partial<ChatStatusFacts>): ChatStatusFacts {
-  return { host: AT_REST, heldExpired: saved.heldExpired ?? null };
+  return { host: AT_REST, heldExpired: saved.heldExpired ?? null, lost: saved.lost ?? null };
 }
 
 /** The changes spec/12 § Allowed transitions names. A status may always stay what it is. */
