@@ -56,6 +56,8 @@ export function ZoomableImageViewer({
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
+      // The Modal around this asks for the gesture whenever another finger lands.
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         const touches = e.nativeEvent.touches;
         if (touches.length < 2) {
@@ -64,22 +66,22 @@ export function ZoomableImageViewer({
           if (now - g.lastTap < 300) reset();
           g.lastTap = now;
         }
+      },
+      onPanResponderStart: () => {
+        g.baseScale = g.curScale;
         g.startDist = 0;
       },
       onPanResponderMove: (e, gesture) => {
-        const touches = e.nativeEvent.touches;
-        const t0 = touches[0];
-        const t1 = touches[1];
-        if (touches.length >= 2 && t0 && t1) {
+        const [t0, t1] = e.nativeEvent.touches;
+        if (t0 && t1) {
           // Pinch: scale by the change in finger distance.
-          const dx = t0.pageX - t1.pageX;
-          const dy = t0.pageY - t1.pageY;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+          const dist = Math.hypot(t0.pageX - t1.pageX, t0.pageY - t1.pageY);
           if (g.startDist === 0) g.startDist = dist;
           const next = Math.min(6, Math.max(1, (g.baseScale * dist) / g.startDist));
           g.curScale = next;
           scale.setValue(next);
-        } else if (g.curScale > 1) {
+        }
+        if (g.curScale > 1) {
           // Pan (only meaningful when zoomed in).
           g.curX = g.baseX + gesture.dx;
           g.curY = g.baseY + gesture.dy;
@@ -88,7 +90,6 @@ export function ZoomableImageViewer({
         }
       },
       onPanResponderRelease: () => {
-        g.baseScale = g.curScale;
         g.baseX = g.curX;
         g.baseY = g.curY;
         if (g.curScale <= 1) reset();
@@ -108,7 +109,7 @@ export function ZoomableImageViewer({
               style={{
                 width,
                 height,
-                transform: [{ scale }, { translateX }, { translateY }],
+                transform: [{ translateX }, { translateY }, { scale }],
               }}
             />
           ) : error !== null ? (
