@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import type { NotifyEvent, PhoneControlEvent } from '@patch/wire';
+import type { ChatSummary, NotifyEvent, PhoneControlEvent } from '@patch/wire';
+import type { AppItemStore } from '../app-items/store.js';
 import { BatchStore } from '../batch/store.js';
 import { registerBatchRoutes } from '../batch/routes.js';
 import { registerDevDiagRoutes } from '../dev-diag.js';
@@ -43,6 +44,7 @@ export function buildNotificationsArea(
   settings: SharedSettingsService,
   devices: DevicesArea,
   jobs: JobsInterface,
+  appItems: Pick<AppItemStore, 'isQuiet'>,
 ): NotificationsArea {
   const {
     log,
@@ -59,9 +61,11 @@ export function buildNotificationsArea(
     hostLink,
   } = core;
 
-  const isChatSnoozed = async (chatId: string): Promise<boolean> => {
+  const isSilent = (row: ChatSummary): boolean =>
+    core.store.roster.isSnoozed(row) || appItems.isQuiet(row.chatId);
+  const isChatSilent = async (chatId: string): Promise<boolean> => {
     const row = await chatState.open(chatId);
-    return row !== undefined && core.store.roster.isSnoozed(row);
+    return row !== undefined && isSilent(row);
   };
   const router = new NotificationRouter({
     announce: (a) => devices.control.announce(a),
@@ -72,7 +76,7 @@ export function buildNotificationsArea(
     connections,
     dataDir: accountDir,
     pushBackend: push,
-    isChatSnoozed,
+    isChatSilent,
     nowMs: now,
   });
 
@@ -100,7 +104,7 @@ export function buildNotificationsArea(
     hostLink,
     chats: chatState,
     router,
-    isChatSnoozed,
+    isChatSilent,
     idGenerator,
     reach: () => settings.current().reach,
     agentCalls: () => {
@@ -146,7 +150,7 @@ export function buildNotificationsArea(
         importance: 'normal',
         ...(event.cardId ? { cardId: event.cardId } : {}),
       }),
-    isSnoozed: (row) => core.store.roster.isSnoozed(row),
+    isSilent,
     reminderMinutes: () => settings.current().needsYouReminderMinutes,
     logger: log.child({ component: 'needs-you' }),
     now,
@@ -158,9 +162,9 @@ export function buildNotificationsArea(
 
   // What an agent or host raised: logged on the bell, then routed.
   const routeNotify = async (event: NotifyEvent): Promise<void> => {
-    // Snoozed chats are silent everywhere, the bell included, and nothing dropped is replayed.
-    if (await isChatSnoozed(event.chatId)) {
-      log.info({ chatId: event.chatId, kind: event.kind }, 'notify dropped: chat is snoozed');
+    // A snoozed chat, or one an app keeps quiet, is silent everywhere, the bell included, and nothing dropped is replayed.
+    if (await isChatSilent(event.chatId)) {
+      log.info({ chatId: event.chatId, kind: event.kind }, 'notify dropped: chat is silent');
       return;
     }
     // A call ring is not a message.

@@ -654,6 +654,7 @@ async function handleServerEvent(
           ...(event.localId !== undefined ? { localId: event.localId } : {}),
           ...(event.model !== undefined ? { model: event.model } : {}),
           ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
+          ...(event.hidden === true ? { hidden: true } : {}),
         });
         return;
       case 'chat.input':

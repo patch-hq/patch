@@ -1,0 +1,2 @@
+@media (max-width: 760px) { .sb, .sidebar-backdrop, .set-nav { display: none !important; } }
+.set-form .set-row { padding-left: 0; padding-right: 0; }

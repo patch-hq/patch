@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { ChatStateEvent } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { registerBlobRoutes } from '../blob-routes.js';
 import { createMediaLinks } from '../media-links.js';
@@ -7,6 +8,7 @@ import { loadLinkSecret } from '../artifact-links.js';
 import { registerContextRoutes } from '../context-routes.js';
 import type { ChatMove } from '../chat-rehome.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
+import { ChatStarter } from '../chat-starter.js';
 import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes/index.js';
 import { registerChatSearchRoutes } from '../chat-search-routes.js';
@@ -36,7 +38,7 @@ export function buildChatsArea(
     rehome: (move: ChatMove) => Promise<void>;
     permissions: PermissionsArea;
   },
-): void {
+): { chatStarter: ChatStarter } {
   const { log, registry, idGenerator, chatState, hostLink } = core;
   const { hub, serverQueue, settings, drafts, artifacts } = deps;
   const heldSpawns = new HeldSpawnStore({
@@ -47,7 +49,30 @@ export function buildChatsArea(
     serverQueue.clear(chatId);
     heldSpawns.forget(chatId);
   };
+  const broadcastChatState = (event: ChatStateEvent): void => hub.broadcastChatState(event);
+  const chatStarter = new ChatStarter({
+    logger: log.child({ component: 'chat-starter' }),
+    hostLink,
+    modelCatalogues: core.modelCatalogues,
+    roster: core.store.roster,
+    chatState,
+    dropHeld,
+    heldMessages: (chatId) => serverQueue.held(chatId),
+    heldRefusal: {
+      spawns: heldSpawns,
+      newChatDrafts: drafts.newChatDrafts,
+      newChatAttachments: drafts.newChatAttachments,
+      attachmentsDir: drafts.attachmentsDir,
+      newChatDraftAttachmentsDir: drafts.newChatDraftAttachmentsDir,
+    },
+    accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
+    broadcastChatState,
+    // Read per request so a change in Settings reaches the next spawn.
+    defaultModel: () => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
+    ...(opts.spawnErrorWaitMs !== undefined ? { spawnErrorWaitMs: opts.spawnErrorWaitMs } : {}),
+  });
   registerChatRoutes(app, {
+    chatStarter,
     artifactsDir: artifacts.artifactsDir,
     live: artifacts.live,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
@@ -63,23 +88,11 @@ export function buildChatsArea(
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
-    heldMessages: (chatId) => serverQueue.held(chatId),
     outcomeOf: (message, send) => serverQueue.outcomeOf(message, send),
-    heldRefusal: {
-      spawns: heldSpawns,
-      newChatDrafts: drafts.newChatDrafts,
-      newChatAttachments: drafts.newChatAttachments,
-      attachmentsDir: drafts.attachmentsDir,
-      newChatDraftAttachmentsDir: drafts.newChatDraftAttachmentsDir,
-    },
     rehome: deps.rehome,
     refuseAway: core.refuseAway,
     idGenerator,
-    accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
-    broadcastChatState: (event) => hub.broadcastChatState(event),
-    // Read per request so a change in Settings reaches the next spawn.
-    defaultModel: () => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
-    ...(opts.spawnErrorWaitMs !== undefined ? { spawnErrorWaitMs: opts.spawnErrorWaitMs } : {}),
+    broadcastChatState,
     ...(opts.hostAnswerWaitMs !== undefined ? { hostAnswerWaitMs: opts.hostAnswerWaitMs } : {}),
   });
   registerChatQueryRoutes(app, {
@@ -140,4 +153,5 @@ export function buildChatsArea(
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,
   });
+  return { chatStarter };
 }

@@ -40,6 +40,7 @@ beforeAll(async () => {
     name: 'To do',
     updateUrl,
     sendsAsUser: true,
+    startsChats: true,
   });
   key = made.body.key;
 }, 180_000);
@@ -141,3 +142,44 @@ it("a job ties its chat to the app's item, so the chat can post while the app is
   expect(item).toMatchObject({ chatId, title: 'Fix the gate', state: 'pending', posts: [post] });
   stack.release('job');
 }, 90_000);
+
+it('an app has a chat started, reads several decisions from it, and stops it', async () => {
+  const ask = {
+    title: 'The shed',
+    message: '[hold:shed] Plan the shed',
+    hostId: stack.hostId,
+    folder: stack.folder,
+    permissionMode: 'auto',
+    hidden: true,
+    quiet: true,
+  };
+  const { chatId } = await call('POST', 's1/start', ask);
+  await until('the agent to read it', 30_000, () =>
+    stack.received().find((r) => r.text.includes('Plan the shed')),
+  );
+  // Asked again after a restart it is the same chat, and the agent is not told twice.
+  await stack.restartServerHard();
+  expect((await call('POST', 's1/start', ask)).chatId).toBe(chatId);
+  const chat = await stack.api<{ hidden: boolean }>('GET', `/api/chats/${chatId}`);
+  expect(chat.body.hidden).toBe(true);
+
+  const post = {
+    about: 'The shed',
+    happened: 'Two things are open.',
+    needs: 'Choose the wood and the roof.',
+    decisions: [
+      { question: 'Which wood?', options: ['Oak', 'Pine'] },
+      { question: 'Which roof?', options: ['Felt', 'Tin', 'Living'], multi: true },
+    ],
+  };
+  // The host links up again on its own time after the restart.
+  await until('the post to be kept', 30_000, async () => {
+    const { status } = await stack.hostControl(chatId, 'POST', '/internal/app-post', post);
+    return status === 200;
+  });
+  expect(await call('GET', 's1')).toMatchObject({ state: 'pending', posts: [post] });
+
+  await call('POST', 's1/stop');
+  await reads('s1', 'done');
+  expect(stack.received().filter((r) => r.text.includes('Plan the shed'))).toHaveLength(1);
+}, 120_000);

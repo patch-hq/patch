@@ -43,6 +43,8 @@ export function stateOf(
   row: ChatSummary | undefined,
   { alone, now }: { alone: boolean; now: number },
 ): AppItemState {
+  // Its chat is on its way: the host has not answered yet.
+  if (item.start?.sent === false) return 'active';
   if (!row || row.status === 'archived' || row.status === 'deleted') return 'done';
   const state = row.chatStatus?.state;
   if (state !== undefined && ASKING.has(state)) return 'pending';

@@ -29,7 +29,7 @@ export interface NeedsYouDeps {
   openRequests: (chatId: string, row: ChatSummary) => Promise<WireEvent[]>;
   /** Puts the first push of an ask on the bell. */
   bell: (event: NotifyEvent) => void;
-  isSnoozed: (row: ChatSummary) => boolean;
+  isSilent: (row: ChatSummary) => boolean;
   /** The user's reminder interval in minutes; 0 is off. */
   reminderMinutes: () => number;
   logger: Pick<Logger, 'warn' | 'error'>;
@@ -147,7 +147,7 @@ export class NeedsYouNotifier {
       row.chatStatus?.state === 'waiting_for_user' &&
       row.status === 'active' &&
       !isReservedSpecialThread(row.chatId) &&
-      !this.deps.isSnoozed(row)
+      !this.deps.isSilent(row)
     );
   }
 

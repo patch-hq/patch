@@ -40,7 +40,7 @@ export interface CallOrchestratorDeps {
    */
   speakTarget?: () => SpeakTarget | null;
   /** A snoozed chat never rings or speaks (spec/09 § Snoozed chats): its call resolves as unanswered. */
-  isChatSnoozed?: (chatId: string) => Promise<boolean>;
+  isChatSilent?: (chatId: string) => Promise<boolean>;
   /**
    * The account's Agents calling you settings (spec/07 § Agent-initiated
    * voice). Unset behaves as calls on, never answered automatically.
@@ -62,7 +62,7 @@ export class CallOrchestrator {
   async startCall(event: PatchCallEvent): Promise<string> {
     const callId = this.deps.idGenerator ? this.deps.idGenerator() : randomUUID();
 
-    if (await this.deps.isChatSnoozed?.(event.chatId)) {
+    if (await this.deps.isChatSilent?.(event.chatId)) {
       this.deps.logger.info({ callId, chatId: event.chatId }, 'call: not placed, chat is snoozed');
       return callId;
     }

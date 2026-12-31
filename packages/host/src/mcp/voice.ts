@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DECISION_LIMITS, PostDecision } from '@patch/wire';
 import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
@@ -100,6 +101,14 @@ export function registerVoice(ctx: ToolCtx): void {
           .max(600)
           .nullable()
           .describe('The one thing they are asked to do, or null when nothing is needed.'),
+        decisions: z
+          .array(PostDecision)
+          .min(1)
+          .max(DECISION_LIMITS.cards)
+          .optional()
+          .describe(
+            'When they have several separate things to decide: each with its question, the 2 to 8 answers to choose from, and multi when more than one may be chosen. `needs` then sums them up in a line.',
+          ),
         link: z
           .string()
           .optional()
