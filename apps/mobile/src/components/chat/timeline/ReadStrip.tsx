@@ -3,7 +3,7 @@ import { Animated, Pressable, Text, View } from 'react-native';
 import { FileText } from 'lucide-react-native';
 import { fitFiles, type ReadFile, type ReadPreview } from '@patch/wire/rows';
 import { useOpenFile } from '../../../lib/workspace';
-import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
+import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { ServedImage } from './ServedImage';
 import { ZoomableImageViewer } from './ZoomableImageViewer';
 
@@ -106,9 +106,7 @@ function Tile({
 
 function More({ count }: { count: number }): React.ReactElement {
   const colors = useTheme();
-  return (
-    <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 16, color: colors.ink2 }}>+{count}</Text>
-  );
+  return <Text style={{ ...typography.rowTitle, color: colors.ink2 }}>+{count}</Text>;
 }
 
 function Thumb({ name, preview }: { name: string; preview: ReadPreview }): React.ReactElement {
