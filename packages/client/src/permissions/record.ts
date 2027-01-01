@@ -2,7 +2,7 @@
 // decision's. A late answer's Permission line is inside it, not a second row.
 
 import { useCallback, useEffect, useState } from 'react';
-import type { Level, SettingGroup } from '@patch/wire/access';
+import type { Group, Level, SettingGroup } from '@patch/wire/access';
 import { isSettingGroup } from '@patch/wire/access';
 import { api } from '../rest/endpoints/index.js';
 import { reportSettingsRefusal } from '../stores/settingsWrite.js';
@@ -16,6 +16,7 @@ const WORDS = {
   notRun: 'Not run',
   stopped: 'You stopped the agent',
   ended: 'The agent ended',
+  nobody: 'Nobody answered',
 } as const;
 
 export interface RequestRecord {
@@ -30,7 +31,7 @@ export interface RequestRecord {
    * `change` opens Agent access (or the job's page, for `job`); `undo` takes the level off the chat and is only offered
    * while the chat still has it (`inForce`).
    */
-  action?: { kind: 'change' | 'undo'; level: Level; group: SettingGroup };
+  action?: { kind: 'change' | 'undo'; level: Level; group: Group };
   /** What the agent was sent, for a request answered after its call had gone. */
   sent?: string;
 }
@@ -48,6 +49,9 @@ export function requestRecord(
     ...(e.permissionAt === undefined ? {} : { at: e.permissionAt }),
     ...(e.permissionLine ? { sent: e.permissionLine.body } : {}),
   } as const;
+  // Nobody answered: a question's time ran out, in a chat from before requests waited for good.
+  if (e.permissionEnded === 'expired')
+    return { ...base, outcome: WORDS.notRun, note: WORDS.nobody };
   if (e.permissionEnded === 'withdrawn' || e.permissionCancelled) {
     return {
       ...base,
@@ -67,9 +71,14 @@ export function requestRecord(
   const line = e.permissionLine;
   const ran = line && line.ran === 'no' && line.outcome === 'allowed' ? line.reason : undefined;
   const done = level && e.permissionLevels?.find((l) => l.level === level)?.done;
+  // A chat's level is undone here only where the server holds it: the host's own tools keep theirs elsewhere.
   const action =
-    level && group && isSettingGroup(group) && (level !== 'chat' || inForce.includes(group))
-      ? { kind: level === 'chat' ? ('undo' as const) : ('change' as const), level, group }
+    level && group
+      ? level !== 'chat'
+        ? { kind: 'change' as const, level, group }
+        : isSettingGroup(group) && inForce.includes(group)
+          ? { kind: 'undo' as const, level, group }
+          : undefined
       : undefined;
   return {
     ...base,

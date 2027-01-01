@@ -17,7 +17,13 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { platform } from '../platform.js';
 import { errorCopy } from '@patch/wire';
-import { findOpenRequest, canAnswerAway, pressCounts, type OpenRequest } from './openRequest.js';
+import {
+  canAnswerAway,
+  findOpenRequest,
+  needsCheck,
+  pressCounts,
+  type OpenRequest,
+} from './openRequest.js';
 
 /** Allow once, or at a level the request offered; or Deny, with the person's own words if they typed some. */
 export type RequestAnswer = { allow: true; level?: Level } | { allow: false; reason?: string };
@@ -103,7 +109,7 @@ export async function answerRequest(r: OpenRequest, answer: RequestAnswer): Prom
   if (!pressCounts(requestId)) return;
   const under = useCheckStore.getState().answering[requestId];
   if (answer.allow && busy(under)) return;
-  if (!answer.allow || !r.checked || serverLacksCheck()) {
+  if (!needsCheck(r, answer) || serverLacksCheck()) {
     // An own tool's allow is held like any change while offline; the host's echo settles it.
     setAnswering(requestId, null);
     follow(r, send(r, answer));
@@ -117,7 +123,7 @@ export async function answerRequest(r: OpenRequest, answer: RequestAnswer): Prom
   useCheckStore.setState({ notice: null });
   setAnswering(requestId, 'checking');
   try {
-    const level = answer.level;
+    const level = answer.allow ? answer.level : undefined;
     const what = r.levels.find((l) => l.level === level)?.label ?? r.title;
     const checked = await proveAnswer(requestId, 'approve', what, level);
     // Denied while the system's window was open: that is the answer.
@@ -159,8 +165,8 @@ export interface AnswerState {
   held: boolean;
   /** Why it stopped, or null. */
   note: string | null;
-  /** Deny is the only answer this device can give (spec/10 § Device check). */
-  denyOnly: boolean;
+  /** Whether this device can give the answer: one the check covers is not possible on a device that cannot check. */
+  canGive(answer: RequestAnswer): boolean;
 }
 
 /** Why this device can never approve while the check is required, or null. A locked device is only a moment. */
@@ -184,17 +190,19 @@ export function useAnswerState(r: OpenRequest): AnswerState {
   const notice = useCheckStore((s) => s.notice);
   const online = usePresenceStore((s) => s.connection === 'connected');
   const cannot = useCannotApprove();
-  const denyOnly = r.checked && cannot !== null;
-  const stopped = denyOnly
-    ? cannot
-    : busy(answering) || answering === undefined || (asking && answering === 'unknown-device')
-      ? null
-      : answering;
+  // It is said only where the check would be asked for: the group's own answers, or the widest level.
+  const covered = needsCheck(r, { allow: true }) || r.levels.some((l) => l.level === 'all-agents');
+  const stopped =
+    cannot !== null && covered
+      ? cannot
+      : busy(answering) || answering === undefined || (asking && answering === 'unknown-device')
+        ? null
+        : answering;
   const kind = deviceChecker()?.kind;
   return {
     busy: busy(answering),
     held: answering === 'sent' && !online,
     note: stopped ? stopWords(stopped, kind) : busy(answering) ? null : notice,
-    denyOnly,
+    canGive: (answer) => cannot === null || !needsCheck(r, answer),
   };
 }

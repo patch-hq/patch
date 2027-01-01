@@ -6,6 +6,7 @@ import { requestCard, requestView, type CardDetail } from '@patch/wire';
 import type { Group, LevelOffer } from '@patch/wire/access';
 import { PAGE_ASKS_READ_MS } from '../lib/pageAsks.js';
 import type { PendingPermission } from '../chat/row.js';
+import type { RequestAnswer } from './answerRequest.js';
 import { useChatStore } from '../chat/store.js';
 
 export const ALLOW_ONCE = 'Allow once';
@@ -25,14 +26,19 @@ export interface OpenRequest {
   buttons: { allow: string; deny: string };
   /** The wider levels Allow can go to; none means Allow once is the only way. */
   levels: readonly LevelOffer[];
-  /** A person's allow is checked by the device (spec/10 § Device check). The host's own tools are not. */
-  checked: boolean;
   /** Screen control, whose first allow turns Computer use on. */
   screen: boolean;
 }
 
 const NO_LEVELS: readonly LevelOffer[] = [];
 const OWN_TOOL: readonly Group[] = ['files', 'screen'];
+
+/**
+ * Whether this answer is covered by the device check (spec/10 § Device check). Deny never is, and the host's own tools
+ * are not, but for them Allow at all agents widens a computer's setting, which is.
+ */
+export const needsCheck = (r: Pick<OpenRequest, 'group'>, a: RequestAnswer): boolean =>
+  a.allow && (!OWN_TOOL.includes(r.group) || a.level === 'all-agents');
 
 /** Whether a notification button or a spoken yes may answer it: only the host's own tools. */
 export const canAnswerAway = (r: Pick<OpenRequest, 'group'>): boolean => OWN_TOOL.includes(r.group);
@@ -61,7 +67,6 @@ export function openRequestOf(
     details,
     buttons: { allow: access?.buttons?.yes ?? ALLOW_ONCE, deny: access?.buttons?.no ?? DENY },
     levels: p.levels ?? NO_LEVELS,
-    checked: !OWN_TOOL.includes(group),
     screen: requestCard(p) === 'screen',
   };
 }

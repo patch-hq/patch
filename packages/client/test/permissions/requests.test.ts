@@ -10,6 +10,7 @@ import {
   dropHeldAnswer,
   openRequestOf,
   outbox,
+  needsCheck,
   pressCounts,
   setAgentAccess,
   usePreferencesStore,
@@ -68,7 +69,6 @@ describe('openRequestOf', () => {
       title: 'Create a hidden job',
       group: 'patch',
       buttons: { allow: 'Allow once', deny: 'Deny' },
-      checked: true,
       screen: false,
     });
     expect(r.details).toEqual(card.details);
@@ -88,7 +88,7 @@ describe('openRequestOf', () => {
 
   it('draws an agent’s own tool from what it was given, unchecked, with no levels of its own', () => {
     const r = bashReq();
-    expect(r).toMatchObject({ group: 'files', checked: false, title: 'Bash', levels: [] });
+    expect(r).toMatchObject({ group: 'files', title: 'Bash', levels: [] });
     expect(r.details.some((d) => d.kind === 'command' && d.value === 'ls')).toBe(true);
   });
 
@@ -107,7 +107,25 @@ describe('openRequestOf', () => {
       }),
       'c1',
     );
-    expect(r).toMatchObject({ title: 'Create a job', checked: true, levels: [] });
+    expect(r).toMatchObject({ title: 'Create a job', levels: [] });
+  });
+});
+
+describe('which answers the device check covers', () => {
+  const screen = openRequestOf(
+    pending({ tool: 'Screen', access: { ...card, group: 'screen' }, levels }),
+    'c1',
+  );
+  it('covers an allow of a Patch request at any level, and never a deny', () => {
+    expect(needsCheck(patchReq(), { allow: true })).toBe(true);
+    expect(needsCheck(patchReq(), { allow: true, level: 'chat' })).toBe(true);
+    expect(needsCheck(patchReq(), { allow: false })).toBe(false);
+  });
+  it('covers the host’s own tool only when it widens a computer’s setting', () => {
+    expect(needsCheck(screen, { allow: true })).toBe(false);
+    expect(needsCheck(screen, { allow: true, level: 'chat' })).toBe(false);
+    expect(needsCheck(screen, { allow: true, level: 'all-agents' })).toBe(true);
+    expect(needsCheck(bashReq(), { allow: true })).toBe(false);
   });
 });
 
@@ -243,6 +261,20 @@ describe('answering', () => {
     expect(sent()).toHaveLength(1);
   });
 
+  it('checks all agents on a screen request, and not Allow once', async () => {
+    const screen = openRequestOf(
+      pending({ requestId: 's1', tool: 'Screen', access: { ...card, group: 'screen' } }),
+      'c1',
+    );
+    await answerRequest(shown(screen), { allow: true });
+    expect(prove).not.toHaveBeenCalled();
+    await answerRequest(shown({ ...screen, requestId: 's2' }), {
+      allow: true,
+      level: 'all-agents',
+    });
+    expect(prove).toHaveBeenCalledOnce();
+  });
+
   it('holds an allow of the host’s own tool offline, unchecked', async () => {
     usePresenceStore.setState({ connection: 'offline' });
     await answerRequest(shown(bashReq()), { allow: true, level: 'chat' });
@@ -350,6 +382,15 @@ describe('the record', () => {
         }),
       ),
     ).toMatchObject({ note: 'The agent ended' });
+  });
+
+  it('says an old request nobody answered was not run', () => {
+    expect(
+      requestRecord(settled({ permissionResolved: 'deny', permissionEnded: 'expired' })),
+    ).toMatchObject({
+      outcome: 'Not run',
+      note: 'Nobody answered',
+    });
   });
 
   it('carries what the agent was sent when it was answered after its call had gone', () => {
