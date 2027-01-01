@@ -577,7 +577,7 @@
 .dc-verdict .dc-split {
   display: flex;
   flex: 1 1 0;
-  min-width: min-content;
+  min-width: max-content;
   gap: 1px;
 }
 .dc-verdict .dc-split > button:first-child {
