@@ -5,6 +5,8 @@ import { accessAll, accessBody } from './helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_ACCESS_PROTOCOL,
+  AGENT_FILES_PROTOCOL,
+  PROMPT_CATALOGUE,
   type WireEvent,
 } from '@patch/wire';
 import { ApprovalRequired } from '@patch/wire/access';
@@ -363,15 +365,15 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       expect(filesAskedSince(before)).toEqual(['resolve']);
       rig.hostLink.realPath = (at) => at;
 
-      rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
+      rig.hostLink.protocol = AGENT_FILES_PROTOCOL - 1;
       before = rig.hostLink.sent.length;
       const old = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
       rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
       expect(old).toMatchObject({
         status: 403,
         body: {
-          error: 'host_too_old',
-          message: expect.stringContaining('too old'),
+          error: 'file_host_too_old',
+          message: PROMPT_CATALOGUE.get('denial.sensitive-file-host-too-old').default,
         },
       });
       expect(filesAskedSince(before)).toEqual([]);
@@ -525,7 +527,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect((await connect({ restricted: true })).status).toBe(403);
 
     const made = await connect();
-    expect(made.status).toBe(200);
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
     const { app, key } = made.body as { app: { id: string }; key: string };
     expect(key).toMatch(/^patchapp_/);
     const listed = await rig.bridge(HOST, 'GET', '/api/apps', undefined, AGENT);

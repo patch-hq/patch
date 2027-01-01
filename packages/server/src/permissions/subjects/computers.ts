@@ -28,7 +28,7 @@ export const changeComponents =
   ({ body }) =>
     need('computer.change', {
       computer: textField(body, 'hostId'),
-      change: `${op === 'install' ? 'Install' : 'Remove'} the component ${textField(body, 'componentId')}`,
+      change: `${op === 'install' ? 'Install' : 'Remove'} the component ${textField(body, 'componentId') ?? 'it names'}`,
     });
 
 export const updateComputer: Subject = ({ body }) =>
@@ -40,7 +40,7 @@ export const updateComputer: Subject = ({ body }) =>
 export const renameComputer: Subject = ({ body }) =>
   need('computer.change', {
     computer: textField(body, 'hostId'),
-    change: `Rename it to ${textField(body, 'hostName')}`,
+    change: `Rename it to ${textField(body, 'hostName') ?? 'the name it gives'}`,
   });
 
 export const removeComputer: Subject = ({ params }) =>
@@ -143,7 +143,7 @@ export const readReportLog: Subject = ({ body, hostId }, look) => {
         what:
           kind === 'host'
             ? `Reads its log${over}`
-            : `Reads the log of the device ${id && (look.device(id) ?? id)}${over}`,
+            : `Reads the log of the device ${(id && (look.device(id) ?? id)) || 'it names'}${over}`,
       }),
     ],
     freeInOrdinary: kind === 'host' && id === hostId,
