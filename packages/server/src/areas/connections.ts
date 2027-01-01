@@ -2,12 +2,14 @@ import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import type { SurfaceKind } from '@patch/auth';
 import {
+  AGENT_ACCESS_PROTOCOL,
   AUTH_CLOSE_REASONS,
   CLOSE_AUTH_FAILED,
   encode,
   type FeedFollow,
   type WireEvent,
 } from '@patch/wire';
+import { legacyCard } from '@patch/wire/access';
 import { sentView, type SentView } from '../caller/sent.js';
 import type { PresenceTracker } from '../presence.js';
 import { SurfaceCalls } from '../voice/surface-calls.js';
@@ -87,7 +89,7 @@ export class SurfaceConnections {
 
   addConn(conn: ConnectedSurface): void {
     const view = sentView(conn);
-    if (view) this.holdTo(view, conn);
+    if (view || conn.protocol < AGENT_ACCESS_PROTOCOL) this.holdTo(view, conn);
     let conns = this.bySurface.get(conn.surfaceId);
     if (!conns) {
       conns = new Set();
@@ -101,7 +103,7 @@ export class SurfaceConnections {
    * writing to the socket itself, passes `view` (`caller/sent.ts`), so a path that bypasses
    * the methods below is still held to it.
    */
-  private holdTo(view: SentView, conn: ConnectedSurface): void {
+  private holdTo(view: SentView | undefined, conn: ConnectedSurface): void {
     const socket = conn.socket;
     const send = socket.send.bind(socket) as (...args: unknown[]) => void;
     const logger = this.deps.logger;
@@ -112,8 +114,8 @@ export class SurfaceConnections {
         try {
           const event = JSON.parse(data) as WireEvent;
           type = String(event.type);
-          const seen = view(event, conn);
-          out = seen === null ? null : seen === event ? data : JSON.stringify(seen);
+          const seen = view ? view(event, conn) : event;
+          out = seen === null ? null : JSON.stringify(this.forProtocol(seen as WireEvent, conn));
         } catch {
           out = null;
         }
@@ -126,6 +128,16 @@ export class SurfaceConnections {
       }
       send(out, ...rest);
     };
+  }
+
+  /**
+   * An app from before agent access draws a request of Patch's own from `sensitive`: the same card, in the
+   * old words. An agent's own tool and a screen card are drawn from the request as they always were.
+   */
+  private forProtocol(event: WireEvent, { protocol }: ConnectedSurface): WireEvent {
+    if (protocol >= AGENT_ACCESS_PROTOCOL || event.type !== 'chat.permission_request') return event;
+    const old = event.request.access && legacyCard(event.request.access);
+    return old ? { ...event, request: { ...event.request, sensitive: old } } : event;
   }
 
   /** Remove one socket. Returns true when it was the surface's LAST one. */

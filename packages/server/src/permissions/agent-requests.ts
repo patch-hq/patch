@@ -2,11 +2,16 @@
 
 import { allowedAgent, type AgentJudge } from '../caller/caller.js';
 import { routeOf } from '../logging.js';
-import { invalidUse, type Permissions } from './permit.js';
-import { agentRequest, askingAll, meaningOf, use, wordsOf, type Lookups } from './stance.js';
+import { invalidUse, type Permissions, type Uses } from './permit.js';
+import { agentRequest, meaningOf, type Lookups } from './stance.js';
 
-export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
-  return async (req, agent, { scopes, agent: stance }) => {
+/** `checkRequired`: whether a person's app is held to its device's check, which makes a route it covers ask every time. */
+export function agentJudge(
+  permissions: Permissions,
+  look: Lookups,
+  checkRequired: () => boolean,
+): AgentJudge {
+  return async (req, agent, { scopes, agent: stance, check }) => {
     const never = { status: 403, refusal: permissions.refusal('never_for_agents') };
     if (!(await permissions.isItself(agent))) return never;
     const request = agentRequest(req, agent);
@@ -19,23 +24,14 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
 
     if (wants.narrows && permissions.isTooOld(agent)) return { caller: agent };
 
-    const { lineage } = wants;
-    const { method, url: path, body: sent, query } = request;
-    // What would go unasked is still seen first when outside content is behind it.
-    const telling = wants.tells && wants.uses.length === 0 && permissions.isRestricted(agent);
-    const asking = askingAll(
-      telling
-        ? { ...wants, uses: [use('account.interface', { method, path, body: wordsOf(sent) })] }
-        : wants,
-      { reads: method === 'GET', method, path, body: sent, query },
-      look.hideSecrets,
-    );
     const given = {
       ...(wants.query === undefined ? {} : { query: wants.query }),
       ...(wants.body === undefined ? {} : { body: wants.body }),
     };
-    if (asking === undefined) return { caller: unasked, ...given };
-    const invalid = invalidUse(asking.uses);
+    const [first, ...more] = wants.uses;
+    if (first === undefined) return { caller: unasked, ...given };
+    const uses: Uses = [first, ...more];
+    const invalid = invalidUse(uses);
     if (invalid !== undefined) {
       return { status: 400, refusal: { error: 'invalid_input', message: invalid } };
     }
@@ -43,7 +39,7 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     // A route only a host calls is handed the agent's host, and no app holds a scope for it.
     const forApps = scopes.filter((scope) => scope !== 'host');
     const permission = await permissions.permit({
-      ...asking,
+      uses,
       asker: agent,
       runs: {
         route: `${req.method} ${routeOf(req)}`,
@@ -51,8 +47,9 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
         query: wants.query ?? request.query,
         body: meaningOf(body) ?? null,
       },
-      ...(lineage === undefined ? {} : { lineage }),
-      ...(forApps.length === 0 ? {} : { scopes: forApps }),
+      ...(wants.lineage === undefined ? {} : { lineage: wants.lineage }),
+      ...(wants.freeInOrdinary ? { freeInOrdinary: true } : {}),
+      ...(check === 'always' && checkRequired() ? { every: true } : {}),
     });
     if (!permission.ok) return { status: 403, refusal: permission.refusal };
     return {

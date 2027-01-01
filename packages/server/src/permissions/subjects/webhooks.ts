@@ -4,7 +4,6 @@ import {
   named,
   need,
   textField,
-  use,
   without,
   wordsOf,
   type AgentRequest,
@@ -19,19 +18,19 @@ const ofRoute = (kind: Kind, { params }: AgentRequest, look: Lookups): string =>
 };
 
 export const readWebhooks: Subject = () =>
-  need('webhook.read', { what: 'The webhooks and their settings' });
+  need('webhook.see', { what: 'The webhooks and their settings' }, { freeInOrdinary: true });
 
 export const readWebhook: Subject = (req, look) =>
-  need('webhook.read', { webhook: ofRoute('webhook', req, look), what: 'Its settings' });
+  need('webhook.see', { webhook: ofRoute('webhook', req, look), what: 'Its settings' });
 
 export const readRequests =
   (kind: Kind): Subject =>
   (req, look) =>
-    need('webhook.read', { webhook: ofRoute(kind, req, look), what: 'The requests it received' });
+    need('webhook.see', { webhook: ofRoute(kind, req, look), what: 'The requests it received' });
 
 export const readJobRequests: Subject = ({ params }, look) => {
   const id = params['id']!;
-  return need('webhook.read', {
+  return need('webhook.see', {
     webhook: `The job ${named(look.job(id), id)}`,
     what: 'The requests it received',
   });
@@ -39,46 +38,41 @@ export const readJobRequests: Subject = ({ params }, look) => {
 
 export const readRequest: Subject = ({ params }, look) => {
   const id = params['requestId']!;
-  return need('webhook.read', { webhook: look.webhookOfRequest(id), what: `Request ${id}` });
+  return need('webhook.see', { webhook: look.webhookOfRequest(id), what: `Request ${id}` });
 };
 
 const SECRETS = ['secret'];
 
-export const createWebhook: Subject = ({ body }) => {
-  const webhook = textField(body, 'name');
-  const value = wordsOf(without(body, SECRETS));
-  return {
-    uses: [
-      use('webhook.change', { webhook, change: 'Create a webhook', value }),
-      ...(armsHandshake((body ?? {}) as object) ? [use('webhook.handshake', { webhook })] : []),
-    ],
-    shows: 'all',
-  };
-};
+export const createWebhook: Subject = ({ body }) =>
+  need('webhook.change', {
+    webhook: textField(body, 'name'),
+    change: armsHandshake((body ?? {}) as object)
+      ? 'Create a webhook and arm its handshake'
+      : 'Create a webhook',
+    value: wordsOf(without(body, SECRETS)),
+  });
 
 export const armWebhook: Subject = (req, look) =>
-  need('webhook.handshake', { webhook: ofRoute('webhook', req, look) });
+  need('webhook.change', { webhook: ofRoute('webhook', req, look), change: 'Arm its handshake' });
 
 export const createGroup: Subject = ({ body }) =>
-  need(
-    'webhook.change',
-    {
-      webhook: textField(body, 'name'),
-      change: 'Create a group',
-      value: wordsOf(field(body, 'addresses')),
-    },
-    { shows: ['name', 'addresses'] },
-  );
+  need('webhook.change', {
+    webhook: textField(body, 'name'),
+    change: 'Create a group',
+    value: wordsOf(field(body, 'addresses')),
+  });
 
 export const changeWebhook =
   (change: string, kind: Kind = 'webhook'): Subject =>
   (req, look) =>
-    need(
-      'webhook.change',
-      {
-        webhook: ofRoute(kind, req, look),
-        change,
-        value: wordsOf(without(req.body, SECRETS)),
-      },
-      { shows: 'all' },
-    );
+    need('webhook.change', {
+      webhook: ofRoute(kind, req, look),
+      change,
+      value: wordsOf(without(req.body, SECRETS)),
+    });
+
+export const stopSubscription: Subject = ({ params }, look) =>
+  need('webhook.change', {
+    webhook: named(look.job(params['jobId']!), params['jobId']!),
+    change: 'Stop a subscription',
+  });
