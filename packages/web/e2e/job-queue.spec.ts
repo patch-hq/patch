@@ -16,7 +16,8 @@ const JOB = {
   filter: null,
   action: { type: 'spawn', hostId: 'd1', folder: FOLDER, skill: 'app-update' },
   concurrency: 1,
-  nextFireAt: Date.parse('2026-12-14T07:00:00Z'),
+  // This year's: a date in another year is shown with its year.
+  nextFireAt: Date.UTC(new Date().getFullYear(), 11, 14, 7),
   createdAt: 1,
   updatedAt: 1,
 };

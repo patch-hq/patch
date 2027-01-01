@@ -187,7 +187,8 @@ describe('ChatRoute — job bar', () => {
         lastUpdated: 0,
         lastActivityAt: 0,
         jobId,
-        lastUserActivity: Date.UTC(2026, 9, 21, 12, 53),
+        // This year's: a date in another year is shown with its year.
+        lastUserActivity: Date.UTC(new Date().getFullYear(), 9, 21, 12, 53),
       },
     ]);
   }

@@ -62,11 +62,9 @@ describe('the secret', () => {
 
   it('says until when the previous secret is accepted, and can end it now', async () => {
     const end = vi.spyOn(api, 'endPreviousSecret').mockResolvedValue({});
-    renderSettings(
-      address({
-        previousSecret: { secret: 'old', until: new Date(2026, 11, 13, 10, 42).getTime() },
-      }),
-    );
+    // This year's: a date in another year is shown with its year.
+    const until = new Date(new Date().getFullYear(), 11, 13, 10, 42).getTime();
+    renderSettings(address({ previousSecret: { secret: 'old', until } }));
     expect(screen.getByTestId('wh-old-secret')).toHaveTextContent(
       'Previous secret still accepted until 13 Dec 10:42',
     );
