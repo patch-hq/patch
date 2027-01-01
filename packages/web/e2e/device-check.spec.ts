@@ -84,6 +84,11 @@ async function ask(page: Page, requestId = 'approval-1'): Promise<void> {
   const card = page.getByTestId('request-card');
   if (!(await card.isVisible())) await page.getByTestId('decision-fold').click();
   await expect(card.first()).toBeVisible();
+  // Several wait in one dock: the newest is the one just asked.
+  if (await page.getByTestId('decision-position').isVisible()) {
+    await page.getByTestId('decision-position').click();
+    await page.getByTestId('decision-jump-option').last().click();
+  }
   await page.waitForTimeout(650);
 }
 
@@ -146,7 +151,7 @@ test('an enrolled device approves with an assertion that holds', async ({ page, 
   await expect.poll(() => answersSent(page)).toHaveLength(1);
   await server.verify('web-1', (await answersSent(page))[0]!['check'] as Record<string, unknown>);
   await ask(page, 'approval-2');
-  await page.getByTestId('request-allow').last().click();
+  await page.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(page)).toHaveLength(2);
   const check = (await answersSent(page))[1]!['check'] as Record<string, unknown>;
   expect(check['assertion']).toBeTruthy();

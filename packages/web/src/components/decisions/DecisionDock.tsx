@@ -233,7 +233,9 @@ function OpenDecisionCard({
   const keys = useDecisionKeys(self, {
     step: (by) => deck().step(dockId, items, by),
     fold: () => deck().fold(dockId),
-    windowKeys: items.length === 1,
+    // The keys reach a card from anywhere on the page only while no request is waiting: a request is answered from
+    // its own card.
+    windowKeys: !items.some((i) => i.kind === 'request'),
   });
   useEffect(() => {
     if (focusOnOpen) self.current?.focus();

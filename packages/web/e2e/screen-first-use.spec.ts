@@ -112,6 +112,19 @@ test('Allow turns Computer use on, and the record waits on the computer, then sa
   const fake = await fakeServer(page);
   await page.goto(HARNESS);
   await page.waitForFunction(() => '__store' in window);
+  await page.evaluate(() => {
+    const store = (
+      window as unknown as {
+        __preferencesStore: {
+          getState(): { preferences: Record<string, unknown> };
+          setState(s: unknown): void;
+        };
+      }
+    ).__preferencesStore;
+    store.setState({
+      preferences: { ...store.getState().preferences, experimentalComputerUse: false },
+    });
+  });
   await host(page, [request]);
   const card = page.getByTestId('request-card');
   if (!(await card.isVisible())) await page.getByTestId('decision-fold').click();
