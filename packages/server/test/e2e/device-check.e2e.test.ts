@@ -1,7 +1,7 @@
 // While Computer use is on, an approval on an app's own connection needs a signature from the device (spec/10
 // § Device check): the real server, the host's own main(), and an app over a real socket.
 
-import { accessBody } from '../helpers/access-body.js';
+import { accessAll } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CheckChallengeAnswer } from '@patch/wire';
 import { p256Device, type SoftDevice } from '../check/devices.js';
@@ -21,7 +21,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  await w.app.settings(accessBody('ask'));
+  await w.app.settings(accessAll('ask'));
   agent = await w.app.chat('Agent');
 });
 
@@ -93,5 +93,23 @@ describe('an approval while Computer use is on', () => {
     expect(w.registry.hostName(HOST)).not.toBe('Shed');
     w.app.answer(card, 'deny');
     await asked.answer;
+  });
+});
+
+describe('what widens access needs the check, whatever the request is', () => {
+  const device = p256Device();
+
+  it('an answer at a wider level than once is refused without a signature', async () => {
+    const before = errors().length;
+    const asked = rename('Widened');
+    const card = await w.app.card();
+    w.app.answer(card, 'approve', { level: 'all-agents' });
+    await until(() => errors().length > before, 5000, 'the refusal');
+    expect(w.registry.hostName(HOST)).not.toBe('Widened');
+    expect(JSON.stringify((await w.app.rest('GET', '/api/settings/shared')).body)).not.toContain(
+      '"patch":"allow"',
+    );
+    w.app.answer(card, 'deny');
+    expect((await asked.answer).status).toBe(403);
   });
 });

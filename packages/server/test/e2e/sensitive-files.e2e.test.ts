@@ -1,6 +1,6 @@
 // An agent's file requests, from its own command through a person's answer to a real disk.
 
-import { accessBody } from '../helpers/access-body.js';
+import { accessAll } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,7 +16,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  await w.app.settings(accessBody('ask'));
+  await w.app.settings(accessAll('ask'));
   notes = join(w.folder, 'notes.md');
   secret = join(w.downloads, 'secret.txt');
   rmSync(notes, { force: true });
@@ -27,7 +27,7 @@ const files = `/api/hosts/${HOST}/files`;
 const read = (path: string) =>
   w.server(agent, 'GET', `${files}/content?path=${encodeURIComponent(path)}`).answer;
 const shown = (card: { request: { sensitive: { details: { label: string; value: string }[] } } }) =>
-  card.request.sensitive.details.find((d) => d.label === 'File')?.value;
+  card.request.access.details.find((d) => d.label === 'File')?.value;
 
 it('shows where a link leads, and reads that once it is allowed', async () => {
   symlinkSync(secret, notes);
@@ -81,7 +81,7 @@ it('is refused the computer’s key files in every mode, with no card, linked or
   symlinkSync(key, notes);
   const cards = w.app.cards().length;
   for (const mode of ['ask', 'always'] as const) {
-    await w.app.settings(accessBody(mode));
+    await w.app.settings(accessAll(mode));
     for (const path of [key, notes]) {
       const { status, body } = await read(path);
       expect(status, `${mode} ${path}`).toBe(403);
