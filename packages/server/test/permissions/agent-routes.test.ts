@@ -20,6 +20,7 @@ describe('every route, asked for by an agent', () => {
     rig = await callerRig({ hostAnswerWaitMs: 10 });
     rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     hostKey = await rig.host('host-a');
+    rig.hostLink.realPath = (path) => path;
     rig.hostLink.addOnlineHost('host-a');
     web = await rig.surface('web');
     for (const chatId of [AGENT, OTHER]) {
