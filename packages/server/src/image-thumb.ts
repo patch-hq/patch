@@ -48,3 +48,10 @@ export function resizeImage(
 
 export const isTooLarge = (err: unknown): err is Error =>
   err instanceof Error && err.message === 'Input image exceeds pixel limit';
+
+/** sharp's message for bytes it cannot decode: a truncated file, a corrupt header, or not an image at all. */
+export const isUnreadable = (err: unknown): err is Error =>
+  err instanceof Error &&
+  /^Input (file|buffer) (has corrupt header|contains unsupported image format|is corrupt)|premature end of JPEG|corrupt header/i.test(
+    err.message,
+  );

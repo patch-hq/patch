@@ -8,7 +8,7 @@ import { createReadStream, statSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type { FastifyReply } from 'fastify';
 import { CONTENT_CSP } from '@patch/wire';
-import { isTooLarge, resizeImage } from '../image-thumb.js';
+import { isTooLarge, isUnreadable, resizeImage } from '../image-thumb.js';
 
 export interface Content {
   body: Buffer | string | Readable | { file: string };
@@ -103,8 +103,13 @@ export async function serveContent(reply: FastifyReply, content: Content): Promi
       try {
         body = await resizeImage(image, format as 'jpeg' | 'png' | 'webp', width);
       } catch (err) {
-        if (!isTooLarge(err)) throw err;
-        return reply.code(413).send({ error: 'too_large', message: err.message });
+        if (isTooLarge(err)) {
+          return reply.code(413).send({ error: 'too_large', message: err.message });
+        }
+        if (isUnreadable(err)) {
+          return reply.code(422).send({ error: 'unreadable_image', message: err.message });
+        }
+        throw err;
       }
     }
   }
