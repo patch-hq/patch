@@ -1,3 +1,4 @@
+import { PERMISSION_ID } from '../permission/late.js';
 import { type MaybeAsync } from '../session/maybeAsync.js';
 import { SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
 import { parseLeadingGoal } from '../goalCommand.js';
@@ -87,6 +88,12 @@ export class Intake {
 
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.host.chatState.require(req.chatId);
+    // Only the host's own record of a request's outcome is a Permission line, and only it holds such an id.
+    if (req.localId.startsWith(PERMISSION_ID) !== (req.started?.type === 'permission')) {
+      throw new Error(
+        'A Permission line and its id belong together, and only the host writes them.',
+      );
+    }
     if (this.host.lifecycle.movingOut.has(req.chatId)) {
       throw new Error('This chat is moving to another host; send it again once it has arrived.');
     }

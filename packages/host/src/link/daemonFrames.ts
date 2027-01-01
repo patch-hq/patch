@@ -216,6 +216,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
         ...(e.chatId !== undefined ? { chatId: e.chatId } : {}),
         decision: e.decision ?? (e.approve ? 'approve' : 'deny'),
         fromApp: true,
+        ...(e.level !== undefined ? { level: e.level } : {}),
         ...(e.editedNewString !== undefined && e.editedNewString !== null
           ? { editedNewString: e.editedNewString }
           : {}),

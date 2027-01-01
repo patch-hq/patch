@@ -10,6 +10,9 @@ import {
 } from '@patch/wire/access';
 import type { OpenRequest, PermissionResult, Run } from './kept.js';
 
+/** What a Permission line is recorded under, so that a second copy of it is never taken for a new message. */
+export const PERMISSION_ID = 'permission:';
+
 /** A request that did not finish may have run: this is what the agent is told of one whose outcome is not known. */
 const UNKNOWN_STATUS = 504;
 
@@ -62,7 +65,7 @@ export class LateRuns {
     const tell = (line: PermissionLine, result?: string): void => {
       this.d.record(
         chatId,
-        `permission:${requestId}`,
+        `${PERMISSION_ID}${requestId}`,
         permissionLineOf(line, lineText(this.d.render, line, result)),
       );
       finished();
@@ -131,7 +134,7 @@ export class LateRuns {
     };
     this.d.record(
       held.heldBy,
-      `permission:${requestId}`,
+      `${PERMISSION_ID}${requestId}`,
       permissionLineOf(line, lineText(this.d.render, line)),
     );
     finished();

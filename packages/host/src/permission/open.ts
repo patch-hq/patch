@@ -5,6 +5,8 @@ import type { ReleaseCause } from '../turnControl.js';
 import { prompts } from '../promptStore.js';
 import { computeEditInfo } from '../chat/permissionEdits.js';
 import { ASK_USER_QUESTION, answerWindow } from '../chat/permissionPolicy.js';
+import { accessOf } from './access.js';
+import { ChatLevels } from './levels.js';
 import { decide, type PermissionAnswer } from './answer.js';
 import { readOpenRequests, type PermissionResult, type Run } from './kept.js';
 import type { LateRuns } from './late.js';
@@ -42,9 +44,12 @@ export class ChatPermissions extends Requests {
   private readonly calls = new Map<string, Array<(result: PermissionResult) => void>>();
   private readonly clock: QuestionClock;
   private late: LateRuns | undefined;
+  /** What a chat may do without asking, as far as a person let it. */
+  readonly levels: ChatLevels;
 
   constructor(host: PermissionsHost) {
     super(host);
+    this.levels = new ChatLevels(host);
     this.clock = new QuestionClock({
       host,
       requests: () => this.requests.values(),
@@ -244,6 +249,11 @@ export class ChatPermissions extends Requests {
         : {}),
       branchId: resolvedBranch,
     };
+    const access =
+      perm.sensitive === undefined
+        ? accessOf(tool, { restricted: this.host.permissionMode.restrictedNow(chatId) })
+        : undefined;
+    if (access) Object.assign(ev.request, access);
     const waiting = perm.sensitive === undefined ? this.wait(requestId) : undefined;
     this.hold({
       ev,
@@ -346,6 +356,8 @@ export class ChatPermissions extends Requests {
       { sync: true },
     );
     if (ans.level !== undefined && result.approve) req.level = ans.level;
+    if (ans.level === 'chat' && result.approve && req.ev.request.access)
+      this.levels.grant(req.heldBy, tool);
     this.settle(req, result);
     if (editError) {
       this.host.logger.error(

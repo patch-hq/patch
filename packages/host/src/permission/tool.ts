@@ -40,6 +40,10 @@ export function askTool(
     host.logger.warn({ chatId, tool }, refused.log);
     return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
   }
+  // Let through what the person let this chat do, unless outside content is behind the turn.
+  if (open.levels.has(chatId, tool) && !host.permissionMode.restrictedNow(chatId)) {
+    return Promise.resolve({ approve: true, by: 'user' });
+  }
   if (tool === 'Bash') {
     host.logger.warn(
       { chatId, tool, mode, decisionReason, description, command: args['command'] },
