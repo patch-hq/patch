@@ -16,12 +16,7 @@ const pickFolder =
     const computer = String(query['hostId'] ?? '');
     const dir = textField(query, 'dir');
     if (dir === undefined) return need(request, { computer, path: 'Its project folders' });
-    const at = await look.file({
-      from,
-      hostId: computer,
-      op: request === 'file.read' ? 'list' : 'mkdir',
-      path: dir,
-    });
+    const at = await look.file({ from, hostId: computer, op: 'list', path: dir });
     if ('refusal' in at) return at;
     return { ...need(request, { computer, path: at.path }), query: { ...query, dir: at.path } };
   };

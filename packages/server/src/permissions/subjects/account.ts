@@ -174,4 +174,4 @@ export const changeServer =
 
 /** A timer rings on a phone, a speaker or a TV, as set. */
 export const setTimer: Subject = ({ body }) =>
-  need('device.phone', { does: `Set a timer: ${wordsOf(body)}` });
+  need('device.phone', { does: ['Set a timer', wordsOf(body)].filter(Boolean).join(': ') });

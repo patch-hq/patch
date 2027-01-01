@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { cleanDetail, Detail, MAX_DETAILS, SensitiveTooLong } from '../sensitive/card.js';
-import { quote, text, type Names } from './define.js';
+import { text, type Names } from './define.js';
 import { Group, Level, type LevelOffer } from './group.js';
 import { REQUESTS, RequestIdSchema, type Use } from './requests/index.js';
 
@@ -56,35 +56,29 @@ const headOf = (use: Use, { details }: { details?: Detail[] }) => {
 };
 
 const LASTS_WORDS = 'Every use until this turn ends';
-const SECRET_NAME = /secret|token|password|passwd|key|credential|authorization/i;
 
-/** What a request holds that no detail of its entry shows, as sent; a secret by its name alone. */
-function unnamed(sent: Readonly<Record<string, unknown>>, shown: readonly Detail[]): Detail[] {
+/** What a request holds that no detail of its entry shows, as sent. */
+function unnamed(sent: Readonly<Record<string, string>>, shown: readonly Detail[]): Detail[] {
   const said = shown.map((d) => d.value).join('\n');
-  return Object.entries(sent).flatMap(([label, value]): Detail[] => {
-    if (value === undefined || value === null) return [];
-    const words = typeof value === 'string' ? value : JSON.stringify(value);
-    if (said.includes(words)) return [];
-    return [{ label, value: SECRET_NAME.test(label) ? 'Kept private' : words, kind: 'text' }];
-  });
+  return Object.entries(sent).flatMap(([label, words]): Detail[] =>
+    said.includes(words) ? [] : [{ label, value: words, kind: 'text' }],
+  );
 }
 
 /**
  * The one card for a request, which may need several at once: the first gives the title and the rest are
- * named under it. `part`: which part of a read is asked for, left out where the approval covers every part.
+ * named under it.
  */
 export function cardOf(
   uses: readonly [Use, ...Use[]],
   names: Names,
   {
     askedBy,
-    part,
     sent,
   }: {
     askedBy?: string | undefined;
-    part?: string | undefined;
-    /** The fields the request will run with. */
-    sent?: Readonly<Record<string, unknown>> | undefined;
+    /** The fields the request will run with, as words. */
+    sent?: Readonly<Record<string, string>> | undefined;
   } = {},
 ): AccessCard {
   const [first, ...rest] = uses;
@@ -93,7 +87,7 @@ export function cardOf(
   const named = [
     ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
     ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
-    ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
+    ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : []),
   ];
   // An agent's own tool has a card of no details: what it was given is drawn from its arguments, whatever their size.
   const listed = (

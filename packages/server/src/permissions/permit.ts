@@ -55,6 +55,8 @@ export interface Request {
   uses: Uses;
   /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. One that lasts is for its subject alone. */
   runs: unknown;
+  /** What the request holds beyond what its entry says, for the card. Secrets are already hidden. */
+  sent?: Readonly<Record<string, string>>;
   /**
    * Reaching a chat in the asker's lineage is reason enough, or for a turn outside content started only what
    * `whileRestricted` lists. `marked`: a message goes with the mark of who is behind it, so such a turn may
@@ -84,13 +86,6 @@ export interface PermissionDeps {
   restrictedTurns: Pick<RestrictedTurns, 'has' | 'jobOf' | 'started' | 'onlyOutside'>;
   promptText: PromptText;
 }
-
-/** The fields of the body and the query the request will run with. */
-const sentBy = (runs: unknown): Record<string, unknown> => {
-  const fields = (of: unknown) => (of !== null && typeof of === 'object' ? of : {});
-  const { query, body } = fields(runs) as { query?: unknown; body?: unknown };
-  return { ...fields(query), ...fields(body) };
-};
 
 /** What is wrong with what a request says it would do, if anything: nobody is asked about it. */
 export function invalidUse(uses: Uses): string | undefined {
@@ -194,7 +189,7 @@ export class Permissions {
         } satisfies Names,
         {
           askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
-          sent: sentBy(request.runs),
+          sent: request.sent,
         },
       );
     } catch (err) {

@@ -141,7 +141,7 @@ describe('every route, asked for by an agent', () => {
     const { approvalId, card, levels } = ApprovalRequired.parse((await read(OTHER)).body);
     expect(card).toMatchObject({ request: 'chat.read', group: 'patch' });
     expect(levels.map((l) => l.level)).toContain('chat');
-    expect(card.details).toContainEqual({ label: 'Which part', value: 'limit: 5', kind: 'quote' });
+    expect(card.details).toContainEqual({ label: 'limit', value: '5', kind: 'text' });
     await cancel(approvalId);
   });
 
@@ -224,7 +224,7 @@ describe('every route, asked for by an agent', () => {
       // A secret is never shown, showing one is the card's title, and a subscription is named by what it is on.
       const SAID: Record<string, string> = {
         secret: '(not shown)',
-        showSecret: "Show a webhook's secret",
+        showSecret: 'See a webhook’s secret',
         subscription: 'Phone',
       };
       const asks: string[] = [];
