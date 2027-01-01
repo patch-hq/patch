@@ -420,12 +420,19 @@ const HOST_CARDS = {
 };
 
 for (const [name, request] of Object.entries(HOST_CARDS)) {
-  test(`the host's own card for ${name} shows no raw tool name`, async ({ page }) => {
-    await ask(page, [request]);
-    await openCard(page);
-    await page.getByTestId('request-levels').click();
-    const words = `${await page.getByTestId('request-card').innerText()}\n${await page.getByTestId('request-level-chat').innerText()}`;
-    await shot(page, `host-${name}`);
-    expect(words).not.toMatch(/\b(Bash|Edit|Write)\b|mcp__|Agent says|\bCommand\b/);
-  });
+  for (const [size, viewport] of [
+    ['390', VIEWS.phone],
+    ['1280', VIEWS.desktop],
+  ] as const) {
+    test(`the host's own card for ${name} shows no raw tool name at ${size}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await ask(page, [request]);
+      await openCard(page);
+      await shot(page, `host-${name}-${size}`);
+      await page.getByTestId('request-levels').click();
+      const words = `${await page.getByTestId('request-card').innerText()}\n${await page.getByTestId('request-level-chat').innerText()}`;
+      await shot(page, `host-${name}-${size}-levels`);
+      expect(words).not.toMatch(/\b(Bash|Edit|Write)\b|mcp__|Agent says|\bCommand\b/);
+    });
+  }
 }
