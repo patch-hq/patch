@@ -1,0 +1,12 @@
+.error-toasts, [role="tooltip"] { display: none !important; }
+.artifact-zoom { display: flex; align-items: center; gap: var(--space-xs); }
+.artifact-zoom-level {
+  min-width: 48px; height: 28px; padding: 0 var(--space-xs); border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--ink-2); font: inherit; font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.artifact-zoom-level:hover { background: var(--bg-soft); color: var(--ink); }
+.artifact-zoom-level[hidden] { display: none; }
+.artifact-zoom-stage { flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; background: var(--bg-soft); }
+.artifact-zoom-stage .artifact-pane-frame { display: block; flex: none; transform-origin: 0 0; }
+@media (max-width: 760px) { .sb, .sidebar-backdrop { display: none !important; } }

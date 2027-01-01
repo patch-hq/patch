@@ -1,0 +1,5 @@
+{"screens":[
+{"id":"normal","name":"Normal size","path":"index.html"},
+{"id":"in","name":"Zoomed in","path":"zoomed-in.html"},
+{"id":"out","name":"Zoomed out","path":"zoomed-out.html"}
+]}
