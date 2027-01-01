@@ -17,7 +17,12 @@ import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import {
+  cardAnswerFor,
+  denyWithWords,
+  sendPlan,
+  type CardAnswering,
   type ChatRow,
+  type OpenRequest,
   hostOutage,
   isRunning,
   markDictatedSend,
@@ -40,7 +45,7 @@ import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
 import { confirmDestructive } from '../../lib/dialogs';
-import { answerFor, answeringNow, type Answering } from '../chat/decisions/answering';
+import { answeringNow } from '../chat/decisions/answering';
 import { settleCard } from '../chat/decisions/settle';
 
 /** How a send differs from a plain one. */
@@ -71,7 +76,8 @@ interface HookBlock {
  * the draft that was sent is cleared, and anything typed since is the next message.
  *
  * While a card is open (`answering`) the words go as the answer to it: the same turn, with `answers` naming the card,
- * so quotes, attachments, dictation, the hook check and not-sent handling are the message's own.
+ * so quotes, attachments, dictation, the hook check and not-sent handling are the message's own. While a request is
+ * open (`denying`) they are not a message: they are the reason it is denied with.
  */
 export function useSendPipeline({
   chatId,
@@ -90,6 +96,7 @@ export function useSendPipeline({
   requestDictationSend,
   chooseModel,
   answering,
+  denying,
 }: {
   chatId: string;
   d: ComposerDraft;
@@ -108,7 +115,9 @@ export function useSendPipeline({
   requestDictationSend(): void;
   chooseModel(modelId: string): void;
   /** The card the words answer, or null when they are an ordinary message. */
-  answering: Answering | null;
+  answering: CardAnswering | null;
+  /** The request the words are the reason for denying, or null. */
+  denying: OpenRequest | null;
 }) {
   const { linkDown, daemon } = link;
   const running = isRunning(row);
@@ -238,12 +247,16 @@ export function useSendPipeline({
       edit.onSave(d.draftRef.current.trim());
       return;
     }
+    if (denying !== null) {
+      if (denyWithWords(denying, d.draftRef.current)) d.updateDraft('');
+      return;
+    }
     // The ref, not state: a dictated send lands its words in the same tick.
     const draftAtSend = d.draftRef.current;
     const text = draftAtSend.trim();
     const pending = att.all;
     const live = answering === null ? null : answeringNow(chatId);
-    const answer = live === null ? null : answerFor(live, text, pending.length > 0);
+    const answer = live === null ? null : cardAnswerFor(live, text, pending.length > 0);
     // An answer may be only what was picked.
     if (answer === null && !text && pending.length === 0) return;
     if (sendTarget !== undefined) {
@@ -285,8 +298,8 @@ export function useSendPipeline({
 
   /** The open card answered with what the composer holds; `Got it` with nothing to say settles the card with no message. */
   function sendAnswer(
-    live: Answering,
-    answer: ReturnType<typeof answerFor>,
+    live: CardAnswering,
+    answer: ReturnType<typeof cardAnswerFor>,
     text: string,
     pending: PendingAttachment[],
     draftAtSend: string,
@@ -331,10 +344,14 @@ export function useSendPipeline({
   // Ticks only while out of credit, so Send comes back by itself once the pool refills.
   useNow(outage !== null);
 
-  const answerResult = answering ? answerFor(answering, d.draft.trim(), att.all.length > 0) : null;
-  // Answering, what Send waits on is an answer the card takes: what was picked can be one with no words.
-  const nothingToSend =
-    answerResult !== null ? !answerResult.ok : d.draft.trim().length === 0 && att.all.length === 0;
+  // What Send does now: deny the request up with the words, answer the decision card up (what was picked can be an
+  // answer with no words), or send a message.
+  const plan = sendPlan(
+    { denying: denying ?? undefined, answering: answering ?? undefined },
+    d.draft.trim(),
+    att.all.length > 0,
+  );
+  const nothingToSend = !plan.ok;
   const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle' && !wordsHeld));
   const busy = resolving || pendingSend.pending;
 
@@ -344,8 +361,8 @@ export function useSendPipeline({
     busy,
     /** Why the words cannot go as the answer to the open card; only once there are words. */
     answerProblem:
-      answerResult !== null && !answerResult.ok && d.draft.trim() !== ''
-        ? answerResult.problem
+      !plan.ok && 'problem' in plan && plan.problem !== undefined && d.draft.trim() !== ''
+        ? plan.problem
         : null,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
@@ -390,7 +407,7 @@ export function useSendPipeline({
     },
     /** The long-press menu on Send: only an existing chat has a running turn to wait for or interrupt, and a loop and todo list to add to. */
     menu:
-      !edit && sendTarget === undefined && answering === null
+      !edit && sendTarget === undefined && answering === null && denying === null
         ? {
             empty: nothingToSend,
             canInterrupt: modelHasCapability(row?.model, 'interrupt'),
@@ -434,6 +451,7 @@ export function useSendPipeline({
     showStop:
       !edit &&
       answering === null &&
+      denying === null &&
       modelHasCapability(row?.model, 'interrupt') &&
       (stopOffered(row?.chatStatus) || pendingSend.pending) &&
       !resolving &&

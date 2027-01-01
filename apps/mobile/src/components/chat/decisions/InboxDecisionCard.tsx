@@ -5,11 +5,11 @@ import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Send, X } from 'lucide-react-native';
 import { answerPlaceholder, type DecisionView } from '@patch/wire';
-import { sendDecisionAnswer, useDeckStore, useShownCards } from '@patch/client';
+import { cardAnswerFor, sendDecisionAnswer, useDeckStore, useShownCards } from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../../lib/theme';
 import { CardIcon, InboxCardHead } from '../../InboxCardHead';
 import { SEND_SIZE } from '../../composer/metrics';
-import { answerFor, answeringFor, DRAFT_EMPTY } from './answering';
+import { answeringFor, DRAFT_EMPTY } from './answering';
 import { DecisionAnswers } from './DecisionAnswers';
 import { DecisionBody } from './DecisionBody';
 import { offerAllows } from './offer';
@@ -35,14 +35,14 @@ export function InboxDecisionCard({
   // An answer on its way leaves the card, as in the dock; it is back if the answer does not go.
   if (!shown.some((c) => c.id === card.id)) return null;
   const answering = answeringFor(deck, card);
-  const result = answerFor(answering, text, false);
+  const result = cardAnswerFor(answering, text, false);
   const emptied = answering.draft?.trim() === '' ? DRAFT_EMPTY : null;
 
   const send = async (picks?: string[]): Promise<void> => {
     const now = answeringFor(useDeckStore.getState().decks[chatId], card);
     const chosen = picks ?? now.picks;
     if (!(await offerAllows(card, chosen))) return;
-    const typed = answerFor({ ...now, picks: chosen }, text, false);
+    const typed = cardAnswerFor({ ...now, picks: chosen }, text, false);
     if (!typed.ok) {
       if (card.kind === 'answer' && text.trim() === '') {
         await settleCard(chatId, card.id, { action: 'answer' });

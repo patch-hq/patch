@@ -62,6 +62,11 @@ async function open(page: Page): Promise<void> {
   await expect(page.getByTestId('decision-card')).toBeVisible();
 }
 
+/** Jump to the n-th card (0-based) from the position menu. */
+async function goTo(page: Page, n: number): Promise<void> {
+  await page.getByTestId('decision-position').click();
+  await page.getByTestId('decision-jump-option').nth(n).click();
+}
 test.describe('decision cards', () => {
   test('arrive folded, name the question and the count, and never take the cursor', async ({
     page,
@@ -71,7 +76,7 @@ test.describe('decision cards', () => {
     await expect(page.getByTestId('decision-card')).toHaveCount(0);
     const line = page.getByTestId('decision-fold');
     await expect(line).toContainText('Send the order email to the shop?');
-    await expect(line).toHaveAccessibleName('Send the order email to the shop?, 5 decisions open');
+    await expect(line).toHaveAccessibleName('Send the order email to the shop?, 5 waiting for you');
     const inDock = await page.evaluate(
       () => document.activeElement?.closest('[data-testid="decision-dock"]') !== null,
     );
@@ -170,7 +175,7 @@ test.describe('decision cards', () => {
     const { settled } = await stub(page);
     await load(page);
     await open(page);
-    for (let i = 0; i < 3; i++) await page.getByTestId('decision-next').click();
+    await goTo(page, 3);
     await expect(page.getByTestId('composer-input')).toHaveAttribute(
       'placeholder',
       'Type an answer',
@@ -187,8 +192,7 @@ test.describe('decision cards', () => {
     await stub(page);
     await load(page);
     await open(page);
-    await page.getByTestId('decision-next').click();
-    await page.getByTestId('decision-next').click();
+    await goTo(page, 2);
     await expect(page.getByRole('checkbox')).toHaveCount(3);
     await expect(page.getByTestId('decision-send')).toBeDisabled();
     await page.getByRole('checkbox').nth(0).click();

@@ -6,7 +6,6 @@ import {
   type ChatEventEntry,
   type ChatRow,
 } from '@patch/client';
-import { TranscriptRoom } from './CardDetails';
 import { sendMessage } from '../../lib/outbox';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
@@ -69,7 +68,6 @@ export function Transcript({
 }): React.ReactElement {
   const colors = useTheme();
   const history = useChatHistoryView(chatId);
-  const [room, setRoom] = React.useState<number | null>(null);
   const {
     listRef,
     settled,
@@ -145,83 +143,78 @@ export function Transcript({
   );
   return (
     // Its own box, so the scroll buttons sit on the transcript and not under the dock below it.
-    <View
-      style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}
-      onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
-    >
-      <TranscriptRoom.Provider value={room}>
-        <FlatList
-          ref={listRef}
-          style={{ flex: 1, opacity: settled ? 1 : 0 }}
-          pointerEvents={settled ? 'auto' : 'none'}
-          // 'handled' lets a question card's own Pressables take the first tap while the keyboard is up.
-          keyboardShouldPersistTaps="handled"
-          data={rows}
-          inverted
-          // Inverted, the list's end is the top of the transcript: reaching it asks for the earlier page.
-          onEndReached={onReachedTop}
-          onEndReachedThreshold={PREFETCH_SCREENS}
-          maintainVisibleContentPosition={showScrollToBottom ? KEEP_READING_POSITION : undefined}
-          ListFooterComponent={<ContinuationDivider chatId={chatId} edge="start" />}
-          keyExtractor={keyExtractor}
-          contentContainerStyle={LIST_CONTENT_STYLE}
-          renderItem={renderItem}
-          {...listProps}
-          scrollEventThrottle={16}
-          // A long transcript is thousands of rows, each possibly a markdown document: mount only what one viewport
-          // needs. removeClippedSubviews is deliberately NOT set; it drops real content on Android.
-          initialNumToRender={20}
-          maxToRenderPerBatch={10}
-          updateCellsBatchingPeriod={50}
-          // windowSize covers a handful of screens either side of view; the default (21) pre-mounts the rest of a
-          // long chat in the background and visibly slows Android.
-          windowSize={5}
-          // The list turns this slot upright through the `style` it gives the slot's own element, so that is a View.
-          ListEmptyComponent={
-            working ? undefined : (
-              <View>
-                <EmptyTranscript
-                  view={history.view}
-                  error={history.error}
-                  onRetry={() => getWs().requestHistory(chatId, { force: true })}
+    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <FlatList
+        ref={listRef}
+        style={{ flex: 1, opacity: settled ? 1 : 0 }}
+        pointerEvents={settled ? 'auto' : 'none'}
+        // 'handled' lets a question card's own Pressables take the first tap while the keyboard is up.
+        keyboardShouldPersistTaps="handled"
+        data={rows}
+        inverted
+        // Inverted, the list's end is the top of the transcript: reaching it asks for the earlier page.
+        onEndReached={onReachedTop}
+        onEndReachedThreshold={PREFETCH_SCREENS}
+        maintainVisibleContentPosition={showScrollToBottom ? KEEP_READING_POSITION : undefined}
+        ListFooterComponent={<ContinuationDivider chatId={chatId} edge="start" />}
+        keyExtractor={keyExtractor}
+        contentContainerStyle={LIST_CONTENT_STYLE}
+        renderItem={renderItem}
+        {...listProps}
+        scrollEventThrottle={16}
+        // A long transcript is thousands of rows, each possibly a markdown document: mount only what one viewport
+        // needs. removeClippedSubviews is deliberately NOT set; it drops real content on Android.
+        initialNumToRender={20}
+        maxToRenderPerBatch={10}
+        updateCellsBatchingPeriod={50}
+        // windowSize covers a handful of screens either side of view; the default (21) pre-mounts the rest of a
+        // long chat in the background and visibly slows Android.
+        windowSize={5}
+        // The list turns this slot upright through the `style` it gives the slot's own element, so that is a View.
+        ListEmptyComponent={
+          working ? undefined : (
+            <View>
+              <EmptyTranscript
+                view={history.view}
+                error={history.error}
+                onRetry={() => getWs().requestHistory(chatId, { force: true })}
+              />
+            </View>
+          )
+        }
+        // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.
+        ListHeaderComponent={
+          working ||
+          handoffOpen ||
+          queuedEntries.length > 0 ||
+          row?.continuedIn !== undefined ||
+          row?.chatStatus?.limit ||
+          switching ||
+          row?.waitingForWakeSince != null ? (
+            <View>
+              <ContinuationDivider chatId={chatId} edge="end" />
+              <HandoffSignInCard chatId={chatId} />
+              {row ? <RateLimitCard row={row} /> : null}
+              <ModelSwitchRule chatId={chatId} />
+              {row ? <WakeHoldBubble row={row} /> : null}
+              {working ? <WorkingIndicator /> : null}
+              {queuedEntries.map((entry, i) => (
+                <TimelineItem
+                  key={`q-${entry.localId ?? entry.seq}`}
+                  entry={entry}
+                  chatId={chatId}
+                  queuePos={i + 1}
+                  {...(queuedEdit !== null && entry.localId === queuedEdit.localId
+                    ? { queuedDraft: queuedEdit.text }
+                    : {})}
+                  onQueuedDraft={onQueuedDraft}
+                  onEditQueued={onEditQueued}
                 />
-              </View>
-            )
-          }
-          // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.
-          ListHeaderComponent={
-            working ||
-            handoffOpen ||
-            queuedEntries.length > 0 ||
-            row?.continuedIn !== undefined ||
-            row?.chatStatus?.limit ||
-            switching ||
-            row?.waitingForWakeSince != null ? (
-              <View>
-                <ContinuationDivider chatId={chatId} edge="end" />
-                <HandoffSignInCard chatId={chatId} />
-                {row ? <RateLimitCard row={row} /> : null}
-                <ModelSwitchRule chatId={chatId} />
-                {row ? <WakeHoldBubble row={row} /> : null}
-                {working ? <WorkingIndicator /> : null}
-                {queuedEntries.map((entry, i) => (
-                  <TimelineItem
-                    key={`q-${entry.localId ?? entry.seq}`}
-                    entry={entry}
-                    chatId={chatId}
-                    queuePos={i + 1}
-                    {...(queuedEdit !== null && entry.localId === queuedEdit.localId
-                      ? { queuedDraft: queuedEdit.text }
-                      : {})}
-                    onQueuedDraft={onQueuedDraft}
-                    onEditQueued={onEditQueued}
-                  />
-                ))}
-              </View>
-            ) : undefined
-          }
-        />
-      </TranscriptRoom.Provider>
+              ))}
+            </View>
+          ) : undefined
+        }
+      />
       <ScrollButtons
         showDown={showScrollToBottom}
         showUp={showToBeginning}

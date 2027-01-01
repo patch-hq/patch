@@ -15,4 +15,3 @@ export type { QueueRefusal } from './draft.js';
 export type { TurnAttempt, VoiceHandoffView } from '@patch/wire/rows';
 export * from './historyView.js';
 export * from './waitingCards.js';
-export * from './permissionOutcome.js';

@@ -59,8 +59,6 @@
 @import './styles/features/chat/tools.css';
 @import './styles/features/chat/cards.css';
 @import './styles/features/chat/preview.css';
-@import './styles/features/chat/card-details.css';
-@import './styles/features/chat/sensitive.css';
 @import './styles/features/chat/bars.css';
 @import './styles/features/chat/goal.css';
 @import './styles/features/chat/decisions.css';

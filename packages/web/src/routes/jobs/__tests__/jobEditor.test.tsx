@@ -5,6 +5,7 @@
 import { webhookPreset } from '@patch/wire/jobs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { ConfirmModal } from '../../../components/ConfirmModal.js';
@@ -105,8 +106,10 @@ function mount(jobId: string, ui = <JobTab jobId={jobId} />) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      {ui}
-      <ConfirmModal />
+      <MemoryRouter>
+        {ui}
+        <ConfirmModal />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }

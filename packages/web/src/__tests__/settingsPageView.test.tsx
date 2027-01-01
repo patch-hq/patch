@@ -19,7 +19,7 @@ describe('SettingsPageView', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Agent');
     expect(screen.getByTestId('settings-intro')).toHaveTextContent(settingsPage('agent')!.intro);
     const titles = [...document.querySelectorAll('h2.set-label')].map((h) => h.textContent);
-    expect(titles).toEqual(['Defaults', 'Questions', 'Control', 'Background tasks', 'Chats']);
+    expect(titles).toEqual(['Defaults', 'Questions', 'Background tasks', 'Chats']);
   });
 
   it('shows a row only while its condition holds', () => {

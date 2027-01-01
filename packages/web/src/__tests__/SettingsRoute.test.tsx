@@ -12,8 +12,9 @@ import { screen, waitFor, fireEvent, act, within, render } from '@testing-librar
 import {
   DEFAULT_MANAGER_PROMPT,
   DEFAULT_SHARED_SETTINGS,
-  SENSITIVE_ACTIONS_PROTOCOL,
+  AGENT_ACCESS_PROTOCOL,
 } from '@patch/wire';
+import { DEFAULT_AGENT_ACCESS } from '@patch/wire/access';
 import { useUiStore } from '../stores/uiStore.js';
 import { SETTINGS_PAGES } from '@patch/wire/settings';
 import { reportHost } from './presenceHelpers.js';
@@ -65,6 +66,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       'Tools (MCP)',
       'Notifications',
       'Agent',
+      'Agent access',
       'Chats',
       'Goals',
       'Jobs',
@@ -347,45 +349,53 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
   });
 
-  describe('Sensitive actions', () => {
-    const SELECT = 'sensitive-actions';
+  describe('Agent access', () => {
+    const SELECT = 'access-accounts';
 
-    it('is Ask by default and choosing Off writes sensitiveActions:off', async () => {
+    it('shows the saved value and choosing Off writes agentAccess', async () => {
       const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      loadShared({ settings: { sensitiveActions: 'ask' } });
-      renderSettings('/settings/agent');
+      loadShared({ settings: { agentAccess: { ...DEFAULT_AGENT_ACCESS, accounts: 'ask' } } });
+      renderSettings('/settings/agent-access');
       const select = (await screen.findByTestId(SELECT)) as HTMLSelectElement;
       expect(select.value).toBe('ask');
       fireEvent.change(select, { target: { value: 'off' } });
-      await waitFor(() => expect(server.writes).toContainEqual({ sensitiveActions: 'off' }));
+      await waitFor(() =>
+        expect(server.writes).toContainEqual({
+          agentAccess: { ...DEFAULT_AGENT_ACCESS, accounts: 'off' },
+        }),
+      );
     });
 
-    it('Always allow opens the warning, and only confirming it saves', async () => {
+    it('Allow on accounts opens the warning, and only confirming it saves', async () => {
       const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      loadShared({ settings: { sensitiveActions: 'ask' } });
-      renderSettings('/settings/agent');
+      loadShared({ settings: { agentAccess: { ...DEFAULT_AGENT_ACCESS, accounts: 'ask' } } });
+      renderSettings('/settings/agent-access');
       const select = (await screen.findByTestId(SELECT)) as HTMLSelectElement;
-      fireEvent.change(select, { target: { value: 'always' } });
+      fireEvent.change(select, { target: { value: 'allow' } });
       expect(await screen.findByTestId('confirm-modal')).toHaveTextContent(
-        'Let agents do anything in Patch?',
+        'Let agents change accounts, keys and devices without asking?',
       );
       expect(screen.getByTestId('confirm-cancel')).toHaveFocus();
       fireEvent.click(screen.getByTestId('confirm-cancel'));
       await waitFor(() => expect(screen.queryByTestId('confirm-modal')).toBeNull());
       expect(select.value).toBe('ask');
       expect(server.writes).toEqual([]);
-      fireEvent.change(select, { target: { value: 'always' } });
+      fireEvent.change(select, { target: { value: 'allow' } });
       fireEvent.click(await screen.findByTestId('confirm-ok'));
-      await waitFor(() => expect(server.writes).toEqual([{ sensitiveActions: 'always' }]));
+      await waitFor(() =>
+        expect(server.writes).toEqual([
+          { agentAccess: { ...DEFAULT_AGENT_ACCESS, accounts: 'allow' } },
+        ]),
+      );
     });
 
     it('says so on a server too old to have it, with no control', async () => {
       vi.stubGlobal('fetch', makeFetch({}));
       loadShared({});
-      usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
-      renderSettings('/settings/agent');
+      usePresenceStore.setState({ serverProtocol: AGENT_ACCESS_PROTOCOL - 1 });
+      renderSettings('/settings/agent-access');
       expect(await screen.findByTestId(`${SELECT}-row`)).toHaveTextContent(
         'This server is too old to show this.',
       );
@@ -398,7 +408,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     const server = preferencesServer(() => requirePreferences() as never);
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     loadShared({ settings: { outsideContent: 'ask' } });
-    renderSettings('/settings/agent');
+    renderSettings('/settings/agent-access');
     const select = (await screen.findByTestId('outside-content')) as HTMLSelectElement;
     expect(select.value).toBe('ask');
     fireEvent.change(select, { target: { value: 'settings' } });

@@ -25,6 +25,11 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
+  denyWithWords,
+  type OpenRequest,
+  cardAnswerFor,
+  type Answerer,
+  type CardAnswering,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -44,7 +49,6 @@ import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js'
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 import { openPath } from '../lib/open.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { answerFor, type Answerer, type Answering } from './decisions/deckView.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -79,7 +83,9 @@ export interface ComposerProps {
   /** Only the input (Add, the text, dictation) and Send, in one row: the Inbox's reply box (spec/14 § Inbox). */
   minimal?: boolean;
   /** The open decision card: Send answers it, and the dock's buttons answer it through `answerRef`. */
-  answering?: Answering | undefined;
+  answering?: CardAnswering | undefined;
+  /** The open request: Send denies it, with the words typed as the reason. */
+  denying?: OpenRequest | undefined;
   answerRef?: MutableRefObject<Answerer | null>;
 }
 
@@ -121,6 +127,7 @@ export function Composer({
   editingTurn,
   minimal = false,
   answering,
+  denying,
   answerRef,
 }: ComposerProps): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
@@ -190,7 +197,7 @@ export function Composer({
     onAddToTodo,
   });
   // An answer pressed while dictation is still landing keeps the card it was pressed on.
-  const heldAnswer = useRef<Answering | undefined>(undefined);
+  const heldAnswer = useRef<CardAnswering | undefined>(undefined);
   useEffect(() => {
     if (micState === 'idle') heldAnswer.current = undefined;
   }, [micState]);
@@ -270,7 +277,16 @@ export function Composer({
       : []),
   ];
 
+  /** Deny the open request with the words typed, which are then the reason and not a message. Files stay in the composer. */
+  function denyOpen(request: OpenRequest): void {
+    if (denyWithWords(request, value)) input.setValue('');
+  }
+
   function handleSubmit(interrupt = false, answer = answering): void {
+    if (denying) {
+      if (value.trim() !== '' && micState === 'idle') denyOpen(denying);
+      return;
+    }
     if (micState !== 'idle') {
       heldAnswer.current = answer;
       dictation.requestSend();
@@ -283,11 +299,19 @@ export function Composer({
         handleSubmit(false, picks ? { ...answering, picks } : answering);
         return true;
       },
+      deny(requestId) {
+        if (denying?.requestId === requestId) denyOpen(denying);
+      },
       hasContent: () => value.trim().length > 0 || att.all.length > 0,
     };
   }
-  const answerCheck = answering ? answerFor(answering, value, att.all.length > 0) : null;
-  const sendOff = answerCheck ? !answerCheck.ok && micState === 'idle' : !hasContent;
+  const answerCheck = answering ? cardAnswerFor(answering, value, att.all.length > 0) : null;
+  const denyWhy = denying && att.all.length > 0 ? 'A reason is words only.' : null;
+  const sendOff = denying
+    ? value.trim() === '' || att.all.length > 0
+    : answerCheck
+      ? !answerCheck.ok && micState === 'idle'
+      : !hasContent;
 
   // Esc, once the menus and dictation have declined it: leave an earlier-turn edit, else stop the turn.
   // In zen it leaves zen (zenMode.ts), and the turn goes on.
@@ -337,9 +361,12 @@ export function Composer({
       {skills.menu ? <SkillMenu menu={skills.menu} providerLabel={skills.providerLabel} /> : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
       {files.menu ? <FileMenu menu={files.menu} /> : null}
-      {answerCheck && !answerCheck.ok && hasContent && micState === 'idle' ? (
+      {(denyWhy ??
+      (answerCheck && !answerCheck.ok && hasContent && micState === 'idle'
+        ? answerCheck.problem
+        : null)) ? (
         <div className="composer-answer-why" role="status" data-testid="composer-answer-why">
-          {answerCheck.problem}
+          {denyWhy ?? (answerCheck?.ok === false ? answerCheck.problem : null)}
         </div>
       ) : null}
       <AttachmentChips att={att} />
