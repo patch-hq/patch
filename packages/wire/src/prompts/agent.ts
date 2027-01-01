@@ -275,7 +275,7 @@ Classifier response: {reason}`,
     slots: [
       { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
     ],
-    default: `Not run: nobody has approved this exact request for "{action}". An approval covers one exact request, once, for an hour, and what was sent now is not what was approved. Do not retry blind. Send the request again as it was if you still need it, and the person will be asked.`,
+    default: `Not run: nobody has approved this exact request for "{action}". An approval covers one exact request, once, and what was sent now is not what was approved. Do not retry blind. Send the request again as it was if you still need it, and the person will be asked.`,
   }),
   denial({
     id: 'denial.sensitive-used',
@@ -334,6 +334,72 @@ Classifier response: {reason}`,
     title: 'Refused: no agent may do this',
     default: `Refused: this request is not one an agent can send. To set a job's command, use your patch tools. Do not retry.`,
   }),
+  ...[
+    {
+      id: 'agent.permission-ran',
+      title: 'A request was allowed and has run',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+        { name: 'result', meaning: 'what the request returned', required: true },
+      ],
+      default: `The person allowed "{action}". It ran once, after the call that asked had ended. It returned:\n{result}`,
+    },
+    {
+      id: 'agent.permission-denied',
+      title: 'A request was denied',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `Not run: the person was asked to allow "{action}" and said no. Do not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+    },
+    {
+      id: 'agent.permission-denied-reason',
+      title: 'A request was denied, with a reason',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+        { name: 'reason', meaning: "the person's own words", required: true },
+      ],
+      default: `Not run: the person was asked to allow "{action}" and said no. They said: {reason}\nDo not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+    },
+    {
+      id: 'agent.permission-aimed',
+      title: 'A request was allowed, but was aimed at a screen that has changed',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}", but it was not run: it was aimed at what the screen showed when you asked, which has changed since. Look at the screen again and ask again if you still need it.`,
+    },
+    {
+      id: 'agent.permission-signed-out',
+      title: 'A request was allowed, but the device that allowed it was signed out',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}", but it was not run: the device that allowed it was signed out before it ran. Send the request again if you still need it, and the person will be asked.`,
+    },
+    {
+      id: 'agent.permission-not-run',
+      title: 'A request was allowed, but could not be run',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+        { name: 'reason', meaning: 'why it was not run', required: true },
+      ],
+      default: `The person allowed "{action}", but it was not run. {reason}`,
+    },
+    {
+      id: 'agent.permission-unknown',
+      title: 'A request was allowed, and the computer went down while it ran',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}". The computer went down while it ran, so it may or may not have run. Check what it was meant to change before you ask again.`,
+    },
+  ].map((e) =>
+    agent({
+      readBy: 'Sent to the chat when a request was settled after the call that asked had ended',
+      ...e,
+    }),
+  ),
   agent({
     id: 'agent.sensitive-answered-late',
     title: 'An approval arrived after the request ended',

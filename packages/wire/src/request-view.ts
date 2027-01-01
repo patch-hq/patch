@@ -2,6 +2,7 @@
 // tool was given, one way for every tool, and all of it. It is text an agent or a tool chose, so an app draws it as
 // plain text, with every hidden character marked.
 
+import type { AccessCard } from './access/card.js';
 import { ASK_USER_QUESTION, parseAskUserQuestion } from './ask-user-question.js';
 import { unifiedLines, type DiffLine } from './diff-lines.js';
 import { SCREEN_CONTROL_TOOL } from './screen-control.js';
@@ -24,6 +25,8 @@ export interface AskedRequest {
   agentWords?: boolean | undefined;
   /** `args.changes` is the change to files the agent's program reported, and not an argument that looks like one. */
   fileChanges?: boolean | undefined;
+  /** A request for agent access: its card. For Patch's own, the card holds all there is to show; for an agent's own tool it names the request and the arguments hold the rest. */
+  access?: AccessCard | undefined;
 }
 
 export interface RequestView {
@@ -230,12 +233,25 @@ export function requestCard(request: AskedRequest): 'screen' | 'question' | 'req
 }
 
 /**
- * What a request card says. `diffDrawn`: the app shows the change itself, on the file as it is now. `answered`: only
+ * What a request card says, the one function every app draws it from: a request of Patch's own is its card's
+ * details, and an agent's own tool is what it was given. `diffDrawn`: the app shows the change itself, on the file as it is now. `answered`: only
  * what ran is kept, and why the agent asked; the call's own row holds the rest.
  */
 export function requestView(
   request: AskedRequest,
   { diffDrawn = false, answered = false } = {},
+): RequestView {
+  const { access } = request;
+  if (access !== undefined && access.group !== 'files') {
+    return { tool: access.title, details: answered ? [] : access.details };
+  }
+  const view = toolView(request, { diffDrawn, answered });
+  return access === undefined ? view : { ...view, tool: access.title };
+}
+
+function toolView(
+  request: AskedRequest,
+  { diffDrawn, answered }: { diffDrawn: boolean; answered: boolean },
 ): RequestView {
   const tool = request.tool ?? 'Tool';
   const given = request.args;

@@ -1,5 +1,6 @@
 // The Permission line: what the chat is told when a request was answered after its call had gone, or the
-// host ran it. One text, written here; the host sends it to the agent and a surface shows it (spec/03 § System lines).
+// host ran it (spec/03 § System lines). Its words are prompts in the catalogue, so a person can read and edit
+// them; this picks the prompt and its values, and the host renders it.
 
 import { z } from 'zod';
 import { Level } from './group.js';
@@ -12,31 +13,37 @@ export const PermissionLine = z
     level: Level.optional(),
     /** `unknown`: the host went down while running it, so it may have run. */
     ran: z.enum(['yes', 'no', 'unknown']),
-    /** On `denied`, the person's own words; on `allowed` and not run, why it did not (`NOT_RUN`). */
+    /** On `denied`, the person's own words. On `allowed` and not run, why: a `NOT_RUN` value, or the words of the refusal it met. */
     reason: z.string().optional(),
   })
   .strict();
 export type PermissionLine = z.infer<typeof PermissionLine>;
 
-/** Why an allowed request did not run. */
+/** Why an allowed request did not run, when it is one of these. */
 export const NOT_RUN = {
-  aimed:
-    'It was aimed at what the screen showed when you asked, which has changed. Ask again if you still need it.',
-  signedOut: 'The device that allowed it was signed out before it ran.',
+  /** Input to a screen or a page, aimed at a picture that is now old. */
+  aimed: 'aimed',
+  /** The device that allowed it was signed out before it ran. */
+  signedOut: 'signed_out',
 } as const;
 
-/** What the agent is sent for this line, with what the request returned when it ran. */
-export function permissionLineText(line: PermissionLine, result?: string): string {
-  const { title, outcome, ran, reason } = line;
+/** The prompt a line's text is rendered from, and what it is given. `result`: what the request returned, when it ran. */
+export function permissionLinePrompt(
+  { title: action, outcome, ran, reason }: PermissionLine,
+  result = '',
+): { id: string; slots: Record<string, string> } {
   if (outcome === 'denied') {
-    return `Not run: the person was asked to allow "${title}" and said no.${reason ? ` They said: ${reason}` : ''} Do not retry the same request.`;
+    return reason
+      ? { id: 'agent.permission-denied-reason', slots: { action, reason } }
+      : { id: 'agent.permission-denied', slots: { action } };
   }
-  const allowed = `The person allowed "${title}".`;
-  if (ran === 'no') {
-    return `${allowed} It was not run. ${reason ?? ''}`.trim();
-  }
-  if (ran === 'unknown') {
-    return `${allowed} The computer went down while it ran, so it may or may not have run. Check before you ask again.`;
-  }
-  return `${allowed} It ran once.${result === undefined ? '' : ` It returned:\n${result}`}`;
+  if (ran === 'yes') return { id: 'agent.permission-ran', slots: { action, result } };
+  if (ran === 'unknown') return { id: 'agent.permission-unknown', slots: { action } };
+  if (reason === NOT_RUN.aimed) return { id: 'agent.permission-aimed', slots: { action } };
+  if (reason === NOT_RUN.signedOut) return { id: 'agent.permission-signed-out', slots: { action } };
+  return { id: 'agent.permission-not-run', slots: { action, reason: reason ?? '' } };
 }
+
+/** The line as it is recorded: `text` is what `permissionLinePrompt` rendered, and what the agent was sent. */
+export const permissionLineOf = (line: PermissionLine, text: string) =>
+  ({ type: 'permission', ...line, body: text }) as const;

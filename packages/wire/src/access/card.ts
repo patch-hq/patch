@@ -43,6 +43,18 @@ export const everyTimeOf = (use: Use): boolean =>
 export const lastsOf = (uses: readonly Use[]): boolean =>
   uses.every((u) => REQUESTS[u.request].lasts(checkedSubject(u) as never));
 
+/** What every card says before its details. */
+const headOf = (use: Use, { details }: { details?: Detail[] }) => {
+  const { buttons } = REQUESTS[use.request];
+  return {
+    request: use.request,
+    group: groupOf(use),
+    title: titleOf(use),
+    details: details ?? [],
+    ...(buttons ? { buttons } : {}),
+  };
+};
+
 const LASTS_WORDS = 'Every use until this turn ends';
 
 /**
@@ -57,22 +69,22 @@ export function cardOf(
   const [first, ...rest] = uses;
   const title = titleOf(first);
   const others = rest.map(titleOf).filter((t) => t !== title);
-  const listed = [
-    ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
-    ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
-    ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
-  ].map(cleanDetail);
+  // An agent's own tool has a card of no details: what it was given is drawn from its arguments, whatever their size.
+  const listed = (
+    groupOf(first) === 'files'
+      ? uses.flatMap((u) => (checkedSubject(u), []))
+      : [
+          ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
+          ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
+          ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
+        ]
+  ).map(cleanDetail);
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {
     throw new SensitiveTooLong(`It has ${once.size} details`, MAX_DETAILS);
   }
-  const { buttons } = REQUESTS[first.request] as { buttons?: { yes: string; no: string } };
   return AccessCard.parse({
-    request: first.request,
-    group: groupOf(first),
-    title,
-    details: [...once.values()],
-    ...(buttons ? { buttons } : {}),
+    ...headOf(first, { details: [...once.values()] }),
     ...(askedBy !== undefined
       ? {
           askedBy: cleanDetail({ label: 'Asked by', value: askedBy, kind: 'text' }).value.slice(
@@ -113,7 +125,10 @@ export function levelsOf(
   if (first === undefined || defs.some((d) => d.group !== first.group)) return [];
   const reaches = uses.map((u) => REQUESTS[u.request].reach(checkedSubject(u) as never));
   if (reaches.includes('none')) return [];
-  const { allows } = first;
+  // Each says what Allow grants, so they must say the same.
+  const phrases = new Set(uses.map((u) => REQUESTS[u.request].allows(checkedSubject(u) as never)));
+  const [allows] = phrases;
+  if (allows === undefined || phrases.size > 1) return [];
   const offered: Level[] = [
     'chat',
     ...(reaches.every((r) => r === 'all') && !restricted ? (['all-agents'] as const) : []),

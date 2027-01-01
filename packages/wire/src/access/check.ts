@@ -32,9 +32,6 @@ export const REFUSAL_PROMPTS: Record<RefusalCode, string> = {
   never_for_agents: 'denial.sensitive-never',
 };
 
-/** What a call is told when it does not stay for the person's answer. */
-export const WAITING_PROMPT = 'denial.sensitive-waiting';
-
 const RefusalShape = z.object({ error: z.enum(REFUSALS), message: z.string().min(1) }).strict();
 export type Refusal = z.infer<typeof RefusalShape>;
 /** Typed by name so that the many events which hold an answer stay short to declare. */

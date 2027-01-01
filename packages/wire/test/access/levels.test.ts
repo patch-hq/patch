@@ -38,10 +38,21 @@ describe('levelsOf', () => {
     expect(levelsOf(use('screen.use', { computer: 'h', patch: true }), ask)).toEqual([]);
   });
 
-  test('a host tool offers this chat alone', () => {
-    expect(levelsOf(use('command.run', { command: 'ls' }), ask).map((l) => l.level)).toEqual([
-      'chat',
-    ]);
+  test('a host tool offers this chat alone, in the words of what its session allow covers', () => {
+    const levels = levelsOf(use('tool.use', { tool: 'Linear: create issue' }), ask);
+    expect(levels.map((l) => l.level)).toEqual(['chat']);
+    expect(levels[0]?.label).toBe('Let this chat use Linear: create issue');
+    expect(levelsOf(use('command.run', { tool: 'Bash' }), ask)[0]?.done).toBe(
+      'This chat can use Bash',
+    );
+  });
+
+  test('two requests that grant different things offer nothing', () => {
+    const two = [
+      { request: 'command.run', subject: { tool: 'Bash' } },
+      { request: 'command.run', subject: { tool: 'Shell' } },
+    ] as [Use, Use];
+    expect(levelsOf(two, ask)).toEqual([]);
   });
 
   test('a request that needs several things offers levels only when they are of one group and all reach', () => {

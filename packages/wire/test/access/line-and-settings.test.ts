@@ -7,7 +7,8 @@ import {
   legacyCard,
   NOT_RUN,
   PermissionLine,
-  permissionLineText,
+  permissionLineOf,
+  permissionLinePrompt,
   sensitiveActionsOf,
   cardOf,
   ApprovalRequired,
@@ -16,6 +17,7 @@ import {
 } from '../../src/access/index.js';
 import {
   EVENT_SCHEMAS,
+  PROMPT_CATALOGUE,
   DEFAULT_SHARED_SETTINGS,
   SharedSettings,
   sentBy,
@@ -35,28 +37,33 @@ const names = {
 describe('the Permission line', () => {
   const allowed = { title: 'Run a command', outcome: 'allowed', ran: 'yes' } as const;
 
-  test('the text is what the agent is sent, for each way it can end', () => {
-    expect(permissionLineText(allowed, 'done')).toBe(
-      'The person allowed "Run a command". It ran once. It returned:\ndone',
-    );
-    expect(permissionLineText({ ...allowed, ran: 'no', reason: NOT_RUN.signedOut })).toBe(
-      `The person allowed "Run a command". It was not run. ${NOT_RUN.signedOut}`,
-    );
-    expect(permissionLineText({ ...allowed, ran: 'unknown' })).toContain('may or may not have run');
-    expect(
-      permissionLineText({
-        title: 'Delete a job',
-        outcome: 'denied',
-        ran: 'no',
-        reason: 'no thanks',
-      }),
-    ).toBe(
-      'Not run: the person was asked to allow "Delete a job" and said no. They said: no thanks Do not retry the same request.',
-    );
+  test('each way it can end picks a prompt of the catalogue and what it is given', () => {
+    expect(permissionLinePrompt(allowed, 'done')).toEqual({
+      id: 'agent.permission-ran',
+      slots: { action: 'Run a command', result: 'done' },
+    });
+    const cases = [
+      [{ ...allowed, ran: 'no', reason: NOT_RUN.signedOut }, 'agent.permission-signed-out'],
+      [{ ...allowed, ran: 'no', reason: NOT_RUN.aimed }, 'agent.permission-aimed'],
+      [{ ...allowed, ran: 'no', reason: 'The folder has moved' }, 'agent.permission-not-run'],
+      [{ ...allowed, ran: 'unknown' }, 'agent.permission-unknown'],
+      [{ title: 'Delete a job', outcome: 'denied', ran: 'no' }, 'agent.permission-denied'],
+      [
+        { title: 'Delete a job', outcome: 'denied', ran: 'no', reason: 'no thanks' },
+        'agent.permission-denied-reason',
+      ],
+    ] as const;
+    for (const [line, id] of cases) {
+      const { id: chosen, slots } = permissionLinePrompt(line);
+      expect(chosen).toBe(id);
+      // Every prompt the builder can pick is in the catalogue, and is given all its slots.
+      const entry = PROMPT_CATALOGUE.get(id);
+      expect(Object.keys(slots).sort()).toEqual(entry.slots.map((s) => s.name).sort());
+    }
   });
 
   test('a line is a system line with a body, and nothing else is accepted in it', () => {
-    const line = { type: 'permission', ...allowed, body: permissionLineText(allowed) };
+    const line = permissionLineOf(allowed, 'The person allowed "Run a command".');
     expect(SystemLine.parse(line)).toEqual(line);
     expect(() => SystemLine.parse({ ...line, extra: 1 })).toThrow();
     expect(() => PermissionLine.parse({ ...allowed, ran: 'maybe' })).toThrow();

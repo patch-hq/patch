@@ -5,12 +5,12 @@ import { cardOf, REQUESTS, REQUEST_IDS, type Use } from '../../src/access/index.
 
 // Every request, with a subject that is valid for it. A request added to the list and not here fails the first test.
 const SUBJECTS: Record<string, unknown> = {
-  'command.run': { command: 'pnpm test' },
-  'edit.file': { file: '/a/b.ts', change: '- a\n+ b' },
-  'web.open': { page: 'https://example.com' },
-  'tool.use': { tool: 'Linear: create issue', given: [{ label: 'Title', value: 'x' }] },
-  'plan.start': { plan: 'Do it' },
-  'folder.trust': { folder: '/a' },
+  'command.run': { tool: 'Bash' },
+  'edit.file': { tool: 'Edit' },
+  'web.open': { tool: 'WebFetch' },
+  'tool.use': { tool: 'Linear: create issue' },
+  'plan.start': {},
+  'folder.trust': {},
   'screen.use': { computer: 'h1', change: 'Click' },
   'browser.use': { computer: 'h1', site: 'github.com', turn: 't1' },
   'device.phone': { does: 'Opens Maps' },
@@ -76,6 +76,21 @@ describe('the list of requests', () => {
       const card = cardOf([use], names);
       expect(card.title, id).toBe(REQUESTS[id].title);
       expect(card.group, id).toBe(REQUESTS[id].group);
+    }
+  });
+
+  test("the card of an agent's own tool holds no details, so nothing it was given can be too long for it", () => {
+    for (const id of [
+      'command.run',
+      'edit.file',
+      'web.open',
+      'tool.use',
+      'plan.start',
+      'folder.trust',
+    ] as const) {
+      const card = cardOf([{ request: id, subject: SUBJECTS[id] } as Use], names);
+      expect(card.details, id).toEqual([]);
+      expect(card.group).toBe('files');
     }
   });
 
