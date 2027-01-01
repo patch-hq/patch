@@ -1,7 +1,7 @@
 // The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
-import { accessAll, accessBody } from './helpers/access-body.js';
+import { accessAll } from './helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_ACCESS_PROTOCOL,

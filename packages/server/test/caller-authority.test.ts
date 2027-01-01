@@ -12,7 +12,6 @@ import { mintSurfaceCredential } from '@patch/auth';
 import {
   NEEDS_PERSON_ERROR,
   needsPerson,
-  AGENT_ACCESS_PROTOCOL,
   SENSITIVE_ACTIONS_PROTOCOL,
   VOICE_APP_FORBIDDEN,
   type WireEvent,

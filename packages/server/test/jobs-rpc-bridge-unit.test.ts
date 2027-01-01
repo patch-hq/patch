@@ -12,12 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import {
-  COMMAND_CHAT_PROTOCOL,
-  AGENT_ACCESS_PROTOCOL,
-  SENSITIVE_ACTIONS_PROTOCOL,
-  type WireEvent,
-} from '@patch/wire';
+import { COMMAND_CHAT_PROTOCOL, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import type { JobGateTestResult } from '@patch/wire/jobs';
 import { attachJobsRpcBridge, type AttachOptions } from '../src/jobs/rpc-bridge.js';
 import { JobStore } from '../src/jobs/store.js';
