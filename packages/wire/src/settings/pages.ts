@@ -107,7 +107,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'prompt:agent.question-expired',
         ],
       },
-      { title: 'Control', entries: ['sensitive-actions'] },
+      { title: 'Control', entries: ['sensitive-actions', 'outside-content'] },
       { title: 'Always allowed', entries: ['sensitive-allowances'] },
       {
         title: 'Background tasks',

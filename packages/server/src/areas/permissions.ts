@@ -43,6 +43,7 @@ export function buildPermissionsArea(
   const appOf = (surfaceId: string) => personsApp(registry, surfaceId);
   const permissions = new Permissions({
     mode: () => settings.current().sensitiveActions,
+    outsideContent: () => settings.current().outsideContent,
     chats: chatState,
     protocolOf: (hostId) => hostLink.protocolOf(hostId),
     computerName: (hostId) => registry.hostName(hostId),

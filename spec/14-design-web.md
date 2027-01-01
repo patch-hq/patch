@@ -1419,6 +1419,7 @@ setting that applies on every host (`01-server.md` § Settings).
   the modes the backends accept (`00-overview.md` § Permission model).
 - Questions — whether an unanswered question expires, and the window in
   seconds it is given (`02-host.md` § Questions are not approvals).
+- Work started by webhooks (`08-triggers-and-jobs.md` § Outside content) — Always ask or Use my settings. Choosing Use my settings asks first (`Let webhooks start work without asking?`).
 - Sensitive actions (`10-auth.md` § Callers) — Off, Ask or Always allow. Choosing Always allow asks first (`Let agents do anything in Patch?`, saying what could happen), and while it is on the row says `Dangerous: agents can change accounts, keys and computers` in the error colour. Under it, `Always allowed` lists each chat and area, each with Remove, and is absent while there are none. A server too old for either says so in the row.
 - Limits — what a turn does when it meets a temporary limit: resume at reset,
   another account of the same provider, or switch provider (`10-auth.md`

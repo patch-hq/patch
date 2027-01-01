@@ -4,6 +4,9 @@
 import {
   ALWAYS_ALLOW_HINT,
   ALWAYS_ALLOW_WARNING,
+  OUTSIDE_CONTENT_LABEL,
+  OUTSIDE_CONTENT_OPTION_LABELS,
+  OUTSIDE_CONTENT_WARNING,
   SENSITIVE_ACTIONS_LABEL,
   SENSITIVE_ACTIONS_OPTION_LABELS,
 } from '../../sensitive/setting.js';
@@ -52,6 +55,19 @@ export const AGENT_ENTRIES = {
         value: 'always',
         label: SENSITIVE_ACTIONS_OPTION_LABELS.always,
         confirm: ALWAYS_ALLOW_WARNING,
+      },
+    ],
+  }),
+  'outside-content': choice({
+    path: 'outsideContent',
+    label: OUTSIDE_CONTENT_LABEL,
+    control: { web: 'select', phone: 'chips' },
+    options: [
+      { value: 'ask', label: OUTSIDE_CONTENT_OPTION_LABELS.ask },
+      {
+        value: 'settings',
+        label: OUTSIDE_CONTENT_OPTION_LABELS.settings,
+        confirm: OUTSIDE_CONTENT_WARNING,
       },
     ],
   }),
