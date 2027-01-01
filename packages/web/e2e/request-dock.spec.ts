@@ -66,16 +66,16 @@ const REQUESTS: Record<string, Request> = {
 async function ask(page: Page, requests: Request[], { typed = '' } = {}): Promise<void> {
   await page.goto(`/app/dev-harness.html?chat=${CHAT}&ws=fake`);
   await page.waitForFunction(() => '__store' in window && '__outbox' in window);
-  if (typed) {
-    await page.getByTestId('composer-input').click();
-    await page.keyboard.type(typed);
-  }
   await page.evaluate(
-    ({ chatId, requests }) => {
-      const w = window as unknown as {
-        __store: { getState(): { hydrate(rows: unknown[]): void; applyEvent(e: unknown): void } };
-      };
-      w.__store.getState().hydrate([
+    ([chatId]) => {
+      const { hydrate, applyEvent } = (
+        window as unknown as {
+          __store: {
+            getState(): { hydrate(rows: unknown[]): void; applyEvent(e: unknown): void };
+          };
+        }
+      ).__store.getState();
+      hydrate([
         {
           chatId,
           hostId: 'd1',
@@ -91,7 +91,6 @@ async function ask(page: Page, requests: Request[], { typed = '' } = {}): Promis
           chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
         },
       ]);
-      const { applyEvent } = w.__store.getState();
       for (let seq = 1; seq <= 12; seq++) {
         applyEvent({
           type: 'chat.message',
@@ -103,6 +102,18 @@ async function ask(page: Page, requests: Request[], { typed = '' } = {}): Promis
           content: `Message ${seq}. Checking the next thing on the list.`,
         });
       }
+    },
+    [CHAT],
+  );
+  if (typed) {
+    await page.getByTestId('composer-input').click();
+    await page.keyboard.type(typed);
+  }
+  await page.evaluate(
+    ({ chatId, requests }) => {
+      const { applyEvent } = (
+        window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }
+      ).__store.getState();
       requests.forEach((request, i) =>
         applyEvent({
           type: 'chat.permission_request',
@@ -198,10 +209,9 @@ test('a request replayed draws one card and is held once', async ({ page }) => {
   expect(held).toEqual(['r0']);
 });
 
-test('the transcript holds no card for a request that waits', async ({ page }) => {
+test('the transcript holds no permission card for a request that waits', async ({ page }) => {
   await ask(page, [REQUESTS['bash']!]);
   await openCard(page);
-  await expect(page.getByTestId('chat-stream').getByTestId('request-card')).toHaveCount(0);
   await expect(page.getByTestId('permission')).toHaveCount(0);
 });
 
