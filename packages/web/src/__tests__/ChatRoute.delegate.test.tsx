@@ -166,6 +166,7 @@ describe('ChatRoute — agent return row', () => {
       chatId: 'c1',
       localId: 'q1',
       message: '[from Folk history; agent sub-1] queued result',
+      line: { type: 'agent_returned', title: 'Folk history', id: 'sub-1', reply: 'queued result' },
       queueSeq: 1,
     } as never);
     renderChat();

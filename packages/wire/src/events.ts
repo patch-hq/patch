@@ -2524,6 +2524,8 @@ export const ChatQueuedEvent = z
     delivery: QueueDelivery.optional(),
     /** The chat that sent it, when another chat did (`chat.message.from`). */
     from: ChatSender.optional(),
+    /** What Patch says started it (`chat.message.line`), so a waiting agent return reads as one. */
+    line: SystemLine.optional().catch(undefined),
     /** The card it answers, so every surface keeps the card out of its dock while the answer waits. */
     answers: DecisionAnswer.optional(),
     ...forSurfaceIdField,

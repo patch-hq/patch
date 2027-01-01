@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { WireEvent } from '@patch/wire';
+import { triggerLineOf } from '@patch/wire/rows';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ClaudeOutput } from '../providers/claude/ClaudeSession.js';
 import type { SendMode, SessionFailure } from '../providers/session.js';
@@ -368,6 +369,7 @@ export class SessionTurns {
     mode: SendMode,
     queueSeq: number,
   ): void {
+    const line = req.started ? triggerLineOf({ started: req.started }, req.message) : undefined;
     this.host.opts.emit({
       type: 'chat.queued',
       chatId,
@@ -376,6 +378,7 @@ export class SessionTurns {
       queueSeq,
       delivery: { when: mode === 'afterTurn' ? 'turn' : 'tool', since: this.host.now() },
       ...(req.from ? { from: req.from } : {}),
+      ...(line ? { line } : {}),
     });
   }
 

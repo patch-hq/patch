@@ -411,7 +411,7 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
       localId: e.localId,
       queued: true,
       ...stated({
-        line: userTurnLine({ content: e.message }) ?? undefined,
+        line: e.line ?? userTurnLine({ content: e.message }) ?? undefined,
         from: e.from && { ...e.from, message: e.message },
       }),
       ...flags,

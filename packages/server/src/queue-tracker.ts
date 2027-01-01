@@ -31,6 +31,7 @@ export class QueueTracker {
           ...(event.answers ? { answers: event.answers } : {}),
           ...(event.delivery ? { delivery: event.delivery } : {}),
           ...(event.from ? { from: event.from } : {}),
+          ...(event.line ? { line: event.line } : {}),
         });
         return;
       }
