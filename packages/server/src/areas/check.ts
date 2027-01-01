@@ -49,7 +49,7 @@ export function buildCheckArea(
     devices,
     log,
   });
-  core.internalCallers.check = checkGuard(gate, () => settings.current().sensitiveActions);
+  core.internalCallers.check = checkGuard(gate, () => settings.current());
   const requests = new JoinRequests(now, (id, outcome) =>
     connections.sendToAll({ type: 'check.device_resolved', id, outcome }),
   );

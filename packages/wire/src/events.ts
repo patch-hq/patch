@@ -59,7 +59,7 @@ import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-stat
 import { PermissionMode } from './permission-mode.js';
 import { SensitiveCard } from './sensitive/card.js';
 import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
-import { SensitiveActionsMode } from './sensitive/setting.js';
+import { OutsideContentMode, SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
@@ -3111,6 +3111,8 @@ export const SharedSettings = z
     // ---- server-acted preferences ----
     /** What an agent may do that needs a person's say (spec/10 § Callers): refused, asked about, or always allowed. Only a person on an app changes it. */
     sensitiveActions: SensitiveActionsMode.default('ask'),
+    /** Whether work a webhook starts always asks, or follows the account's settings (spec/08 § Outside content). Only a person on an app changes it. */
+    outsideContent: OutsideContentMode.default('ask'),
     /** Derived from `sensitiveActions` (true only under Always allow) for hosts and apps that predate it; never written. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
@@ -3655,6 +3657,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     contact: '',
   },
   sensitiveActions: 'ask',
+  outsideContent: 'ask',
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,

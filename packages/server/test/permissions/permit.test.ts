@@ -164,6 +164,16 @@ describe('who may ask, and what is asked about', () => {
     );
   });
 
+  it('a turn outside content started asks as any other does, once the account lets it follow its settings', async () => {
+    const { permissions, state } = rig();
+    state.outsideContent = 'settings';
+    const asked = () => permissions.permit(send('other', 'x', as('me', { restricted: true })));
+    state.mode = 'always';
+    expect(why(await asked())).toBe('ok');
+    state.mode = 'ask';
+    expect(why(await asked())).toBe('approval_required');
+  });
+
   it('a turn outside content started only reads its lineage, itself included, whatever the setting', async () => {
     const restricted = as('me', { restricted: true });
     const CHAT = {

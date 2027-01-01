@@ -10,7 +10,7 @@ import { Job, type JobTriggerInput } from '@patch/wire/jobs';
 import { wireFor, withWebhookMark } from '../src/jobs/build.js';
 import type { LiveFire } from '../src/jobs/fire.js';
 import { defaultPromptText } from '../src/prompt-text.js';
-import { needsRestrictingHost, withGrant } from '../src/jobs/outside-access.js';
+import { needsRestrictingHost, startsRestricted, withGrant } from '../src/jobs/outside-access.js';
 import { grantedWork } from '../src/jobs/grants.js';
 import { JobStore } from '../src/jobs/store.js';
 import { EPOCH, newLink } from './host-link-fixture.js';
@@ -72,11 +72,14 @@ describe('a fire written without a mark', () => {
 
 describe('what leaves for a host', () => {
   /** A link to one host on `protocol`, and the inbox events it was handed. */
-  const linked = (protocol: number, granted: boolean) => {
+  const linked = (protocol: number, granted: boolean, everywhere = false) => {
     const got: WireEvent[] = [];
     const inbox = new HostInbox({ logger: pino({ level: 'silent' }) });
     const link = newLink({ inbox });
-    link.setOutsideGrants(() => granted);
+    link.setOutsideGrants(
+      () => granted,
+      () => everywhere,
+    );
     const socket = {
       OPEN: 1,
       readyState: 1,
@@ -97,6 +100,22 @@ describe('what leaves for a host', () => {
     link.sendTo('d1', '_server', fire);
     expect(got).toHaveLength(1);
     expect(got[0]).toHaveProperty('source.access', 'full');
+    link.close();
+  });
+
+  it('drops every mark when the account lets webhooks follow its settings', () => {
+    const { link, got } = linked(21, false, true);
+    const marked = {
+      ...fire,
+      restricted: true,
+      source: { ...(fire as ChatInputEvent).source, restricted: true },
+    } as WireEvent;
+    link.sendTo('d1', '_server', marked);
+    const sent = JSON.parse(JSON.stringify(got[0])) as ChatInputEvent;
+    expect(sent).toHaveProperty('source.access', 'full');
+    expect(sent).not.toHaveProperty('restricted');
+    expect(sent).not.toHaveProperty('source.restricted');
+    expect(startsRestricted(got[0]!)).toBe(false);
     link.close();
   });
 

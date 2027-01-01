@@ -6,6 +6,7 @@ import {
   SENSITIVE_ACTIONS_PROTOCOL,
   type ChatSummary,
   type CheckProof,
+  type OutsideContentMode,
   type SensitiveActionsMode,
 } from '@patch/wire';
 import type { SurfaceCaller } from '../../src/caller/caller.js';
@@ -46,7 +47,12 @@ export function permissionsRig(
     error: (...a: unknown[]) => void errors.push(a),
     info: (fields: unknown) => void infos.push(fields),
   } as never;
-  const state = { mode, protocol: SENSITIVE_ACTIONS_PROTOCOL, now: 1_000_000 };
+  const state = {
+    mode,
+    outsideContent: 'ask' as OutsideContentMode,
+    protocol: SENSITIVE_ACTIONS_PROTOCOL,
+    now: 1_000_000,
+  };
   /** The apps signed in now, by surface id. */
   const apps = new Map<string, SurfaceCaller>([['phone', surfaceCaller()]]);
   const allowances = new Allowances(join(dir, 'always-allowed.json'), logger);
@@ -55,6 +61,7 @@ export function permissionsRig(
   const personsApp = (surfaceId: string) => apps.get(surfaceId);
   const permissions = new Permissions({
     mode: () => state.mode,
+    outsideContent: () => state.outsideContent,
     chats: { open: async (id: string) => await open(id) } as never,
     protocolOf: () => state.protocol,
     computerName: (hostId) => `Computer ${hostId}`,

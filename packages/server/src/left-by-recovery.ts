@@ -33,6 +33,7 @@ export function leftByRecovery(from: {
     'Patch Voice address': set.voiceAppAddress ? [set.voiceAppAddress] : [],
     'Voice devices taken for you': [...set.voiceTrustedDevices],
     'Sensitive actions': set.sensitiveActions === 'always' ? ['Always allow'] : [],
+    'Work started by webhooks': set.outsideContent === 'settings' ? ['Use my settings'] : [],
     'Chats always allowed': from.allowances
       .list()
       .map(({ chatId, areas }) => `${chatId}: ${areas.join(', ')}`),

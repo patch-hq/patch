@@ -86,6 +86,17 @@ describe('Sensitive actions (phone)', () => {
   });
 });
 
+describe('Work started by webhooks (phone)', () => {
+  it('warns before it follows the settings', async () => {
+    const root = await open();
+    await press(root, 'outside-content-settings');
+    expect(__getLastAlert()).toMatchObject({ title: 'Let webhooks start work without asking?' });
+    expect(api.setPreferences).not.toHaveBeenCalled();
+    await answerAlert('Use my settings');
+    expect(api.setPreferences).toHaveBeenCalledWith({ outsideContent: 'settings' });
+  });
+});
+
 describe('Always allowed (phone)', () => {
   it('is not there while nothing is allowed', async () => {
     expect(hasText(await open(), 'Always allowed')).toBe(false);

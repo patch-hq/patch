@@ -356,6 +356,7 @@ describe('every route, asked for by an agent', () => {
       for (const [method, path, body] of [
         ['PATCH', '/api/settings', { sensitiveActions: 'always' }],
         ['PATCH', '/api/settings/shared', { sensitiveActions: 'always', addressWord: 'w' }],
+        ['PATCH', '/api/settings', { outsideContent: 'settings' }],
         ['POST', '/api/chats/chat-b/decisions/d1', { action: 'approve' }],
         ['PUT', '/api/tv/pin', { pin: '7291' }],
       ] as const) {

@@ -394,6 +394,22 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
   });
 
+  it('Work started by webhooks warns before it follows the settings', async () => {
+    const server = preferencesServer(() => requirePreferences() as never);
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    loadShared({ settings: { outsideContent: 'ask' } });
+    renderSettings('/settings/agent');
+    const select = (await screen.findByTestId('outside-content')) as HTMLSelectElement;
+    expect(select.value).toBe('ask');
+    fireEvent.change(select, { target: { value: 'settings' } });
+    expect(await screen.findByTestId('confirm-modal')).toHaveTextContent(
+      'Let webhooks start work without asking?',
+    );
+    expect(server.writes).toEqual([]);
+    fireEvent.click(screen.getByTestId('confirm-ok'));
+    await waitFor(() => expect(server.writes).toEqual([{ outsideContent: 'settings' }]));
+  });
+
   describe('Chats (account-wide)', () => {
     it('shows the loaded provider-context level and writes the next one', async () => {
       usePreferencesStore.setState({

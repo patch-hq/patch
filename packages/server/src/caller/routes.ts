@@ -469,7 +469,7 @@ export const ROUTES = {
   'GET /api/settings/shared': agent(['account', 'voice', 'host'], ordinaryRead),
   'PATCH /api/settings/shared': checked(
     agent(['account'], tells(changeSettings)),
-    'sensitive-actions',
+    'protected-settings',
   ),
   'GET /api/accounts/:backendId': agent(['account'], changeAccounts('List the accounts')),
   'POST /api/accounts/:backendId': agent(['account'], changeAccounts('Add an account')),
@@ -547,7 +547,7 @@ export const ROUTES = {
   'DELETE /api/mcp-token': agent(['account'], changeKey('Remove the token')),
   'GET /api/web-bot-auth': ['account'],
   'GET /api/settings': ['account', 'voice', 'screen'],
-  'PATCH /api/settings': checked(agent(['account'], tells(changeSettings)), 'sensitive-actions'),
+  'PATCH /api/settings': checked(agent(['account'], tells(changeSettings)), 'protected-settings'),
   'GET /api/relay': ['account'],
 
   // Jobs, webhooks and hooks
