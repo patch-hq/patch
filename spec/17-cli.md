@@ -43,7 +43,7 @@ patch hosts memory remove <project> <file> [--host H]     # delete one Claude Co
 patch hosts remove --host H [--yes]       # revoke a host (confirmed; names its chat count). The Manager's home is refused while another host remains: move the home first. Not available from a host (revocation is not relayable): it fails with a pointer to Settings → Hosts → Remove
 
 patch settings                            # every shared setting, and each host's applied version (01-server.md § Settings)
-patch settings set <key> <value>          # change a shared setting (all but Sensitive actions, 10-auth.md § Callers), e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
+patch settings set <key> <value>          # change a shared setting (all but Agent access, 10-auth.md § Agent access), e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
 patch voice [profiles]                    # the people voice devices recognise (16-voice-device.md § Who is speaking)
 patch voice recent                        # the voices the devices heard lately, newest first, with who each was taken for
 patch voice enrol <name> <recentId>... [--access owner|household|guest] [--prompt T]   # fold heard voices into a person's voiceprint; creates the person if new
@@ -232,7 +232,7 @@ Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.s
 What each may do is `10-auth.md` § Callers:
 
 - As the host, everything on the account's chats, jobs, folders and hosts, with nothing asked, and none of the changes that need a credential: settings, accounts, provider keys, message hooks, adding or renaming hosts. The server's message is printed and the exit is non-zero.
-- With a surface credential of its own (`patch auth bootstrap`, or a sign-in approved from an app), those too. The credential is a file, so it is not an app a person drives: it cannot answer a sensitive action, change Sensitive actions or remove an Always allowed area, or let in another app once the account has had one. `patch auth pair` is then refused, saying to sign in on the new device and approve it from an app.
+- With a surface credential of its own (`patch auth bootstrap`, or a sign-in approved from an app), those too. The credential is a file, so it is not an app a person drives: it cannot answer an agent's request, change Agent access or undo a chat's level, or let in another app once the account has had one. `patch auth pair` is then refused, saying to sign in on the new device and approve it from an app.
 - As a chat, what that chat's agent may do.
 
 `patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it takes every device and computer off the account and changes the account's keys, then pairs one app. It needs the machine's administrator, so it may ask for a password (`10-auth.md` § Local credentials).

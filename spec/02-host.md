@@ -221,15 +221,15 @@ the highest the old one used.
 A chat on a model endpoint is no different either: it is a Codex chat (or a
 Claude Code one) like any other, and is reattached the same way.
 
-A request waiting on a person keeps its card through a restart: the same id, the same words, and for an approval
-what is left of its hour (a question has a fresh window). The chat's open requests are in `open-requests.json`
-beside its meta, written before each is announced, and are put back before the host says what its chats wait on.
-An agent's process that outlived the host repeats its own id for the call, and that call takes up the card it had;
-if the person answered first, the answer is kept for it. A card whose process did not survive is withdrawn. A Patch
-tool's call ends with the host, so the answer is told to the chat that asked, and the same request sent again is
-held to it: a sensitive action by the server (`10-auth.md` § Asking a person), any other by this host until its hour
-ends. Nothing is approved that the person did not answer. The server holds approvals in memory only, so each time
-the link comes up the host sends the requests it has open, ahead of its chats' states.
+A request waiting on a person keeps its card through a restart: the same id and the same words (a question has a fresh
+window). The chat's open requests are in `open-requests.json` beside its meta, written before each is announced, and are
+put back before the host says what its chats wait on. An agent's process that outlived the host repeats its own id for
+the call, and that call takes up the card it had; if the person answered first, the answer is kept for it. A Patch
+request holds all that is needed to run it, so the host runs it once it is allowed and tells the chat in a Permission
+line (`10-auth.md` § Asking a person). A tool of the agent's own can only be run by the process that asked, so if that
+has gone the request ends as `Not run`, `The agent ended`. Nothing is allowed that the person did not allow. The server
+holds approvals in memory only, so each time the link comes up the host sends the requests it has open, ahead of its
+chats' states.
 
 A script job's command runs detached in its own process group, with its output
 written to files and its exit code to a sidecar file, and its record is on disk
@@ -653,6 +653,8 @@ The first three have a switch each, the shared setting `autoJobs` (`title`, `too
 
 ## Permission mode
 
+The mode new chats start in is set for each provider, from the modes it supports (Settings → Agent access); a provider with nothing set starts in `auto`, or in Ask first where it has no `auto`.
+
 Turns run under `auto` by default: a model classifier approves or denies each
 tool call without involving a human. Surfaces are remote and frequently
 asleep, so `auto` is what a host starts on absent an explicit choice — a call
@@ -816,13 +818,8 @@ is in a pocket parks the whole chat indefinitely and the agent has no way to
 notice. Question expiry is a shared setting (`01-server.md` § Settings): on or off, and the window in seconds, defaulting to on at 10 minutes.
 Turned off, a question waits indefinitely and no deadline is shown.
 
-An ordinary tool approval expires too, on a fixed hour rather than the
-question window, and is not configurable: an approval raised in a chat nobody
-is watching wedges an unattended job exactly as a question does, but a chat
-someone is sitting in front of is likelier to want to approve a tool call than
-to answer a question, so it is given more of the doubt. A sensitive action
-(`10-auth.md` § Callers) is asked for as an ordinary approval, in every
-permission mode.
+A request for permission never expires (`10-auth.md` § Asking a person): the agent stays paused until
+it is answered or stopped.
 
 The host owns the deadline, and it is the same deadline everywhere: the
 request carries the instant it expires (`03-wire-protocol.md`), so every
@@ -839,9 +836,7 @@ cannot retroactively shrink a question already in play. Both edges reset it:
 the user looking at the question and looking away are each worth a fresh
 window. Every connected surface is told
 the new deadline (`chat.permission_expiry_update`, `03-wire-protocol.md`), so
-the one-deadline-everywhere rule above still holds after a reset. Only a
-question resets this way; an ordinary tool approval's fixed window ignores
-focus.
+the one-deadline-everywhere rule above still holds after a reset.
 
 The expiry resolves as a `deny` on the wire, because `deny` is what
 `chat.permission_response` can already say and a new decision value would be
@@ -993,8 +988,8 @@ the sandbox off.
 
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user
-has answered a permission card — Approve, Always allow, or Deny — the first
-time a chat uses them. Approve covers the rest of that chat; Always allow is
+has answered a request the first
+time a chat uses them. Allow once covers the session; the wider level is
 stored in `host.json` (`computerUseAlwaysAllowed`) and covers every chat on the
 host; Deny fails the call with no fallback. The other `patch_browser_*` tools
 are not gated.
@@ -1060,15 +1055,15 @@ belongs to the sites its own tabs are on: exactly what a tab there would be sent
 `save` and `clear` keep to that and say so (`covers`), unless `sites` names others, as
 addresses or `"all"`; what `set` and `load` hold names its own sites. Using a site is
 free, but taking its sign-in out is not: `get` and `save` of the `'logged-in'` profile
-are a sensitive action (`10-auth.md` § Callers) whatever the site. So is `set`, `load` or
+ask as `accounts` (`10-auth.md` § Agent access) whatever the site. So is `set`, `load` or
 `clear` for any site beyond the chat's own, and for its own in a restricted chat or turn
 (`08-triggers-and-jobs.md` § Outside content). The card names the sites, the file, and the
 cookies and stored items set, never their values. The file `load` names follows
 `view_file`'s rule (`14-design-web.md` § Viewing files), is read once, before the question,
 and is never quoted in an error. A person's own terminal has the whole profile.
 
-Restricted runs. A restricted chat or turn asks a person before it uses a signed-in
-tab (`10-auth.md` § Callers): to open one, to send one to an address, or to do anything
+Asking. While Use my signed-in browser is on Ask, and always in a restricted chat or turn, a
+person is asked before the agent uses a signed-in tab (`10-auth.md` § Agent access): to open one, to send one to an address, or to do anything
 with one already open, its own included. The approval lasts: it covers every such call on
 that site by the chat and its subagents until the turn ends. The turn is the one running
 in the outermost chat above the caller; with none running, each call asks by itself. The
@@ -1088,7 +1083,7 @@ The account's own Patch. Any turn asks a person about each call that opens the a
 this host has for its server, or that acts in a tab already there, exactly as input to
 the Patch app does (§ Screen control — The Patch app). The address is judged as the
 browser resolves it, and is the same server with a closing dot on its name, or over http.
-To a restricted run's approval those are still other sites. Looking there (a read, a
+An approval for another site does not cover it. Looking there (a read, a
 screenshot, the console) asks nothing more, and neither does handing the tab to the person.
 `patch_browser_state` asks as much, its reads too, when the tab is there, when it names or
 writes that address, and for `"all"`.
@@ -1375,7 +1370,7 @@ time it connects and each time it changes:
   otherwise the chat asks, as Always ask.
 - `ask` — Always ask (the default): the first `patch_screen_*` call in each
   chat raises a permission card. Approve covers the rest of that chat;
-  `Always allow on <host>` also sets the host to `enabled`; Deny fails the call
+  `Let all agents use this screen` also sets the host to `enabled`; Deny fails the call
   with no fallback.
 - `disabled` — Disabled: every `patch_screen_*` tool fails saying screen control
   is off on this host and where to turn it on.
@@ -1388,24 +1383,24 @@ turns Computer use on.
 
 A restricted turn (`08-triggers-and-jobs.md` § Outside content). The mode is not
 enough, since outside content could press Approve on its own card. Every call but
-`patch_screen_status` is a sensitive action of its own (`computer.screen`), whatever
-the mode and whatever the chat was allowed before: the card says what that one call
+`patch_screen_status` asks on its own (`computer.screen`), whatever
+the mode, unless the chat was allowed the screen in such a turn: the card says what that one call
 does (what it opens or types, which keys, which control, where it clicks), a spoken
-yes does not answer it, and approving it allows nothing after it. The chat has the
-screen for that call only; the session ends with it. While the
+yes does not answer it, and Allow once allows nothing after it: the chat has the
+screen for that call only, and the session ends with it. While the
 host is Disabled, or the account has Computer use off, it is refused unasked.
 
-No agent answers a card for the person. No turn sends input while a sensitive
-action's card (`10-auth.md` § Sensitive actions) this host raised waits, in any chat,
+No agent answers a card for the person. No turn sends input while an agent's
+request (`10-auth.md` § Asking a person) this host raised waits, in any chat,
 and a restricted turn sends none while any card or question does. An ordinary turn is
 not held by a tool approval or a question, or one left overnight would stop all screen
 work. It is checked before every key, click and `patch_screen_open`, and the call fails
 with `screen_card_waiting`; reading and screenshots go on.
 
 The Patch app. Its own window is where a person answers cards and changes what agents may
-do, so input to it is a sensitive action every time (`computer.screen` with `patch`,
-`10-auth.md` § Sensitive actions): one card a call, in any turn, whatever the mode, under
-Always allow, and in a chat always allowed the area; Off refuses it. The card says `In the
+do, so input to it asks every time (`computer.screen` with `patch`,
+`10-auth.md` § Asking a person): one card a call, in any turn, whatever the mode and the
+levels given, with no wider level; Off refuses it. The card says `In the
 Patch app:` and what the call does. As for a restricted turn, the chat has the screen for
 that call only, and nothing is sent while any card or question waits. A session the chat has
 open but idle ends before the person is asked, so answering at this computer is no take over.
@@ -1777,7 +1772,7 @@ That one field does three things:
 - Durability. Because a subagent is an ordinary chat, a host restart reattaches its in-flight turn exactly as it would any other chat's, and the delivery above fires whenever that turn settles — there is no separate subagent-restart path to get wrong.
 - Invisibility. Every surface that lists, searches, or notifies about chats excludes a chat carrying `meta.subagent` — not in the sidebar, Hidden, Archived, or search, no badges, no notifications, no needs-attention, never marked unread. The host sends it to the server as an ordinary chat that names its parent (`subagentOf` on `chat.spawned` and `chat.state`): its entries go through the outbox like any chat's, and the server keeps a roster row for it that no section holds. It is opened by its id from the parent's `patch_agent` tool row or the running list, as an ordinary chat with a composer; only the surfaces that have it open are sent its frames, and nothing notifies about it. Spinning it off clears `subagentOf`, and the chat joins the lists. A subagent that existed before this is announced and imported once at the next connect (`01-server.md` § Record import).
 
-Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval for its own tools to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A sensitive action is the exception: its card is shown on the chat a person has open (`10-auth.md` § Callers). A subagent itself has no way to reach the user directly: every tool that notifies, calls, speaks, asks, or puts something on a screen, a TV, the phone or in the chat for them to look at (`DISALLOWED_PATCH_TOOLS` in `chat/delegates.ts`) is disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
+Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval for its own tools to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A Patch request is the exception: its card is shown on the chat a person has open (`10-auth.md` § Asking a person). A subagent itself has no way to reach the user directly: every tool that notifies, calls, speaks, asks, or puts something on a screen, a TV, the phone or in the chat for them to look at (`DISALLOWED_PATCH_TOOLS` in `chat/delegates.ts`) is disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
 
 Work that genuinely outlives a turn belongs to the host. `patch_watch` starts a command the host owns: it runs in its own process group, its output is retained, and it survives the turn that started it and the chat going idle. `patch_watch_list` reports what is in flight, `patch_watch_output` reads what a run has produced so far, and `patch_watch_stop` ends one and everything it started. When a run finishes the host delivers the outcome into its chat as a turn, the same way a self-wake is delivered.
 
@@ -2015,7 +2010,7 @@ Every request carries a `Bearer`, and the bearer says who is calling. There are 
 
 Whose calls they are is decided where a process is started, not by the command line. The host starts everything it launches with `PATCH_CHAT_BEARER` set and empty, which the command line reads as a chat with no token and refuses. A launcher then says otherwise: a chat's agent process, tools and background commands are given that chat's token, and so is a job's command a chat wrote (`08-triggers-and-jobs.md` § Whose command it is). What a person drives or wrote (a terminal session, a job's command, a message hook's script) and the host's own update are started without the variable, and `patch` there is the host caller. So a new kind of process calls as nobody until its launcher names someone.
 
-A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of four things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; it is a tool a person switched on, asked about only for a restricted caller (`08-triggers-and-jobs.md` § Outside content); or it says what a person must allow, and the host checks with the server before it runs (`10-auth.md` § Callers, `03-wire-protocol.md` § Sensitive actions). A route that asks first settles exactly what it would do, and that is what runs. What the host runs itself for a chat in the caller's lineage (change model, turn off, resume, a subagent's stop, another chat's tab, its call) follows the server's rule for a restricted caller (`10-auth.md` § Sensitive actions): the host remembers which chats such a turn started, and after a restart asks. A chat's own browser tabs, and for a subagent looking at those of the chat it works for, are not held to it: a restricted turn is asked about the site instead (§ Browser). A subagent that acts in such a tab, or closes it, asks. A chat is refused what its switched-off tools ask for (`403 forbidden`, § Tools switched off) before anything is asked, so no approval lifts that. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of four things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; it is a tool of the `devices` group; or it says what it asks for; and for these two the host checks with the server before it runs (`10-auth.md` § Agent access, `03-wire-protocol.md` § Agent requests). A route that asks first settles exactly what it would do, and that is what runs. What the host runs itself for a chat in the caller's lineage (change model, turn off, resume, a subagent's stop, another chat's tab, its call) follows the server's rule for a restricted caller (`10-auth.md` § Agent access): the host remembers which chats such a turn started, and after a restart asks. A chat's own browser tabs, and for a subagent looking at those of the chat it works for, are not held to it: a restricted turn is asked about the site instead (§ Browser). A subagent that acts in such a tab, or closes it, asks. A chat is refused what its switched-off tools ask for (`403 forbidden`, § Tools switched off) before anything is asked, so no approval lifts that. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
 The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
 
