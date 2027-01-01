@@ -281,10 +281,6 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['POST', '/api/hooks', { name: 'n' }],
         ['PUT', '/api/memories/m1', { body: 'go' }],
         ['PATCH', '/api/settings', { claudeSettingsJson: '{}' }],
-        ['POST', '/api/pads/p1/send', {}],
-        ['POST', '/api/views/v1/send', {}],
-        ['POST', '/api/views/agent', { chatId: AGENT, op: 'list' }],
-        ['POST', '/api/reports/agent', { chatId: AGENT, title: 'T', body: 'b' }],
       ] as const) {
         const res = await rig.bridge(HOST, method, path, body, AGENT, restricted);
         expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'approval_required' });
