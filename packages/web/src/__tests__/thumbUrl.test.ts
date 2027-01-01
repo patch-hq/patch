@@ -1,14 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { thumbUrl, thumbWidth } from '../lib/thumbUrl.js';
-
-describe('thumbWidth', () => {
-  it('rounds device pixels up to a bucket and caps at the largest', () => {
-    expect(thumbWidth(360, 3)).toBe(1440);
-    expect(thumbWidth(360, 1)).toBe(480);
-    expect(thumbWidth(800, 3)).toBe(2048);
-    expect(thumbWidth(100, 0.5)).toBe(320);
-  });
-});
+import { thumbUrl } from '../lib/thumbUrl.js';
 
 describe('thumbUrl', () => {
   afterEach(() => vi.unstubAllGlobals());

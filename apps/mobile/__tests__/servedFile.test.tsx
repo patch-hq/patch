@@ -4,7 +4,13 @@
 // the local copy. On a direct route nothing changes — the URL is the URL.
 
 import React from 'react';
-import { clearMediaLinks, peekMediaLink } from '@patch/client';
+import {
+  LOAD_WAITING_WORDS,
+  SLOW_MS,
+  clearMediaLinks,
+  peekMediaLink,
+  usePresenceStore,
+} from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   actAsync,
@@ -255,9 +261,9 @@ describe('a server file that cannot be linked', () => {
       </>,
     );
     await actAsync(flush);
-    const errors = findAllHost(r.root, byTestId('served-image-error')).map(textOf);
-    expect(errors).toHaveLength(3);
-    for (const error of errors) expect(error).toMatch(/no_such_file/);
+    const failed = findAllHost(r.root, byTestId('image-failed')).map(textOf);
+    expect(failed).toHaveLength(3);
+    for (const said of failed) expect(said).toContain('Could not load this image');
   });
 
   it('says so instead of handing the OS an address that will not open', async () => {
@@ -275,6 +281,106 @@ describe('a server file that cannot be linked', () => {
     expect(peekMediaLink(PATH)).not.toBeNull();
     clearCredential();
     expect(peekMediaLink(PATH)).toBeNull();
+  });
+});
+
+describe('an image on its way', () => {
+  const PATH = '/api/chats/c1/artifact/a1';
+  const image = (r: ReturnType<typeof renderRN>) => findHost(r.root, (n) => n.type === 'Image');
+  const shows = (r: ReturnType<typeof renderRN>, state: string): boolean =>
+    queryHost(r.root, byTestId(`image-${state}`)) !== null;
+  const layOut = (r: ReturnType<typeof renderRN>, width: number, height: number): void =>
+    actSync(() =>
+      findHost(r.root, byTestId('served-image')).props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 0, width, height } },
+      }),
+    );
+
+  beforeEach(() => {
+    serveLinks();
+    usePresenceStore.getState().setConnection('connected');
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('is a spinner until the picture is drawn', async () => {
+    const r = renderRN(<ServedImage url={PATH} />);
+    expect(shows(r, 'loading')).toBe(true);
+    await actAsync(flush);
+    expect(shows(r, 'loading')).toBe(true);
+    actSync(() => image(r).props.onLoad());
+    expect(shows(r, 'loading')).toBe(false);
+  });
+
+  it('is asked for at the width it is drawn, and in full in the viewer', async () => {
+    const r = renderRN(<ServedImage url={PATH} />);
+    layOut(r, 351, 468);
+    await actAsync(flush);
+    expect(image(r).props.source.uri).toBe(`${TEST_SERVER_URL}${PATH}?link=read&w=720`);
+
+    const viewer = renderRN(<ZoomableImage url={PATH} name="x.png" onSwipe={() => {}} />);
+    await actAsync(flush);
+    expect(image(viewer).props.source.uri).toBe(`${TEST_SERVER_URL}${PATH}?link=read`);
+  });
+
+  it('says so when it cannot be drawn, and Retry loads it again', async () => {
+    const r = renderRN(<ServedImage url={PATH} />);
+    await actAsync(flush);
+    actSync(() => image(r).props.onError());
+    expect(textOf(findHost(r.root, byTestId('image-failed')))).toBe(
+      'Could not load this imageRetry',
+    );
+    actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+    expect(shows(r, 'loading')).toBe(true);
+    await actAsync(flush);
+    actSync(() => image(r).props.onLoad());
+    expect(shows(r, 'loading')).toBe(false);
+  });
+
+  it('fetches a relayed image again on Retry', async () => {
+    setRoute(RELAY);
+    const fetched = vi.fn(async () => new Response(new Uint8Array([1])));
+    serveLinks(fetched);
+    const r = renderRN(<ServedImage url={PATH} />);
+    await actAsync(flush);
+    actSync(() => image(r).props.onError());
+    actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+    await actAsync(flush);
+    expect(fetched).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers Retry once it has taken a while', () => {
+    vi.useFakeTimers();
+    const r = renderRN(<ServedImage url={PATH} />);
+    actSync(() => vi.advanceTimersByTime(SLOW_MS + 1000));
+    expect(textOf(findHost(r.root, byTestId('image-slow')))).toBe('Still loadingRetry');
+  });
+
+  it('waits for the link, and asks again by itself when it is back', async () => {
+    const r = renderRN(<ServedImage url={PATH} />);
+    await actAsync(flush);
+    actSync(() => usePresenceStore.getState().setConnection('offline'));
+    actSync(() => image(r).props.onError());
+    expect(textOf(findHost(r.root, byTestId('image-waiting')))).toBe(LOAD_WAITING_WORDS);
+    actSync(() => usePresenceStore.getState().setConnection('connected'));
+    expect(shows(r, 'loading')).toBe(true);
+  });
+
+  it('keeps a picture already drawn when the link drops', async () => {
+    const r = renderRN(<ServedImage url={PATH} />);
+    await actAsync(flush);
+    actSync(() => image(r).props.onLoad());
+    actSync(() => usePresenceStore.getState().setConnection('offline'));
+    expect(shows(r, 'waiting')).toBe(false);
+  });
+
+  it('has only an icon to retry with where there is no room for words', async () => {
+    const r = renderRN(<ServedImage url={PATH} />);
+    layOut(r, 140, 140);
+    await actAsync(flush);
+    actSync(() => image(r).props.onError());
+    expect(textOf(findHost(r.root, byTestId('image-failed')))).toBe('');
+    actSync(() => findHost(r.root, byTestId('image-retry')).props.onPress());
+    expect(shows(r, 'loading')).toBe(true);
   });
 });
 

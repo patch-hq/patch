@@ -17,7 +17,7 @@ import { serveLinks } from './testUtils/mediaLinks';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __setLocalSearchParams } from './stubs/expo-router';
-import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import { StyleSheet, __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -94,7 +94,7 @@ describe('view_file tool row', () => {
     await flush();
     const card = findHost(r.root, byTestId('view-file'));
     const img = findHost(card, (n) => n.type === 'Image');
-    expect(img.props.source).toEqual({ uri: `${DEFAULT_SERVER_URL}${URL_PATH}?link=read` });
+    expect(img.props.source).toEqual({ uri: `${DEFAULT_SERVER_URL}${URL_PATH}?link=read&w=960` });
   });
 
   it('also accepts the MCP envelope shape', () => {
@@ -149,16 +149,16 @@ describe('view_file tool row', () => {
     emitViewFile('image', block({ ...ack('image'), width: 390, height: 844 }));
     const r = renderRN(<ChatDetailScreen />);
     await flush();
-    const img = findHost(findHost(r.root, byTestId('view-file')), (n) => n.type === 'Image');
-    expect(img.props.style).toMatchObject({ width: '100%', aspectRatio: 390 / 844 });
-    expect(img.props.style.height).toBeUndefined();
+    const style = StyleSheet.flatten(findHost(r.root, byTestId('served-image')).props.style);
+    expect(style).toMatchObject({ width: '100%', aspectRatio: 390 / 844 });
+    expect(style.height).toBeUndefined();
   });
 
   it('falls back to a fixed height only when the header was not one we parse', async () => {
     emitViewFile('image', block(ack('image')));
     const r = renderRN(<ChatDetailScreen />);
     await flush();
-    const img = findHost(findHost(r.root, byTestId('view-file')), (n) => n.type === 'Image');
-    expect(img.props.style).toMatchObject({ width: '100%', height: 320 });
+    const style = StyleSheet.flatten(findHost(r.root, byTestId('served-image')).props.style);
+    expect(style).toMatchObject({ width: '100%', height: 320 });
   });
 });

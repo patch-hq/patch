@@ -23,7 +23,8 @@ import { FileMenu } from './FileMenu';
 import { FileStatusBar } from './FileStatusBar';
 import { NotLoaded } from '../NotLoaded';
 import { HeaderButton, ScreenHeader } from '../ScreenHeader';
-import { ImageError, ServedImage } from '../chat/timeline/ServedImage';
+import { ImageWait } from '../chat/timeline/ImageWait';
+import { ServedImage } from '../chat/timeline/ServedImage';
 import { TabRow } from '../workspace/TabRow';
 import { baseName, folderOf, isImagePath } from '../../lib/filePaths';
 import { radii, space, typography, useTheme } from '../../lib/theme';
@@ -37,11 +38,29 @@ function lineOf(text: string | null | undefined, find: string): number | null {
   return at < 0 ? null : text!.slice(0, at).split('\n').length;
 }
 
-function HostImage({ hostId, path }: { hostId: string; path: string }): React.ReactElement {
+function HostImage(file: { hostId: string; path: string }): React.ReactElement {
+  const [attempt, setAttempt] = React.useState(0);
+  return <HostPicture key={attempt} {...file} onRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+function HostPicture({
+  hostId,
+  path,
+  onRetry,
+}: {
+  hostId: string;
+  path: string;
+  onRetry: () => void;
+}): React.ReactElement {
   const { uri, error } = useHostImage(hostId, path);
   const style = { width: '100%', aspectRatio: 1 } as const;
-  if (error !== null) return <ImageError error={error} />;
-  if (uri === null) return <View style={style} />;
+  if (uri === null) {
+    return (
+      <View style={style}>
+        <ImageWait error={error} small={false} onRetry={onRetry} />
+      </View>
+    );
+  }
   const name = baseName(path);
   return (
     <ServedImage
