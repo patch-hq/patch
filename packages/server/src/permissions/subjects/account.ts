@@ -17,11 +17,12 @@ import {
 
 /** An `end` of null is the default end. */
 export const changeTvBedtime: Subject = ({ body }) => {
+  const start = textField(body, 'start');
   const end = field(body, 'end');
   const to = end === null ? DEFAULT_BEDTIME_END : end;
   return need('device.show', {
     screen: 'TV',
-    shows: `Bedtime from ${field(body, 'start')} to ${to}`,
+    shows: start === undefined ? 'Move its bedtime' : `Bedtime from ${start} to ${to}`,
   });
 };
 
@@ -174,4 +175,4 @@ export const changeServer =
 
 /** A timer rings on a phone, a speaker or a TV, as set. */
 export const setTimer: Subject = ({ body }) =>
-  need('device.phone', { does: `Set a timer: ${wordsOf(body)}` });
+  need('device.phone', { does: ['Set a timer', wordsOf(body)].filter(Boolean).join(': ') });

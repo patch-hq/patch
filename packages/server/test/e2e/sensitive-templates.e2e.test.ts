@@ -1,6 +1,7 @@
 // A template one chat saved, replaced or deleted by another: the agent's own tool, a person's answer, and
 // what is kept afterwards.
 
+import { accessBody } from '../helpers/access-body.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
@@ -21,7 +22,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  await w.app.settings({ sensitiveActions: 'ask' });
+  await w.app.settings(accessBody('ask'));
   owner = await w.app.chat('Owner');
   other = await w.app.chat('Other');
   const made = await save(owner, OLD).answer;

@@ -5,7 +5,7 @@
 import type { HooksInterface } from './hooks/types.js';
 import { jobFires, type JobsInterface } from './jobs/types.js';
 import type { AddressBook } from './jobs/webhook/addresses.js';
-import { ACCESS_ROW_LABELS, SETTING_GROUPS } from '@patch/wire/access';
+import { ACCESS_ROW_LABELS, DEFAULT_AGENT_ACCESS, SETTING_GROUPS } from '@patch/wire/access';
 import type { Levels } from './permissions/levels.js';
 import { newlyRunEverywhere } from './permissions/runs-everywhere.js';
 import type { SharedSettingsService } from './shared-settings/index.js';
@@ -33,9 +33,9 @@ export function leftByRecovery(from: {
     'Model endpoints': (set.modelEndpoints ?? []).map((e) => `${e.label}: ${e.baseUrl}`),
     'Patch Voice address': set.voiceAppAddress ? [set.voiceAppAddress] : [],
     'Voice devices taken for you': [...set.voiceTrustedDevices],
-    'Agent access set to Allow': SETTING_GROUPS.filter((g) => set.agentAccess[g] === 'allow').map(
-      (g) => ACCESS_ROW_LABELS[g],
-    ),
+    'Agent access set to Allow': SETTING_GROUPS.filter(
+      (g) => set.agentAccess[g] === 'allow' && DEFAULT_AGENT_ACCESS[g] !== 'allow',
+    ).map((g) => ACCESS_ROW_LABELS[g]),
     'Chats allowed more than once': from.levels
       .list()
       .map(

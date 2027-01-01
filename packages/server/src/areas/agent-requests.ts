@@ -92,7 +92,7 @@ export function openToAgents(
         return { path: at.path, ...(at.to === undefined ? {} : { to: at.to }) };
       },
       bulkTargets: async (body) => {
-        const parsed = BulkRequest.safeParse(body);
+        const parsed = BulkRequest.pick({ target: true }).safeParse(body);
         if (!parsed.success) return undefined;
         const found = await resolveTarget({ store: core.store }, parsed.data.target);
         return 'ids' in found ? found.ids : undefined;

@@ -2,12 +2,13 @@
 // (`patch.accounts.request`), a chat's agent changes them once a person allows it,
 // and the answer goes back to the asking host.
 
+import { accessBody } from './helpers/access-body.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { needsPerson, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { needsPerson, AGENT_ACCESS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -74,12 +75,17 @@ describe('accounts rpc bridge', () => {
       }
       throw new Error('no patch.accounts.response');
     };
-    const setMode = async (sensitiveActions: 'ask' | 'always') => {
+    const setMode = async (mode: 'ask' | 'always') => {
       const res = await built.app.inject({
         method: 'PATCH',
         url: '/api/settings',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { sensitiveActions },
+        payload: {
+          agentAccess: {
+            ...accessBody('ask').agentAccess,
+            accounts: mode === 'always' ? 'allow' : 'ask',
+          },
+        },
       });
       expect(res.statusCode, res.body).toBe(200);
     };
@@ -148,7 +154,7 @@ describe('accounts rpc bridge', () => {
   it("asks a person before a chat's agent changes the order, by the accounts' names", async () => {
     const { built, ask, addAccount, hostLink, setMode } = await makeApp();
     try {
-      hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+      hostLink.protocol = AGENT_ACCESS_PROTOCOL;
       hostLink.addOnlineHost('host-1');
       await hostLink.emit(
         { type: 'chat.spawned', hostId: 'host-1', chatId: 'c1', folder: '/work' } as WireEvent,
@@ -169,16 +175,17 @@ describe('accounts rpc bridge', () => {
 
       await setMode('ask');
       const asked = await ask(order);
-      expect(asked).toMatchObject({ ok: false, sensitive: { error: 'approval_required' } });
-      expect(JSON.stringify(asked.sensitive)).toMatch(/Personal .*Work /);
+      expect(asked).toMatchObject({ ok: false, access: { error: 'approval_required' } });
+      expect(JSON.stringify(asked.access)).toMatch(/Personal .*Work /);
       expect(await labels()).toEqual(['Work', 'Personal']);
       // A chat that is not on the host that names it is nobody's.
       expect(await ask({ ...order, chatId: 'elsewhere' })).toMatchObject({
-        sensitive: { error: 'never_for_agents' },
+        access: { error: 'never_for_agents' },
       });
 
       await setMode('always');
-      expect((await ask(order)).ok).toBe(true);
+      const done = await ask(order);
+      expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
       expect(await labels()).toEqual(['Personal', 'Work']);
     } finally {
       await built.app.close();

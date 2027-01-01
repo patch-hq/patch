@@ -1,14 +1,15 @@
 // The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
+import { accessAll, accessBody } from './helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AGENT_ACCESS_PROTOCOL,
   AGENT_FILES_PROTOCOL,
-  ApprovalRequired,
   PROMPT_CATALOGUE,
-  SENSITIVE_ACTIONS_PROTOCOL,
   type WireEvent,
 } from '@patch/wire';
+import { ApprovalRequired } from '@patch/wire/access';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -51,7 +52,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
 
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10, spawnErrorWaitMs: 10 });
-    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     rig.hostLink.realPath = (path) => path;
     for (const host of [HOST, OTHER]) {
       await rig.host(host);
@@ -99,7 +100,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { sensitiveActions },
+      payload: accessAll(sensitiveActions),
     });
     expect(res.statusCode).toBe(200);
   };
@@ -156,7 +157,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       const first = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
       expect(first.body, path).toMatchObject({
         error: 'approval_required',
-        card: { canAlways: true },
+        levels: [{ level: 'chat' }, { level: 'all-agents' }],
       });
       const more = path.includes('?') ? `${path}&messagesCursor=1500` : `${path}?limit=1`;
       const next = await rig.bridge(HOST, 'GET', more, undefined, AGENT);
@@ -165,10 +166,10 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       );
     }
     // A host too old to ask is shown the lineage, as it always was.
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
     expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
     expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
-    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     // The agent is on host-a: host-b naming it is shown nothing.
     for (const path of ['/api/chats', '/api/activity']) {
       const res = await rig.bridge(OTHER, 'GET', path, undefined, AGENT);
@@ -281,10 +282,6 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['POST', '/api/hooks', { name: 'n' }],
         ['PUT', '/api/memories/m1', { body: 'go' }],
         ['PATCH', '/api/settings', { claudeSettingsJson: '{}' }],
-        ['POST', '/api/pads/p1/send', {}],
-        ['POST', '/api/views/v1/send', {}],
-        ['POST', '/api/views/agent', { chatId: AGENT, op: 'list' }],
-        ['POST', '/api/reports/agent', { chatId: AGENT, title: 'T', body: 'b' }],
       ] as const) {
         const res = await rig.bridge(HOST, method, path, body, AGENT, restricted);
         expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'approval_required' });
@@ -371,7 +368,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       rig.hostLink.protocol = AGENT_FILES_PROTOCOL - 1;
       before = rig.hostLink.sent.length;
       const old = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
-      rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+      rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
       expect(old).toMatchObject({
         status: 403,
         body: {
@@ -485,7 +482,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(origins).toEqual(changes.flatMap(() => ['machine', undefined]));
   });
 
-  it('what a person does in their app asks every time, under Always allow too, and says what it is', async () => {
+  it('a bug report is asked about and says what it is, and what only a person does is never an agent’s', async () => {
     const waiting = await rig.app.inject({
       method: 'POST',
       url: '/api/auth/signin/request',
@@ -493,32 +490,29 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     });
     const { id } = waiting.json() as { id: string };
     const report = { title: 'Send is dead', description: 'Tapping it does nothing', route: 'chat' };
-    const asks = [
-      ['GET', '/api/auth/signin/pending', undefined, []],
-      ['POST', `/api/auth/signin/${id}/deny`, {}, ['Chrome on Ubuntu']],
-      ['PUT', '/api/issue-reporting', { enabled: true }, ['Switch them on']],
-      ['PUT', '/api/issue-reporting', { enabled: false }, ['Switch them off']],
-      ['POST', '/api/issue-reports', report, Object.values(report)],
-    ] as const;
-    for (const mode of ['ask', 'always'] as const) {
+    await setMode('ask');
+    const res = await rig.bridge(HOST, 'POST', '/api/issue-reports', report, AGENT);
+    const { card } = ApprovalRequired.parse(res.body);
+    const shown = card.details.map((d) => d.value).join('\n');
+    for (const words of Object.values(report)) expect(shown).toContain(words);
+    await cancel(res.body);
+    for (const mode of ['ask', 'always', 'off'] as const) {
       await setMode(mode);
-      for (const [method, path, body, says] of asks) {
-        const res = await rig.bridge(HOST, method, path, body, AGENT);
-        const { card } = ApprovalRequired.parse(res.body);
-        expect(card.canAlways, `${mode} ${path}`).toBe(false);
-        const shown = card.details.map((d) => d.value).join('\n');
-        for (const words of says) expect(shown, `${mode} ${path}`).toContain(words);
-        await cancel(res.body);
+      for (const [method, path, body] of [
+        ['GET', '/api/auth/signin/pending', undefined],
+        ['POST', `/api/auth/signin/${id}/deny`, {}],
+        ['PUT', '/api/issue-reporting', { enabled: true }],
+      ] as const) {
+        const never = await rig.bridge(HOST, method, path, body, AGENT);
+        expect(never.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
       }
     }
     await setMode('off');
-    for (const [method, path, body] of asks) {
-      const res = await rig.bridge(HOST, method, path, body, AGENT);
-      expect(res.body, path).toMatchObject({ error: 'sensitive_off' });
-    }
+    const off = await rig.bridge(HOST, 'POST', '/api/issue-reports', report, AGENT);
+    expect(off.body).toMatchObject({ error: 'sensitive_off' });
   });
 
-  it('an agent connects, lists and removes an app as Sensitive actions says', async () => {
+  it('an agent connects and lists an app as Agent access says, and cannot remove one', async () => {
     const connect = (more = {}) =>
       rig.bridge(HOST, 'POST', '/api/apps', { name: 'To do' }, AGENT, more);
     await setMode('off');
@@ -533,34 +527,33 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect((await connect({ restricted: true })).status).toBe(403);
 
     const made = await connect();
-    expect(made.status).toBe(200);
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
     const { app, key } = made.body as { app: { id: string }; key: string };
     expect(key).toMatch(/^patchapp_/);
     const listed = await rig.bridge(HOST, 'GET', '/api/apps', undefined, AGENT);
     expect(listed.body).toMatchObject({ apps: [{ name: 'To do' }] });
     expect(JSON.stringify(listed.body)).not.toContain(key);
-    const gone = await rig.bridge(HOST, 'DELETE', `/api/apps/${app.id}`, undefined, AGENT);
-    expect(gone.status).toBe(200);
+    // Taking one away is the person's.
+    const refused = await rig.bridge(HOST, 'DELETE', `/api/apps/${app.id}`, undefined, AGENT);
+    expect(refused.body).toMatchObject({ error: 'never_for_agents' });
+    const gone = await rig.app.inject({ method: 'DELETE', url: `/api/apps/${app.id}`, headers: person });
+    expect(gone.statusCode).toBe(200);
   });
 
-  it('an app that may send messages as the person is asked about under every setting', async () => {
-    for (const mode of ['ask', 'always'] as const) {
-      await setMode(mode);
-      const body = { name: 'To do', sendsAsUser: true };
-      const res = await rig.bridge(HOST, 'POST', '/api/apps', body, AGENT);
-      const { card } = ApprovalRequired.parse(res.body);
-      expect(card.title).toBe('Connect an app that can send messages as you');
-      expect(card.canAlways, mode).toBe(false);
-      await cancel(res.body);
-    }
+  it('an app that may send messages as the person says so on its card', async () => {
+    await setMode('ask');
+    const body = { name: 'To do', sendsAsUser: true };
+    const res = await rig.bridge(HOST, 'POST', '/api/apps', body, AGENT);
+    const { card } = ApprovalRequired.parse(res.body);
+    expect(card.details.map((d) => d.value)).toContain('Send messages as you');
+    await cancel(res.body);
   });
 
-  it('a voice note, which is the person speaking, is asked about every time', async () => {
+  it('a voice note, which is the person speaking, is never an agent’s', async () => {
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);
       const res = await rig.bridge(HOST, 'POST', '/api/voice/note', {}, AGENT);
-      expect(res.body, mode).toMatchObject({ error: 'approval_required' });
-      await cancel(res.body);
+      expect(res.body, mode).toMatchObject({ error: 'never_for_agents' });
     }
   });
 
@@ -579,7 +572,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
-  it('what the person marks or presses Send on is asked about every time, in its own chat or its parent', async () => {
+  it('what the person marks or presses Send on is never an agent’s, in its own chat or its parent', async () => {
     const said = [
       ['/api/chats/agent-a/artifact/a1/action', { id: 'x', text: 'Approved' }],
       ['/api/pads/p1/send', {}],
@@ -591,9 +584,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       for (const [path, body] of said) {
         for (const asking of [AGENT, 'helper']) {
           const res = await rig.bridge(HOST, 'POST', path, body, asking);
-          const { card } = ApprovalRequired.parse(res.body);
-          expect(card.canAlways, `${mode} ${asking} ${path}`).toBe(false);
-          await cancel(res.body);
+          expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
         }
       }
     }
@@ -655,7 +646,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         const card = await asked(
           await save(other, template(other, id, { html: PAGE, data: { n: 1 } })),
         );
-        expect(card).toMatchObject({ actionId: 'chat.template', area: 'other-chats' });
+        expect(card).toMatchObject({ request: 'template.change', group: 'patch' });
         expect(card.says).toEqual({
           Template: `Mine (${id})`,
           'Saved by': AGENT,
@@ -675,7 +666,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       for (const mode of ['ask', 'always'] as const) {
         await setMode(mode);
         const card = await asked(await save(AGENT, template(AGENT, id), restricted));
-        expect(card).toMatchObject({ actionId: 'chat.template', canAlways: false });
+        expect(card).toMatchObject({ request: 'template.change' });
         await asked(await save(AGENT, template(AGENT), restricted));
       }
     });

@@ -55,6 +55,8 @@ export interface Request {
   uses: Uses;
   /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. One that lasts is for its subject alone. */
   runs: unknown;
+  /** What the request holds beyond what its entry says, for the card. Secrets are already hidden. */
+  sent?: Readonly<Record<string, string>>;
   /**
    * Reaching a chat in the asker's lineage is reason enough, or for a turn outside content started only what
    * `whileRestricted` lists. `marked`: a message goes with the mark of who is behind it, so such a turn may
@@ -185,7 +187,10 @@ export class Permissions {
           computer: this.deps.computerName,
           account: this.deps.accountName,
         } satisfies Names,
-        { askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId) },
+        {
+          askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
+          sent: request.sent,
+        },
       );
     } catch (err) {
       if (err instanceof TooLong) return this.refuse('approval_too_long', uses, err.message);

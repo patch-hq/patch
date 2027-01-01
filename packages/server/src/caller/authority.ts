@@ -24,7 +24,6 @@ import {
   isVoiceOnly,
   stillIn,
   type Caller,
-  type Scope,
 } from './caller.js';
 import { proofOf } from './device-proof.js';
 import { ROUTES, type AgentRoute, type RouteAccess } from './routes.js';

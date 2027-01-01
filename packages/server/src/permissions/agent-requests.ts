@@ -5,6 +5,44 @@ import { routeOf } from '../logging.js';
 import { invalidUse, type Permissions, type Uses } from './permit.js';
 import { agentRequest, meaningOf, type Lookups } from './stance.js';
 
+const SECRET_NAME = /secret|token|password|passwd|key|credential|authorization/i;
+
+/** A value without what its names say is secret, at any depth. */
+const kept = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(kept)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.entries(value).map(([name, v]) => [
+            name,
+            SECRET_NAME.test(name) ? 'Kept private' : kept(v),
+          ]),
+        )
+      : value;
+
+/** The fields of the query and the body as words: a secret by its name only, and the secrets of webhooks hidden. */
+const sentOf = (
+  query: unknown,
+  body: unknown,
+  hide: (text: string) => string,
+  chatId: string,
+): Record<string, string> =>
+  Object.fromEntries(
+    [query, body].flatMap((from) =>
+      from !== null && typeof from === 'object'
+        ? Object.entries(kept(from) as object)
+            .filter(
+              ([name, value]) =>
+                value !== undefined && value !== null && !(name === 'chatId' && value === chatId),
+            )
+            .map(([name, value]) => [
+              name,
+              hide(typeof value === 'string' ? value : JSON.stringify(value)),
+            ])
+        : [],
+    ),
+  );
+
 /** `checkRequired`: whether a person's app is held to its device's check, which makes a route it covers ask every time. */
 export function agentJudge(
   permissions: Permissions,
@@ -47,6 +85,7 @@ export function agentJudge(
         query: wants.query ?? request.query,
         body: meaningOf(body) ?? null,
       },
+      sent: sentOf(wants.query ?? request.query, body, look.hideSecrets, agent.chatId),
       ...(wants.lineage === undefined ? {} : { lineage: wants.lineage }),
       ...(wants.freeInOrdinary ? { freeInOrdinary: true } : {}),
       ...(check === 'always' && checkRequired() ? { every: true } : {}),

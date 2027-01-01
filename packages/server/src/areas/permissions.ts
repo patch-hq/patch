@@ -43,7 +43,7 @@ export function buildPermissionsArea(
   settings: SharedSettingsService,
   gate: CheckGate,
 ): PermissionsArea {
-  const { registry, accountDir, chatState, hostLink, now } = core;
+  const { registry, accountDir, chatState, hostLink } = core;
   const log = core.log.child({ component: 'permissions' });
   const levels = new Levels(join(accountDir, 'chat-levels.json'), log);
   const approvals = new Approvals(join(accountDir, 'approvals'), log);

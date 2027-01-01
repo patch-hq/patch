@@ -63,34 +63,36 @@ export function sensitiveAnswers(deps: {
   /** The host applies what a level changes in its own request, but it is the person's answer, with the check, that lets it. */
   const widenedByHost = (
     requestId: string,
-    said: string,
+    said: 'approve',
     level: Level | undefined,
     surfaceId: string,
     check: ChatPermissionResponseEvent['check'],
     viaNotification: boolean | undefined,
   ): Answered | Promise<Answered> => {
-    if (said === 'approve_with_edits')
-      return { refused: 'This can be approved or denied, not changed.' };
     if (!gate.required()) return 'pass';
     if (viaNotification) return { refused: 'Open the chat to answer this.' };
-    const subject = answerSubject(
-      { id: requestId, digest: '', card: null },
-      said === 'approve_with_session_allow' ? 'approve' : (said as CheckedDecision),
-      level,
-    );
     return gate
-      .verify(surfaceId, subject, check)
+      .verify(
+        surfaceId,
+        answerSubject({ id: requestId, digest: '', card: null }, said, level),
+        check,
+      )
       .then((verified) => (verified === 'ok' ? 'pass' : { refused: CHECK_WORDS[verified.error] }));
   };
 
   return ({ requestId, approve: approvedWord, decision, check, level }, from, viaNotification) => {
     const held = approvals.has(requestId);
-    const said = decision ?? (approvedWord ? 'approve' : 'deny');
+    const given = decision ?? (approvedWord ? 'approve' : 'deny');
+    // An app from before levels meant this once by "allow for this session".
+    const said = given === 'approve_with_session_allow' ? 'approve' : given;
     // A host holds its own requests, and an allow-once or a denial of one is its alone to hear.
     if (!held && (said === 'deny' || !widens(level))) return 'pass';
     const app = from.unproved ? undefined : personsApp(from.surfaceId);
     if (!app) return { refused: 'Answer this in the Patch app, on the web or on a phone.' };
-    if (!held) return widenedByHost(requestId, said, level, app.surfaceId, check, viaNotification);
+    if (said === 'approve_with_edits') {
+      return { refused: 'This can be approved or denied, not changed.' };
+    }
+    if (!held && said !== 'deny') return widenedByHost(requestId, said, level, app.surfaceId, check, viaNotification);
     const open = approvals.waiting(requestId);
     // Answered already: the host is told, and asks the server what the answer was.
     if (!open) return 'pass';
@@ -111,14 +113,9 @@ export function sensitiveAnswers(deps: {
       logged();
       return 'pass';
     }
-    if (said === 'approve_with_edits') {
-      return { refused: 'This can be approved or denied, not changed.' };
-    }
     if (level !== undefined && !open.levels.some((offer) => offer.level === level)) {
       return { refused: 'That was not one of the ways to allow this.' };
     }
-    // An app from before levels meant this once by "allow for this session".
-    const checked = said === 'approve_with_session_allow' ? 'approve' : (said as CheckedDecision);
     const approveNow = (): Answered => {
       const group = groupOf(open.uses[0]!) as SettingGroup;
       if (level === 'chat') levels.give(open.cardChatId, group);
@@ -130,11 +127,9 @@ export function sensitiveAnswers(deps: {
     };
     if (!gate.required()) return approveNow();
     if (viaNotification) return { refused: 'Open the chat to answer this.' };
-    return gate
-      .verify(app.surfaceId, answerSubject(open, checked, level), check)
-      .then((verified) => {
-        if (verified !== 'ok') return { refused: CHECK_WORDS[verified.error] };
-        return approvals.waiting(requestId) === open ? approveNow() : 'pass';
-      });
+    return gate.verify(app.surfaceId, answerSubject(open, said, level), check).then((verified) => {
+      if (verified !== 'ok') return { refused: CHECK_WORDS[verified.error] };
+      return approvals.waiting(requestId) === open ? approveNow() : 'pass';
+    });
   };
 }

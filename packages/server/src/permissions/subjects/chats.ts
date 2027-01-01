@@ -88,15 +88,17 @@ const BULK_CHANGES: Record<string, string> = {
 };
 
 /** The chats are found once: the ones on the card are the ones acted on. */
-export const changeChats: Subject = async (req, look) => {
-  const ids = await look.bulkTargets(req.body);
-  const change = BULK_CHANGES[textField(req.body, 'action') ?? ''];
-  if (ids === undefined || ids.length === 0 || change === undefined) return 'never';
-  return {
-    uses: ids.map((chat) => use('chat.change', { chat, change })),
-    body: { action: field(req.body, 'action'), target: { ids } },
+export const changeChats =
+  (fixed?: string): Subject =>
+  async (req, look) => {
+    const ids = await look.bulkTargets(req.body);
+    const change = fixed ?? BULK_CHANGES[textField(req.body, 'action') ?? ''];
+    if (ids === undefined || ids.length === 0 || change === undefined) return 'never';
+    return {
+      uses: ids.map((chat) => use('chat.change', { chat, change })),
+      body: { ...(fixed ? {} : { action: field(req.body, 'action') }), target: { ids } },
+    };
   };
-};
 
 /** That a page's data file cannot be read goes to the chat as Patch's own words, so only the host says it. */
 export const changeArtifactData: Subject = (req, look) =>
@@ -105,7 +107,7 @@ export const changeArtifactData: Subject = (req, look) =>
     : 'never';
 
 /** A call named by its own id may be any chat's, whatever chat is named beside it, so it is never taken as the caller's. */
-export const useCall: Subject = (req, look) => {
+export const useCall: Subject = (req) => {
   // These put the call on the device that sends them, and an agent is none: it rings with `patch_call`.
   if (['start', 'accept', 'move'].includes(String(field(req.body, 'op')))) return 'never';
   const { op, chatId, callId, ...rest } = (meaningOf(req.body) ?? {}) as Record<string, unknown>;

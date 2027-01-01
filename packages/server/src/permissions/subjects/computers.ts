@@ -16,12 +16,7 @@ const pickFolder =
     const computer = String(query['hostId'] ?? '');
     const dir = textField(query, 'dir');
     if (dir === undefined) return need(request, { computer, path: 'Its project folders' });
-    const at = await look.file({
-      from,
-      hostId: computer,
-      op: request === 'file.read' ? 'list' : 'mkdir',
-      path: dir,
-    });
+    const at = await look.file({ from, hostId: computer, op: 'list', path: dir });
     if ('refusal' in at) return at;
     return { ...need(request, { computer, path: at.path }), query: { ...query, dir: at.path } };
   };
@@ -33,7 +28,7 @@ export const changeComponents =
   ({ body }) =>
     need('computer.change', {
       computer: textField(body, 'hostId'),
-      change: `${op === 'install' ? 'Install' : 'Remove'} the component ${textField(body, 'componentId')}`,
+      change: `${op === 'install' ? 'Install' : 'Remove'} the component ${textField(body, 'componentId') ?? 'it names'}`,
     });
 
 export const updateComputer: Subject = ({ body }) =>
@@ -45,7 +40,7 @@ export const updateComputer: Subject = ({ body }) =>
 export const renameComputer: Subject = ({ body }) =>
   need('computer.change', {
     computer: textField(body, 'hostId'),
-    change: `Rename it to ${textField(body, 'hostName')}`,
+    change: `Rename it to ${textField(body, 'hostName') ?? 'the name it gives'}`,
   });
 
 export const removeComputer: Subject = ({ params }) =>
@@ -117,7 +112,7 @@ export const changeScreen =
 export const changeScreenMode: Subject = ({ params, body }) =>
   need('access.change', {
     setting: `Screen control on ${params['hostId']}`,
-    to: String(field(body, 'mode')),
+    to: textField(body, 'mode') ?? 'another mode',
   });
 
 export const diagnoseDevice: Subject = ({ params, body }, look) =>
@@ -148,7 +143,7 @@ export const readReportLog: Subject = ({ body, hostId }, look) => {
         what:
           kind === 'host'
             ? `Reads its log${over}`
-            : `Reads the log of the device ${id && (look.device(id) ?? id)}${over}`,
+            : `Reads the log of the device ${(id && (look.device(id) ?? id)) || 'it names'}${over}`,
       }),
     ],
     freeInOrdinary: kind === 'host' && id === hostId,
@@ -156,10 +151,14 @@ export const readReportLog: Subject = ({ body, hostId }, look) => {
 };
 
 export const readDeviceLog: Subject = ({ body }) => {
-  const device = textField(body, 'device');
   const since = timeOf(field(body, 'sinceMs'));
   return need('computers.see', {
-    what: `Reads the log of the device ${device}${since ? ` since ${since}` : ''}`,
+    what: [
+      `Reads the log of the device ${textField(body, 'device') ?? 'it names'}`,
+      since && `since ${since}`,
+    ]
+      .filter(Boolean)
+      .join(' '),
   });
 };
 

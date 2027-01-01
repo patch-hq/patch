@@ -3,6 +3,7 @@
 // both read the user messages the record holds and join them against the chat
 // index. No host is asked, so a chat on an offline host is answered for too.
 
+import { accessBody } from './helpers/access-body.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -106,7 +107,7 @@ async function setup() {
       method: 'PATCH',
       url: '/api/settings/shared',
       headers: { authorization: `Bearer ${jwt}` },
-      payload: { sensitiveActions: 'always' },
+      payload: accessBody('always'),
     });
     expect(res.statusCode).toBeLessThan(300);
   };

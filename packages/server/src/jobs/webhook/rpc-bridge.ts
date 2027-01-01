@@ -21,7 +21,7 @@ import {
 import type { HostLink } from '../../host-link.js';
 import type { Permissions } from '../../permissions/permit.js';
 import { accessFields, wordsFor } from '../../permissions/answer.js';
-import { named, need, use, without, wordsOf, type Need } from '../../permissions/stance.js';
+import { named, need, without, wordsOf, type Need } from '../../permissions/stance.js';
 import { askedByHost } from '../outside-access.js';
 import type { AddressBook } from './addresses.js';
 import { hideSecrets } from './redact.js';
@@ -184,7 +184,14 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         oneOf(body['webhook'], body['group'], '`webhook` and `group`');
         const webhook =
           body['webhook'] !== undefined ? webhookNamed(body['webhook']) : groupNamed(body['group']);
-        return need('webhook.see', { webhook, what: 'The requests it received' });
+        const { webhook: _webhook, group: _group, ...page } = body;
+        const asked = wordsOf(page);
+        return need('webhook.see', {
+          webhook,
+          what: ['The requests it received', asked === undefined ? undefined : hide(asked)]
+            .filter(Boolean)
+            .join(': '),
+        });
       }
       case 'request':
         return need('webhook.see', {
