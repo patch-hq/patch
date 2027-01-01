@@ -9,6 +9,17 @@ export const MAX_VALUE_CHARS = 1000;
 export const MAX_QUOTE_CHARS = 20_000;
 const MAX_LABEL_CHARS = 40;
 
+/** The areas a card from before agent access could name. An app from then still reads the whole list, so it stays whole. */
+export const AREAS = [
+  'starting-work',
+  'other-chats',
+  'jobs',
+  'webhooks',
+  'computers',
+  'account',
+] as const;
+export const Area = z.enum(AREAS);
+
 export const Detail = z
   .object({
     label: z.string().min(1).max(MAX_LABEL_CHARS),
@@ -87,11 +98,12 @@ export function cleanDetail({ label: named, value, kind }: Detail): Detail {
 export const SensitiveCard = z
   .object({
     actionId: z.string().min(1),
-    area: z.literal('account'),
+    /** Always `account`: an app from before agent access reads the wider list, so the shape stays wide. */
+    area: Area,
     title: z.string().min(1).max(120),
     details: z.array(Detail).max(MAX_DETAILS),
     /** Always false: an app from before agent access shows Approve and Deny only. */
-    canAlways: z.literal(false),
+    canAlways: z.boolean(),
     /** The subagent that asked, when the card is shown on its parent's chat. */
     askedBy: z.string().max(200).optional(),
   })
