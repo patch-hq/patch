@@ -168,7 +168,7 @@ describe('ChatRoute — composer focus on chat open', () => {
       }));
     }
     renderAt('c-perm');
-    screen.getByTestId(tool === 'Write' ? 'request-card' : 'question-card');
+    screen.getByTestId(tool === 'Write' ? 'decision-dock' : 'question-card');
     expect(document.activeElement).toBe(composer());
   });
 

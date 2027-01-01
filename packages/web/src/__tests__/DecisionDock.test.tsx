@@ -70,7 +70,7 @@ afterEach(cleanup);
 describe('the folded line', () => {
   it('arrives folded and says the question and how many are open', () => {
     show([yesno, choice], false);
-    const line = screen.getByRole('button', { name: 'Send the email?, 2 decisions open' });
+    const line = screen.getByRole('button', { name: 'Send the email?, 2 waiting for you' });
     expect(line).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('decision-card')).toBeNull();
   });
