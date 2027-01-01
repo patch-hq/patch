@@ -1,36 +1,33 @@
-// What a host asks and says about sensitive actions, and the list of chats always allowed (spec/10 § Callers).
+// What a host asks and says about agent access, and the levels a person gave chats (spec/10 § Agent access).
 
 import type { FastifyInstance } from 'fastify';
-import {
-  Area,
-  needsPerson,
-  PermissionCancelBody,
-  PermissionCheckBody,
-  type PermissionAllowances,
-} from '@patch/wire';
+import { needsPerson } from '@patch/wire';
+import { CancelBody, CheckBody, SettingGroup, type ChatLevels } from '@patch/wire/access';
 import { isAgents, isPerson } from '../caller/caller.js';
-import type { ChatState } from '../chat-state.js';
 import { authed, hostAuthed } from '../http/authed.js';
 import type { Registry } from '../registry.js';
-import type { Allowances } from './allowances.js';
 import type { Approvals } from './approvals.js';
+import type { Levels } from './levels.js';
 import { invalidUse, type Permissions } from './permit.js';
 
 export interface PermissionRoutesDeps {
   registry: Registry;
-  chats: Pick<ChatState, 'open'>;
   permissions: Permissions;
-  allowances: Allowances;
+  levels: Levels;
   approvals: Approvals;
 }
 
 export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionRoutesDeps): void {
-  const { registry, chats, permissions, allowances, approvals } = deps;
+  const { registry, permissions, levels, approvals } = deps;
 
   app.post(
     '/api/permissions/check',
     hostAuthed(registry, async (req, reply, hostId) => {
-      const parsed = PermissionCheckBody.safeParse(req.body);
+      // A host from before agent access reads only the old refusal, and is told so before its body is read.
+      if (permissions.isTooOld({ hostId })) {
+        return reply.code(403).send(permissions.refusal('host_too_old'));
+      }
+      const parsed = CheckBody.safeParse(req.body);
       const problem = parsed.success ? invalidUse(parsed.data.uses) : parsed.error.message;
       if (!parsed.success || problem !== undefined) {
         return reply.code(400).send({ error: 'invalid_input', message: problem });
@@ -48,7 +45,7 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
   app.post(
     '/api/permissions/cancel',
     hostAuthed(registry, async (req, reply, hostId) => {
-      const parsed = PermissionCancelBody.safeParse(req.body);
+      const parsed = CancelBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
       }
@@ -56,26 +53,32 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
     }),
   );
 
+  /** What chats were let do without asking, for an app from before levels: nothing is listed to it. */
   app.get(
     '/api/permissions/allowances',
-    authed(registry, async (): Promise<PermissionAllowances> => {
-      const listed = allowances.list().map(async ({ chatId, areas }) => {
-        const row = await chats.open(chatId);
-        return { chatId, ...(row?.name ? { name: row.name } : {}), areas };
-      });
-      return { allowances: await Promise.all(listed) };
-    }),
+    authed(registry, async () => ({ allowances: [] })),
   );
 
-  type One = { Params: { chatId: string; area: string } };
+  /** A level never counts in a turn outside content started: those ask about everything, so only the groups are listed. */
+  app.get<{ Params: { chatId: string } }>(
+    '/api/permissions/chats/:chatId',
+    authed<{ Params: { chatId: string } }>(
+      registry,
+      async (req): Promise<ChatLevels> => ({
+        groups: [...levels.groupsOf(req.params.chatId)],
+      }),
+    ),
+  );
+
+  type One = { Params: { chatId: string; group: string } };
   app.delete<One>(
-    '/api/permissions/allowances/:chatId/:area',
+    '/api/permissions/chats/:chatId/:group',
     authed<One>(registry, async (req, reply, caller) => {
       if (!isPerson(caller) && !isAgents(caller)) {
-        return reply.code(403).send(needsPerson('change what a chat is always allowed'));
+        return reply.code(403).send(needsPerson('change what a chat is allowed'));
       }
-      const area = Area.safeParse(req.params.area);
-      if (!area.success || !allowances.remove(req.params.chatId, area.data)) {
+      const group = SettingGroup.safeParse(req.params.group);
+      if (!group.success || !levels.take(req.params.chatId, group.data)) {
         return reply.code(404).send({ error: 'not_found', message: 'that chat is not allowed it' });
       }
       return { ok: true };

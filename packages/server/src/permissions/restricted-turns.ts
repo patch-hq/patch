@@ -7,7 +7,8 @@ import { startsRestricted } from '../jobs/outside-access.js';
  * it starts, and of any from before this server started.
  */
 export class RestrictedTurns {
-  private readonly chats = new Set<string>();
+  /** The job or subscription whose run started the turn, where the event says. */
+  private readonly chats = new Map<string, { job?: string }>();
   /** Chats such a turn started, until anything else is sent to them. */
   private readonly outsides = new Set<string>();
 
@@ -16,12 +17,21 @@ export class RestrictedTurns {
     if (event.type === 'patch.send_to') return this.set(event.targetChatId, event.restricted);
     if (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') return;
     if (event.chatId === undefined) return;
-    this.set(event.chatId, startsRestricted(event));
+    this.set(
+      event.chatId,
+      startsRestricted(event),
+      event.source?.kind === 'job' ? event.source.jobId : undefined,
+    );
   }
 
-  private set(chatId: string, restricted: boolean | undefined): void {
-    if (restricted) this.chats.add(chatId);
+  private set(chatId: string, restricted: boolean | undefined, job?: string): void {
+    if (restricted) this.chats.set(chatId, job === undefined ? {} : { job });
     else this.forget(chatId);
+  }
+
+  /** The job or subscription whose run is asking, when the server handed the chat its turn from one. */
+  jobOf(chatId: string): string | undefined {
+    return this.chats.get(chatId)?.job;
   }
 
   started(chatId: string): void {

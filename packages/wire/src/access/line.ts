@@ -7,6 +7,8 @@ import { Level } from './group.js';
 
 export const PermissionLine = z
   .object({
+    /** The request it settles, so a surface draws the line inside that request's record. */
+    requestId: z.string().min(1),
     title: z.string().min(1),
     outcome: z.enum(['allowed', 'denied']),
     /** The wider level the person chose, when they did. */
