@@ -33,6 +33,8 @@ REQUESTS = [
   ('Stop a chat', [kv(('Chat', 'Checkout totals'), ('Working on', 'Running the tests'))], ALL),
   ('Delete a chat', [kv(('Chat', 'Checkout totals'))], ALL),
   ('Move your voice call', [kv(('From', 'Checkout totals'), ('To', 'Holiday photos'))], ALL),
+  ('Change your voice call', [kv(('Call', 'Checkout totals'), ('Change', 'End it'))], ALL),
+  ('Change a saved template', [kv(('Template', 'Weekly menu'), ('Change', 'Replace it'))], ALL),
   ('Share a page by public link', [kv(('Page', 'Weekly menu'), ('Opens for', 'Anyone with the link'))], ALL),
  ]),
  ('jobs', 'Jobs and webhooks', [
@@ -44,7 +46,7 @@ REQUESTS = [
   ('See what a webhook received', [kv(('Webhook', 'Todoist'), ('Sees', 'The last 20 requests'))], ALL),
   ('Change a webhook', [kv(('Webhook', 'Todoist'), ('Change', 'Turn it off'))], ALL),
   ('Wake this chat from a webhook', [kv(('Webhook', 'GitHub'), ('When', 'A pull request is merged'))], ALL),
-  ('See a webhook’s secret', [kv(('Webhook', 'Todoist'))], None),
+  ('See a webhook’s secret', [kv(('Webhook', 'Todoist'), ('Goes to', 'This agent'))], None),
  ]),
  ('computers', 'Computers', [
   ('See your computers and settings', [kv(('Sees', 'Computers, folders, models and settings. Never keys'))], ALL),
