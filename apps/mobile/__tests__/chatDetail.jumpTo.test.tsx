@@ -245,7 +245,7 @@ describe('jump to a search hit', () => {
         ...s.chats,
         [chatId]: {
           ...s.chats[chatId]!,
-          chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+          chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'question' },
         },
       },
     }));
@@ -267,7 +267,7 @@ describe('jump to a search hit', () => {
     show(1);
     expect(r.root.findAll(byTestId('scroll-to-bottom'))).toHaveLength(0);
     show(0);
-    expect(button().props['accessibilityLabel']).toBe('Needs your approval. Go to what is waiting');
+    expect(button().props['accessibilityLabel']).toBe('Needs your answer. Go to what is waiting');
     actSync(() => button().props['onPress']());
     expect(jumps().map((j) => j.index)).toEqual([1]);
     expect(scrolledToNewest()).toBe(false);
