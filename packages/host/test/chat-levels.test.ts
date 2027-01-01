@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import type { ChatPermissionRequestEvent, WireEvent } from '@patch/wire';
+import { SCREEN_CONTROL_TOOL } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -115,5 +116,36 @@ describe('a request allowed for the chat', () => {
       void ask(d, chatId);
     });
     expect(d.permissions.hasPending(chatId)).toBe(true);
+  });
+});
+
+describe('a screen card allowed for all agents', () => {
+  it('is the computer’s own mode: the answer carries the session allow the screen gate turns into it', async () => {
+    const { d, chatId } = await start();
+    const asked = d.permissions.request(chatId, SCREEN_CONTROL_TOOL, {}, 'Use the screen');
+    expect(card(d, chatId).request.access).toMatchObject({
+      request: 'screen.use',
+      group: 'screen',
+    });
+    expect(card(d, chatId).request.levels?.map((l) => l.level)).toEqual(['chat', 'all-agents']);
+    d.permissions.respond({
+      requestId: card(d, chatId).requestId,
+      decision: 'approve',
+      level: 'all-agents',
+      fromApp: true,
+    });
+    expect(await asked).toMatchObject({ approve: true, sessionAllow: true });
+  });
+
+  it('is not the computer’s mode when only this chat was allowed', async () => {
+    const { d, chatId } = await start();
+    const asked = d.permissions.request(chatId, SCREEN_CONTROL_TOOL, {}, 'Use the screen');
+    d.permissions.respond({
+      requestId: card(d, chatId).requestId,
+      decision: 'approve',
+      level: 'chat',
+      fromApp: true,
+    });
+    expect(await asked).not.toHaveProperty('sessionAllow');
   });
 });

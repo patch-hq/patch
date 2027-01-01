@@ -256,7 +256,10 @@ export class ChatPermissions extends Requests {
     const access = perm.access
       ? { access: perm.access }
       : perm.sensitive === undefined
-        ? accessOf(tool, { restricted: this.host.permissionMode.restrictedNow(chatId) })
+        ? accessOf(tool, {
+            restricted: this.host.permissionMode.restrictedNow(chatId),
+            hostId: this.host.opts.hostId,
+          })
         : undefined;
     if (access) Object.assign(ev.request, access);
     if (perm.transient) this.transient.add(requestId);
@@ -363,6 +366,10 @@ export class ChatPermissions extends Requests {
       { sync: true },
     );
     if (ans.level !== undefined && result.approve) req.level = ans.level;
+    // All agents on this computer is the computer's own mode, which the screen gate sets on a session allow.
+    if (ans.level === 'all-agents' && result.approve && req.ev.request.access?.group === 'screen') {
+      result.sessionAllow = true;
+    }
     if (ans.level === 'chat' && result.approve && req.ev.request.access)
       this.levels.grant(req.heldBy, tool);
     this.settle(req, result);

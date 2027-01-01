@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import { LateRuns } from '../src/permission/late.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -182,6 +183,38 @@ describe('a request of Patch waits on a person and shows a hidden chat', () => {
     daemon.permissions.respond({ requestId: 'ap-1', decision: 'approve', fromApp: true });
     await tick();
     expect(shown(events, chatId)).toBe(false);
+  });
+
+  it('keeps the chat shown when the call that asked has gone, until the host has run what was allowed', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    const told: string[] = [];
+    let finish: (() => void) | undefined;
+    daemon.permissions.setLate(
+      new LateRuns({
+        inject: () =>
+          new Promise((resolve) => (finish = () => resolve({ status: 200, body: 'ok' }))),
+        record: (_c, localId) => void told.push(localId),
+        render: (id) => id,
+        restrictedNow: () => false,
+        cancel: () => undefined,
+      }),
+    );
+    const left = new AbortController();
+    const run = { method: 'POST', path: '/x', body: {}, restricted: false };
+    void daemon.permissions.ask(chatId, 'ap-3', { card, run }, left.signal);
+    await tick();
+    expect(shown(events, chatId)).toBe(true);
+    left.abort();
+    await tick();
+    // Nobody is waiting on the call any more, and the person has not yet answered.
+    expect(daemon.permissions.hasPending(chatId)).toBe(true);
+    expect(shown(events, chatId)).toBe(true);
+
+    daemon.permissions.respond({ requestId: 'ap-3', decision: 'approve', fromApp: true });
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    finish!();
+    await vi.waitFor(() => expect(told).toEqual(['permission:ap-3']));
   });
 
   it('shows the hidden chat a subagent works for, since that is where the card is', async () => {

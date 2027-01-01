@@ -15,7 +15,8 @@ export type PermissionsHost = ChatPart<
   | 'snooze'
   | 'sessionTurns'
   | 'liveChats'
-  | 'folderTrust'
+  | 'folderTrust',
+  'hostId'
 >;
 
 export interface Request extends OpenRequest {
