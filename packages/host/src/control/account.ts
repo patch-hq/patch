@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ScreenRequest } from '@patch/wire';
 import type { AccountsRpc, ServerApiRpc } from '../accountsClient.js';
 import { accessIn, throwIfNotAllowed, type Asking } from '../permission/asking.js';
-import { bedtimeUse } from '../permission/uses.js';
+import { screenUse } from '../permission/uses.js';
 import type { ServerEventsClient } from '../serverEventsClient.js';
 import {
   accounts,
@@ -147,7 +147,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
     app,
     screens,
     switchedOn(({ body }) => ({
-      ...bedtimeUse(body),
+      ...screenUse(body),
       run: async () => {
         try {
           return { message: await deps.screens(body) };

@@ -13,7 +13,7 @@ import {
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
 import type { Asking } from '../permission/asking.js';
-import { chatVoice, onChat } from '../permission/uses.js';
+import { chatVoice, onChat, phoneUse, speakUse } from '../permission/uses.js';
 import { freely } from '../permission/work.js';
 import { callerChat } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
@@ -110,6 +110,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         // A plain notification opens the chat. Speaking is heard in the house, by an open call too, and a link
         // leads wherever the run chose.
         own: channel !== 'speakers' && spoken === undefined && deepLink === undefined,
+        ...(channel === 'speakers' || spoken !== undefined
+          ? { use: speakUse(spoken ?? message) }
+          : {}),
         run: async () => {
           // A notification takes its chat out of Archived only; Hidden is the user's call.
           daemon.lifecycle.unarchiveForNotify(callerChatId);
@@ -155,6 +158,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       const callerChatId = callerChat(req);
       chatOrRefuse(callerChatId);
       return {
+        use: phoneUse(command.action),
         run: () => {
           emitWire({ type: 'phone.control', chatId: callerChatId, command });
           return { ok: true, note: 'sent to the phone; delivery is not confirmed' };

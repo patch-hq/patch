@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { everyTimeOf, type Use } from '@patch/wire/access';
+import { everyTimeOf, groupOf, type Use } from '@patch/wire/access';
 import type { RouteDef, RouteParts, RouteResult } from '@patch/wire/control';
 import type { Asking } from '../permission/asking.js';
 import { spentFailure, type ApprovalGate } from '../permission/gate.js';
@@ -88,7 +88,8 @@ export const asks = <D extends RouteDef>(prepare: Prepare<D>): Stance<D> => ({
 
 /**
  * A read of Patch, or a tool a person switched on that reaches what is around them: a screen, a timer, this
- * computer. A turn of theirs is held to that switch, and asks only about a use that asks every time; a
+ * computer. A turn of theirs is held to that switch, and asks only about a use that asks every time or that
+ * belongs to the devices or the signed-in browser, whose setting the server applies; a
  * restricted turn asks the person about every call but one that says it is the chat's `own`. `prepare` refuses
  * what cannot run before anyone is asked.
  */
@@ -107,6 +108,9 @@ export function goneSignal(reply: FastifyReply): AbortSignal {
   return gone.signal;
 }
 
+/** What the person has set for an agent to do with their devices and signed-in browser is the server's to apply, so it is asked. */
+const followsSetting = (use: Use): boolean => ['devices', 'browser'].includes(groupOf(use));
+
 export type RouteKit = ReturnType<typeof createRouteKit>;
 
 /** What every control route shares: its stance, rate limiting and registration from the contract. */
@@ -118,7 +122,8 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
     const caller = callerOf(ctx.req);
     const restricted = caller.kind === 'chat' && restriction().restrictedNow(caller.chatId);
     const { use, own, run } = await prepare(ctx, restricted);
-    const asked = (restricted && !own) || (use !== undefined && everyTimeOf(use));
+    const asked =
+      (restricted && !own) || (use !== undefined && (everyTimeOf(use) || followsSetting(use)));
     if (caller.kind === 'host' || !asked) return freely(run);
     const { method, url: path } = ctx.req;
     const said = saidWords(ctx.body);

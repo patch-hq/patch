@@ -479,6 +479,29 @@ function httpGet(port: number, path: string): Promise<{ status: number; body: st
   });
 }
 
+/** A call the server is asked about first: it says yes to the one request it is asked, as a setting of Allow does. */
+async function allowedByServer<T>(boot: Boot, act: () => Promise<T>): Promise<T> {
+  const seen = new Set(
+    boot.fakeServer.received
+      .filter((e) => e.type === 'patch.api.request' && e.path === '/api/permissions/check')
+      .map((e) => (e as { requestId: string }).requestId),
+  );
+  const done = act();
+  const check = (await boot.fakeServer.waitForFrame(
+    (e) =>
+      e.type === 'patch.api.request' &&
+      e.path === '/api/permissions/check' &&
+      !seen.has(e.requestId),
+  )) as unknown as { requestId: string };
+  boot.fakeServer.send({
+    type: 'patch.api.response',
+    requestId: check.requestId,
+    status: 200,
+    body: { ok: true },
+  });
+  return done;
+}
+
 interface Boot {
   ready: Parameters<NonNullable<MainTestHooks['onReady']>>[0];
   fakeServer: FakeServer;
@@ -1239,27 +1262,31 @@ describe('src/index.ts main() — full host boot', () => {
       expect(notifyPushRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'push');
 
-      const notifyRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: boot.chatAuth('chat-main-1'),
-        payload: { channel: 'speakers', message: 'hello speakers' },
-      });
+      const notifyRes = await allowedByServer(boot, () =>
+        boot.ready.app.inject({
+          method: 'POST',
+          url: '/internal/notify',
+          headers: boot.chatAuth('chat-main-1'),
+          payload: { channel: 'speakers', message: 'hello speakers' },
+        }),
+      );
       expect(notifyRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'speakers');
 
       // patch_notify on 'speakers' naming a device: the host only forwards the
       // notify to the server, which speaks it on a connected device or pushes.
-      const notifySpeakersRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: boot.chatAuth('chat-main-1'),
-        payload: {
-          channel: 'speakers',
-          message: 'ring ring',
-          deviceId: 'device-paired-1',
-        },
-      });
+      const notifySpeakersRes = await allowedByServer(boot, () =>
+        boot.ready.app.inject({
+          method: 'POST',
+          url: '/internal/notify',
+          headers: boot.chatAuth('chat-main-1'),
+          payload: {
+            channel: 'speakers',
+            message: 'ring ring',
+            deviceId: 'device-paired-1',
+          },
+        }),
+      );
       expect(notifySpeakersRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame(
         (e) =>

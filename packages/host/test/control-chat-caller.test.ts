@@ -52,6 +52,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   const closed: string[] = [];
   const browser = {
     ownerOf: (tabId: string) => owners[tabId],
+    usersPlace: () => undefined,
     tabs: async () =>
       Object.keys(owners).map((tabId) => ({ tabId, title: '', url: 'about:blank' })),
     close: async (tabId: string) => void closed.push(tabId),
@@ -858,6 +859,7 @@ describe('browser tabs', () => {
     const res = await t.call(chatAuth(t.me), 'POST', '/internal/browser/downloads', {
       tabId: 'tab-theirs',
     });
+    expect([res.statusCode, res.json()]).toMatchObject([200, { downloads: expect.any(Array) }]);
     expect(res.json().downloads).toHaveLength(1);
   });
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { pageAt } from '../src/browserAddress.js';
 import { placeOf, TabHold } from '../src/browserHold.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -17,6 +17,8 @@ import { digestOf } from '../src/permission/work.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
+import * as control from '@patch/wire/control';
+import { REQUESTS, REQUEST_IDS } from '@patch/wire/access';
 import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
@@ -39,6 +41,9 @@ async function setup({
   restricted = true,
   answer = 'approve' as 'approve' | 'deny',
   server = PATCH,
+  /** The person has allowed the signed-in browser, and says no to the rest. */
+  siteAllowed = false,
+  settings = {} as Partial<Record<string, 'off' | 'ask' | 'allow'>>,
 } = {}) {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-browser-restricted-')));
   let id = 0;
@@ -120,7 +125,7 @@ async function setup({
     value: (c: string) => (c === mine ? turn : undefined),
   });
 
-  const gate = testGate(answer);
+  const gate = testGate(answer, siteAllowed ? ['browser.use'] : [], settings);
   const digests: string[] = [];
   const a = await buildControl(
     testControlDeps({
@@ -152,7 +157,11 @@ async function setup({
     digests,
     mine,
     folder: root,
-    uses: () => gate.asked.map(({ uses }) => uses),
+    /** What was asked other than the site, which every call on a signed-in tab asks about. */
+    uses: () =>
+      gate.asked
+        .map(({ uses }) => uses.filter((u) => u.request !== 'browser.use'))
+        .filter((uses) => uses.length > 0),
     helper,
     leads,
     moveTo: (tabId: string, place: string) => (tabs.get(tabId)!.place = place),
@@ -162,7 +171,10 @@ async function setup({
     asked: () =>
       gate.asked
         .flatMap(({ uses }) => uses)
+        .filter((u) => u.request === 'browser.use')
         .map((u) => u.subject as { site: string; turn: string }),
+    /** Every use asked about, of any request. */
+    everything: () => gate.asked.flatMap(({ uses }) => uses),
   };
 }
 
@@ -176,7 +188,7 @@ it('asks the same question for every call on a site in a turn, from a subagent t
 });
 
 it('lets a subagent look at a tab of the chat it works for, and asks before it acts there', async () => {
-  const t = await setup({ restricted: false, answer: 'deny' });
+  const t = await setup({ restricted: false, answer: 'deny', siteAllowed: true });
   const helper = chatAuth(t.helper);
   expect((await t.call('read', { tabId: 't' }, helper)).status).toBe(200);
   for (const [route, body] of [
@@ -211,7 +223,10 @@ it('asks any run about each call that opens the account’s own Patch or acts in
   await t.call('read', { tabId: 't' });
   await t.call('open', { url: `${PATCH}.example/` });
   await t.call('close', { tabId: 't' });
-  const said = t.asked().map((s) => s as unknown as { change: string; patch: true });
+  const said = t
+    .everything()
+    .filter((u) => u.request === 'screen.use')
+    .map((u) => u.subject as unknown as { change: string; patch: true });
   expect(said.map((s) => s.change)).toEqual([
     `Open "${PATCH}/settings" in the agent browser`,
     `Open "${PATCH}" in the agent browser`,
@@ -229,7 +244,7 @@ it.each([
   ['http://localhost:4000', 'localhost:4000/chats'],
   ['http://127.0.0.1:4000', 'http://127.1:4000/'],
 ])('knows the account’s own Patch at %s written as %j', async (server, url) => {
-  const t = await setup({ restricted: false, answer: 'deny', server });
+  const t = await setup({ restricted: false, answer: 'deny', server, siteAllowed: true });
   expect((await t.call('open', { url })).status).toBe(403);
   t.moveTo('t', new URL(url.startsWith('localhost') ? `http://${url}` : url).origin);
   expect((await t.call('click', { tabId: 't', ref: 'approve' })).status).toBe(403);
@@ -252,7 +267,7 @@ it('asks about a site apart from the same name written with its closing dot', as
 });
 
 it('does nothing in the account’s own Patch when the person says no', async () => {
-  const t = await setup({ restricted: false, answer: 'deny' });
+  const t = await setup({ restricted: false, answer: 'deny', siteAllowed: true });
   t.leads[`${A}/`] = PATCH;
   await t.call('navigate', { tabId: 't', action: 'goto', url: `${A}/` });
   expect((await t.call('click', { tabId: 't', ref: 'approve' })).status).toBe(403);
@@ -340,16 +355,18 @@ it('is shown the site of a signed-in tab and not its title', async () => {
   ]);
 });
 
-it('asks nothing of any other run, nor of a person’s own terminal', async () => {
-  const t = await setup({ restricted: false, answer: 'deny' });
+it('asks an ordinary run about the site alone, and a person’s own terminal nothing', async () => {
+  const t = await setup({ restricted: false, answer: 'deny', siteAllowed: true });
   expect((await t.call('read', { tabId: 't' })).status).toBe(200);
   expect((await t.listed())[0].title).toContain('balance');
   await app!.close();
   daemon!.shutdown();
   const r = await setup({ answer: 'deny' });
   const person = { authorization: `Bearer ${LOCAL_KEY}` };
-  expect((await r.call('read', { tabId: 't' }, person)).status).toBe(200);
-  expect([...t.asked(), ...r.asked()]).toEqual([]);
+  const got = await r.call('read', { tabId: 't' }, person);
+  expect([got.status, got.body]).toEqual([200, expect.anything()]);
+  expect(t.asked()).toEqual([{ computer: 'd1', site: A, turn: 'turn-1' }]);
+  expect(r.everything()).toEqual([]);
 });
 
 it.each([true, false])(
@@ -393,4 +410,77 @@ it('sends a file of the chat’s own without asking, and none that is missing', 
     body: { error: 'upload_file_not_found' },
   });
   expect(t.ran).toEqual([`upload ${file}`]);
+});
+
+/** A body for every browser route, on the tab of a site the person is signed in to. */
+const TAB = { tabId: 't' };
+const BROWSER: Record<string, object> = {
+  open: { url: `${A}/` },
+  read: TAB,
+  click: { ...TAB, ref: 'x' },
+  handoff: { ...TAB, reason: 'r' },
+  mouse: { ...TAB, action: 'move', x: 1, y: 1 },
+  key: { ...TAB, keys: ['a'] },
+  type: { ...TAB, ref: 'x', text: 'a' },
+  fill_form: { ...TAB, fields: [{ ref: 'x', value: 'a' }] },
+  select: { ...TAB, ref: 'x', value: 'a' },
+  upload: { ...TAB, filePaths: ['/nowhere'] },
+  screenshot: TAB,
+  close: TAB,
+  navigate: { ...TAB, action: 'goto', url: `${A}/` },
+  switch_tab: TAB,
+  wait: { ...TAB, ms: 100 },
+  interact: { ...TAB, action: 'hover', ref: 'x' },
+  dialog: TAB,
+  downloads: TAB,
+  state: { ...TAB, action: 'get' },
+  eval: { ...TAB, expression: '1' },
+  console: TAB,
+  network: TAB,
+  viewport: { ...TAB, reset: true },
+};
+
+/** These reach the host's real browser service, which this test has no stand-in for: their Allow is not run here. */
+const ON_THE_REAL_SERVICE = ['mouse', 'key'];
+
+/** What is not the signed-in browser's: closing a tab uses no site, and a sign-in copy is asked as an account's. */
+const NOT_THE_BROWSER = ['close', 'state'];
+
+describe('what an agent may do in the signed-in browser follows the setting for it', () => {
+  it('has a body for every browser route, so one added is not missed', () => {
+    const routes = (Object.values(control) as Array<{ path?: string; method?: string }>)
+      .filter((r) => r.method === 'POST' && r.path?.startsWith('/internal/browser/'))
+      .map((r) => r.path!.replace('/internal/browser/', ''))
+      .sort();
+    expect(Object.keys(BROWSER).sort()).toEqual(routes);
+    expect(REQUEST_IDS.filter((id) => REQUESTS[id].group === 'browser')).toEqual(['browser.use']);
+  });
+
+  describe.each(Object.entries(BROWSER).filter(([route]) => !NOT_THE_BROWSER.includes(route)))(
+    '%s',
+    (route, body) => {
+      it('is refused when the setting is Off', async () => {
+        const t = await setup({ restricted: false, settings: { browser: 'off' } });
+        const res = await t.call(route, body);
+        expect([res.status, res.body.error]).toEqual([403, 'sensitive_off']);
+        expect(t.ran).toEqual([]);
+      });
+
+      it('is asked about the site when the setting is Ask, and is not run if the person says no', async () => {
+        const t = await setup({ restricted: false, answer: 'deny', settings: { browser: 'ask' } });
+        expect((await t.call(route, body)).status).toBe(403);
+        expect(t.asked().map((s) => s.site)).toEqual([A]);
+        expect(t.ran).toEqual([]);
+      });
+
+      it.skipIf(ON_THE_REAL_SERVICE.includes(route))(
+        'is let through when the setting is Allow',
+        async () => {
+          const t = await setup({ restricted: false, settings: { browser: 'allow' } });
+          const res = await t.call(route, body);
+          expect(['sensitive_off', 'approval_denied']).not.toContain(res.body.error);
+        },
+      );
+    },
+  );
 });
