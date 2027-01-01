@@ -11,8 +11,7 @@ import { ArtifactCard } from './MessageAttachments.js';
 import { MessageEntry } from './MessageEntry.js';
 import { InboundRow } from './InboundRow.js';
 import { stripVoiceTag } from './NoticeLines.js';
-import { PermissionCard } from './PermissionCard.js';
-import { SensitivePermission } from './SensitivePermission.js';
+import { RequestRecordCard } from './RequestRecordCard.js';
 import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
@@ -26,8 +25,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   queuePos,
   queueScope,
   onPromoteHover,
-  onPermission,
-  onApproveAll,
   onQuestionAnswer,
   onQuestionCancel,
   onQuestionActivity,
@@ -59,14 +56,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   /** While a ↑ is hovered: `send` = goes with it, `stay` = stays queued. */
   queueScope?: 'send' | 'stay';
   onPromoteHover?(localId: string | null): void;
-  onPermission(
-    requestId: string,
-    approve: boolean,
-    answers?: Record<string, string>,
-    sessionAllow?: boolean,
-    reason?: string,
-  ): void;
-  onApproveAll(): void;
   /** The user's `AskUserQuestion` selections. */
   onQuestionAnswer(requestId: string, answers: Record<string, string>): void;
   onQuestionCancel(requestId: string): void;
@@ -150,7 +139,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   }
   // (attachments render inline within the message branch above)
   if (entry.kind === 'permission') {
-    // The agent asking the user to choose is not an approval, and gets the question card instead of Approve/Deny.
+    // The agent asking the user to choose is not an approval, and stays here as the question card.
     if (requestCard(askedOf(entry)) === 'question') {
       return (
         <QuestionCard
@@ -162,17 +151,8 @@ export const TimelineEntry = memo(function TimelineEntry({
         />
       );
     }
-    if (entry.permissionSensitive) {
-      return <SensitivePermission chatId={chatId} entry={entry} card={entry.permissionSensitive} />;
-    }
-    return (
-      <PermissionCard
-        entry={entry}
-        chatId={chatId}
-        onPermission={onPermission}
-        onApproveAll={onApproveAll}
-      />
-    );
+    // A request waits in the dock; only its record is drawn here.
+    return <RequestRecordCard entry={entry} chatId={chatId} />;
   }
   if (entry.kind === 'error') {
     return (

@@ -13,6 +13,7 @@ import {
   useDeckStore,
   useDock,
   type DockItem,
+  type Answerer,
 } from '@patch/client';
 import { openPath } from '../../lib/open.js';
 import { ContextMenu, useContextMenu } from '../ContextMenu.js';
@@ -20,7 +21,6 @@ import { MenuButton } from '../MenuButton.js';
 import { DecisionAnswers, type AnswerActions } from './DecisionAnswers.js';
 import { DecisionBody, useDraftText } from './DecisionBody.js';
 import { acceptingOffer, dismissAll, settleCard } from './decisionActions.js';
-import type { Answerer } from './deckView.js';
 import { RequestAnswers, RequestBody } from './RequestCard.js';
 import { useDecisionKeys } from './useDecisionKeys.js';
 

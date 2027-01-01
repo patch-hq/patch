@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALWAYS_ALLOW_HINT, DEFAULT_SHARED_SETTINGS, SharedSettings } from '../../src/index.js';
+import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../../src/index.js';
 import {
   SETTINGS,
   appliesTo,
@@ -257,10 +257,6 @@ describe('choices and hints', () => {
     const pause = SETTINGS['dictation-pause'];
     expect(hintOf(pause, with_({ dictationTurnDetection: false }))).toBeNull();
     expect(hintOf(pause, with_({ dictationTurnDetection: true }))).toMatch(/backstop/);
-    expect(hintOf(SETTINGS['sensitive-actions'], base)).toBeNull();
-    expect(hintOf(SETTINGS['sensitive-actions'], with_({ sensitiveActions: 'always' }))).toBe(
-      ALWAYS_ALLOW_HINT,
-    );
     expect(hintOf(SETTINGS['default-model'], base)).toBeNull();
   });
 

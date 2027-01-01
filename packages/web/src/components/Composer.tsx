@@ -25,9 +25,11 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
-  answerRequest,
-  pressCounts,
+  denyWithWords,
   type OpenRequest,
+  cardAnswerFor,
+  type Answerer,
+  type CardAnswering,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -46,7 +48,6 @@ import { SkillMenu } from './composer/SkillMenu.js';
 import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js';
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 import { openPath } from '../lib/open.js';
-import { answerFor, type Answerer, type Answering } from './decisions/deckView.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -81,7 +82,7 @@ export interface ComposerProps {
   /** Only the input (Add, the text, dictation) and Send, in one row: the Inbox's reply box (spec/14 § Inbox). */
   minimal?: boolean;
   /** The open decision card: Send answers it, and the dock's buttons answer it through `answerRef`. */
-  answering?: Answering | undefined;
+  answering?: CardAnswering | undefined;
   /** The open request: Send denies it, with the words typed as the reason. */
   denying?: OpenRequest | undefined;
   answerRef?: MutableRefObject<Answerer | null>;
@@ -195,7 +196,7 @@ export function Composer({
     onAddToTodo,
   });
   // An answer pressed while dictation is still landing keeps the card it was pressed on.
-  const heldAnswer = useRef<Answering | undefined>(undefined);
+  const heldAnswer = useRef<CardAnswering | undefined>(undefined);
   useEffect(() => {
     if (micState === 'idle') heldAnswer.current = undefined;
   }, [micState]);
@@ -276,16 +277,13 @@ export function Composer({
   ];
 
   /** Deny the open request with the words typed, which are then the reason and not a message. Files stay in the composer. */
-  function denyWithWords(request: OpenRequest): void {
-    if (!pressCounts(request.requestId)) return;
-    const reason = value.trim();
-    void answerRequest(request, { allow: false, ...(reason ? { reason } : {}) });
-    input.setValue('');
+  function denyOpen(request: OpenRequest): void {
+    if (denyWithWords(request, value)) input.setValue('');
   }
 
   function handleSubmit(interrupt = false, answer = answering): void {
     if (denying) {
-      if (value.trim() !== '' && micState === 'idle') denyWithWords(denying);
+      if (value.trim() !== '' && micState === 'idle') denyOpen(denying);
       return;
     }
     if (micState !== 'idle') {
@@ -301,12 +299,12 @@ export function Composer({
         return true;
       },
       deny(requestId) {
-        if (denying?.requestId === requestId) denyWithWords(denying);
+        if (denying?.requestId === requestId) denyOpen(denying);
       },
       hasContent: () => value.trim().length > 0 || att.all.length > 0,
     };
   }
-  const answerCheck = answering ? answerFor(answering, value, att.all.length > 0) : null;
+  const answerCheck = answering ? cardAnswerFor(answering, value, att.all.length > 0) : null;
   const denyWhy = denying && att.all.length > 0 ? 'A reason is words only.' : null;
   const sendOff = denying
     ? value.trim() === '' || att.all.length > 0

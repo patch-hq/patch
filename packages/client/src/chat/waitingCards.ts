@@ -1,5 +1,4 @@
-import { requestCard } from '@patch/wire';
-import { askedOf } from '../permissions/askedOf.js';
+import { ASK_USER_QUESTION } from '@patch/wire';
 import type { ChatRow } from './row.js';
 import type { ChatEventEntry } from './types.js';
 
@@ -10,7 +9,7 @@ export interface WaitingCards {
   last: boolean;
 }
 
-/** The questions in the transcript a parked chat waits on: asked together they are answered in any order. A request waits in the dock. */
+/** The question cards a parked chat waits on: cards asked together are answered in any order. Requests wait in the dock. */
 export function waitingCards(
   row: Pick<ChatRow, 'chatStatus'> | undefined,
   timeline: readonly ChatEventEntry[],
@@ -18,9 +17,9 @@ export function waitingCards(
   if (row?.chatStatus?.state !== 'waiting_for_user') return null;
   const [first, ...rest] = timeline.flatMap((e) =>
     e.kind === 'permission' &&
+    e.tool === ASK_USER_QUESTION &&
     e.permissionResolved === undefined &&
-    e.seq !== undefined &&
-    requestCard(askedOf(e)) === 'question'
+    e.seq !== undefined
       ? [e.seq]
       : [],
   );

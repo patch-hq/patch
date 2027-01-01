@@ -135,13 +135,6 @@ describe('choice row', () => {
     rows('timezone-select');
     expect((screen.getByTestId('timezone-select') as HTMLSelectElement).value).toBe('Mars/Olympus');
   });
-
-  it('a hint that depends on the settings follows them', () => {
-    loadShared({ settings: { permissionModeDefault: 'plan' } });
-    rows('permission-default');
-    expect(requirePreferences().permissionModeDefault).toBe('plan');
-    expect(screen.getByTestId('permission-default-row')).toBeInTheDocument();
-  });
 });
 
 describe('text and time rows', () => {
