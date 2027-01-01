@@ -56,9 +56,8 @@ export interface Unheard {
  * A restart puts the same requests back (spec/02 § Host restarts).
  */
 export class ChatPermissions {
+  /** Every request kept, by id. One with an `answer` is settled and only waits for its call to ask again and collect it. */
   private readonly requests = new Map<string, Request>();
-  /** Answered with no call waiting, by request id: the call collects it when it asks again. */
-  private readonly uncollected = new Map<string, Request & { answer: PermissionResult }>();
   private readonly echoes = new Map<string, WireEvent>();
   private readonly clock: QuestionClock;
 
@@ -81,7 +80,7 @@ export class ChatPermissions {
   restore(chatId: string): void {
     for (const held of readOpenRequests(chatDirOf(this.host.metaStore, chatId))) {
       const request = { ...held, ...this.editOf(held.ev), gates: [], asked: true };
-      if (held.answer) this.uncollected.set(held.ev.requestId, { ...request, answer: held.answer });
+      if (held.answer) this.requests.set(held.ev.requestId, request);
       else this.hold(request);
     }
   }
@@ -101,11 +100,12 @@ export class ChatPermissions {
     const its = (r: Request): boolean =>
       r.ev.chatId === chatId && r.ev.branchId === branchId && r.callId !== undefined;
     for (const r of [...this.requests.values()]) {
-      if (its(r) && r.gates.length === 0) {
+      if (!its(r)) continue;
+      if (r.answer) this.collect(r);
+      else if (r.gates.length === 0) {
         this.respond({ requestId: r.ev.requestId, decision: 'deny', by: 'cancelled' });
       }
     }
-    for (const r of [...this.uncollected.values()]) if (its(r)) this.collect(r);
   }
 
   dispose(): void {
@@ -128,11 +128,15 @@ export class ChatPermissions {
 
   /** Every request outstanding on this host, for a server that holds approvals only while it runs. */
   snapshot(): ChatPermissionRequestEvent[] {
-    return [...this.requests.values()].map((r) => r.ev);
+    return this.unanswered().map((r) => r.ev);
+  }
+
+  private unanswered(): Request[] {
+    return [...this.requests.values()].filter((r) => r.answer === undefined);
   }
 
   private openOn(chatId: string): Request[] {
-    return [...this.requests.values()].filter((r) => r.ev.chatId === chatId);
+    return this.unanswered().filter((r) => r.ev.chatId === chatId);
   }
 
   hasPending(chatId: string): boolean {
@@ -149,9 +153,7 @@ export class ChatPermissions {
    * place: a sensitive action's, or any at all when outside content is behind the input.
    */
   heldFromScreen(restricted: boolean): boolean {
-    return [...this.requests.values()].some(
-      ({ ev }) => restricted || ev.request.sensitive !== undefined,
-    );
+    return this.unanswered().some(({ ev }) => restricted || ev.request.sensitive !== undefined);
   }
 
   /**
@@ -172,7 +174,7 @@ export class ChatPermissions {
   /** Files the agent has proposed to edit and the user has not yet approved. */
   dirtyFilePaths(chatId: string): Set<string> {
     const out = new Set<string>();
-    for (const r of this.requests.values()) {
+    for (const r of this.unanswered()) {
       if (r.ev.chatId === chatId && r.editPath) out.add(r.editPath);
     }
     return out;
@@ -217,7 +219,7 @@ export class ChatPermissions {
     callId: string | undefined,
     branchId: string = this.host.events.branchIdFor(chatId),
   ): Request | undefined {
-    return [...this.requests.values(), ...this.uncollected.values()].find(
+    return [...this.requests.values()].find(
       (r) =>
         r.asked &&
         r.gates.length === 0 &&
@@ -242,12 +244,12 @@ export class ChatPermissions {
 
   /** An answer kept for a call has been had, or never will be. */
   private collect({ ev }: Request): void {
-    this.uncollected.delete(ev.requestId);
+    this.requests.delete(ev.requestId);
     this.persist(ev.chatId);
   }
 
   private persist(chatId: string): void {
-    const kept = [...this.requests.values(), ...this.uncollected.values()]
+    const kept = [...this.requests.values()]
       .filter((r) => r.asked && r.ev.chatId === chatId && !this.lapsed(r))
       .map(({ editPath: _path, gates: _gates, asked: _asked, ...open }): OpenRequest => open);
     if (kept.length > 0) this.host.liveChats.add(chatId);
@@ -410,7 +412,8 @@ export class ChatPermissions {
 
   /** The surface (or the voice path, a clock, the turn control) answered `requestId`. */
   respond(ans: PermissionAnswer): void {
-    const req = this.requests.get(ans.requestId);
+    const held = this.requests.get(ans.requestId);
+    const req = held?.answer === undefined ? held : undefined;
     this.host.logger.info(
       {
         requestId: ans.requestId,
@@ -486,7 +489,7 @@ export class ChatPermissions {
     const sensitive = request.sensitive !== undefined;
     // The server keeps a sensitive action's answer itself.
     if (unheard && !sensitive && answer.by !== 'cancelled') {
-      this.uncollected.set(requestId, { ...req, answer });
+      this.requests.set(requestId, { ...req, answer });
     }
     this.persist(chatId);
     for (const gate of req.gates) gate(answer);

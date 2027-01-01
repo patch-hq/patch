@@ -40,13 +40,19 @@ const pathIn = (chatDir: string): string => join(chatDir, 'open-requests.json');
 
 export const hasOpenRequests = (chatDir: string): boolean => existsSync(pathIn(chatDir));
 
+/** The file as written now; one from before it had a version is the list alone. */
+const Versioned = z.object({ version: z.literal(2), requests: z.array(OpenRequest) }).strict();
+
 /** Throws on a file that cannot be read: an approval lost in silence is what this file is for. */
 export function readOpenRequests(chatDir: string): OpenRequest[] {
   if (!hasOpenRequests(chatDir)) return [];
-  return z.array(OpenRequest).parse(JSON.parse(readFileSync(pathIn(chatDir), 'utf8')));
+  const raw: unknown = JSON.parse(readFileSync(pathIn(chatDir), 'utf8'));
+  // The next write gives an older file its version.
+  return Array.isArray(raw) ? z.array(OpenRequest).parse(raw) : Versioned.parse(raw).requests;
 }
 
 export function writeOpenRequests(chatDir: string, requests: readonly OpenRequest[]): void {
-  if (requests.length > 0) writeFileAtomicSync(pathIn(chatDir), JSON.stringify(requests));
-  else if (hasOpenRequests(chatDir)) unlinkSync(pathIn(chatDir));
+  if (requests.length > 0) {
+    writeFileAtomicSync(pathIn(chatDir), JSON.stringify({ version: 2, requests }));
+  } else if (hasOpenRequests(chatDir)) unlinkSync(pathIn(chatDir));
 }
