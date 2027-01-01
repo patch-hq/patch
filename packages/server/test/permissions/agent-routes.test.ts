@@ -1,6 +1,6 @@
 // What every route in the table answers a chat's agent, asked for real through its host's link.
 
-import { accessBody } from '../helpers/access-body.js';
+import { accessAll, accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AGENT_ACCESS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { ApprovalRequired, REQUESTS } from '@patch/wire/access';
@@ -37,7 +37,7 @@ describe('every route, asked for by an agent', () => {
       method: 'PATCH',
       url: '/api/settings',
       headers: web,
-      payload: accessBody(sensitiveActions),
+      payload: accessAll(sensitiveActions),
     });
     expect(res.statusCode).toBe(200);
   };
