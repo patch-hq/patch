@@ -1,6 +1,7 @@
 // While Computer use is on, an approval on an app's own connection needs a signature from the device (spec/10
 // § Device check): the real server, the host's own main(), and an app over a real socket.
 
+import { accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CheckChallengeAnswer } from '@patch/wire';
 import { p256Device, type SoftDevice } from '../check/devices.js';
@@ -20,7 +21,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  await w.app.settings({ sensitiveActions: 'ask' });
+  await w.app.settings(accessBody('ask'));
   agent = await w.app.chat('Agent');
 });
 

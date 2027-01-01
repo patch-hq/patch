@@ -1,6 +1,7 @@
 // An agent asks for something sensitive, a person answers on their app, and it runs or does not:
 // a request the server runs (renaming a computer) and one the host runs (starting a hidden chat).
 
+import { accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { until } from './harness.js';
@@ -13,7 +14,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  await w.app.settings({ sensitiveActions: 'ask' });
+  await w.app.settings(accessBody('ask'));
   agent = await w.app.chat('Agent');
 });
 
@@ -174,7 +175,7 @@ it('starts a chat like its own over the API with no card, in the mode new chats 
 });
 
 it('Off refuses at once with no card, and leaves an agent its own work', async () => {
-  await w.app.settings({ sensitiveActions: 'off' });
+  await w.app.settings(accessBody('off'));
   const shown = w.app.cards().length;
   for (const { answer } of [rename('Off'), spawnHidden()]) {
     const { status, body } = await answer;

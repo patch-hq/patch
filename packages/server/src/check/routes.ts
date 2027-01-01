@@ -8,6 +8,7 @@ import {
   type CheckedDecision,
   type CheckState,
 } from '@patch/wire';
+import type { Level } from '@patch/wire/access';
 import { administratorVouches, type AdministratorsFolder } from '../administrator.js';
 import { surfaceAuthed } from '../http/authed.js';
 import type { Registry } from '../registry.js';
@@ -26,7 +27,11 @@ export interface CheckRoutesDeps {
   labelOf: (surfaceId: string) => string;
   connections: Pick<SurfaceConnections, 'sendToAll'>;
   /** What an answer to this waiting card is a check of, or undefined when it is not waiting. */
-  answerSubject: (requestId: string, decision: CheckedDecision) => Subject | undefined;
+  answerSubject: (
+    requestId: string,
+    decision: CheckedDecision,
+    level: Level | undefined,
+  ) => Subject | undefined;
   now: () => number;
   log: { info(obj: object, msg: string): void };
   administrator?: AdministratorsFolder;
@@ -68,7 +73,7 @@ export function registerCheckRoutes(app: FastifyInstance, deps: CheckRoutesDeps)
           ...gate.challenge(caller.surfaceId, { for: 'join', value: {} }),
         } satisfies CheckChallengeAnswer;
       }
-      const subject = deps.answerSubject(body.data.requestId, body.data.decision);
+      const subject = deps.answerSubject(body.data.requestId, body.data.decision, body.data.level);
       if (!subject)
         return reply
           .code(404)

@@ -2,6 +2,7 @@
 // access, making every computer run a command through the Claude Code settings, letting a phone answer by itself,
 // and moving where Patch Voice connects. Hooks and a webhook open to whoever posts first follow the setting.
 
+import { accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { until } from './harness.js';
 import { HOST, startWhole, type Answer, type Whole } from './whole-host.js';
@@ -246,7 +247,7 @@ describe.each(['the setting', 'its chat'])('always allowed by %s', (by) => {
   beforeAll(async () => {
     agent = await w.app.chat(`Allowed by ${by}`);
     made = await make();
-    await w.app.settings({ sensitiveActions: by === 'the setting' ? 'always' : 'ask' });
+    await w.app.settings(accessBody(by === 'the setting' ? 'always' : 'ask'));
     if (by === 'the setting') return;
     for (const ordinary of [
       rest('GET', '/api/jobs'),
@@ -270,7 +271,7 @@ describe.each(['the setting', 'its chat'])('always allowed by %s', (by) => {
 });
 
 it('one approval is for one change, and always is refused', async () => {
-  await w.app.settings({ sensitiveActions: 'always' });
+  await w.app.settings(accessBody('always'));
   await make();
   const move = () => rest('PATCH', '/api/settings', { voiceAppAddress: `https://${++n}.example` });
   const first = move();
@@ -286,7 +287,7 @@ it('one approval is for one change, and always is refused', async () => {
 
 it('under Ask, a mixed settings write is one card with every new value, and it is not made until approved', async () => {
   await make();
-  await w.app.settings({ sensitiveActions: 'ask', questionExpiry: false });
+  await w.app.settings(accessBody('ask'));
   const settings = async () => (await w.app.rest('GET', '/api/settings/shared')).body['settings'];
   const wanted = {
     questionExpiry: true,
@@ -317,7 +318,7 @@ it('under Ask, a mixed settings write is one card with every new value, and it i
 
 it('Off refuses all of them, and shows nobody a card', async () => {
   const made = await make();
-  await w.app.settings({ sensitiveActions: 'off' });
+  await w.app.settings(accessBody('off'));
   const shown = w.app.cards().length;
   for (const asked of [
     rest('PUT', `/api/jobs/${made.job}/outside-access`, { full: true }),
