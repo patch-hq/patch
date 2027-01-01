@@ -25,11 +25,11 @@ import { isMain } from './lib/is-main.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 
+const PERSON =
+  "a person's decision on a tool call: raised to every surface, held until anyone answers (it survives a restart), never put to a peer";
 const EXEMPT = new Map([
-  [
-    'packages/host/src/chat/permissions.ts',
-    "a person's decision on a tool call: raised to every surface, held until anyone answers (it survives a restart), never put to a peer",
-  ],
+  ['packages/host/src/permission/announce.ts', PERSON],
+  ['packages/host/src/permission/requests.ts', PERSON],
 ]);
 
 const LOOKUPS = new Set(['get', 'has', 'delete']);
