@@ -1,6 +1,7 @@
 // Who may let another app in: a person on an app. What an agent can read on disk, a terminal's credential or
 // one issued for the server's own machine, lets no other in. The machine's own pairs the first app (spec/10 § Surface linking).
 
+import { accessBody } from '../helpers/access-body.js';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, utimesSync } from 'node:fs';
@@ -298,19 +299,19 @@ describe('letting another app in', () => {
         await rig.surface('voice-app'),
         await local(),
       ]) {
-        const refused = await patch(headers, url, { sensitiveActions: 'always' });
+        const refused = await patch(headers, url, accessBody('always'));
         expect(refused.statusCode, url).toBe(403);
       }
       const old = await patch(web, url, { agentsControlChats: true });
       expect(old.statusCode, url).toBe(400);
       expect(old.json(), url).toMatchObject({ error: 'app_too_old' });
-      expect((await patch(web, url, { sensitiveActions: 'always' })).statusCode).toBe(200);
+      expect((await patch(web, url, accessBody('always'))).statusCode).toBe(200);
       const read = await rig.app.inject({ url: '/api/settings/shared', headers: web });
       expect(read.json().settings).toMatchObject({
         sensitiveActions: 'always',
         agentsControlChats: true,
       });
-      expect((await patch(web, url, { sensitiveActions: 'ask' })).statusCode).toBe(200);
+      expect((await patch(web, url, accessBody('ask'))).statusCode).toBe(200);
       const back = await rig.app.inject({ url: '/api/settings/shared', headers: web });
       expect(back.json().settings).toMatchObject({ agentsControlChats: false });
     }

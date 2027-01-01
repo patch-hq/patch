@@ -85,6 +85,13 @@ export interface PermissionDeps {
   promptText: PromptText;
 }
 
+/** The fields of the body and the query the request will run with. */
+const sentBy = (runs: unknown): Record<string, unknown> => {
+  const fields = (of: unknown) => (of !== null && typeof of === 'object' ? of : {});
+  const { query, body } = fields(runs) as { query?: unknown; body?: unknown };
+  return { ...fields(query), ...fields(body) };
+};
+
 /** What is wrong with what a request says it would do, if anything: nobody is asked about it. */
 export function invalidUse(uses: Uses): string | undefined {
   for (const { request, subject } of uses) {
@@ -185,7 +192,10 @@ export class Permissions {
           computer: this.deps.computerName,
           account: this.deps.accountName,
         } satisfies Names,
-        { askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId) },
+        {
+          askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
+          sent: sentBy(request.runs),
+        },
       );
     } catch (err) {
       if (err instanceof TooLong) return this.refuse('approval_too_long', uses, err.message);

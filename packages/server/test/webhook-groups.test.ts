@@ -2,12 +2,13 @@
 // and the chat's webhook tools (spec/08), through the real server: REST for the
 // user, the host-link bridge for a chat.
 
+import { accessBody } from './helpers/access-body.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { SENSITIVE_ACTIONS_PROTOCOL, type SensitiveActionsMode, type WireEvent } from '@patch/wire';
+import { AGENT_ACCESS_PROTOCOL, type SensitiveActionsMode, type WireEvent } from '@patch/wire';
 import { DEFAULT_FIRE_BUDGET } from '@patch/wire/jobs';
 import type { WebhookRequestPage } from '@patch/wire/jobs';
 import { buildAll } from '../src/app.js';
@@ -51,7 +52,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
       label: 'cli',
     });
     const link = new InProcessHostLink();
-    link.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    link.protocol = AGENT_ACCESS_PROTOCOL;
     if (opts.allowed) {
       const allowed = Object.fromEntries(opts.allowed.map((id) => [id, ['webhooks']]));
       writeFileSync(join(dir, 'always-allowed.json'), JSON.stringify(allowed));
@@ -81,7 +82,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
         payload: typeof body === 'string' ? body : JSON.stringify(body),
       });
     if (opts.mode) {
-      const set = await api('PATCH', '/api/settings', { sensitiveActions: opts.mode });
+      const set = await api('PATCH', '/api/settings', accessBody(opts.mode));
       expect(set.status).toBe(200);
     }
     let n = 0;

@@ -1,8 +1,9 @@
 // A chat reads a message as the person's own words unless it is marked as something else's: what an agent sends
 // through a route a person also uses is marked, and Patch's own words are not an agent's to write.
 
+import { accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { AGENT_ACCESS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { callerRig } from '../helpers/caller-rig.js';
 
 const AGENT = 'chat-a';
@@ -14,7 +15,7 @@ let rig: Awaited<ReturnType<typeof callerRig>>;
 let web: { authorization: string };
 beforeAll(async () => {
   rig = await callerRig({ hostAnswerWaitMs: 10 });
-  rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+  rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
   web = await rig.surface('web');
   for (const hostId of ['host-a', 'host-b']) {
     await rig.host(hostId);
@@ -48,7 +49,7 @@ beforeAll(async () => {
     method: 'PATCH',
     url: '/api/settings',
     headers: web,
-    payload: { sensitiveActions: 'always' },
+    payload: accessBody('always'),
   });
   expect(allowed.statusCode).toBe(200);
 });

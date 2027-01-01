@@ -56,6 +56,18 @@ const headOf = (use: Use, { details }: { details?: Detail[] }) => {
 };
 
 const LASTS_WORDS = 'Every use until this turn ends';
+const SECRET_NAME = /secret|token|password|passwd|key|credential|authorization/i;
+
+/** What a request holds that no detail of its entry shows, as sent; a secret by its name alone. */
+function unnamed(sent: Readonly<Record<string, unknown>>, shown: readonly Detail[]): Detail[] {
+  const said = shown.map((d) => d.value).join('\n');
+  return Object.entries(sent).flatMap(([label, value]): Detail[] => {
+    if (value === undefined || value === null) return [];
+    const words = typeof value === 'string' ? value : JSON.stringify(value);
+    if (said.includes(words)) return [];
+    return [{ label, value: SECRET_NAME.test(label) ? 'Kept private' : words, kind: 'text' }];
+  });
+}
 
 /**
  * The one card for a request, which may need several at once: the first gives the title and the rest are
@@ -64,20 +76,30 @@ const LASTS_WORDS = 'Every use until this turn ends';
 export function cardOf(
   uses: readonly [Use, ...Use[]],
   names: Names,
-  { askedBy, part }: { askedBy?: string | undefined; part?: string | undefined } = {},
+  {
+    askedBy,
+    part,
+    sent,
+  }: {
+    askedBy?: string | undefined;
+    part?: string | undefined;
+    /** The fields the request will run with. */
+    sent?: Readonly<Record<string, unknown>> | undefined;
+  } = {},
 ): AccessCard {
   const [first, ...rest] = uses;
   const title = titleOf(first);
   const others = rest.map(titleOf).filter((t) => t !== title);
+  const named = [
+    ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
+    ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
+    ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
+  ];
   // An agent's own tool has a card of no details: what it was given is drawn from its arguments, whatever their size.
   const listed = (
     groupOf(first) === 'files'
       ? uses.flatMap((u) => (checkedSubject(u), []))
-      : [
-          ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
-          ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
-          ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
-        ]
+      : [...named, ...unnamed(sent ?? {}, named)]
   ).map(cleanDetail);
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {

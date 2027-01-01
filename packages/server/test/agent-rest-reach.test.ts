@@ -1,12 +1,13 @@
 // The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
+import { accessBody } from './helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_FILES_PROTOCOL,
   ApprovalRequired,
   PROMPT_CATALOGUE,
-  SENSITIVE_ACTIONS_PROTOCOL,
+  AGENT_ACCESS_PROTOCOL,
   type WireEvent,
 } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
@@ -99,7 +100,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { sensitiveActions },
+      payload: accessBody(sensitiveActions),
     });
     expect(res.statusCode).toBe(200);
   };
@@ -165,7 +166,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       );
     }
     // A host too old to ask is shown the lineage, as it always was.
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
     expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
     expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
     rig.hostLink.protocol = AGENT_FILES_PROTOCOL;

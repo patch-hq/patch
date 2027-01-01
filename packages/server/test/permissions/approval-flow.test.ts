@@ -1,13 +1,15 @@
 // A card from the first try to the use it is given for, through the real server: the agent asks over its
 // host's link, a person answers on their app's own socket, and the host asks again.
 
+import type { Level } from '@patch/wire/access';
+import { accessBody } from '../helpers/access-body.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { SurfaceKind } from '@patch/auth';
-import { SENSITIVE_ACTIONS_PROTOCOL, WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
+import { AGENT_ACCESS_PROTOCOL, WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { accountDirOf } from '../../src/account-data.js';
 import { callerRig } from '../helpers/caller-rig.js';
 
@@ -15,7 +17,7 @@ type Rig = Awaited<ReturnType<typeof callerRig>>;
 type Headers = { authorization: string };
 
 const AGENT = 'chat-a';
-const SETTING = { sensitiveActions: 'ask' };
+const SETTING = accessBody('ask');
 const RENAME = { hostId: 'host-b', hostName: 'Attic' };
 
 describe('a sensitive action, asked about and answered', () => {
@@ -26,7 +28,7 @@ describe('a sensitive action, asked about and answered', () => {
 
   beforeAll(async () => {
     rig = await callerRig();
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     hostA = await rig.host('host-a');
     hostB = await rig.host('host-b');
     for (const id of ['host-a', 'host-b']) rig.hostLink.addOnlineHost(id);
@@ -64,7 +66,10 @@ describe('a sensitive action, asked about and answered', () => {
   const cardFor = async (body?: object): Promise<string> => {
     const { status, body: refusal } = await rename(undefined, body);
     expect(status, JSON.stringify(refusal)).toBe(403);
-    expect(refusal).toMatchObject({ error: 'approval_required', card: { canAlways: true } });
+    expect(refusal).toMatchObject({
+      error: 'approval_required',
+      levels: [{ level: 'chat' }, { level: 'all-agents' }],
+    });
     return (refusal as { approvalId: string }).approvalId;
   };
 
@@ -72,7 +77,8 @@ describe('a sensitive action, asked about and answered', () => {
   const answerFrom = async (
     kind: SurfaceKind,
     requestId: string,
-    decision: 'approve' | 'deny' | 'approve_with_session_allow',
+    decision: 'approve' | 'deny',
+    level?: Level,
   ) => {
     const { authorization } = await rig.surface(kind);
     const { port } = rig.app.server.address() as AddressInfo;
@@ -99,6 +105,7 @@ describe('a sensitive action, asked about and answered', () => {
         requestId,
         approve: decision !== 'deny',
         decision,
+        ...(level ? { level } : {}),
       }),
     );
     return { seen, close: () => ws.close(), closed: () => ws.readyState === WebSocket.CLOSED };
@@ -112,40 +119,27 @@ describe('a sensitive action, asked about and answered', () => {
   const stateOnDisk = (id: string): string =>
     JSON.parse(readFileSync(join(approvals(), `${id}.json`), 'utf8')).state;
 
-  it('that lasts is good again and again, until the chat is archived', async () => {
+  it('that lasts for a chat is good again and again, until a person undoes it', async () => {
     const check = async (chatId = AGENT, approvalId?: string) =>
       (
         await call(hostA, 'POST', '/api/permissions/check', {
           chatId,
           uses: [
-            {
-              action: 'computer.browser-site',
-              subject: { computer: 'host-a', site: 'https://a.example', turn: 't1' },
-            },
+            { request: 'computer.change', subject: { computer: 'host-a', change: 'Rename it' } },
           ],
           digest: 'a'.repeat(64),
-          restricted: true,
           ...(approvalId ? { approvalId } : {}),
         })
       ).json() as { ok?: true; error?: string; approvalId: string };
     const { approvalId } = await check();
-    const phone = await answerFrom('mobile', approvalId, 'approve');
+    const phone = await answerFrom('mobile', approvalId, 'approve', 'chat');
     await vi.waitFor(() => expect(relayed(approvalId)).toBe(true));
     phone.close();
     expect(await check(AGENT, approvalId)).toEqual({ ok: true });
     expect(await check()).toEqual({ ok: true });
-    const archive = (archived: boolean) =>
-      rig.hostLink.emit(
-        {
-          type: 'chat.state',
-          chatId: AGENT,
-          status: archived ? 'archived' : 'active',
-          lastUpdated: Date.now(),
-        } as WireEvent,
-        'host-a',
-      );
-    await archive(true);
-    await archive(false);
+    expect((await call(web, 'DELETE', `/api/permissions/chats/${AGENT}/patch`)).statusCode).toBe(
+      200,
+    );
     expect(await check()).toMatchObject({ error: 'approval_required' });
   });
 
@@ -170,13 +164,7 @@ describe('a sensitive action, asked about and answered', () => {
     expect((await rename(id)).body).toMatchObject({ error: 'approval_used' });
   });
 
-  it('lets an agent do what a person does in their app, once each, as an agent', async () => {
-    const asked = await rig.app.inject({
-      method: 'POST',
-      url: '/api/auth/signin/request',
-      payload: { clientType: 'surface-web', deviceId: 'device-n', label: 'Chrome' },
-    });
-    const { id: signIn } = asked.json() as { id: string };
+  it('lets an agent send what a person sends in their app, once each, as an agent', async () => {
     const file = vi.spyOn(rig.issueFiler, 'fileManual').mockResolvedValue('https://a.example/1');
     const report = { title: 'Send is dead', description: 'It does nothing' };
     const allowed = async (method: string, path: string, body?: object) => {
@@ -190,16 +178,6 @@ describe('a sensitive action, asked about and answered', () => {
       expect((await send({ approvalId })).body).toMatchObject({ error: 'approval_used' });
       return done.body;
     };
-    expect(await allowed('GET', '/api/auth/signin/pending')).toMatchObject({
-      requests: [{ id: signIn, label: 'Web app: Chrome' }],
-    });
-    await allowed('POST', `/api/auth/signin/${signIn}/deny`, {});
-    const left = await call(web, 'GET', '/api/auth/signin/pending');
-    expect(left.json()).toEqual({ requests: [] });
-    expect(await allowed('PUT', '/api/issue-reporting', { enabled: true })).toMatchObject({
-      enabled: true,
-    });
-    await allowed('PUT', '/api/issue-reporting', { enabled: false });
     await allowed('POST', '/api/issue-reports', report);
     expect((await call(web, 'POST', '/api/issue-reports', report)).statusCode).toBe(200);
     expect(file.mock.calls.map(([sent]) => [sent.message, sent.byAgent])).toEqual([
@@ -249,7 +227,7 @@ describe('a sensitive action, asked about and answered', () => {
     const PHONE = 'srf-mobile';
     /** Asks for `path` as the agent, with the person's answer where the setting asks them for one. */
     const asks = async (mode: 'ask' | 'always', method: string, path: string, body?: object) => {
-      const set = await call(web, 'PATCH', '/api/settings', { sensitiveActions: mode });
+      const set = await call(web, 'PATCH', '/api/settings', accessBody(mode));
       expect(set.statusCode).toBe(200);
       const first = await rig.bridge('host-a', method, path, body, AGENT);
       if (mode === 'always') return first;
@@ -299,9 +277,7 @@ describe('a sensitive action, asked about and answered', () => {
           token: 'ExponentPushToken[a]',
         };
         rig.registry.registerPushToken({ surfaceId: PHONE, ...token, registeredAt: 1 });
-        expect(
-          (await call(web, 'PATCH', '/api/settings', { sensitiveActions: mode })).statusCode,
-        ).toBe(200);
+        expect((await call(web, 'PATCH', '/api/settings', accessBody(mode))).statusCode).toBe(200);
         for (const [method, path, body] of [
           ['POST', '/api/auth/push/register', { token: 'ExponentPushToken[b]' }],
           ['DELETE', '/api/auth/push/register', undefined],
@@ -374,7 +350,7 @@ describe('a sensitive action, asked about and answered', () => {
 
   it('an agent changes what agents may do, once the person says so', async () => {
     const raise = (approvalId?: string) =>
-      rig.bridge('host-a', 'PATCH', '/api/settings/shared', { sensitiveActions: 'always' }, AGENT, {
+      rig.bridge('host-a', 'PATCH', '/api/settings/shared', accessBody('always'), AGENT, {
         ...(approvalId === undefined ? {} : { approvalId }),
       });
     const mode = async () =>
@@ -387,7 +363,7 @@ describe('a sensitive action, asked about and answered', () => {
     expect(await mode()).toBe(before);
     expect((await raise(approvalId)).status).toBe(200);
     expect(await mode()).toBe('always');
-    await call(web, 'PATCH', '/api/settings', { sensitiveActions: before });
+    await call(web, 'PATCH', '/api/settings', accessBody(before));
   });
 
   it('is refused once denied', async () => {
@@ -398,26 +374,23 @@ describe('a sensitive action, asked about and answered', () => {
     expect((await rename(id)).body).toMatchObject({ error: 'approval_denied' });
   });
 
-  it('always allow lists the chat, until a person removes it in an app', async () => {
+  it('a level for the chat is listed, until a person removes it in an app', async () => {
     const id = await cardFor({ hostId: 'host-b', hostName: 'Loft' });
-    const phone = await answerFrom('mobile', id, 'approve_with_session_allow');
+    const phone = await answerFrom('mobile', id, 'approve', 'chat');
     await vi.waitFor(() => expect(relayed(id)).toBe(true));
     phone.close();
     expect((await rename(id, { hostId: 'host-b', hostName: 'Loft' })).status).toBe(200);
     expect((await rename(undefined, { hostId: 'host-b', hostName: 'Shed' })).status).toBe(200);
 
-    const listed = (await call(web, 'GET', '/api/permissions/allowances')).json();
-    expect(listed.allowances).toEqual([
-      expect.objectContaining({ chatId: AGENT, areas: [expect.any(String)] }),
-    ]);
-    const one = `/api/permissions/allowances/${AGENT}/${listed.allowances[0].areas[0]}`;
+    const listed = (await call(web, 'GET', `/api/permissions/chats/${AGENT}`)).json();
+    expect(listed).toEqual({ groups: ['patch'] });
+    const one = `/api/permissions/chats/${AGENT}/patch`;
     for (const kind of ['terminal', 'voice-app', 'screen', 'tv', 'voice-device'] as const) {
       expect((await call(await rig.surface(kind), 'DELETE', one)).statusCode, kind).toBe(403);
     }
-    const asked = await rig.bridge('host-a', 'DELETE', one, undefined, AGENT);
-    expect(asked.body).toMatchObject({ error: 'approval_required' });
-    const { approvalId } = asked.body as { approvalId: string };
-    await call(hostA, 'POST', '/api/permissions/cancel', { approvalId });
+    expect((await rig.bridge('host-a', 'DELETE', one, undefined, AGENT)).body).toMatchObject({
+      error: 'never_for_agents',
+    });
     expect((await call(web, 'DELETE', one)).statusCode).toBe(200);
     expect((await call(web, 'DELETE', one)).statusCode).toBe(404);
     const again = await cardFor({ hostId: 'host-b', hostName: 'Barn' });
@@ -426,7 +399,7 @@ describe('a sensitive action, asked about and answered', () => {
 
   describe('the check a host makes itself', () => {
     const digest = 'a'.repeat(64);
-    const uses = [{ action: 'account.server', subject: { change: 'Restart it' } }];
+    const uses = [{ request: 'server.move', subject: { change: 'Restart it' } }];
     const check = (headers: Headers, over: object = {}) =>
       call(headers, 'POST', '/api/permissions/check', { chatId: AGENT, uses, digest, ...over });
 
@@ -448,7 +421,9 @@ describe('a sensitive action, asked about and answered', () => {
       expect(forged.statusCode).toBe(403);
       expect(forged.json()).toMatchObject({ error: 'never_for_agents' });
       expect((await check(hostA, { digest: 'short' })).statusCode).toBe(400);
-      const nothing = await check(hostA, { uses: [{ action: 'account.server', subject: {} }] });
+      const nothing = await check(hostA, {
+        uses: [{ request: 'server.move', subject: { to: 5 } }],
+      });
       expect(nothing.statusCode, nothing.body).toBe(400);
     });
 

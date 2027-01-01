@@ -3,12 +3,12 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { leftByRecovery } from '../src/left-by-recovery.js';
 
 it('names every setting that runs a program, sends what is said elsewhere, or lets an agent act unasked', () => {
-  const left = (settings: object, chats: { chatId: string; areas: string[] }[] = []) =>
+  const left = (settings: object, chats: { chatId: string; groups: string[] }[] = []) =>
     leftByRecovery({
       hooks: { list: () => [] },
       jobs: { list: () => [], listAddresses: () => [] },
       settings: { current: () => ({ ...DEFAULT_SHARED_SETTINGS, ...settings }) },
-      allowances: { list: () => chats },
+      levels: { list: () => chats },
     } as never);
   const theirs = left(
     {
@@ -16,17 +16,17 @@ it('names every setting that runs a program, sends what is said elsewhere, or le
       modelEndpoints: [{ id: 'm', label: 'Mine', baseUrl: 'https://models.example' }],
       voiceAppAddress: 'https://voice.example',
       voiceTrustedDevices: ['speaker'],
-      sensitiveActions: 'always',
+      agentAccess: { patch: 'allow', accounts: 'ask', browser: 'ask', devices: 'ask' },
     },
-    [{ chatId: 'c1', areas: ['webhooks', 'jobs'] }],
+    [{ chatId: 'c1', groups: ['patch', 'browser'] }],
   );
   expect(theirs).toMatchObject({
     'Agents that run a command': ['Helper: /tmp/x --go'],
     'Model endpoints': ['Mine: https://models.example'],
     'Patch Voice address': ['https://voice.example'],
     'Voice devices taken for you': ['speaker'],
-    'Sensitive actions': ['Always allow'],
-    'Chats always allowed': ['c1: webhooks, jobs'],
+    'Agent access set to Allow': ['Control Patch'],
+    'Chats allowed more than once': ['c1: Control Patch, Use my signed-in browser'],
   });
   expect(Object.values(left({})).flat()).toEqual([]);
 });
