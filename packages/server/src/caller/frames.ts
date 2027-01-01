@@ -92,6 +92,8 @@ export const FRAMES = {
   'host.voice_catalog_refresh': ['account'],
   'host.folder_add': ['account'],
   'host.folder_remove': ['account'],
+  'host.trusted_folder_add': ['person'],
+  'host.trusted_folder_remove': ['person'],
   'host.claude_mcp_save': ['person'],
   'host.claude_mcp_remove': ['person'],
   'patch.host_files.open': ['account'],
