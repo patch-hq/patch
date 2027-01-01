@@ -31,13 +31,14 @@ export function buildAppItemsArea(
   }: { store: AppItemStore; chatStarter: ChatStarter; folders: FolderRegistry },
 ): AppItemsArea {
   const { registry, hostLink, idGenerator, now } = core;
-  const { roster } = core.store;
+  const { roster, records } = core.store;
   const logger = logOf(core);
   const updates = new AppUpdates({ store, roster, now, logger });
   registerAppItemRoutes(app, {
     logger,
     registry,
     roster,
+    records,
     store,
     updates,
     chats: new ItemChats({
