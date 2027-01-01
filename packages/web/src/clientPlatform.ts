@@ -11,7 +11,6 @@ import { setAutoUpdateHosts } from './lib/autoUpdatePref.js';
 import { webOutboxPlatform } from './lib/outbox.js';
 import { webDraftsPlatform } from './stores/composerAttachmentStore.js';
 import { getActiveWs } from './api/ws.js';
-import { refreshArtifact } from './lib/artifactRefresh.js';
 import { webCredentialPlatform, webRestPlatform } from './lib/restPlatform.js';
 import { webChatPersistence } from './lib/chatPersistence.js';
 import { watchInternet } from './lib/network.js';
@@ -39,7 +38,6 @@ configureClient({
   chats: {
     persistence: webChatPersistence,
     isShown: (chatId) => visibleChatIds(useLayoutStore.getState()).includes(chatId),
-    artifactRepublished: refreshArtifact,
   },
 });
 

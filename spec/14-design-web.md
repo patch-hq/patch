@@ -849,12 +849,25 @@ when it was shared.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host
-republishes it after a short pause — same URL, same card — and a surface showing
-that artifact reloads it: an open artifact tab and the phone's viewer, both only
-when they are showing that very artifact. The page is served `no-store` so the
+republishes it after a short pause — same URL, same card — and every open copy loads
+again. The page does that itself, told over its event stream, and waits while the user is typing in
+it; the surface around it does not reload it. The one exception is a phone on a relayed route, whose
+page is a copy with no server to hear from: there the app loads it again. The page is served `no-store` so the
 reload is never answered from cache. A failed republish is logged, not hidden.
 Tracking is held in memory, so after a host restart a page is tracked again from
 its next `patch_artifact` call.
+
+Keeping the user's place. Whenever a page loads again, for any reason, it is put back as the user
+left it, with no code of its own: how far the page and everything in it is scrolled, the tab chosen,
+the sections opened or shut, and what is typed, ticked or picked (never a password or a file). The
+page's injected script tells the surface its place (`patch:artifact-scroll`), which holds it in memory
+without reading it and hands it back after the load (`patch:artifact-restore-scroll`; both names are
+older than what they carry, and installed apps know them). A tab or section is known by what pressing
+it did: the attributes that changed on it or on the elements around it. It is pressed again only where
+the new version stands as it did before the press, and is found by its id, or by its words when it has
+moved. What it cannot put back is a press that changed only text, such as Next in a run of steps, and a
+control whose words the new version changed. Putting a page back never sends its agent anything, and a
+press that did send something is not repeated. The first touch leaves the page to the user.
 
 Live data. A page can draw a data file the agent edits, kept apart from the page:
 `patch_artifact({ path, data })` names a `.json` file (an object or an array, 1 MB

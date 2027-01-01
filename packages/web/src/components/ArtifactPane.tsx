@@ -1,7 +1,7 @@
 // ArtifactPane — a published artifact open as a tab (spec/14 § Artifacts). A
 // slim address row (reload, the artifact's title and file, open in the real
-// browser) over the page in a sandboxed frame. The page reloads itself when the
-// agent republishes it.
+// browser) over the page in a sandboxed frame. The page hears from the server that
+// the agent republished it, and reloads itself.
 //
 // The top bar's back and forward act inside the frame: the page is cross-origin
 // (served sandboxed), so the served page's own shim reports whether it can go
@@ -13,18 +13,17 @@ import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
 import {
   asksForLink,
-  keepPageScroll,
+  keepPagePlace,
   pageLink,
-  restorePageScroll,
+  restorePagePlace,
   useChatStore,
 } from '@patch/client';
-import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { LoadState } from './LoadState.js';
 import { useQueryView } from '../lib/useQueryView.js';
 import { useQuery } from '@tanstack/react-query';
 import { artifactQuery } from '../lib/artifactQuery.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
-import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
+import { serverUrl } from '../lib/serverOrigin.js';
 import { FileError } from './ServerFile.js';
 import { ArtifactFind, isFindChord } from './ArtifactFind.js';
 import { ArtifactAsk } from './PageAsk.js';
@@ -74,7 +73,6 @@ function ArtifactFrame({
   const title = entry?.artifactTitle ?? served.title;
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [findOpen, setFindOpen] = useState(false);
-  const pathname = new URL(url, serverOrigin()).pathname;
   // The first link draws the frame; later ones go straight to it, keeping its history.
   const [src, setSrc] = useState<string | null>(null);
   const latest = useRef('');
@@ -97,7 +95,7 @@ function ArtifactFrame({
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
       if (asksForLink(e.data)) load();
-      keepPageScroll(url, e.data);
+      keepPagePlace(url, e.data);
       if ((e.data as { type?: unknown } | null)?.type === 'patch:artifact-find-open')
         setFindOpen(true);
     }
@@ -105,18 +103,10 @@ function ArtifactFrame({
     return () => window.removeEventListener('message', onMessage);
   }, [url, load]);
 
-  const restoreScroll = (): void => {
-    const restore = restorePageScroll(url);
+  const restorePlace = (): void => {
+    const restore = restorePagePlace(url);
     if (restore) frameRef.current?.contentWindow?.postMessage(restore, '*');
   };
-
-  useEffect(
-    () =>
-      onArtifactRefresh((republished) => {
-        if (republished === pathname) load();
-      }),
-    [pathname, load],
-  );
 
   return (
     <div
@@ -143,7 +133,7 @@ function ArtifactFrame({
           <span className="artifact-pane-title">{title}</span>
           <span className="artifact-pane-file">{entry?.artifactPath ?? served.path}</span>
         </div>
-        <ArtifactShare chatId={chatId} artifactId={artifactId} />
+        <ArtifactShare chatId={chatId} artifactId={artifactId} onEnded={load} />
         <button
           type="button"
           className="icon-btn artifact-pane-btn"
@@ -175,7 +165,7 @@ function ArtifactFrame({
           className="artifact-pane-frame"
           data-testid="artifact-pane-frame"
           src={src}
-          onLoad={restoreScroll}
+          onLoad={restorePlace}
           label={title}
         />
       )}

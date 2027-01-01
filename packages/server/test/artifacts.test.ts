@@ -26,7 +26,7 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 
-/** The served page minus what the server injects: the storage shim, the live side, the scroll shim and the artifact chrome. */
+/** The served page minus what the server injects: the storage shim, the live side, the place shim and the artifact chrome. */
 const unshimmed = (html: string): string =>
   html.replace(/(<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>){4}/, '');
 
@@ -1540,6 +1540,55 @@ describe('artifacts', () => {
         await built.app.close();
       }
     });
+
+    it.each([
+      ['on show', false],
+      ['hidden, once it is shown again', true],
+    ])(
+      'a page republished while %s is the new version, as the user left it',
+      async (_when, hidden) => {
+        const { built, hostLink, query } = await setUp();
+        const version = (title: string): string =>
+          `<!doctype html><html><body><h1>${title}</h1><button>Dish</button><button>Steps</button><main style="height:200px;overflow:auto"><div style="height:3000px"></div></main><textarea></textarea>` +
+          `<script>document.querySelectorAll('button').forEach(function(b){b.onclick=function(){document.querySelectorAll('button').forEach(function(o){o.className=o===b?'on':''})}});document.querySelector('button').className='on'</script></body></html>`;
+        try {
+          await publish(hostLink, publishRequest({ requestId: 'v1', html: version('First') }));
+          const origin = await built.app.listen({ port: 0, host: '127.0.0.1' });
+          const pw = await import('playwright');
+          const browser = await pw.chromium.launch();
+          try {
+            const pg = await browser.newPage();
+            // As the app does: holds what the page says of its place, and hands it back at each load.
+            await pg.setContent(
+              `<script>var at;addEventListener('message',function(e){if(e.data.type==='patch:artifact-scroll')at=e.data.at})</script>` +
+                `<iframe sandbox="allow-scripts" style="width:600px;height:600px" onload="if(window.at)this.contentWindow.postMessage({type:'patch:artifact-restore-scroll',at:at},'*')" src="${origin}${base}?${query}"></iframe>`,
+            );
+            const frame = pg.frameLocator('iframe');
+            await frame.locator('textarea').pressSequentially('half a th');
+            await frame.locator('text=Steps').click();
+            await frame.locator('main').evaluate((el) => el.scrollTo(0, 700));
+            await expect.poll(() => pg.evaluate('Object.values(at.scroll)')).toEqual([[0, 700]]);
+            await frame.locator('textarea').evaluate((el) => el.blur());
+            const display = (to: string) =>
+              pg.evaluate(`document.querySelector('iframe').style.display='${to}'`);
+            if (hidden) await display('none');
+            await publish(hostLink, publishRequest({ requestId: 'v2', html: version('Second') }));
+            if (hidden) await display('block');
+            await expect
+              .poll(() => frame.locator('h1').innerText(), { timeout: 10_000 })
+              .toBe('Second');
+            await expect.poll(() => frame.locator('.on').innerText()).toBe('Steps');
+            await expect.poll(() => frame.locator('main').evaluate((el) => el.scrollTop)).toBe(700);
+            expect(await frame.locator('textarea').inputValue()).toBe('half a th');
+          } finally {
+            await browser.close();
+          }
+        } finally {
+          await built.app.close();
+        }
+      },
+      60_000,
+    );
 
     it('the link a page can read lasts a day, and an open page asks its surface for the next', async () => {
       const { built, query } = await setUp();
