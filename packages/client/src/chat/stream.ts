@@ -1,4 +1,5 @@
 import { errorCopy, type ChatHistoryEvent, type WireEvent } from '@patch/wire';
+import { followRequests } from '../decisions/followRequests.js';
 import { dropHeldAnswer } from '../permissions/answerRequest.js';
 import { permissionEndOf } from '@patch/wire/rows';
 import type { Connection } from '../connection/connection.js';
@@ -51,6 +52,7 @@ function surfaceHostRefusal(event: Extract<WireEvent, { type: 'chat.error' }>): 
 
 /** Owns a chat's transcript and status on the wire: the stream that commits to the chat store, the history exchange, and the answers to questions. */
 export function registerChatStream(conn: Connection, surface: ChatStreamSurface): void {
+  followRequests(surface.composerHasWords);
   let cuts: ReadonlyMap<string, number> = new Map();
 
   conn.ownStream(CHAT_STREAM_TYPES, {

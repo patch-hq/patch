@@ -25,6 +25,9 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
+  answerRequest,
+  pressCounts,
+  type OpenRequest,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -79,6 +82,8 @@ export interface ComposerProps {
   minimal?: boolean;
   /** The open decision card: Send answers it, and the dock's buttons answer it through `answerRef`. */
   answering?: Answering | undefined;
+  /** The open request: Send denies it, with the words typed as the reason. */
+  denying?: OpenRequest | undefined;
   answerRef?: MutableRefObject<Answerer | null>;
 }
 
@@ -120,6 +125,7 @@ export function Composer({
   editingTurn,
   minimal = false,
   answering,
+  denying,
   answerRef,
 }: ComposerProps): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
@@ -269,7 +275,19 @@ export function Composer({
       : []),
   ];
 
+  /** Deny the open request with the words typed, which are then the reason and not a message. Files stay in the composer. */
+  function denyWithWords(request: OpenRequest): void {
+    if (!pressCounts(request.requestId)) return;
+    const reason = value.trim();
+    void answerRequest(request, { allow: false, ...(reason ? { reason } : {}) });
+    input.setValue('');
+  }
+
   function handleSubmit(interrupt = false, answer = answering): void {
+    if (denying) {
+      if (value.trim() !== '' && micState === 'idle') denyWithWords(denying);
+      return;
+    }
     if (micState !== 'idle') {
       heldAnswer.current = answer;
       dictation.requestSend();
@@ -282,11 +300,19 @@ export function Composer({
         handleSubmit(false, picks ? { ...answering, picks } : answering);
         return true;
       },
+      deny(requestId) {
+        if (denying?.requestId === requestId) denyWithWords(denying);
+      },
       hasContent: () => value.trim().length > 0 || att.all.length > 0,
     };
   }
   const answerCheck = answering ? answerFor(answering, value, att.all.length > 0) : null;
-  const sendOff = answerCheck ? !answerCheck.ok && micState === 'idle' : !hasContent;
+  const denyWhy = denying && att.all.length > 0 ? 'A reason is words only.' : null;
+  const sendOff = denying
+    ? value.trim() === '' || att.all.length > 0
+    : answerCheck
+      ? !answerCheck.ok && micState === 'idle'
+      : !hasContent;
 
   // Esc, once the menus and dictation have declined it: leave an earlier-turn edit, else stop the turn.
   function onEscape(): boolean {
@@ -335,9 +361,12 @@ export function Composer({
       {skills.menu ? <SkillMenu menu={skills.menu} providerLabel={skills.providerLabel} /> : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
       {files.menu ? <FileMenu menu={files.menu} /> : null}
-      {answerCheck && !answerCheck.ok && hasContent && micState === 'idle' ? (
+      {(denyWhy ??
+      (answerCheck && !answerCheck.ok && hasContent && micState === 'idle'
+        ? answerCheck.problem
+        : null)) ? (
         <div className="composer-answer-why" role="status" data-testid="composer-answer-why">
-          {answerCheck.problem}
+          {denyWhy ?? (answerCheck?.ok === false ? answerCheck.problem : null)}
         </div>
       ) : null}
       <AttachmentChips att={att} />

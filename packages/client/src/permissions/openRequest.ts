@@ -11,6 +11,8 @@ import { useChatStore } from '../chat/store.js';
 
 export const ALLOW_ONCE = 'Allow once';
 export const DENY = 'Deny';
+/** What the composer says while Send denies the open request. */
+export const DENY_PLACEHOLDER = 'Deny with a reason';
 
 export interface OpenRequest {
   requestId: string;

@@ -31,13 +31,6 @@
     --dc-cap: 100cqh;
   }
 }
-/* A request above it can still be read and answered, unless a keyboard has taken the room. */
-@container (min-height: 400px) {
-  .chat-stream-content:has(:is(.permission-buttons, .permission-reason)) .dc-card {
-    --dc-cap: calc(50cqh + 36px);
-  }
-}
-
 /* Folded: one line. */
 .dc-fold {
   display: flex;
@@ -506,4 +499,103 @@
     width: 150px;
     height: 96px;
   }
+}
+
+/* A request (components/decisions/RequestCard.tsx): label and value rows, and a box for what runs. */
+.rq-about,
+.rq-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.rq-note {
+  color: var(--danger);
+}
+.rq-details {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: var(--space-xs) 14px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.rq-details > div {
+  display: contents;
+}
+.rq-details dt {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.rq-details dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+.rq-details [data-boxed] > * {
+  grid-column: 1 / -1;
+}
+.rq-box {
+  box-sizing: border-box;
+  padding: var(--space-sm) 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.rq-box[data-kind='command'],
+.rq-box[data-kind='diff'] {
+  font-family: var(--font-mono);
+}
+.rq-box[data-cut] {
+  max-height: calc(5 * 1.5em + 2 * var(--space-sm));
+  overflow: hidden;
+}
+.rq-box > [data-line] {
+  display: block;
+}
+.rq-box > [data-line='add'] {
+  background: var(--diff-add);
+}
+.rq-box > [data-line='del'] {
+  background: var(--diff-del);
+}
+.rq-more {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+/* Allow once and the caret that opens its wider levels, as one button. */
+.dc-verdict .dc-split {
+  display: flex;
+  flex: 1;
+  gap: 1px;
+}
+.dc-verdict .dc-split > button:first-child {
+  flex: 1;
+}
+.dc-verdict .dc-split.has-menu > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.dc-verdict .dc-split > div {
+  display: flex;
+}
+.dc-verdict .dc-split .dc-split-toggle {
+  flex: none;
+  width: 40px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.dc-levels {
+  min-width: 220px;
 }

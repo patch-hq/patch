@@ -5,6 +5,11 @@
 import type { DecisionView } from '@patch/wire';
 import { createAccountStore } from '../stores/accountStore.js';
 
+/** Whatever the dock lists: a request or a decision card. The deck keeps only where it stands, by id. */
+export interface DockEntry {
+  id: string;
+}
+
 export interface Deck {
   /** The dock shows the card; folded it is one line. */
   open: boolean;
@@ -36,7 +41,7 @@ const neverShown = (deck: Deck): boolean =>
   deck.currentId !== null && !deck.order.includes(deck.currentId);
 
 /** Whether the dock is open on one of `shown`. A link to a card already settled opens the chat, not another card. */
-export function deckOpen(deck: Deck | undefined, shown: readonly DecisionView[]): boolean {
+export function deckOpen(deck: Deck | undefined, shown: readonly DockEntry[]): boolean {
   if (deck?.open !== true || shown.length === 0) return false;
   return shown.some((c) => c.id === deck.currentId) || !neverShown(deck);
 }
@@ -45,7 +50,7 @@ export function deckOpen(deck: Deck | undefined, shown: readonly DecisionView[])
  * The deck once `shown` is what there is to show. The card up stays up while it is shown; when it is gone the card that took
  * its place is up, in a dock that stays open only if `staysOpen`.
  */
-function moved(deck: Deck, shown: readonly DecisionView[], staysOpen: boolean): Deck {
+function moved(deck: Deck, shown: readonly DockEntry[], staysOpen: boolean): Deck {
   const ids = shown.map((c) => c.id);
   const standing = deck.currentId === null ? ids.length === 0 : ids.includes(deck.currentId);
   if (standing && ids.length === deck.order.length && ids.every((id, i) => id === deck.order[i])) {
@@ -70,15 +75,17 @@ interface DeckStore {
   /** Open the dock on this card. */
   openCard(chatId: string, cardId: string): void;
   /** Up (-1) or down (+1) the shown cards; the ends stay put. */
-  step(chatId: string, shown: readonly DecisionView[], by: -1 | 1): void;
+  step(chatId: string, shown: readonly DockEntry[], by: -1 | 1): void;
   setPicks(chatId: string, cardId: string, picks: string[]): void;
   setDraft(chatId: string, cardId: string, text: string): void;
   /** Question `index` of form card `cardId` now has `answer`. */
   setFormAnswer(chatId: string, cardId: string, index: number, answer: string[]): void;
   /** A `chat.state` arrived and the shown cards are now `shown`. */
-  received(chatId: string, shown: readonly DecisionView[], composerHasWords: boolean): void;
+  received(chatId: string, shown: readonly DockEntry[], composerHasWords: boolean): void;
   /** An answer was just sent: on to the next shown card. */
-  answered(chatId: string, shown: readonly DecisionView[]): void;
+  answered(chatId: string, shown: readonly DockEntry[]): void;
+  /** A request arrived: the dock opens on it, unless words are typed, which it must not take over. */
+  arrived(chatId: string, id: string, shown: readonly DockEntry[], composerHasWords: boolean): void;
 }
 
 export const useDeckStore = createAccountStore<DeckStore>((set, get) => {
@@ -113,6 +120,11 @@ export const useDeckStore = createAccountStore<DeckStore>((set, get) => {
     // Words typed for one card must never answer another, so with words in the composer the dock folds as its card goes.
     received: (chatId, shown, composerHasWords) =>
       edit(chatId, (d) => moved(d, shown, !composerHasWords && !neverShown(d))),
+    arrived: (chatId, id, shown, composerHasWords) =>
+      edit(chatId, (d) => {
+        const next = moved(d, shown, !composerHasWords);
+        return composerHasWords ? { ...next, open: false } : { ...next, open: true, currentId: id };
+      }),
     answered: (chatId, shown) => edit(chatId, (d) => moved(d, shown, true)),
   };
 });

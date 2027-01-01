@@ -161,6 +161,8 @@ export function dropHeldAnswer(chatId: string, requestId: string): void {
 export interface AnswerState {
   /** A press is on its way: checking, or waiting for the host. */
   busy: boolean;
+  /** Sent, and waiting for the host: too late to change by pressing again. */
+  sent: boolean;
   /** Offline, and the answer is being kept until the connection is back. */
   held: boolean;
   /** Why it stopped, or null. */
@@ -201,6 +203,7 @@ export function useAnswerState(r: OpenRequest): AnswerState {
   const kind = deviceChecker()?.kind;
   return {
     busy: busy(answering),
+    sent: answering === 'sent',
     held: answering === 'sent' && !online,
     note: stopped ? stopWords(stopped, kind) : busy(answering) ? null : notice,
     canGive: (answer) => cannot === null || !needsCheck(r, answer),

@@ -24,6 +24,7 @@ import {
   useChatStore,
   useReadEverything,
   waitingCards,
+  DENY_PLACEHOLDER,
 } from '@patch/client';
 import { LoadState } from '../components/LoadState.js';
 import { useChatStatus } from '../chat/useChatStatus.js';
@@ -61,7 +62,7 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { DecisionDock } from '../components/decisions/DecisionDock.js';
-import { useAnswering, type Answerer } from '../components/decisions/deckView.js';
+import { useAnswering, useDenying, type Answerer } from '../components/decisions/deckView.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
@@ -161,6 +162,7 @@ function ChatPane({
   const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
     useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
   const answering = useAnswering(chatId);
+  const denying = useDenying(chatId);
   const answerRef = useRef<Answerer | null>(null);
 
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
@@ -356,12 +358,15 @@ function ChatPane({
                 autoFocus
                 onSend={handleSend}
                 answering={answering}
+                denying={denying}
                 answerRef={answerRef}
-                {...(answering
-                  ? { placeholder: answerPlaceholder(answering.card.kind) }
-                  : meetingShown
-                    ? { placeholder: 'Ask about the meeting…' }
-                    : {})}
+                {...(denying
+                  ? { placeholder: DENY_PLACEHOLDER }
+                  : answering
+                    ? { placeholder: answerPlaceholder(answering.card.kind) }
+                    : meetingShown
+                      ? { placeholder: 'Ask about the meeting…' }
+                      : {})}
                 {...(modelHasCapability(row.model, 'interrupt')
                   ? { onStop: () => void handleStop() }
                   : {})}
