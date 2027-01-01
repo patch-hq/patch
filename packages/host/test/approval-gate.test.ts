@@ -9,7 +9,8 @@ import type { ChatPermissionRequestEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { Refusal } from '../src/control/refusal.js';
 import { createMetaStore } from '../src/meta.js';
-import { ApprovalNeeded, sensitiveIn, throwIfSensitive } from '../src/permission/asking.js';
+import { accessIn, ApprovalNeeded, throwIfNotAllowed } from '../src/permission/asking.js';
+import { stopCard, stopUse } from './helpers/accessCard.js';
 import { ApprovalGate } from '../src/permission/gate.js';
 import { LateRuns } from '../src/permission/late.js';
 import { OwedCancels } from '../src/permission/owedCancels.js';
@@ -67,6 +68,7 @@ async function setup() {
           return { status: refusal.status, body: refusal.body };
         }
       },
+      say: () => undefined,
       record: (c, localId, line) => void told.push(`${c}: ${localId}: ${line.body}`),
       render: (id, slots) => `${id} ${JSON.stringify(slots)}`,
       restrictedNow: () => restricted,
@@ -100,7 +102,7 @@ async function setup() {
 }
 
 const work = (ran: string[], what = 'stop'): Work<string> => ({
-  uses: [{ action: 'computer.stop', subject: { computer: 'd1' } }],
+  uses: [stopUse],
   value: what,
   run: () => {
     ran.push(what);
@@ -134,7 +136,7 @@ describe('work an agent asks this host to do', () => {
     expect(ran).toEqual([]);
     expect(card).toMatchObject({
       chatId: t.chatId,
-      request: { tool: 'Restart Patch', sensitive: { actionId: 'computer.stop' } },
+      request: { tool: 'Stop Patch on a computer', access: { request: 'computer.stop' } },
     });
     expect(card.expiry).toBeUndefined();
     t.answer(card.requestId, 'approve');
@@ -365,14 +367,8 @@ describe('when the server cannot say yes', () => {
         body: {
           error: 'approval_required',
           approvalId: 'second',
-          expiresAt: Date.now() + 1000,
-          card: {
-            actionId: 'computer.stop',
-            area: 'computers',
-            title: 'Restart Patch',
-            details: [],
-            canAlways: true,
-          },
+          card: stopCard,
+          levels: [],
         },
       };
     };
@@ -413,7 +409,7 @@ describe('a request the server runs itself', () => {
         path: '/api/permissions/check',
         body: { uses: work([]).uses, ...asking },
       });
-      throwIfSensitive(sensitiveIn(answer));
+      throwIfNotAllowed(accessIn(answer));
       return 'relayed';
     });
     const { requestId } = await t.card();
@@ -426,19 +422,13 @@ describe('a request the server runs itself', () => {
     const body = {
       error: 'approval_required',
       approvalId: 'a',
-      expiresAt: 1,
-      card: {
-        actionId: 'computer.stop',
-        area: 'computers',
-        title: 'Restart Patch',
-        details: [],
-        canAlways: true,
-      },
+      card: stopCard,
+      levels: [],
     };
-    const needed = sensitiveIn({ status: 403, body });
-    expect(() => throwIfSensitive(needed)).toThrow(ApprovalNeeded);
-    expect(sensitiveIn({ status: 403, body: { error: 'forbidden' } })).toBeUndefined();
-    expect(sensitiveIn({ status: 200, body })).toBeUndefined();
+    const needed = accessIn({ status: 403, body });
+    expect(() => throwIfNotAllowed(needed)).toThrow(ApprovalNeeded);
+    expect(accessIn({ status: 403, body: { error: 'forbidden' } })).toBeUndefined();
+    expect(accessIn({ status: 200, body })).toBeUndefined();
   });
 });
 

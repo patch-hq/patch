@@ -8,6 +8,7 @@ import type { ChatPart } from '../chat/context.js';
 import { ASK_USER_QUESTION } from '../chat/permissionPolicy.js';
 import type { PermissionAnswer } from './answer.js';
 import {
+  isOwn,
   readOpenRequests,
   writeOpenRequests,
   type OpenRequest,
@@ -92,9 +93,7 @@ export abstract class Requests {
    * place: a sensitive action's, or any at all when outside content is behind the input. Names the first.
    */
   heldFromScreen(restricted: boolean): { chatId: string; requestId: string } | undefined {
-    const held = this.unanswered().find(
-      ({ ev }) => restricted || ev.request.sensitive !== undefined,
-    );
+    const held = this.unanswered().find((held) => restricted || isOwn(held));
     return held && { chatId: held.ev.chatId, requestId: held.ev.requestId };
   }
 
@@ -103,9 +102,9 @@ export abstract class Requests {
    * which neither answers, nor a sensitive action, which only the person in an app does.
    */
   approvalsFor(chatId: string): ChatPermissionRequestEvent[] {
-    return this.requestsFor(chatId).filter(
-      ({ request }) => request.tool !== ASK_USER_QUESTION && request.sensitive === undefined,
-    );
+    return this.openOn(chatId)
+      .filter((held) => held.ev.request.tool !== ASK_USER_QUESTION && !isOwn(held))
+      .map((held) => held.ev);
   }
 
   protected persist(chatId: string): void {
@@ -115,7 +114,7 @@ export abstract class Requests {
         (r) =>
           !this.transient.has(r.ev.requestId) &&
           r.ev.chatId === chatId &&
-          (r.run !== undefined || r.ev.request.sensitive === undefined),
+          (r.run !== undefined || !isOwn(r)),
       );
     if (kept.length > 0) this.host.liveChats.add(chatId);
     writeOpenRequests(chatDirOf(this.host.metaStore, chatId), kept);
@@ -150,7 +149,12 @@ export abstract class Requests {
       )
         continue;
       if (r.answer) this.collect(r);
-      else
+      else if (r.ev.request.tool === ASK_USER_QUESTION) {
+        // Its answer is still wanted: the host tells the fresh turn, since the call that asked has gone.
+        this.calls.delete(r.ev.requestId);
+        this.requests.set(r.ev.requestId, { ...r, orphan: true });
+        this.persist(chatId);
+      } else
         this.respond({
           requestId: r.ev.requestId,
           decision: 'deny',
@@ -182,7 +186,7 @@ export abstract class Requests {
         r.ev.chatId === chatId &&
         r.ev.branchId === branchId &&
         r.ev.request.tool === tool &&
-        r.ev.request.sensitive === undefined &&
+        !isOwn(r) &&
         (r.carried !== undefined ? this.carriedFor(r, args) : r.callId === callId),
     );
     if (!again) return undefined;

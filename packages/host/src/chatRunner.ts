@@ -321,7 +321,7 @@ export class Daemon implements ChatContext {
           .find((r) => r.requestId === held.requestId)!;
         throw new ScreenCardWaitingError({
           chat: this.chatState.get(held.chatId)?.name?.trim() || 'New chat',
-          request: request.sensitive?.title ?? request.access?.title ?? request.tool,
+          request: request.access?.title ?? request.tool,
         });
       },
     });

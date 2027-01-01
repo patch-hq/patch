@@ -49,6 +49,10 @@ const OpenRequest = z
     answer: PermissionResult.optional(),
     /** ms epoch the answer was kept for a fresh turn: its process was ended, so the call that asks again is a new one with the same input. */
     carried: z.number().int().optional(),
+    /** A request of Patch's own, asked of the person by this host: what a call of its tools needs. Not an agent's tool. */
+    own: z.literal(true).optional(),
+    /** A question whose agent process was lost: no call will ask again, so the host tells the chat the answer. */
+    orphan: z.literal(true).optional(),
     /** A request of Patch's own: set while the call waits, so that the host can run it if the call goes. */
     run: Run.optional(),
     /** Allowed by this person, and the run is under way. A restart that finds this does not run it again. */
@@ -79,3 +83,7 @@ export function writeOpenRequests(chatDir: string, requests: readonly OpenReques
     writeFileAtomicSync(pathIn(chatDir), JSON.stringify({ version: 2, requests }));
   } else if (hasOpenRequests(chatDir)) unlinkSync(pathIn(chatDir));
 }
+
+/** A request of Patch's own. One kept by a host from before `own` has its card on the request. */
+export const isOwn = ({ own, ev }: Pick<OpenRequest, 'own' | 'ev'>): boolean =>
+  own === true || ev.request.sensitive !== undefined;

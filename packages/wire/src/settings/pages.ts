@@ -121,7 +121,13 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     intro: 'What agents may do without asking you.',
     sections: [
       {
-        entries: ['access-patch', 'access-accounts', 'access-browser', 'access-devices'],
+        entries: [
+          'access-patch',
+          'access-accounts',
+          'access-browser',
+          'access-devices',
+          'outside-content',
+        ],
       },
       { title: 'Screen control', entries: ['access-screens'] },
       { title: 'New chats', entries: ['access-files'] },

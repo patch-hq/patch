@@ -115,7 +115,7 @@ describe('a request allowed for the chat', () => {
     const { d, chatId } = await start();
     void ask(d, chatId);
     allowChat(d, chatId);
-    d.permissionMode.forRestrictedCaller(chatId, () => {
+    d.permissionMode.forRestrictedCaller(chatId, async () => {
       void ask(d, chatId);
     });
     expect(d.permissions.hasPending(chatId)).toBe(true);

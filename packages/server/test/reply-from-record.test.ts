@@ -2,6 +2,7 @@
 // (`patch.reply.request`, spec/03 § Cross-chat tools). The Manager call waits on
 // it for a chat on any host: the asking host and the chat's host differ here.
 
+import { accessAll } from './helpers/access-body.js';
 import { goalSet } from './support/goal-set.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
@@ -205,7 +206,7 @@ async function world(mode: SensitiveActionsMode = 'always') {
     sent.length = 0;
   };
   const setMode = (next: SensitiveActionsMode) => {
-    rig.state.mode = next;
+    rig.state.access = accessAll(next).agentAccess;
   };
   return { sent, fromHostB, ask, send, setMode, tick, offline: onHostStatus! };
 }

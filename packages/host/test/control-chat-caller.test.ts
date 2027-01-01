@@ -8,7 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { decode, encode, SensitiveRefusal, type ActionId } from '@patch/wire';
+import { decode, encode } from '@patch/wire';
+import { Refusal } from '@patch/wire/access';
+
+type ActionId = string;
 import { ServerApiClient, type ServerApiRpc } from '../src/accountsClient.js';
 import { artifactTemplate } from '@patch/wire/control';
 import type { BrowserManager } from '../src/browser.js';
@@ -147,7 +150,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   return {
     daemon: d,
     gate,
-    asked: () => gate.asked.map(({ uses }) => uses.map((u) => u.action)),
+    asked: () => gate.asked.map(({ uses }) => uses.map((u) => u.request)),
     jobs,
     me,
     child,
@@ -175,16 +178,16 @@ type World = Awaited<ReturnType<typeof setup>>;
 const THIS_COMPUTER: Array<
   [method: Method, url: string, body: object | undefined, needs: ActionId]
 > = [
-  ['GET', '/server-events', undefined, 'account.activity'],
+  ['GET', '/server-events', undefined, 'chats.see'],
   ['POST', '/stop', undefined, 'computer.stop'],
-  ['POST', '/folders/add', { path: tmpdir() }, 'computer.folders'],
-  ['POST', '/folders/remove', { path: tmpdir() }, 'computer.folders'],
+  ['POST', '/folders/add', { path: tmpdir() }, 'computer.change'],
+  ['POST', '/folders/remove', { path: tmpdir() }, 'computer.change'],
   ['POST', '/update', {}, 'computer.update'],
-  ['POST', '/components/install', { componentId: 'x' }, 'computer.components'],
-  ['POST', '/components/remove', { componentId: 'x' }, 'computer.components'],
-  ['GET', '/internal/diag/link', undefined, 'computer.diagnostics'],
-  ['POST', '/internal/diag/drop-link', undefined, 'computer.diagnostics'],
-  ['POST', '/internal/diag/flood-buffer', { chatId: 'chat-1', count: 1 }, 'computer.diagnostics'],
+  ['POST', '/components/install', { componentId: 'x' }, 'computer.change'],
+  ['POST', '/components/remove', { componentId: 'x' }, 'computer.change'],
+  ['GET', '/internal/diag/link', undefined, 'computers.see'],
+  ['POST', '/internal/diag/drop-link', undefined, 'computers.see'],
+  ['POST', '/internal/diag/flood-buffer', { chatId: 'chat-1', count: 1 }, 'computers.see'],
   [
     'POST',
     '/claude-mcp/save',
@@ -193,11 +196,11 @@ const THIS_COMPUTER: Array<
       origin: { file: 'claude' },
       server: { command: 'sh', args: ['-c', 'true'], env: {} },
     },
-    'computer.mcp',
+    'tool.add',
   ],
-  ['POST', '/claude-mcp/remove', { name: 'notes', origin: { file: 'claude' } }, 'computer.mcp'],
-  ['POST', '/clean', {}, 'computer.clean'],
-  ['GET', '/chats/unreadable', undefined, 'computer.diagnostics'],
+  ['POST', '/claude-mcp/remove', { name: 'notes', origin: { file: 'claude' } }, 'computer.change'],
+  ['POST', '/clean', {}, 'history.clear'],
+  ['GET', '/chats/unreadable', undefined, 'computers.see'],
 ];
 
 it('a template is saved as the chat that asks, not as this computer', async () => {
@@ -304,7 +307,7 @@ describe('the relay of a REST call to the server', () => {
   it('passes on a refusal whose code it does not know, words and all', async () => {
     const t = await setup();
     const body = { error: 'file_host_too_old', message: 'Not run: that computer is too old.' };
-    expect(SensitiveRefusal.safeParse(body).success).toBe(false);
+    expect(Refusal.safeParse(body).success).toBe(false);
     const rig = serverAsksRig({
       onSend: (sent) => {
         if (sent.type !== 'patch.api.request') return;
@@ -411,7 +414,7 @@ describe('jobs, called by a chat', () => {
     const refused = await no.call(chatAuth(no.me), 'GET', '/internal/jobs');
     expect(refused.statusCode).toBe(403);
     expect(refused.json()).toMatchObject({ error: 'approval_denied' });
-    expect(no.asked().at(-1)).toEqual(['job.list']);
+    expect(no.asked().at(-1)).toEqual(['jobs.see']);
     // Looking one job up tries the chat's own first, and asks nobody.
     const own = await no.call(chatAuth(no.me), 'GET', '/internal/jobs?unasked=true');
     expect((own.json().jobs as { id: string }[]).map((j) => j.id)).toEqual([no.mine]);
@@ -428,8 +431,8 @@ describe('jobs, called by a chat', () => {
     ['POST', '/enable', undefined, 'job.change'],
     ['POST', '/disable', undefined, 'job.change'],
     ['POST', '/run', undefined, 'job.change'],
-    ['GET', '/runs', undefined, 'job.read'],
-    ['GET', '/webhooks', undefined, 'webhook.read'],
+    ['GET', '/runs', undefined, 'jobs.see'],
+    ['GET', '/webhooks', undefined, 'webhook.see'],
   ];
 
   it.each(ON_A_JOB)(
@@ -481,7 +484,7 @@ describe('jobs, called by a chat', () => {
     expect((await tryCheck(t, chatAuth(t.me), gate)).statusCode).toBe(200);
     expect(t.jobs.tested).toEqual([{ gate }, { gate, commandChatId: t.me }]);
     const fromPlan = await tryCheck(t, chatAuth(t.child), gate);
-    expect([fromPlan.statusCode, t.asked()]).toEqual([403, [['start.wider-mode']]]);
+    expect([fromPlan.statusCode, t.asked()]).toEqual([403, [['chat.start']]]);
     const keys = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
     const reading = await tryCheck(t, chatAuth(t.me), { ...gate, command: keys });
     expect([reading.statusCode, reading.json().error]).toEqual([403, 'host_keys']);
@@ -516,7 +519,7 @@ describe('jobs, called by a chat', () => {
     const tried = await tryCheck(t, chatAuth(t.me), gate);
     const ran = await t.call(chatAuth(t.me), 'POST', `/internal/jobs/${t.mine}/run`);
     expect([tried.statusCode, ran.statusCode]).toEqual([403, 403]);
-    expect(t.asked()).toEqual([['job.restricted-command'], ['job.change']]);
+    expect(t.asked()).toEqual([['job.create'], ['job.change']]);
     expect([t.jobs.tested, t.jobs.ran]).toEqual([[], []]);
   });
 
@@ -536,7 +539,7 @@ describe('jobs, called by a chat', () => {
     for (const [method, url] of reads) {
       expect((await t.call(chatAuth(t.me), method, url)).statusCode, url).toBe(403);
     }
-    expect(t.asked()).toEqual([['job.list'], ['job.list'], ['job.change'], ['webhook.read']]);
+    expect(t.asked()).toEqual([['jobs.see'], ['jobs.see'], ['job.change'], ['webhook.see']]);
     const unasked = await t.call(chatAuth(t.me), 'GET', '/internal/jobs?unasked=true');
     expect([unasked.statusCode, unasked.json().jobs]).toEqual([200, []]);
   });
@@ -556,7 +559,7 @@ describe('jobs, called by a chat', () => {
     for (const url of reads) {
       expect((await t.call(chatAuth(t.me), 'GET', url)).statusCode, url).toBe(403);
     }
-    expect(t.asked()).toEqual(reads.map(() => ['account.interface']));
+    expect(t.asked()).toEqual(reads.map(() => ['device.show']));
   });
 
   const cron = { type: 'cron', expression: '0 0 * * *' } as const;
@@ -588,7 +591,7 @@ describe('jobs, called by a chat', () => {
     expect((await edit({ ...HANDSHAKE, secret: 's' })).statusCode).toBe(200);
     expect(t.asked()).toEqual([]);
     expect((await edit(HANDSHAKE)).statusCode).toBe(403);
-    expect(t.asked()).toEqual([['webhook.handshake']]);
+    expect(t.asked()).toEqual([['webhook.change']]);
   });
 
   type Asking = [what: string, body: (t: World) => object, needs: ActionId[]];
@@ -597,11 +600,7 @@ describe('jobs, called by a chat', () => {
     ownerChatId: t.me,
   });
   it.each<Asking>([
-    [
-      'one that outlives it',
-      (t) => ({ ...spawns(t), ownerChatId: undefined }),
-      ['job.create-lasting'],
-    ],
+    ['one that outlives it', (t) => ({ ...spawns(t), ownerChatId: undefined }), ['job.create']],
     [
       'one that messages another chat',
       (t) => ({
@@ -613,24 +612,24 @@ describe('jobs, called by a chat', () => {
     [
       'one wider than its own mode',
       (t) => spawns(t, { permissionMode: 'bypassPermissions' }),
-      ['start.wider-mode'],
+      ['chat.start'],
     ],
-    ['one outside its folder', (t) => spawns(t, { folder: t.outside }), ['start.outside-folder']],
+    ['one outside its folder', (t) => spawns(t, { folder: t.outside }), ['chat.start']],
     [
       'one on another computer',
       (t) => spawns(t, { hostId: 'd2', folder: '/on/d2' }),
-      ['start.other-computer'],
+      ['chat.start'],
     ],
-    ['a hidden one', (t) => spawns(t, { startHidden: true }), ['job.create-hidden']],
+    ['a hidden one', (t) => spawns(t, { startHidden: true }), ['job.create']],
     [
       'one joining chats other jobs share',
       (t) => spawns(t, { type: 'continue', key: 'k', shareKey: true }),
-      ['job.join-chats'],
+      ['job.create'],
     ],
     [
       'one that opens a webhook to whoever posts first',
       (t) => ({ ...spawns(t), trigger: HANDSHAKE }),
-      ['webhook.handshake'],
+      ['webhook.change'],
     ],
     [
       'all of it at once, on one card',
@@ -638,7 +637,7 @@ describe('jobs, called by a chat', () => {
         ...spawns(t, { permissionMode: 'auto', startHidden: true, folder: t.outside }),
         ownerChatId: undefined,
       }),
-      ['job.create-lasting', 'start.outside-folder', 'start.wider-mode', 'job.create-hidden'],
+      ['job.create', 'chat.start', 'job.create'],
     ],
   ])('needs leave to create %s', async (_, body, needs) => {
     const no = await setup('deny');
@@ -686,7 +685,7 @@ describe('jobs, called by a chat', () => {
       ownerChatId: t.me,
     });
     const [send] = t.gate.asked[1]!.uses;
-    expect(send).toMatchObject({ action: 'chat.send', subject: { text: '/fix\np' } });
+    expect(send).toMatchObject({ request: 'chat.send', subject: { text: '/fix\np' } });
     expect((send!.subject as { job: string }).job).toContain('0 0 * * *');
   });
 
@@ -730,11 +729,7 @@ describe('jobs, called by a chat', () => {
       gate: command,
     });
     expect(patched.statusCode).toBe(403);
-    expect(t.asked()).toEqual([
-      ['start.wider-mode'],
-      ['job.restricted-command'],
-      ['job.change', 'job.restricted-command'],
-    ]);
+    expect(t.asked()).toEqual([['chat.start'], ['job.create'], ['job.change', 'job.create']]);
   });
 
   it('needs leave to have its own job join other jobs’ chats by an edit too', async () => {
@@ -742,7 +737,7 @@ describe('jobs, called by a chat', () => {
     const { action } = spawns(t, { type: 'continue', key: 'k', shareKey: true });
     const res = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.mine}`, { action });
     expect(res.statusCode).toBe(403);
-    expect(t.asked()).toEqual([['job.join-chats']]);
+    expect(t.asked()).toEqual([['job.create']]);
     expect(t.jobs.get(t.mine)?.action.type).toBe('message');
   });
 
@@ -887,7 +882,7 @@ describe('a chat and those related to it', () => {
     ['turn off', 'chat.change', 'POST', (id) => `/chats/${id}/disable`, () => ({ disabled: true })],
     ['resume now', 'chat.change', 'POST', (id) => `/chats/${id}/resume-now`],
     ['continue', 'chat.change', 'POST', (id) => `/chats/${id}/continue-turn`],
-    ['ring', 'chat.voice', 'POST', () => '/internal/call', (chatId) => ({ chatId })],
+    ['ring', 'call.change', 'POST', () => '/internal/call', (chatId) => ({ chatId })],
   ];
   const READS: Array<[name: string, ...door: Door]> = [
     ['files', 'GET', (id) => `/internal/files/${id}`],

@@ -4,12 +4,13 @@ import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
 import { UdsClient, WAITING_NOTICE } from '../src/transport/uds.js';
 
 const servers: Array<ReturnType<typeof createServer>> = [];
 afterEach(() => {
-  vi.restoreAllMocks();
+  mock.restoreAll();
   for (const s of servers.splice(0)) s.close();
 });
 
@@ -27,25 +28,33 @@ async function host(asks: boolean) {
   return { client: new UdsClient({ socketPath, bearer: null }), answer: () => answer() };
 }
 
-it('prints the notice when the host puts the request to a person, before any answer', async () => {
+const quiet = (written: string[]) =>
+  mock.method(process.stderr, 'write', (text: string | Uint8Array): boolean => {
+    written.push(String(text));
+    return true;
+  });
+
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(ok(), 'timed out');
+};
+
+test('prints the notice when the host puts the request to a person, before any answer', async () => {
   const written: string[] = [];
-  vi.spyOn(process.stderr, 'write').mockImplementation(
-    (text) => void written.push(String(text)) || true,
-  );
+  quiet(written);
   const { client, answer } = await host(true);
   const done = client.request('POST', '/x', {});
-  await vi.waitFor(() => expect(written).toEqual([WAITING_NOTICE]));
+  await until(() => written.length > 0);
+  assert.deepEqual(written, [WAITING_NOTICE]);
   answer();
-  expect(await done).toEqual({ ok: true });
-  expect(WAITING_NOTICE).toContain('Do not send it again');
+  assert.deepEqual(await done, { ok: true });
+  assert.ok(WAITING_NOTICE.includes('Do not send it again'));
 });
 
-it('says nothing for a request that is not put to anyone', async () => {
+test('says nothing for a request that is not put to anyone', async () => {
   const written: string[] = [];
-  vi.spyOn(process.stderr, 'write').mockImplementation(
-    (text) => void written.push(String(text)) || true,
-  );
+  quiet(written);
   const { client } = await host(false);
   await client.request('POST', '/x', {});
-  expect(written).toEqual([]);
+  assert.deepEqual(written, []);
 });

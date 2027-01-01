@@ -3,6 +3,7 @@ import type { HostFilesClient } from '../host-files-routes.js';
 import type { ArtifactLibrary } from '../artifact-library.js';
 import type { HooksInterface } from '../hooks/types.js';
 import type { JobsInterface } from '../jobs/types.js';
+import { alwaysAsksFor } from '../jobs/outside-access.js';
 import { hideSecrets } from '../jobs/webhook/redact.js';
 import type { RequestLog } from '../jobs/webhook/requests.js';
 import type { MemoryStore } from '../memories.js';
@@ -100,8 +101,11 @@ export function openToAgents(
     },
     checkRequired,
   );
-  permissionsArea.grantsJobsWith((jobId) => {
-    if (!jobs.setOutsideAccess(jobId, 'granted'))
-      throw new Error(`no job or subscription ${jobId}`);
-  });
+  permissionsArea.bindJobs(
+    (jobId) => {
+      if (!jobs.setOutsideAccess(jobId, 'granted'))
+        throw new Error(`no job or subscription ${jobId}`);
+    },
+    alwaysAsksFor(() => settings.current().outsideContent, jobs, jobs.subscriptions),
+  );
 }

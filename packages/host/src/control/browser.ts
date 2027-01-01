@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { SensitiveUse } from '@patch/wire';
+import type { Use as Needed } from '@patch/wire/access';
 import type { Daemon } from '../chatRunner.js';
 import {
   BrowserNotInstalledError,
@@ -118,8 +118,8 @@ const placeTo = ({ url }: Target): string => {
 type Use = 'stays' | 'looks' | 'goes' | 'hands over' | 'nothing';
 const looks = (): Use => 'looks';
 
-const siteUse = (daemon: Daemon, chatId: string, site: string): SensitiveUse => ({
-  action: 'computer.browser-site',
+const siteUse = (daemon: Daemon, chatId: string, site: string): Needed => ({
+  request: 'browser.use',
   subject: { computer: daemon.hostId, site, turn: turnFor(chatId, daemon) },
 });
 
@@ -167,16 +167,16 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
   };
 
-  /** Where a restricted run's call would use more than the public internet: a site, blank, or undefined when it does not. */
+  /** Where a call would use more than the public internet, the signed-in browser or this computer's network: a site, blank, or undefined when it does not. */
   const usersUse = (req: FastifyRequest, how: Use, body: Target): string | undefined => {
-    if (how === 'nothing' || !isRestricted(req)) return undefined;
+    if (how === 'nothing' || callerOf(req).kind !== 'chat') return undefined;
     const at = body.tabId === undefined ? undefined : manager().usersPlace(body.tabId);
     const reaches = body.tabId === undefined ? body.profile !== 'logged-out' : at !== undefined;
     return reaches && how === 'goes' ? placeTo(body) : at;
   };
 
   /** Opening the account's own Patch, or acting in it, is asked about every time, whoever started the turn. */
-  const patchUse = (entry: RouteDef, how: Use, body: Target): SensitiveUse[] => {
+  const patchUse = (entry: RouteDef, how: Use, body: Target): Needed[] => {
     if (how !== 'goes' && how !== 'stays') return [];
     const at = how === 'goes' ? placeTo(body) : body.tabId && manager().usersPlace(body.tabId);
     if (!at || !isSameServer(at, deps.serverOrigin())) return [];
@@ -185,7 +185,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         ? `${openWords({ url: body.url ?? '' })} in the agent browser`
         : `Use the agent browser: ${entry.path.replace('/internal/browser/', '')} ${saidWords(body)}`;
     const subject = { computer: daemon.hostId, change, patch: true as const };
-    return [{ action: 'computer.screen', subject }];
+    return [{ request: 'screen.use', subject }];
   };
 
   /**

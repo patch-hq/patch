@@ -6,7 +6,7 @@
   position: sticky;
   /* Measured from the scroller's content edge, which is the stream's 54px bottom padding above its foot. */
   bottom: -16px;
-  z-index: 2;
+  z-index: 1;
   margin-top: var(--space-md);
 }
 .dc-card,

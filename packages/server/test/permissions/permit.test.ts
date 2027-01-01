@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatSummary, WireEvent } from '@patch/wire';
 import type { Permission, Request } from '../../src/permissions/permit.js';
+import { agentAccessFromSensitiveActions } from '@patch/wire/access';
 import { use } from '../../src/permissions/stance.js';
 import { cardFrom, permissionsRig, surfaceCaller } from '../helpers/permissions-rig.js';
 
@@ -104,6 +105,33 @@ describe('who may ask, and what is asked about', () => {
     const r = rig();
     const wider = send('me', 'x', { lineage: 'not-enough' });
     expect(why(await r.permissions.permit(wider))).toBe('approval_required');
+  });
+
+  it('a turn outside content started asks as any other does, once the account lets it follow its settings', async () => {
+    const r = rig('always');
+    r.state.outsideContent = 'settings';
+    const asked = () => r.permissions.permit(send('other', 'x', as('me', { restricted: true })));
+    expect(why(await asked())).toBe('ok');
+    r.state.access = agentAccessFromSensitiveActions('ask');
+    expect(why(await asked())).toBe('approval_required');
+    r.state.outsideContent = 'ask';
+    r.state.access = agentAccessFromSensitiveActions('always');
+    expect(why(await asked())).toBe('approval_required');
+  });
+
+  it('a restricted turn that runs or messages through a granted job stays restricted, unless the account lets it follow its settings', async () => {
+    const r = rig('always');
+    r.state.granted.add('job-1');
+    outsideContentStartedTurn(r, 'me', 'job-1');
+    expect(r.permissions.isRestricted({ hostId: 'h', chatId: 'me' })).toBe(true);
+    expect(
+      why(await r.permissions.permit(send('other', 'x', as('me', { restricted: true })))),
+    ).toBe('approval_required');
+    r.state.outsideContent = 'settings';
+    expect(r.permissions.isRestricted({ hostId: 'h', chatId: 'me' })).toBe(false);
+    expect(
+      why(await r.permissions.permit(send('other', 'x', as('me', { restricted: true })))),
+    ).toBe('ok');
   });
 
   it('refuses everything that is not its own work when Control Patch is Off, a level included', async () => {

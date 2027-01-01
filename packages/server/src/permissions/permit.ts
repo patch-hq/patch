@@ -75,6 +75,9 @@ export type Permission =
 
 export interface PermissionDeps {
   setting: (group: SettingGroup) => AccessSetting;
+  /** Whether a turn outside content started asks about everything, or as any other does. */
+  /** Whether work from this job or subscription, or from none, always asks; `marked` when it carries a restricted mark. */
+  alwaysAsks: (jobId: string | undefined, marked: boolean) => boolean;
   chats: Pick<ChatState, 'open'>;
   protocolOf: (hostId: string) => number | undefined;
   computerName: (hostId: string) => string | undefined;
@@ -110,9 +113,10 @@ export class Permissions {
     return (await this.deps.chats.open(chatId))?.hostId === hostId;
   }
 
-  /** Whether outside content started the asking turn: the host says so, or the server knows it. */
+  /** Whether the asking turn is held to asking: outside content started it, as the host says or the server knows. */
   isRestricted({ chatId, restricted }: Asker): boolean {
-    return restricted === true || this.deps.restrictedTurns.has(chatId);
+    const marked = restricted === true || this.deps.restrictedTurns.has(chatId);
+    return marked && this.deps.alwaysAsks(this.deps.restrictedTurns.jobOf(chatId), true);
   }
 
   /** What a turn outside content started still does in its lineage unasked. Anything not named here asks. */
@@ -277,9 +281,10 @@ export class Permissions {
     return { ok: false, refusal: this.refusal(error, uses, reason) };
   }
 
+  /** `uses`: what was asked, when it is known; a host too old to ask is refused before its request is read. */
   refusal(error: RefusalCode, uses?: Uses, reason?: string): Refusal {
     const words: Record<string, string> = {
-      ...(uses && error !== 'never_for_agents' ? { action: titleOf(uses[0]) } : {}),
+      ...(error === 'never_for_agents' ? {} : { action: uses ? titleOf(uses[0]) : 'This request' }),
       ...(reason === undefined ? {} : { reason }),
     };
     return { error, message: this.deps.promptText(REFUSAL_PROMPTS[error], words) };

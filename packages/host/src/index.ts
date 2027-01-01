@@ -643,6 +643,7 @@ async function startHost(
         }
       },
       record: recordLine,
+      say: (chatId, localId, text) => tellChat(chatId, text, localId),
       render: (id, slots) => prompts.render(id, slots),
       restrictedNow: (chatId) => daemon.permissionMode.restrictedNow(chatId),
       cancel: (approvalId) => owedCancels.cancel(approvalId),
@@ -805,13 +806,13 @@ async function startHost(
   }
 
   /** What came of something a chat asked for and is no longer waiting on, told to it as a machine turn like a self-wake. */
-  function tellChat(chatId: string, message: string): void {
+  function tellChat(chatId: string, message: string, localId: string = randomUUID()): void {
     if (!daemon.startup.ensureLoaded(chatId)) {
       logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
       return;
     }
     daemon.intake
-      .sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' })
+      .sendInput({ chatId, message, localId, origin: 'machine' })
       .catch((err: Error) =>
         logger.error(
           { chatId, err: err.message },

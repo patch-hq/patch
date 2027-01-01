@@ -1,8 +1,14 @@
+import { alwaysAsksFor } from '../../src/jobs/outside-access.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, vi } from 'vitest';
-import { AGENT_ACCESS_PROTOCOL, type ChatSummary, type CheckProof } from '@patch/wire';
+import {
+  AGENT_ACCESS_PROTOCOL,
+  type ChatSummary,
+  type CheckProof,
+  type OutsideContentMode,
+} from '@patch/wire';
 import {
   agentAccessFromSensitiveActions,
   type AgentAccess,
@@ -49,6 +55,9 @@ export function permissionsRig(
   } as never;
   const state = {
     access: agentAccessFromSensitiveActions(patch) as AgentAccess,
+    outsideContent: 'ask' as OutsideContentMode,
+    /** The jobs a person set to Use my settings. */
+    granted: new Set<string>(),
     protocol: AGENT_ACCESS_PROTOCOL as number,
     now: 1_000_000,
   };
@@ -64,6 +73,11 @@ export function permissionsRig(
   const personsApp = (surfaceId: string) => apps.get(surfaceId);
   const permissions = new Permissions({
     setting: (group) => state.access[group],
+    alwaysAsks: alwaysAsksFor(
+      () => state.outsideContent,
+      { get: (id) => (state.granted.has(id) ? { outsideAccess: 'granted' } : undefined) },
+      { get: () => undefined },
+    ),
     chats: { open: async (id: string) => await open(id) } as never,
     protocolOf: () => state.protocol,
     computerName: (hostId) => `Computer ${hostId}`,

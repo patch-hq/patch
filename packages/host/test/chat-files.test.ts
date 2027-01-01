@@ -232,9 +232,7 @@ describe.each(tools)('%s', (tool, url, param) => {
   const show = (path: string) =>
     app.inject({ method: 'POST', url, headers: chatAuth(chatId), payload: { [param]: path } });
 
-  const readsOf = (path: string) => [
-    [{ action: 'computer.files', subject: { computer: 'd1', op: 'read', path } }],
-  ];
+  const readsOf = (path: string) => [[{ request: 'file.read', subject: { computer: 'd1', path } }]];
   const uses = () => asked.map((a) => a.uses);
 
   const links: [string, () => string][] = [

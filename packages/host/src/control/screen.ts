@@ -124,7 +124,7 @@ export function registerScreen(
         };
         const leave = patch ? 'patch' : restricted ? 'once' : undefined;
         return {
-          use: { action: 'computer.screen', subject },
+          use: { request: 'screen.use', subject },
           run: () =>
             answer<D>(async () => {
               try {

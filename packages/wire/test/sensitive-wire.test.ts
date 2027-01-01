@@ -7,7 +7,6 @@ import {
   PROTECTED_SETTING_PATHS,
   RETIRED_SETTING_PATHS,
   SENSITIVE_ACTIONS_PROTOCOL,
-  SENSITIVE_ANSWERED_LATE_PROMPT,
   SENSITIVE_DENIAL_PROMPTS,
   SENSITIVE_REFUSALS,
   START_TOOLS_OFF_PROTOCOL,
@@ -74,8 +73,8 @@ describe('the Sensitive actions setting', () => {
 });
 
 describe('what an agent is told', () => {
-  it('has a prompt in the store for every refusal and the late answer', () => {
-    for (const id of [...Object.values(SENSITIVE_DENIAL_PROMPTS), SENSITIVE_ANSWERED_LATE_PROMPT]) {
+  it('has a prompt in the store for every refusal', () => {
+    for (const id of Object.values(SENSITIVE_DENIAL_PROMPTS)) {
       expect(PROMPT_CATALOGUE.get(id).default.length).toBeGreaterThan(40);
     }
     expect(Object.keys(SENSITIVE_DENIAL_PROMPTS).sort()).toEqual([...SENSITIVE_REFUSALS].sort());

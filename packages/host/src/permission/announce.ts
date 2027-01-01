@@ -1,7 +1,7 @@
 // How a request is put to the person: an agent's tool, or a request of Patch's own, announced on its chat and held
 // until it is answered.
 
-import type { ChatPermissionRequestEvent, SensitiveCard } from '@patch/wire';
+import type { ChatPermissionRequestEvent } from '@patch/wire';
 import type { AccessCard, LevelOffer } from '@patch/wire/access';
 import { computeEditInfo } from '../chat/permissionEdits.js';
 import { ASK_USER_QUESTION, answerWindow } from '../chat/permissionPolicy.js';
@@ -21,7 +21,8 @@ export interface Raise {
   agentWords?: true;
   /** `args.changes` is the change to files the agent's program reported. */
   fileChanges?: true;
-  sensitive?: SensitiveCard;
+  /** A request of Patch's own: `access` is its card and `levels` what it can be allowed at. */
+  own?: true;
   /** What a Patch request is asked as, for a surface that draws requests by group and level. */
   levels?: LevelOffer[];
   callId?: string;
@@ -63,17 +64,17 @@ export abstract class Announcing extends Requests {
   ask(
     chatId: string,
     approvalId: string,
-    raise: Omit<Raise, 'requestId' | 'args' | 'tool'> & { card: SensitiveCard },
+    raise: Omit<Raise, 'requestId' | 'args' | 'tool' | 'own' | 'access'> & { access: AccessCard },
     left?: AbortSignal,
   ): Promise<PermissionResult | undefined> {
     if (!this.requests.has(approvalId)) {
       let shownOn = chatId;
       let above: string | undefined;
       while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
-      const { card, ...rest } = raise;
+      const { access, ...rest } = raise;
       this.raise(
         shownOn,
-        { ...rest, requestId: approvalId, tool: card.title, args: {}, sensitive: card },
+        { ...rest, requestId: approvalId, tool: access.title, args: {}, access, own: true },
         undefined,
         chatId,
       );
@@ -125,7 +126,6 @@ export abstract class Announcing extends Requests {
         ...(perm.agentWords ? { agentWords: true as const } : {}),
         ...(perm.fileChanges ? { fileChanges: true as const } : {}),
         ...(edit ? { proposedDiff: edit.proposedDiff } : {}),
-        ...(perm.sensitive !== undefined ? { sensitive: perm.sensitive } : {}),
         ...(perm.levels !== undefined ? { levels: perm.levels } : {}),
       },
       seq: this.host.events.nextSeq(chatId),
@@ -136,7 +136,7 @@ export abstract class Announcing extends Requests {
     };
     const access = perm.access
       ? { access: perm.access }
-      : perm.sensitive === undefined
+      : perm.own === undefined
         ? accessOf(tool, {
             restricted: this.host.permissionMode.restrictedNow(chatId),
             hostId: this.host.opts.hostId,
@@ -144,11 +144,12 @@ export abstract class Announcing extends Requests {
         : undefined;
     if (access) Object.assign(ev.request, access);
     if (perm.transient) this.transient.add(requestId);
-    const waiting = perm.sensitive === undefined ? this.wait(requestId) : undefined;
+    const waiting = perm.own === undefined ? this.wait(requestId) : undefined;
     this.hold({
       ev,
       since,
       heldBy,
+      ...(perm.own ? { own: true as const } : {}),
       ...(perm.callId !== undefined ? { callId: perm.callId } : {}),
       ...(perm.run !== undefined ? { run: perm.run } : {}),
       ...(window ? { expiredMessage: window.denyMessage } : {}),

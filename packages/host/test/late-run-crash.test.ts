@@ -6,20 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
-import type { SensitiveCard, WireEvent } from '@patch/wire';
+import { stopCard } from './helpers/accessCard.js';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { chatDirOf, createMetaStore } from '../src/meta.js';
 import { LateRuns } from '../src/permission/late.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
-const card = {
-  actionId: 'computer.stop',
-  area: 'computers',
-  title: 'Restart Patch',
-  details: [],
-  canAlways: true,
-} as SensitiveCard;
+const card = stopCard;
 const run = { method: 'POST', path: '/x', body: { a: 1 }, restricted: false };
 
 const daemons: Daemon[] = [];
@@ -49,6 +44,7 @@ function host(home: string, inject: () => Promise<{ status: number; body: unknow
         injected.push({ as, r });
         return inject();
       },
+      say: () => undefined,
       record: (_chatId, localId, line) => void lines.push({ localId, text: line.body }),
       render: (id) => id,
       restrictedNow: () => false,
@@ -64,7 +60,7 @@ async function firstHost(inject: () => Promise<{ status: number; body: unknown }
   const first = host(home, inject);
   const chatId = await first.d.spawner.spawn({ folder });
   const left = new AbortController();
-  void first.d.permissions.ask(chatId, 'ap-1', { card, run }, left.signal);
+  void first.d.permissions.ask(chatId, 'ap-1', { access: card, run }, left.signal);
   left.abort();
   const file = () => join(chatDirOf(createMetaStore(home), chatId), 'open-requests.json');
   const kept = () =>

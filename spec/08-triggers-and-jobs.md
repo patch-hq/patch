@@ -204,7 +204,7 @@ The delivery says what it is, so no surface reads the message's text to find out
 
 ## Outside content
 
-A run started by webhook text (a webhook job, a chat watch or a subscription: a `job` source with a `mark`) is **restricted** unless a person has set that job or subscription to Use my settings. The row is `Agent access` on its page: Always ask, where every one starts, or Use my settings, with a link to Settings → Agent access. The host has one definition of restricted (`packages/host/src/chat/restriction.ts`):
+A run started by webhook text (a webhook job, a chat watch or a subscription: a `job` source with a `mark`) is **restricted** unless a person has set that job or subscription to Use my settings. The row is `Agent access` on its page: Always ask, where every one starts, or Use my settings, with a link to Settings → Agent access. The account's Work started by webhooks (`outsideContent`, Always ask or Use my settings, starting on Always ask) is the default for every job and subscription: on Use my settings no run is restricted, the server sends each without any mark it was stored with, and asks about a turn already restricted only what it would ask of any other. A host keeps the marks it holds itself, so a chat created restricted stays in Auto there. The host has one definition of restricted (`packages/host/src/chat/restriction.ts`):
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its folder's attachments and its own folders (`10-auth.md` § The authority of a turn, with what that cannot see).

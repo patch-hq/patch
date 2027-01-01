@@ -1,6 +1,6 @@
-// What an attempt at a sensitive action is sent with, and the two ways the server answers it without running it.
+// What an attempt at a request that may need a person is sent with, and the two ways the server answers it without running it.
 
-import { APPROVAL_REQUIRED, ApprovalRequired, SensitiveRefusal } from '@patch/wire';
+import { APPROVAL_REQUIRED, ApprovalRequired, Refusal as Refused } from '@patch/wire/access';
 import type { ServerApiAnswer } from '../accountsClient.js';
 import { Refusal } from '../control/refusal.js';
 
@@ -17,8 +17,8 @@ export class ApprovalNeeded extends Refusal {
   }
 }
 
-export class SensitiveRefused extends Refusal {
-  constructor(refusal: SensitiveRefusal) {
+export class AccessRefused extends Refusal {
+  constructor(refusal: Refused) {
     super(403, { error: refusal.error, message: refusal.message });
   }
 }
@@ -30,23 +30,21 @@ export const serverTooOld = (): Refusal =>
       'The Patch server is too old to be asked whether this is allowed. It needs updating. Nothing ran.',
   });
 
-/** What a REST answer says about a sensitive action, if it is about one. */
-export function sensitiveIn({
+/** What a REST answer says about a request that needs a person, if it is about one. */
+export function accessIn({
   status,
   body,
-}: ServerApiAnswer): ApprovalRequired | SensitiveRefusal | undefined {
+}: ServerApiAnswer): ApprovalRequired | Refused | undefined {
   if (status !== 403) return undefined;
   if ((body as { error?: unknown } | undefined)?.error === APPROVAL_REQUIRED) {
     return ApprovalRequired.parse(body);
   }
-  const refusal = SensitiveRefusal.safeParse(body);
+  const refusal = Refused.safeParse(body);
   return refusal.success ? refusal.data : undefined;
 }
 
-/** Throws when an answer says a sensitive action did not run. */
-export function throwIfSensitive(answer: ApprovalRequired | SensitiveRefusal | undefined): void {
+/** Throws when an answer says a request did not run because a person must be asked, or said no. */
+export function throwIfNotAllowed(answer: ApprovalRequired | Refused | undefined): void {
   if (answer === undefined) return;
-  throw answer.error === APPROVAL_REQUIRED
-    ? new ApprovalNeeded(answer)
-    : new SensitiveRefused(answer);
+  throw answer.error === APPROVAL_REQUIRED ? new ApprovalNeeded(answer) : new AccessRefused(answer);
 }

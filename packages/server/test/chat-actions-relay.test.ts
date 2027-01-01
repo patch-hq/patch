@@ -9,6 +9,7 @@ import pino from 'pino';
 import {
   HOST_CALLER_ID,
   AGENT_ACCESS_PROTOCOL,
+  SENSITIVE_ACTIONS_PROTOCOL,
   SPECIAL_THREAD_IDS,
   type SensitiveActionsMode,
   type WireEvent,
@@ -666,10 +667,10 @@ describe('what an agent may do to another chat', () => {
     await h.feed(sendFrame(event));
     expect(h.sent.at(-1)!.event).toMatchObject({ error: { code: 'target_archived' } });
     await h.feed(sendFrame({ ...event, confirmArchived: true }));
-    const { sensitive } = h.sent.at(-1)!.event as unknown as {
+    const { access } = h.sent.at(-1)!.event as unknown as {
       access: { card: { details: { label: string; value: string }[] } };
     };
-    const values = sensitive.card.details.map((d) => d.value);
+    const values = access.card.details.map((d) => d.value);
     expect(values).toEqual(
       expect.arrayContaining(['do the thing', 'win', 'Bring it back from the archive']),
     );
@@ -740,7 +741,7 @@ describe('what an agent may do to another chat', () => {
     await asks.feed(start);
     expect(asks.sent).toMatchObject([{ hostId: 'host-b', event: start }]);
     asks.dispose();
-    const older = harness({ chats, mode: 'ask', protocol: AGENT_ACCESS_PROTOCOL - 1 });
+    const older = harness({ chats, mode: 'ask', protocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
     const refusal = {
       hostId: 'host-a',
       event: { ok: false, access: { error: 'host_too_old' } },
@@ -826,7 +827,7 @@ describe('what an agent may do to another chat', () => {
   });
 
   it('a chat on a computer too old to ask starts nothing when Off, its own computer included', async () => {
-    const h = harness({ chats, mode: 'off', protocol: AGENT_ACCESS_PROTOCOL - 1 });
+    const h = harness({ chats, mode: 'off', protocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
     await h.feed(spawnFrame({ sourceChatId: 'me', hostId: 'host-a' }));
     await h.feed(spawnFrame({ sourceChatId: 'me' }));
     const refusal = {

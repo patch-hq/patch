@@ -7,7 +7,7 @@ import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
-import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
+import { accessIn, throwIfNotAllowed } from '../permission/asking.js';
 import { chatChange, chatRead, diagnostics, onChat, startsTurnIn } from '../permission/uses.js';
 import { freely, type Work } from '../permission/work.js';
 import { askingChat, callerId } from './caller.js';
@@ -108,15 +108,15 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
         ? {
             uses: [
               {
-                action: 'computer.files',
-                subject: { computer: daemon.hostId, op: 'read', path: resolve(expandHome(path)) },
+                request: 'file.read',
+                subject: { computer: daemon.hostId, path: resolve(expandHome(path)) },
               },
             ],
             value: { folders: path },
             run: () => ({ recents: [], completions: folderCompletions(path) }),
           }
         : {
-            uses: [{ action: 'chat.list', subject: { what: 'folders' } }],
+            uses: [{ request: 'chats.see', subject: { what: 'folders' } }],
             value: null,
             run: () => ({ recents: recentFolders(daemon.listAll()), completions: [] }),
           },
@@ -251,7 +251,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
       try {
         const ans = await attempt(async (asking) => {
           const answer = await deps.serverApi({ ...call, ...asking });
-          throwIfSensitive(sensitiveIn(answer));
+          throwIfNotAllowed(accessIn(answer));
           return answer;
         });
         return reply.code(ans.status).send(ans.body ?? '');
@@ -343,7 +343,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     app,
     hostClean,
     asks(() => ({
-      uses: [{ action: 'computer.clean', subject: { computer: daemon.hostId } }],
+      uses: [{ request: 'history.clear', subject: { computer: daemon.hostId, scope: 'lost' } }],
       value: 'clean',
       run: () => daemon.cleanup.cleanStaleChats(),
     })),

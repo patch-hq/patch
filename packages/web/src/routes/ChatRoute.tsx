@@ -263,7 +263,7 @@ function ChatPane({
         <ChatPreviews chatId={chatId}>
           <BlobChatIdContext.Provider value={chatId}>
             <section
-              className="chat-stream"
+              className="chat-stream contained"
               data-testid="chat-stream"
               ref={streamRef}
               {...scroll.streamProps}

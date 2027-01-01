@@ -1,7 +1,7 @@
 // `patch_browser_state`: which sites' sign-ins a call touches, and what of that a person is asked about
 // (spec/02 § State). The browser profile holds the sign-ins of every chat on this computer.
 
-import type { SensitiveUse } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import type { browserState, RouteParts } from '@patch/wire/control';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseState } from '../browser.js';
@@ -29,7 +29,7 @@ interface Chat {
 }
 
 interface Given {
-  uses: SensitiveUse[];
+  uses: Use[];
   state: SomeState | Extract<Puts, { action: 'set' }>;
   /** Why a file beyond the chat's folders cannot be loaded: said only once a person has let it be read. */
   trouble?: unknown;
@@ -74,16 +74,16 @@ export async function stateWork(
     touchesPatch: boolean,
     sites: 'all' | string[],
     more: { names?: string; file?: string },
-  ): SensitiveUse[] => {
+  ): Use[] => {
     if (chat === undefined) return [];
     const onPatch = touchesPatch || isPatch(chat.page);
     if (!onPatch && !chat.restricted && isOwn(chat.own)) return [];
     const computer = daemon.hostId;
     const change = `Use the agent browser: state ${asked.action}`;
     return [
-      { action: 'computer.browser', subject: { computer, op: asked.action, sites, ...more } },
+      { request: 'browser.signins', subject: { computer, op: asked.action, sites, ...more } },
       ...(onPatch
-        ? [{ action: 'computer.screen' as const, subject: { computer, change, patch: true } }]
+        ? [{ request: 'screen.use' as const, subject: { computer, change, patch: true } }]
         : []),
     ];
   };

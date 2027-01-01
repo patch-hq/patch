@@ -32,12 +32,6 @@ export const SENSITIVE_DENIAL_PROMPTS: Record<SensitiveRefusalCode, string> = {
   never_for_agents: 'denial.sensitive-never',
 };
 
-/** What a call is told when it does not stay for the person's answer. */
-export const SENSITIVE_WAITING_PROMPT = 'denial.sensitive-waiting';
-
-/** The prompt sent to the chat when an approval was answered after the request that asked had ended. */
-export const SENSITIVE_ANSWERED_LATE_PROMPT = 'agent.sensitive-answered-late';
-
 export const SensitiveRefusal = z
   .object({ error: z.enum(SENSITIVE_REFUSALS), message: z.string().min(1) })
   .strict();

@@ -51,6 +51,7 @@ describe('the Permission line', () => {
       [{ ...allowed, ran: 'no', reason: NOT_RUN.signedOut }, 'agent.permission-signed-out'],
       [{ ...allowed, ran: 'no', reason: NOT_RUN.aimed }, 'agent.permission-aimed'],
       [{ ...allowed, ran: 'no', reason: 'The folder has moved' }, 'agent.permission-not-run'],
+      [{ ...allowed, ran: 'no' }, 'agent.permission-retry'],
       [{ ...allowed, ran: 'unknown' }, 'agent.permission-unknown'],
       [
         { requestId: 'r1', title: 'Delete a job', outcome: 'denied', ran: 'no' },

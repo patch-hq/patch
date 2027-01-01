@@ -8,6 +8,11 @@ import {
   ACCOUNTS_ALLOW_WARNING,
   type SettingGroup,
 } from '../../access/group.js';
+import {
+  OUTSIDE_CONTENT_LABEL,
+  OUTSIDE_CONTENT_OPTION_LABELS,
+  OUTSIDE_CONTENT_WARNING,
+} from '../../sensitive/setting.js';
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
 import { CONTEXT_NOTES_LABELS, MANAGER_WAKE_INTERVAL_CHOICES } from '../../events.js';
 import { choice, custom, local, model, number, prompt, time, toggle } from '../define.js';
@@ -54,6 +59,19 @@ export const AGENT_ENTRIES = {
   'access-screens': custom({ label: 'Screen control' }),
   'access-files': custom({ label: 'Files and commands in new chats' }),
   'access-folders': custom({ label: 'Trusted folders' }),
+  'outside-content': choice({
+    path: 'outsideContent',
+    label: OUTSIDE_CONTENT_LABEL,
+    control: { web: 'select', phone: 'chips' },
+    options: [
+      { value: 'ask', label: OUTSIDE_CONTENT_OPTION_LABELS.ask },
+      {
+        value: 'settings',
+        label: OUTSIDE_CONTENT_OPTION_LABELS.settings,
+        confirm: OUTSIDE_CONTENT_WARNING,
+      },
+    ],
+  }),
   'watch-check-in-minutes': number({
     path: 'watchCheckInMinutes',
     label: 'Check in every',

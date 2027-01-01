@@ -165,9 +165,9 @@ async function setup({
   /** What the person was asked, each as the card's subject without the computer's id. */
   const asked = () =>
     gate.asked.flatMap(({ uses }) =>
-      uses.map(({ action, subject }) => {
+      uses.map(({ request, subject }) => {
         const { computer, ...rest } = subject as { computer?: string };
-        return { action, ...rest };
+        return { request, ...rest };
       }),
     );
   const file = join(root, 'state.json');
@@ -180,10 +180,10 @@ const BANK = 'https://bank.example';
 const MINE = 'https://app.mine.example';
 /** Where the test host has the account's server. */
 const PATCH = 'https://patch.test';
-const browserUse = (rest: object) => ({ action: 'computer.browser', ...rest });
+const browserUse = (rest: object) => ({ request: 'browser.signins', ...rest });
 /** What asks every time, whatever was allowed in the chat. */
 const onPatch = (action: string) => ({
-  action: 'computer.screen',
+  request: 'screen.use',
   change: `Use the agent browser: state ${action}`,
   patch: true,
 });
@@ -236,7 +236,7 @@ describe('saving to a file', () => {
     const t = await setup({ answer: 'approve' });
     expect((await t.state(save('kept.json'))).status).toBe(200);
     expect(statSync(join(root!, 'kept.json')).mode & 0o777).toBe(0o600);
-    expect(t.asked().map(({ action }) => action)).toEqual(['computer.browser']);
+    expect(t.asked().map(({ request }) => request)).toEqual(['browser.signins']);
   });
 
   it('outside the chat’s own files asks to write there, by where a link leads', async () => {
@@ -245,7 +245,7 @@ describe('saving to a file', () => {
     const t = await setup({ answer: 'approve' });
     symlinkSync(outside, join(root!, 'link'));
     expect((await t.state(save('link/state.json'))).status).toBe(200);
-    expect(t.asked()).toContainEqual({ action: 'computer.files', op: 'write', path: file });
+    expect(t.asked()).toContainEqual({ request: 'file.write', path: file });
     expect(names(JSON.parse(readFileSync(file, 'utf8')))).toEqual(['own', 'shared']);
     rmSync(outside, { recursive: true });
   });
@@ -351,7 +351,7 @@ describe('any other site', () => {
     ]) {
       expect((await t.state({ tabId: 'theirs', ...body })).status).toBe(403);
     }
-    expect(t.asked().filter((a) => a.action === 'computer.browser')).toMatchObject([
+    expect(t.asked().filter((a) => a.request === 'browser.signins')).toMatchObject([
       { op: 'clear', sites: [BANK] },
       { op: 'set', sites: [BANK], names: `${BANK}: k` },
     ]);
@@ -377,14 +377,14 @@ describe('a file to load', () => {
       const file = join(elsewhere, 'state.json');
       writeFileSync(file, JSON.stringify({ cookies: [cookie('own', 'app.mine.example')] }));
       expect((await t.state({ action: 'load', path: file })).status).toBe(403);
-      expect(t.asked()).toEqual([{ action: 'computer.files', op: 'read', path: file }]);
+      expect(t.asked()).toEqual([{ request: 'file.read', path: file }]);
       expect(t.added).toEqual([]);
       // One that is not there, or holds something else, is asked about and refused the same.
       writeFileSync(join(elsewhere, 'other.json'), 'not a state');
       for (const name of ['none.json', 'other.json']) {
         const path = join(elsewhere, name);
         expect((await t.state({ action: 'load', path })).status).toBe(403);
-        expect(t.asked().at(-1)).toEqual({ action: 'computer.files', op: 'read', path });
+        expect(t.asked().at(-1)).toEqual({ request: 'file.read', path });
       }
     } finally {
       rmSync(elsewhere, { recursive: true });
@@ -459,7 +459,7 @@ it('a run started by outside content is asked about even its own open sites', as
   ]) {
     expect((await t.state(body)).status).toBe(403);
   }
-  expect(t.asked().map((a) => a.action)).toEqual(Array(5).fill('computer.browser'));
+  expect(t.asked().map((a) => a.request)).toEqual(Array(5).fill('browser.signins'));
   expect(existsSync(join(root!, 'saved.json'))).toBe(false);
   expect(t.added).toEqual([]);
   expect(names(t.profile)).toHaveLength(5);

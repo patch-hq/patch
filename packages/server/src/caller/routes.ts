@@ -407,6 +407,8 @@ export const ROUTES = {
   'POST /api/hosts/components/remove': agent(['account', 'host'], changeComponents('remove')),
   'POST /api/folders/add': agent(['account', 'host'], changeFolders('add')),
   'POST /api/folders/remove': agent(['account', 'host'], changeFolders('remove')),
+  'POST /api/folders/trust': saidByThePerson,
+  'POST /api/folders/untrust': saidByThePerson,
   'POST /api/hosts/update': agent(['account', 'host'], updateComputer),
   'POST /api/hosts/rename': agent(['account'], renameComputer),
   'GET /api/hosts/:hostId/session-history': agent(
@@ -603,6 +605,7 @@ export const ROUTES = {
   'GET /api/permissions/allowances': agent(['account'], 'never'),
   'GET /api/permissions/chats/:chatId': agent(['person'], 'never'),
   'DELETE /api/permissions/chats/:chatId/:group': agent(['person'], 'never'),
+  'DELETE /api/permissions/chats/:chatId/requests/:requestId': agent(['person'], 'never'),
   // Connected apps: an app proves itself with its own key, checked by the route
   'GET /api/app/items': 'public',
   'GET /api/app/items/:id': 'public',

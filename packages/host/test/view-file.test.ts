@@ -471,7 +471,7 @@ describe('POST /internal/view_file (view_file)', () => {
       });
       expect(res.statusCode).toBe(403);
       expect(asked.map(({ uses }) => uses[0]?.subject)).toEqual([
-        { computer: 'd1', op: 'read', path: realpathSync(outside) },
+        { computer: 'd1', path: realpathSync(outside) },
       ]);
       expect(published).toHaveLength(0);
     } finally {
@@ -762,7 +762,7 @@ describe('POST /internal/link_file (link_file)', () => {
         symlinkSync(file, join(elsewhere, 'plain.md'));
         const res = await post(app, chatId, { file_path: join(elsewhere, 'plain.md') });
         expect(asked.map(({ uses }) => uses)).toEqual([
-          [{ action: 'computer.files', subject: { computer: 'd1', op: 'read', path: file } }],
+          [{ request: 'file.read', subject: { computer: 'd1', path: file } }],
         ]);
         expect(res.statusCode).toBe(person === 'approve' ? 200 : 403);
         expect(published).toHaveLength(person === 'approve' ? 1 : 0);
