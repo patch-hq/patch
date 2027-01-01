@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
-import type { SensitiveCard, WireEvent } from '@patch/wire';
+import { stopCard } from './helpers/accessCard.js';
+import type { WireEvent } from '@patch/wire';
 import { NOT_RUN, type PermissionLine } from '@patch/wire/access';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
@@ -14,13 +15,7 @@ import { LateRuns } from '../src/permission/late.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
-const card = {
-  actionId: 'computer.stop',
-  area: 'computers',
-  title: 'Restart Patch',
-  details: [],
-  canAlways: true,
-} as SensitiveCard;
+const card = stopCard;
 const run = { method: 'POST', path: '/x', body: {}, restricted: false };
 
 const daemons: Daemon[] = [];
@@ -68,7 +63,12 @@ async function allowedLate(
 ) {
   const t = await setup(inject);
   const left = new AbortController();
-  void t.daemon.permissions.ask(t.chatId, 'ap-1', { card, run: { ...run, ...kept } }, left.signal);
+  void t.daemon.permissions.ask(
+    t.chatId,
+    'ap-1',
+    { access: card, run: { ...run, ...kept } },
+    left.signal,
+  );
   left.abort();
   t.daemon.permissions.respond({ requestId: 'ap-1', decision: 'approve', fromApp: true });
   await vi.waitFor(() => expect(t.lines).toHaveLength(1));
@@ -112,8 +112,8 @@ describe('an allowed request that is not run', () => {
 describe('identical requests', () => {
   it('share one card and one answer', async () => {
     const t = await setup(() => Promise.resolve({ status: 200, body: 'ok' }));
-    const a = t.daemon.permissions.ask(t.chatId, 'ap-1', { card, run });
-    const b = t.daemon.permissions.ask(t.chatId, 'ap-1', { card, run });
+    const a = t.daemon.permissions.ask(t.chatId, 'ap-1', { access: card, run });
+    const b = t.daemon.permissions.ask(t.chatId, 'ap-1', { access: card, run });
     expect(t.daemon.permissions.requestsFor(t.chatId)).toHaveLength(1);
     t.daemon.permissions.respond({ requestId: 'ap-1', decision: 'approve', fromApp: true });
     const [ra, rb] = await Promise.all([a, b]);
@@ -127,8 +127,8 @@ describe('identical requests', () => {
     const t = await setup(() => Promise.resolve({ status: 200, body: 'ok' }));
     const one = new AbortController();
     const two = new AbortController();
-    void t.daemon.permissions.ask(t.chatId, 'ap-1', { card, run }, one.signal);
-    void t.daemon.permissions.ask(t.chatId, 'ap-1', { card, run }, two.signal);
+    void t.daemon.permissions.ask(t.chatId, 'ap-1', { access: card, run }, one.signal);
+    void t.daemon.permissions.ask(t.chatId, 'ap-1', { access: card, run }, two.signal);
     one.abort();
     // One call still waits: the card stays for it.
     expect(t.daemon.permissions.requestsFor(t.chatId)).toHaveLength(1);

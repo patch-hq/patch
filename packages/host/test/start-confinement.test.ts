@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import pino from 'pino';
-import type { SensitiveUse } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import { Daemon } from '../src/chatRunner.js';
 import type { SdkPermissionMode } from '../src/chatState.js';
 import { digestOf } from '../src/permission/work.js';
@@ -40,7 +40,7 @@ async function setup(
 }
 
 const watch = { command: 'sleep 5', description: 'w', timeoutSec: 5 };
-const uses = (work: { uses: SensitiveUse[] }) => work.uses.map((u) => u.action);
+const uses = (work: { uses: Use[] }) => work.uses.map((u) => u.request);
 
 describe('a sub-agent starts under its parent', () => {
   it("takes the parent's mode and folder, and its switched-off tools with the request's", async () => {
@@ -70,7 +70,7 @@ describe('a sub-agent starts under its parent', () => {
     expect(uses(inside)).toEqual([]);
     expect(metaStore.read((await inside.run()).id)?.folder).toBe(beneath);
     const wider = inFolder(outside);
-    expect(uses(wider)).toEqual(['start.outside-folder']);
+    expect(uses(wider)).toEqual(['chat.start']);
     expect(metaStore.read((await wider.run()).id)?.folder).toBe(outside);
   });
 
@@ -79,7 +79,7 @@ describe('a sub-agent starts under its parent', () => {
     const { daemon, parentChatId } = await setup('default', { agentDefaultModel });
     const { uses: needs } = daemon.delegates.prepare({ parentChatId, prompt: 'task' });
     expect(needs).toMatchObject([
-      { action: 'start.wider-mode', subject: { model: 'openai/gpt-5.5', mode: 'default' } },
+      { request: 'chat.start', subject: { model: 'openai/gpt-5.5', mode: 'default' } },
     ]);
   });
 
@@ -111,7 +111,7 @@ describe('a watch starts under its chat', () => {
     for (const [cwd, needs] of [
       [undefined, []],
       ['pkg', []],
-      [outside, ['start.outside-folder']],
+      [outside, ['chat.start']],
     ] as const) {
       const work = daemon.watches.prepare(chatId, { ...watch, ...(cwd ? { cwd } : {}) });
       expect(uses(work)).toEqual(needs);
@@ -124,7 +124,7 @@ describe('a watch starts under its chat', () => {
   it('needs leave from plan mode, starts nothing before it, and then keeps the mode allowed', async () => {
     const { daemon, parentChatId } = await setup();
     const work = daemon.watches.prepare(parentChatId, watch);
-    expect(uses(work)).toEqual(['start.wider-mode']);
+    expect(uses(work)).toEqual(['chat.start']);
     expect(daemon.watches.list(parentChatId)).toEqual([]);
     const rec = await work.run();
     // What a run after a reboot goes by, with the chat still in plan mode.

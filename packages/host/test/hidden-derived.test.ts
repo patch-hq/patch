@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { stopCard } from './helpers/accessCard.js';
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import { LateRuns } from '../src/permission/late.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -156,19 +157,13 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
 });
 
 describe('a request of Patch waits on a person and shows a hidden chat', () => {
-  const card = {
-    actionId: 'computer.stop',
-    area: 'computers',
-    title: 'Restart Patch',
-    details: [],
-    canAlways: true,
-  } as const;
+  const card = stopCard;
 
   it('shows the chat that asked, for as long as it waits, and re-hides it once it is answered', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     expect(shown(events, chatId)).toBe(false);
-    void daemon.permissions.ask(chatId, 'ap-1', { card });
+    void daemon.permissions.ask(chatId, 'ap-1', { access: card });
     await tick();
     expect(shown(events, chatId)).toBe(true);
 
@@ -203,7 +198,7 @@ describe('a request of Patch waits on a person and shows a hidden chat', () => {
     );
     const left = new AbortController();
     const run = { method: 'POST', path: '/x', body: {}, restricted: false };
-    void daemon.permissions.ask(chatId, 'ap-3', { card, run }, left.signal);
+    void daemon.permissions.ask(chatId, 'ap-3', { access: card, run }, left.signal);
     await tick();
     expect(shown(events, chatId)).toBe(true);
     left.abort();
@@ -226,7 +221,7 @@ describe('a request of Patch waits on a person and shows a hidden chat', () => {
       hidden: true,
       subagent: { parentChatId: parent, label: 'helper' },
     });
-    void daemon.permissions.ask(helper, 'ap-2', { card });
+    void daemon.permissions.ask(helper, 'ap-2', { access: card });
     await tick();
     expect(daemon.permissions.requestsFor(parent).map((r) => r.requestId)).toEqual(['ap-2']);
     expect(shown(events, parent)).toBe(true);

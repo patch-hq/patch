@@ -1,10 +1,10 @@
-import type { SensitiveUse } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import type { ControlDeps } from '../../src/control/deps.js';
-import { ApprovalNeeded, SensitiveRefused } from '../../src/permission/asking.js';
+import { ApprovalNeeded, AccessRefused } from '../../src/permission/asking.js';
 
 export interface Asked {
   chatId: string;
-  uses: SensitiveUse[];
+  uses: Use[];
 }
 
 /**
@@ -16,7 +16,7 @@ export function testGate(answer: 'approve' | 'deny' = 'deny'): ControlDeps['gate
 } {
   const asked: Asked[] = [];
   const denied = () =>
-    new SensitiveRefused({ error: 'approval_denied', message: 'The person said no.' });
+    new AccessRefused({ error: 'approval_denied', message: 'The person said no.' });
   return {
     asked,
     async withApproval(_chatId, attempt) {

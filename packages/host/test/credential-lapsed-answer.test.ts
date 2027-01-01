@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
+import { stopCard } from './helpers/accessCard.js';
 import { LateRuns } from '../src/permission/late.js';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
@@ -63,7 +64,7 @@ function make() {
 }
 
 describe('an answer after the credential has lapsed', () => {
-  const card = { title: 'Do it', summary: 's' } as never;
+  const card = stopCard;
   const run = { method: 'POST', path: '/x', body: {}, restricted: false };
 
   async function asked(expiresIn: number) {
@@ -94,7 +95,7 @@ describe('an answer after the credential has lapsed', () => {
     void daemon.intake.sendInput({ chatId, message: 'hello', localId: 'D1', fromUser: true });
     await until(() => daemon.chatState.get(chatId)?.activity === 'running', 'the turn to start');
     const left = new AbortController();
-    const call = daemon.permissions.ask(chatId, 'ap-1', { card, run }, left.signal);
+    const call = daemon.permissions.ask(chatId, 'ap-1', { access: card, run }, left.signal);
     return { daemon, chatId, told, ran, call, lines, said };
   }
 

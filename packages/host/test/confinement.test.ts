@@ -24,7 +24,7 @@ const chat = (over: Partial<StartingChat> = {}): StartingChat => ({
   ...over,
 });
 
-const actions = ({ needs }: Start): string[] => needs.map((n) => n.action);
+const actions = ({ needs }: Start): string[] => needs.map((n) => n.request);
 
 describe('startUnder: permission mode', () => {
   it("takes the starting chat's mode when the request names none", () => {
@@ -51,7 +51,7 @@ describe('startUnder: permission mode', () => {
       expect(start.permissionMode).toBe(mode);
       expect(start.needs).toEqual([
         {
-          action: 'start.wider-mode',
+          request: 'chat.start',
           subject: { kind: 'chat', folder: own, prompt: 'go', ownMode: 'acceptEdits', mode },
         },
       ]);
@@ -78,7 +78,7 @@ describe('startUnder: permission mode', () => {
       model: to,
     });
     expect(start.permissionMode).toBe(mode);
-    expect(actions(start)).toEqual(asks ? ['start.wider-mode'] : []);
+    expect(actions(start)).toEqual(asks ? ['chat.start'] : []);
   });
 
   it('fails on a starting chat that carries no mode', () => {
@@ -96,7 +96,7 @@ describe('startUnder: a command', () => {
       expect(start.permissionMode).toBe('default');
       expect(start.needs).toMatchObject([
         {
-          action: 'start.wider-mode',
+          request: 'chat.start',
           subject: { ownMode: 'plan', mode: 'default', prompt: 'make' },
         },
       ]);
@@ -140,8 +140,8 @@ describe('startUnder: folder', () => {
   ])('needs leave for %s, naming the real folder', (_, asked) => {
     const start = inFolder(asked);
     expect(start.folder).toBe(sibling);
-    expect(start.needs).toEqual([
-      { action: 'start.outside-folder', subject: { kind: 'watch', folder: sibling } },
+    expect(start.needs).toMatchObject([
+      { request: 'chat.start', subject: { kind: 'watch', folder: sibling } },
     ]);
   });
 
@@ -160,8 +160,13 @@ describe('startUnder: another computer', () => {
       disallowedTools: [],
       needs: [
         {
-          action: 'start.other-computer',
-          subject: { kind: 'chat', folder: '/somewhere/else', computer: 'd2' },
+          request: 'chat.start',
+          subject: {
+            kind: 'chat',
+            folder: '/somewhere/else',
+            computer: 'd2',
+            mode: 'acceptEdits',
+          },
         },
       ],
     });
@@ -188,16 +193,16 @@ describe('startUnder: switched-off tools', () => {
 
 describe('startUnder: hidden, a sub-agent, and several at once', () => {
   it('needs leave to start a hidden chat', () => {
-    expect(actions(startUnder(chat(), { kind: 'chat', hidden: true }))).toEqual(['start.hidden']);
+    expect(actions(startUnder(chat(), { kind: 'chat', hidden: true }))).toEqual(['chat.start']);
     expect(actions(startUnder(chat(), { kind: 'chat', hidden: false }))).toEqual([]);
   });
 
   it('a sub-agent needs leave to start a chat or a sub-agent, and none for a watch', () => {
     const sub = chat({ subagent: { parentChatId: 'grandparent', label: 'a' } });
-    expect(startUnder(sub, { kind: 'chat', name: 'n' }).needs).toEqual([
-      { action: 'start.chat', subject: { kind: 'chat', folder: own, name: 'n' } },
+    expect(startUnder(sub, { kind: 'chat', name: 'n' }).needs).toMatchObject([
+      { request: 'chat.start', subject: { kind: 'chat', folder: own, name: 'n' } },
     ]);
-    expect(actions(startUnder(sub, { kind: 'subagent' }))).toEqual(['start.chat']);
+    expect(actions(startUnder(sub, { kind: 'subagent' }))).toEqual(['chat.start']);
     expect(actions(startUnder(sub, { kind: 'watch' }))).toEqual([]);
   });
 
@@ -209,7 +214,7 @@ describe('startUnder: hidden, a sub-agent, and several at once', () => {
       model: 'm',
       preferredAccountId: 'a1',
     });
-    expect(needs.map((n) => n.action)).toEqual(['start.outside-folder', 'start.hidden']);
+    expect(needs.map((n) => n.request)).toEqual(['chat.start']);
     for (const { subject } of needs) expect(subject).toMatchObject({ model: 'm', account: 'a1' });
   });
 
@@ -220,6 +225,11 @@ describe('startUnder: hidden, a sub-agent, and several at once', () => {
       permissionMode: 'bypassPermissions',
       hidden: true,
     });
-    expect(actions(start)).toEqual(['start.outside-folder', 'start.wider-mode', 'start.hidden']);
+    expect(actions(start)).toEqual(['chat.start']);
+    expect(start.needs[0]?.subject).toMatchObject({
+      hidden: true,
+      mode: 'bypassPermissions',
+      ownMode: 'acceptEdits',
+    });
   });
 });

@@ -99,7 +99,7 @@ describe('a watch on the host', () => {
       description: 'writes',
       timeoutSec: 60,
     });
-    expect(watch.uses.map((u) => u.action)).toEqual(['start.wider-mode']);
+    expect(watch.uses.map((u) => u.request)).toEqual(['chat.start']);
     expect(daemon.watches.list('chat-1')).toEqual([]);
     expect(readdirSync(folder)).toEqual([]);
   });

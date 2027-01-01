@@ -1,6 +1,7 @@
 // How an open request ends when nobody answers it: the turn is stopped, the chat is archived or deleted, or the
 // agent's process is gone (spec/10 § Asking a person). Nothing runs, and the server is told the approval is not wanted.
 
+import { stopUse } from './helpers/accessCard.js';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,7 +65,7 @@ async function setup() {
   );
   const ran: string[] = [];
   const work: Work<string> = {
-    uses: [{ action: 'computer.stop', subject: { computer: 'd1' } }],
+    uses: [stopUse],
     value: 'stop',
     run: () => void ran.push('stop') ?? 'done',
   };

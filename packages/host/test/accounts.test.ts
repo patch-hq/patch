@@ -174,7 +174,7 @@ describe('/internal/spawn account', () => {
         const before = gate.asked.length;
         expect((await post(url, body)).statusCode, url).toBe(403);
         const uses = gate.asked.slice(before).flatMap((a) => a.uses);
-        const needed = expect.objectContaining({ action: 'start.chat' });
+        const needed = expect.objectContaining({ request: 'chat.start' });
         expect(uses, url).toContainEqual(needed);
       }
     } finally {

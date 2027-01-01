@@ -186,7 +186,9 @@ it('lets a subagent look at a tab of the chat it works for, and asks before it a
   ] as const) {
     expect((await t.call(route, body, helper)).status, route).toBe(403);
   }
-  expect(t.uses().map((uses) => uses.map((u) => u.action))).toEqual(Array(3).fill(['chat.change']));
+  expect(t.uses().map((uses) => uses.map((u) => u.request))).toEqual(
+    Array(3).fill(['chat.change']),
+  );
   expect(t.ran).toEqual(['read t']);
 });
 
@@ -366,8 +368,8 @@ it.each([true, false])(
           expect(res.status).toBe(answer === 'deny' ? 403 : 200);
         }
         const use = {
-          action: 'computer.files',
-          subject: { computer: 'd1', op: 'read', path: file },
+          request: 'file.read',
+          subject: { computer: 'd1', path: file },
         };
         expect(t.uses()).toEqual([[use], [use]]);
         expect(t.ran).toEqual(answer === 'deny' ? [] : Array(2).fill(`upload ${file}`));
