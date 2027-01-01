@@ -14,6 +14,7 @@ import {
   prSlices,
   roomToSpread,
 } from './ci-plan.mjs';
+import { buildGraph } from './affected-tests.mjs';
 
 const SIZES = {
   '@patch/server': 340,
@@ -71,26 +72,58 @@ test('a PR runs the browser specs it changes on one runner, and the whole layer 
   const read = () => '';
   const diff = (files) => files.map((name) => `packages/web/e2e/${name}`);
   assert.deepEqual(
-    changedSpecSlices(['packages/web/src/a.ts', ...diff(['gone.spec.ts'])], specs, read),
+    changedSpecSlices(['packages/web/src/a.ts', ...diff(['gone.spec.ts'])], specs, read, new Map()),
     [],
   );
-  const few = changedSpecSlices(diff(['s3.spec.ts', 's1.spec.ts']), specs, read);
+  const few = changedSpecSlices(diff(['s3.spec.ts', 's1.spec.ts']), specs, read, new Map());
   assert.deepEqual(names(few), ['browser changed']);
   assert.deepEqual([few[0].layers, few[0].specs], ['browser', 's1.spec.ts,s3.spec.ts']);
   assert.equal(few[0].system, true);
-  assert.deepEqual(changedSpecSlices(diff(specs.slice(0, 11)), specs, read), browserSlices());
+  assert.deepEqual(
+    changedSpecSlices(diff(specs.slice(0, 11)), specs, read, new Map()),
+    browserSlices(),
+  );
 });
 
 test('a browser spec that opens a file by its path runs when that file changes', () => {
   const read = (path) =>
     path.endsWith('first-run.spec.ts') ? "join(HERE, '../../desktop/src/setup/setup.html')" : '';
   const slices = (...changed) =>
-    changedSpecSlices(changed, ['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'first-run.spec.ts'], read);
+    changedSpecSlices(
+      changed,
+      ['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'first-run.spec.ts'],
+      read,
+      new Map(),
+    );
   assert.deepEqual(
     slices('packages/desktop/src/setup/setup.html').map((s) => s.specs),
     ['first-run.spec.ts'],
   );
   assert.deepEqual(slices('packages/desktop/src/main.ts'), []);
+});
+
+test('a browser spec that imports what a changed file defines runs', () => {
+  const { importers } = buildGraph(
+    new Map([
+      ['packages/wire/package.json', '{"name":"@patch/wire"}'],
+      ['packages/wire/src/rows/index.ts', "export * from './turnLine';"],
+      ['packages/wire/src/rows/turnLine.ts', 'export const userTurnLine = () => 1;'],
+      ['packages/wire/src/rows/other.ts', 'export const other = 1;'],
+      ['packages/web/e2e/a.spec.ts', "import { userTurnLine } from '@patch/wire/rows';"],
+      ['packages/web/e2e/b.spec.ts', "import type { Line } from '@patch/wire/rows';"],
+    ]),
+  );
+  const specs = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'd.spec.ts'];
+  const slices = (file) => changedSpecSlices([file], specs, () => '', importers);
+  assert.deepEqual(
+    slices('packages/wire/src/rows/turnLine.ts').map((s) => [s.name, s.specs, s.once]),
+    [['browser affected', 'a.spec.ts', true]],
+  );
+  assert.deepEqual(slices('packages/wire/src/rows/other.ts'), []);
+  assert.deepEqual(
+    slices('packages/web/e2e/a.spec.ts').map((s) => [s.name, s.specs, s.once]),
+    [['browser changed', 'a.spec.ts', false]],
+  );
 });
 
 test('a PR that reaches a few tests runs them on one runner, with the small packages', () => {

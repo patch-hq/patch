@@ -73,6 +73,7 @@ if (BROWSER_SHARD !== undefined && !/^[1-9]\d*\/[1-9]\d*$/.test(BROWSER_SHARD)) 
 }
 // PATCH_BROWSER_SPECS=a.spec.ts,b.spec.ts runs those alone: the ones a PR changes. A few are
 // run three times over, as a test that passes only sometimes would stop the releases after it.
+// PATCH_BROWSER_ONCE=true runs them once: specs the PR does not change, but may break.
 const ALL_SPECS = browserSpecs(resolve(REPO_ROOT, 'packages/web/e2e'));
 const CHANGED_SPECS = process.env['PATCH_BROWSER_SPECS']?.split(',');
 for (const spec of CHANGED_SPECS ?? []) {
@@ -99,7 +100,9 @@ if (
 }
 const BROWSER_FILES = [
   ...(RERUN_SPECS ?? BROWSER_SHARE).map((spec) => `/e2e/${spec}$`),
-  ...(CHANGED_SPECS && CHANGED_SPECS.length <= 10 ? ['--repeat-each=3'] : []),
+  ...(CHANGED_SPECS && CHANGED_SPECS.length <= 10 && process.env['PATCH_BROWSER_ONCE'] !== 'true'
+    ? ['--repeat-each=3']
+    : []),
 ];
 
 // CI splits the gate across runners (.github/workflows/test.yml): each runner

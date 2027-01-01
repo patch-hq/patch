@@ -8,7 +8,7 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    cheap layers plus the unit, contract and integration tests its diff can
    affect (`scripts/affected-tests.mjs` follows the imports; a change to what
    every test runs on, such as the lockfile, runs them all) and the browser tests it adds or
-   changes, or that open a file it changes by its path, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
+   changes, or that open a file it changes by its path, a few of them three times over to catch one that passes only sometimes. Browser tests that import what it changes run once. It compiles the phone's
    Kotlin and runs its JVM tests and the release lint when the diff can reach them, builds the
    Linux desktop app and checks that it starts and is within its size when the diff changes how
    that app is packaged, and is merged,
