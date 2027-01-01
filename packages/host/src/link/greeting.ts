@@ -13,7 +13,7 @@ export interface GreetingServices {
   describeHost: () => WireEvent;
   /** Claude, Codex and ACP account reports, in announcement order. */
   accountReports: () => WireEvent[];
-  daemon: Pick<Daemon, 'chatState' | 'hostFacts' | 'running' | 'allChatIds'>;
+  daemon: Pick<Daemon, 'chatState' | 'hostFacts' | 'permissions' | 'running' | 'allChatIds'>;
   announceChat: (state: ReturnType<Daemon['chatState']['list']>[number]) => void;
   folderRegistry: Pick<FolderRegistry, 'snapshot'>;
   hostStateStore: Pick<HostStateStore, 'update'>;
@@ -73,6 +73,8 @@ export class LinkGreeting {
     }
     send(s.describeHost());
     for (const report of s.accountReports()) send(report);
+    // Ahead of the chats, so one said to wait on the person already has what it waits on.
+    for (const request of s.daemon.permissions.snapshot()) send(request);
     // The server admits chat.state only for chats announced since it started.
     for (const state of s.daemon.chatState.list()) s.announceChat(state);
     send(s.daemon.hostFacts.snapshot());

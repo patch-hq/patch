@@ -1,9 +1,13 @@
 // One-time changes to what this host has stored. Each runs once, in order; `host.json` keeps how many have run,
 // and a migration is recorded only after it has finished, so one interrupted by a crash runs again whole.
 
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
 import { ACCOUNT_PROVIDERS, type ProviderAccountsKey } from '@patch/wire';
 import type { Daemon } from './chatRunner.js';
 import type { HostStateStore } from './hostState.js';
+import { chatDirOf } from './meta.js';
 
 export interface MigrationInput {
   daemon: Daemon;
@@ -31,7 +35,32 @@ function clearAutomaticPins({ daemon, secrets }: MigrationInput): void {
   }
 }
 
-const MIGRATIONS: readonly ((input: MigrationInput) => void)[] = [clearAutomaticPins];
+/** Requests were kept as `pending-decisions.json` without their cards, so those cannot be put back: each is withdrawn. */
+function withdrawCardlessRequests({ daemon }: MigrationInput): void {
+  for (const chatId of daemon.metaStore.ids()) {
+    const path = join(chatDirOf(daemon.metaStore, chatId), 'pending-decisions.json');
+    if (!existsSync(path)) continue;
+    const left = z
+      .array(z.object({ requestId: z.string() }))
+      .parse(JSON.parse(readFileSync(path, 'utf8')));
+    for (const { requestId } of left) {
+      daemon.opts.emit({
+        type: 'chat.permission_response',
+        chatId,
+        requestId,
+        approve: false,
+        decision: 'deny',
+        withdrawn: true,
+      });
+    }
+    unlinkSync(path);
+  }
+}
+
+const MIGRATIONS: readonly ((input: MigrationInput) => void)[] = [
+  clearAutomaticPins,
+  withdrawCardlessRequests,
+];
 
 export function runHostMigrations(store: HostStateStore, input: MigrationInput): void {
   for (let done = store.get().migrations ?? 0; done < MIGRATIONS.length; done++) {

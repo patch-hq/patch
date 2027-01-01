@@ -121,6 +121,7 @@ export async function answerPermission(o: {
     // Marked as the agent's, so that no name it words is one Patch gives a card or an answer of its own.
     tool: `${o.label}: ${tool.name}`,
     args: tool.args,
+    callId: req.toolCall.toolCallId,
     ...(tool.fileChanges ? { fileChanges: true as const } : {}),
     ...(req.toolCall.title ? { description: req.toolCall.title, agentWords: true as const } : {}),
   });

@@ -507,7 +507,7 @@ describe('resuming turns a host restart interrupted', () => {
   });
 });
 
-// pendingDecisions.ts: a permission/AskUserQuestion blocks the turn inside the
+// openRequests.ts: a permission/AskUserQuestion blocks the turn inside the
 // SDK's canUseTool callback via an in-memory Promise (the request map) that
 // cannot survive a restart — unlike the `gatedBackend()` cases above, which
 // model an ordinary in-flight turn, this models the host dying while
@@ -536,7 +536,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     expect(first.chatState.get(chatId)?.activity).toBe('awaiting-permission');
 
     const chatDir = dirname(metaStore.pathFor(chatId));
-    const decisionsFile = join(chatDir, 'pending-decisions.json');
+    const decisionsFile = join(chatDir, 'open-requests.json');
     expect(existsSync(decisionsFile)).toBe(true);
 
     // Killed here — no answer was ever given.
@@ -592,7 +592,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     // Answered and settled in the SAME process — the ordinary, overwhelmingly
     // common case. Nothing should be left on disk for a restart to trip over.
     const chatDir = dirname(metaStore.pathFor(chatId));
-    expect(existsSync(join(chatDir, 'pending-decisions.json'))).toBe(false);
+    expect(existsSync(join(chatDir, 'open-requests.json'))).toBe(false);
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);

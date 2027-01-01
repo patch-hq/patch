@@ -1,5 +1,5 @@
-// The approvals this host has a card open for, and the ones it owes the server a cancel for. Kept on disk,
-// so a card a restart took away is cancelled rather than left for the person to answer to nobody.
+// The approvals this host owes the server a cancel for. Kept on disk until the server has each, so an approval
+// whose card has gone is never used.
 
 import { existsSync, readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
@@ -10,8 +10,7 @@ import { writeFileAtomicSync } from '../atomicWrite.js';
 const CANCEL_PATH = '/api/permissions/cancel';
 const Stored = z.array(z.string().min(1));
 
-export class OpenCards {
-  private readonly open = new Set<string>();
+export class OwedCancels {
   private readonly closing: Set<string>;
   private sending: Promise<void> | undefined;
 
@@ -22,25 +21,15 @@ export class OpenCards {
   /** Send the cancels owed, now or, if the server cannot be reached, when the link is next up. */
   flush(): void {
     this.settle().catch((err: unknown) =>
-      this.d.logger.warn({ err }, 'approvals left open are cancelled at the next connection'),
+      this.d.logger.warn(
+        { err },
+        'approvals no longer wanted are cancelled at the next connection',
+      ),
     );
-  }
-
-  /** Written before the card is shown. */
-  opened(approvalId: string): void {
-    this.closing.delete(approvalId);
-    this.open.add(approvalId);
-    this.write();
-  }
-
-  /** The person answered, so the server has the outcome. */
-  answered(approvalId: string): void {
-    if (this.open.delete(approvalId)) this.write();
   }
 
   /** The card went away unanswered, or its approval will not be used. */
   cancel(approvalId: string): void {
-    this.open.delete(approvalId);
     this.closing.add(approvalId);
     this.write();
     this.flush();
@@ -79,13 +68,13 @@ export class OpenCards {
     } catch (err) {
       this.d.logger.error(
         { err, file: this.d.file },
-        'the open approvals could not be read; they end by themselves within the hour',
+        'the cancels owed could not be read; those approvals end by themselves within the hour',
       );
       return [];
     }
   }
 
   private write(): void {
-    writeFileAtomicSync(this.d.file, JSON.stringify([...this.open, ...this.closing]));
+    writeFileAtomicSync(this.d.file, JSON.stringify([...this.closing]));
   }
 }

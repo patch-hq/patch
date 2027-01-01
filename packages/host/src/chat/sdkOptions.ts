@@ -22,6 +22,7 @@ interface PermissionAsk {
   agentWords?: true;
   fileChanges?: true;
   decisionReason?: string;
+  callId: string;
 }
 
 export type SdkOptionsHost = ChatPart<

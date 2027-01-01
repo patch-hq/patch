@@ -7,6 +7,7 @@ import { type ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import { metaHasLiveWork } from '../liveChats.js';
+import { hasOpenRequests } from '../openRequests.js';
 import { eachInSlices } from '../slices.js';
 import { recordEntries } from '../recordEntries.js';
 import { ChatNotFoundError } from './errors.js';
@@ -24,6 +25,7 @@ export type StartupHost = ChatPart<
   | 'turnControl'
   | 'runs'
   | 'permissionMode'
+  | 'permissions'
   | 'snooze'
   | 'wake'
   | 'watch'
@@ -210,6 +212,7 @@ export class Startup {
     return (
       metaHasLiveWork(meta) ||
       this.host.pending.hasScheduledWork(meta.chatId) ||
+      hasOpenRequests(chatDirOf(this.host.metaStore, meta.chatId)) ||
       anyLedgerOwes(chatDirOf(this.host.metaStore, meta.chatId))
     );
   }
@@ -285,7 +288,11 @@ export class Startup {
     if (this.host.sessionTurns.owes(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
-    return metaHasLiveWork(meta) || this.host.pending.hasScheduledWork(chatId);
+    return (
+      metaHasLiveWork(meta) ||
+      this.host.pending.hasScheduledWork(chatId) ||
+      hasOpenRequests(chatDirOf(this.host.metaStore, chatId))
+    );
   }
 
   /** Drop chats from the live list that no longer have work. */
@@ -351,6 +358,17 @@ export class Startup {
         this.host.logger.error(
           { chatId: m.chatId, err: (err as Error).message },
           'hydrate: history log could not be opened',
+        );
+      }
+    }
+    for (const { chatId } of metas) {
+      if (!this.host.chatState.loaded(chatId)) continue;
+      try {
+        this.host.permissions.restore(chatId);
+      } catch (err) {
+        this.host.logger.error(
+          { chatId, err },
+          'hydrate: open requests could not be read; their cards are lost',
         );
       }
     }

@@ -363,6 +363,8 @@ export interface SdkRunOptions {
     fileChanges?: true;
     /** The SDK's own explanation of why it escalated (`auto`'s classifier verdict). */
     decisionReason?: string;
+    /** The agent process's own id for the call: the same when it asks again after a host restart. */
+    callId: string;
   }) => Promise<{
     approve: boolean;
     updatedInput?: Record<string, unknown>;

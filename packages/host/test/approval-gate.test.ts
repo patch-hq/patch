@@ -12,7 +12,7 @@ import { Refusal } from '../src/control/refusal.js';
 import { createMetaStore } from '../src/meta.js';
 import { ApprovalNeeded, sensitiveIn, throwIfSensitive } from '../src/permission/asking.js';
 import { ApprovalGate } from '../src/permission/gate.js';
-import { OpenCards } from '../src/permission/openCards.js';
+import { OwedCancels } from '../src/permission/owedCancels.js';
 import { digestOf, type Work } from '../src/permission/work.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -45,11 +45,11 @@ async function setup() {
   const server = new ApprovalServer();
   const told: string[] = [];
   let restricted = false;
-  const cards = new OpenCards({ file, serverApi: server.request, logger });
+  const cancels = new OwedCancels({ file, serverApi: server.request, logger });
   const gate = new ApprovalGate({
     permissions: d.permissions,
     serverApi: server.request,
-    cards,
+    cancels,
     isRestricted: () => restricted,
     turnSignal: (c) => d.turnControl.signalOf(c),
     tell: (c, message) => void told.push(`${c}: ${message}`),
@@ -195,7 +195,7 @@ describe('work an agent asks this host to do', () => {
     expect((await asked).code).toBe('caller_gone');
     expect(ran).toEqual([]);
     expect(t.told).toHaveLength(1);
-    expect(t.told[0]).toContain('Restart Patch');
+    expect(t.told[0]).toContain('The person approved "Restart Patch"');
     // Sent again as it was, it runs under the approval already given.
     expect(await t.gate.run(t.chatId, work(ran))).toBe('did stop');
     expect(t.shown()).toHaveLength(1);
@@ -392,43 +392,54 @@ describe('a request the server runs itself', () => {
   });
 });
 
-describe('the cards open when a host goes down', () => {
-  it('are cancelled with the server before the next request, and when the link is next up', async () => {
+describe('a caller that has gone', () => {
+  it('has its chat told of a no as well', async () => {
     const t = await setup();
-    void t.gate.run(t.chatId, work([])).catch(() => undefined);
+    const left = new AbortController();
+    const asked = refusal(t.gate.run(t.chatId, work([]), { left: left.signal }));
     const { requestId } = await t.card();
-    expect(readFileSync(t.file, 'utf8')).toContain(requestId);
+    left.abort();
+    t.answer(requestId, 'deny');
+    expect((await asked).code).toBe('caller_gone');
+    expect(t.told).toHaveLength(1);
+    expect(t.told[0]).toContain('said no');
+  });
 
-    const server = new ApprovalServer();
-    const after = new OpenCards({ file: t.file, serverApi: server.request, logger });
-    server.down = () => {
+  it('is not spoken for while the same request waits again', async () => {
+    const t = await setup();
+    const left = new AbortController();
+    const gone = refusal(t.gate.run(t.chatId, work([]), { left: left.signal }));
+    const { requestId } = await t.card();
+    left.abort();
+    await gone;
+    const again = t.gate.run(t.chatId, work([]));
+    await vi.waitFor(() => expect(t.server.calls).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
+    t.answer(requestId, 'approve');
+    expect(await again).toBe('did stop');
+    expect(t.told).toEqual([]);
+    expect(t.shown()).toHaveLength(1);
+  });
+});
+
+describe('the cancels owed when a host goes down', () => {
+  it('are sent before the next request, and when the link is next up', async () => {
+    const t = await setup();
+    t.server.down = () => {
       throw new Error('offline');
     };
+    new OwedCancels({ file: t.file, serverApi: t.server.request, logger }).cancel('owed');
+
+    const server = new ApprovalServer();
+    const after = new OwedCancels({ file: t.file, serverApi: server.request, logger });
+    server.down = t.server.down;
     await expect(after.settle()).rejects.toThrow('offline');
-    expect(readFileSync(t.file, 'utf8')).toContain(requestId);
+    expect(readFileSync(t.file, 'utf8')).toContain('owed');
     server.down = undefined;
     after.flush();
     await after.settle();
-    expect(server.cancelled).toEqual([requestId]);
+    expect(server.cancelled).toEqual(['owed']);
     expect(JSON.parse(readFileSync(t.file, 'utf8'))).toEqual([]);
-  });
-
-  it('leave alone an approval already used by the work that takes the host down', async () => {
-    const t = await setup();
-    const server = new ApprovalServer();
-    const done = t.gate.run(t.chatId, {
-      ...work([]),
-      run: async () => {
-        // The next host starts while the work is still running here.
-        const after = new OpenCards({ file: t.file, serverApi: server.request, logger });
-        await after.settle();
-      },
-    });
-    const { requestId } = await t.card();
-    t.answer(requestId, 'approve');
-    await done;
-    expect(server.cancelled).toEqual([]);
-    expect(t.server.cancelled).toEqual([]);
   });
 
   it('an unreadable record is logged and does not stop the host', async () => {
@@ -439,7 +450,7 @@ describe('the cards open when a host goes down', () => {
     const errors: unknown[] = [];
     const log = { ...logger, error: (...a: unknown[]) => void errors.push(a) } as typeof logger;
     const server = new ApprovalServer();
-    await new OpenCards({ file, serverApi: server.request, logger: log }).settle();
+    await new OwedCancels({ file, serverApi: server.request, logger: log }).settle();
     expect(errors).toHaveLength(1);
     expect(existsSync(file)).toBe(true);
   });

@@ -28,7 +28,6 @@ import { SessionRegistry } from '../session/registry.js';
 import { recordedUserContent } from '../history.js';
 import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
 import { SESSION_RUNNER_PROTOCOL } from '../turnDir.js';
-import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
 import { extractNotes } from '../notes.js';
 import type { SendInputOptions } from '../sendOptions.js';
@@ -511,11 +510,13 @@ export class SessionTurns {
     const { host } = this;
     const { branches, activeBranchId } = host.branches.graph(chatId);
     const carried = new Set<string>();
-    // Before any runner is taken over: an agent still waiting on an answer asks again, as a new request.
-    abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
+    host.permissions.resume(chatId);
     for (const { branchId } of branches) {
       // The active branch is always picked up: it is where a host from before sessions left what it owed.
-      if (branchId !== activeBranchId && !this.hasWork(chatId, branchId)) continue;
+      if (branchId !== activeBranchId && !this.hasWork(chatId, branchId)) {
+        host.permissions.processGone(chatId, branchId);
+        continue;
+      }
       if (await this.resumeBranch(chatId, branchId)) carried.add(branchId);
     }
     return carried;
@@ -554,6 +555,7 @@ export class SessionTurns {
         carried,
       );
     }
+    host.permissions.processGone(chatId, branchId);
     // Not awaited: the runners open once every chat has resumed, and what is owed waits on them.
     session.resume(undefined).catch((err: unknown) => {
       host.opts.logger.error({ chatId, branchId, err }, 'a chat could not carry on what it owed');

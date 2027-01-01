@@ -348,9 +348,10 @@ export class CodexSession implements ProviderSession {
       const decision =
         this.permission.mode === 'bypassPermissions'
           ? { approve: true }
-          : await onPermissionRequest?.(
-              codexApproval(m.method, m.params, this.changes.get(m.params.itemId)),
-            );
+          : await onPermissionRequest?.({
+              ...codexApproval(m.method, m.params, this.changes.get(m.params.itemId)),
+              callId: String(id),
+            });
       // Codex takes a yes to its own change and not another in its place.
       const accepted = decision?.approve === true && decision.updatedInput === undefined;
       client.respond(id, { decision: accepted ? 'accept' : 'decline' });
@@ -358,6 +359,7 @@ export class CodexSession implements ProviderSession {
       const questions = m.params.questions as RpcObject[];
       const result = await onPermissionRequest?.({
         tool: 'AskUserQuestion',
+        callId: String(id),
         args: {
           questions: questions.map((q) => ({
             question: q.question,
