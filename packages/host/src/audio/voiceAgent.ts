@@ -92,9 +92,9 @@ export const FIND_CHATS_DESCRIPTION =
   'brings it back. The Manager chat is found by its name. An empty query lists the open chats, active ones first. Never read an id aloud.';
 
 export const LIST_OPEN_CHATS_DESCRIPTION =
-  'List the open chats (not archived), active ones first, then snoozed and hidden ones, each ' +
+  'List the open chats (not archived, not hidden), active ones first, then snoozed ones, each ' +
   'line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last ' +
-  'active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).';
+  'active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true; most job chats are hidden) and job chats (jobs true).';
 
 export const CHAT_STATUS_DESCRIPTION =
   'Where one chat stands now: its status line, goal, open to-dos and the last few messages. ' +
@@ -222,8 +222,7 @@ export function voiceAgentTools(opts: {
       LIST_OPEN_CHATS_DESCRIPTION,
       {
         offset: 'Where the page starts; 0 or empty for the first page.',
-        hidden:
-          'true for only hidden chats, false for only chats that are not hidden; empty for both.',
+        hidden: 'true for only hidden chats; false or empty for only chats that are not hidden.',
         jobs: 'true for only chats a job started, false for only chats a person started; empty for both.',
       },
       [],
@@ -329,7 +328,7 @@ export interface VoiceAgentLink extends ChatApprovals {
   ): (outcome: { result: string; isError: boolean }) => void;
   /** Find chats of the account by a few words of name or folder (chatLookup.ts). */
   findChats(chatId: string, query: string, scope?: FindScope): Promise<string>;
-  /** A page of every open chat, newest activity first. */
+  /** A page of the open chats, newest activity first; hidden ones only when the filter asks. */
   listOpenChats(
     chatId: string,
     offset: number,

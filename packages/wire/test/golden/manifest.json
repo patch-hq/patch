@@ -132,7 +132,7 @@
   "tool.patch_list_accounts": "8854daff7b7f6c873fb1609082f34a2f6785a894b8a5b5ef525ab2f34308c113",
   "tool.patch_list_cards": "6c84239f28bff35bdf486e20984acda7f22ef62d53e759b120d37e008cd60cf7",
   "tool.patch_list_chats": "efae5a5cb7257e55411ca1e0b9265d8acb84990d2248880786d13003d16d0d41",
-  "tool.patch_list_open_chats": "ff1f67621894debcee41f21fbd598424a362d8c7b24ffa5aa32b4253a654abef",
+  "tool.patch_list_open_chats": "743c388139b9ab9450b713494128e98f1e858a8bd62bbd1713bce9aa788b5b7a",
   "tool.patch_list_screens": "e18432dd1f2f4798e268276e7b002bc78c3b19f8b6d6e74f4a7d1d39f93b69c1",
   "tool.patch_list_timers": "64ef4691b28b4d9fb249a97d8c8844d25e4322e347f6f3a5935bde43127f5070",
   "tool.patch_loop": "a2bf81da46f1878d37773e1c90dc621726e811f01be118977b272bcfa8b69526",
@@ -265,6 +265,6 @@
   "voice.tool-schema-notes.gemini": "38e04d076656164b4052118dc08b30b850c508754c0da5a0bed01812047c757d",
   "voice.tool-schema-notes.groq": "ae805ba9df22c4552235c892eead6652d5200c2aca12a9f9f048afd16c867685",
   "voice.tool-schema-notes.openai": "ae805ba9df22c4552235c892eead6652d5200c2aca12a9f9f048afd16c867685",
-  "voice.tools.agent": "0eee84e497ada154f296173aec81eea8fd9c07f40b44c89fb2813018c7b8e796",
+  "voice.tools.agent": "8ea768117c0c61b8ac49c16f8f8e2930c1c4cb639c4f28bea0eedff4060594ae",
   "voice.tools.manager": "035efb8f010848f5ffab27a06448385a78b4d7253541a828a1774c08513008ac"
 }

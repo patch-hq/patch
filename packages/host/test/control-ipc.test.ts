@@ -2116,7 +2116,7 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
     }
   });
 
-  it('scope=open filters by hidden and jobs', async () => {
+  it('scope=open leaves hidden chats out unless asked, and filters by jobs', async () => {
     const { daemon, jobs } = setup();
     const chats = [
       { chatId: 'a', hostId: 'h', hidden: false, job: false, lastUpdated: 3 },
@@ -2142,11 +2142,12 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
             })
           ).json() as { chats: Array<{ chatId: string }> }
         ).chats.map((c) => c.chatId);
-      expect(await ids('')).toEqual(['a', 'b', 'c']);
+      expect(await ids('')).toEqual(['a']);
       expect(await ids('hidden=false')).toEqual(['a']);
       expect(await ids('hidden=true')).toEqual(['b', 'c']);
       expect(await ids('hidden=true&jobs=false')).toEqual(['c']);
-      expect(await ids('jobs=true')).toEqual(['b']);
+      expect(await ids('jobs=true')).toEqual([]);
+      expect(await ids('hidden=true&jobs=true')).toEqual(['b']);
     } finally {
       await app.close();
     }

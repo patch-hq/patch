@@ -65,6 +65,21 @@ describe('the reads the server answers surfaces and agents from', () => {
     expect((await store.lastMessages('c', 10)).map((e) => e.seq)).toEqual([0, 2, 4]);
   });
 
+  it('finds the last thing the agent said, however much was sent to it since, on the track asked for', async () => {
+    const { store } = await openStore();
+    expect(await store.lastReply('c')).toBeUndefined();
+    await store.append([
+      message('c', 0, { branchId: 'main' }),
+      message('c', 1, { branchId: 'side' }),
+      ...Array.from({ length: 30 }, (_, i) =>
+        message('c', 2 + i, { role: 'user', branchId: 'main' }),
+      ),
+    ]);
+    expect((await store.lastReply('c'))?.seq).toBe(1);
+    const branches = [{ branchId: 'main', parentBranchId: null, forkFromSeq: null }];
+    expect((await store.lastReply('c', { branches, branchId: 'main' }))?.seq).toBe(0);
+  });
+
   it('serves a stored body to the chat it came from, and holds nothing for any other', async () => {
     const { store } = await openStore();
     const result = 'z'.repeat(BLOB_THRESHOLD_BYTES);

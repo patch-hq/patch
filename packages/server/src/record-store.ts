@@ -69,6 +69,8 @@ export interface Facts {
   openTurn: unknown;
 }
 
+type Message = Extract<WireEvent, { type: 'chat.message' }>;
+
 export interface RecordStoreOptions {
   db: Database;
   /** Where blob bodies are stored, by hash. */
@@ -192,12 +194,15 @@ export class RecordStore {
   }
 
   /** The last `limit` messages with text on the track, oldest first. */
-  lastMessages(
-    chatId: string,
-    limit: number,
-    track?: TrackAsk,
-  ): Promise<Array<Extract<WireEvent, { type: 'chat.message' }>>> {
-    return this.read(RECORD_READ.lastMessages, { chatId, limit, track: trackOf(track) });
+  lastMessages(chatId: string, limit: number, track?: TrackAsk): Promise<Message[]> {
+    const roles = ['user', 'assistant'];
+    return this.read(RECORD_READ.lastMessages, { chatId, limit, roles, track: trackOf(track) });
+  }
+
+  /** The latest message the chat's agent wrote on the track. */
+  async lastReply(chatId: string, track?: TrackAsk): Promise<Message | undefined> {
+    const ask = { chatId, limit: 1, roles: ['assistant'], track: trackOf(track) };
+    return (await this.read<Message[]>(RECORD_READ.lastMessages, ask))[0];
   }
 
   /** The events above `seq`, from memory when the live tail covers it, so catching up costs nothing. */

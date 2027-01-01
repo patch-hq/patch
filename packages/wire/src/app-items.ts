@@ -88,6 +88,9 @@ export const AppItemEnded = z.object({
 });
 export type AppItemEnded = z.infer<typeof AppItemEnded>;
 
+/** A longer last message is cut to this, ending in an ellipsis. */
+export const APP_ITEM_MESSAGE_MAX = 4000;
+
 /** An item as its app reads it. */
 export const AppItemView = z.object({
   id: z.string(),
@@ -99,6 +102,8 @@ export const AppItemView = z.object({
   ended: AppItemEnded.nullable(),
   /** When the chat last did something; null for a chat that is gone. */
   lastActiveAt: z.number().nullable(),
+  /** The latest message the agent wrote in the chat, in markdown; null when there is none or the chat is gone. */
+  lastMessage: z.object({ text: z.string(), at: z.number().nullable() }).nullable(),
   /** Opens the chat in Patch; null on a server with no address of its own. */
   chatUrl: z.string().nullable(),
   /** Oldest first. */

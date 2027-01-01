@@ -36,7 +36,7 @@ const S = defineStatements('record.read', {
   ofType: `SELECT seq, body FROM events WHERE chat_id = :chatId AND type = :type AND seq < :before ORDER BY seq DESC LIMIT :n`,
   lastMessages: `SELECT seq, body FROM events
     WHERE chat_id = :chatId AND type = 'chat.message'
-      AND json_extract(body, '$.role') IN ('user', 'assistant')
+      AND json_extract(body, '$.role') IN (SELECT value FROM json_each(:roles))
       AND json_type(body, '$.content') = 'text' AND json_extract(body, '$.content') <> ''
       AND ${IN_TRACK} ORDER BY seq DESC LIMIT :n`,
   messageCount: 'SELECT COUNT(*) AS n FROM msg_key WHERE chat_id = :chatId',
@@ -219,9 +219,17 @@ export const RECORD_READ = defineOps('record.read', {
   /** How many messages the chat has: the ones search lists, a person's and the agent's with text. */
   messageCount: (tx, p: { chatId: string }) => tx.get(S.messageCount, p)!.n as number,
 
-  /** The last `limit` messages of a person or the agent with text, oldest first. */
-  lastMessages: (tx, p: { chatId: string; limit: number; track: TrackWhere | null }) =>
-    eventRows(tx, S.lastMessages, { chatId: p.chatId, n: p.limit, ...params(p.track) })
+  /** The last `limit` messages of these roles with text, oldest first. */
+  lastMessages: (
+    tx,
+    p: { chatId: string; limit: number; roles: string[]; track: TrackWhere | null },
+  ) =>
+    eventRows(tx, S.lastMessages, {
+      chatId: p.chatId,
+      n: p.limit,
+      roles: JSON.stringify(p.roles),
+      ...params(p.track),
+    })
       .reverse()
       .map((r) => JSON.parse(r.body) as WireEvent),
 

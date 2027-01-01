@@ -600,8 +600,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_list_open_chats",
-      "description": "List every open chat (as patch_list_chats): not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId (only to pass to patch_spawn as `host`), name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
-      "blurb": "Lists every open chat on the account, newest activity first, a page at a time.",
+      "description": "List the open chats (as patch_list_chats): not archived, not deleted and not hidden; snoozed chats are included and say so in snoozed. Pass hidden: true for the hidden ones instead (most are job chats), and jobs (true or false) to narrow by who started the chat. Active chats first, then snoozed, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId (only to pass to patch_spawn as `host`), name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Before telling the user a chat does not exist, look with patch_search_chats, which covers hidden chats too. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
+      "blurb": "Lists the open chats on the account, newest activity first, a page at a time.",
       "signature": "offset?: number, limit?: number, hidden?: boolean, jobs?: boolean",
       "params": [
         {
@@ -614,7 +614,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "hidden",
-          "description": "true: only hidden chats; false: only chats that are not hidden; omitted: both."
+          "description": "true: only hidden chats; false or omitted: only chats that are not hidden."
         },
         {
           "path": "jobs",
@@ -1776,7 +1776,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "list_open_chats",
-      "description": "List the open chats (not archived), active ones first, then snoozed and hidden ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).",
+      "description": "List the open chats (not archived, not hidden), active ones first, then snoozed ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true; most job chats are hidden) and job chats (jobs true).",
       "params": [
         {
           "path": "offset",
@@ -1784,7 +1784,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "hidden",
-          "description": "true for only hidden chats, false for only chats that are not hidden; empty for both."
+          "description": "true for only hidden chats; false or empty for only chats that are not hidden."
         },
         {
           "path": "jobs",
