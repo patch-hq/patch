@@ -56,7 +56,10 @@ function ScreenNeeds({ chatId }: { chatId: string }): JSX.Element | null {
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   const hostName = useHostName(hostId);
   const { data } = useQuery({ queryKey: ['computer-use'], queryFn: () => api.computerUse() });
-  const line = screenNeedsLine(data?.hosts.find((h) => h.hostId === hostId)?.screen?.blocked, hostName);
+  const line = screenNeedsLine(
+    data?.hosts.find((h) => h.hostId === hostId)?.screen?.blocked,
+    hostName,
+  );
   if (line === null) return null;
   return (
     <p className="rq-about" data-testid="screen-needs">

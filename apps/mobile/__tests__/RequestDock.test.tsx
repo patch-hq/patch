@@ -238,7 +238,11 @@ describe('a request in the dock', () => {
         {
           hostId: 'd1',
           name: 'Laptop',
-          screen: { mode: 'ask', reach: 'full', blocked: { label: 'Screen Recording', canOpenSettings: true } },
+          screen: {
+            mode: 'ask',
+            reach: 'full',
+            blocked: { label: 'Screen Recording', canOpenSettings: true },
+          },
         },
       ],
     } as never);
