@@ -395,6 +395,14 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
       default: `The person allowed "{action}", but it was not run. {reason}`,
     },
     {
+      id: 'agent.permission-retry',
+      title: 'A tool was allowed, but has not run yet',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}", but it has not run: the call that asked has ended. Make the same call again, exactly as before, and it will run without asking again.`,
+    },
+    {
       id: 'agent.permission-unknown',
       title: 'A request was allowed, and the computer went down while it ran',
       slots: [

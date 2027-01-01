@@ -21,7 +21,7 @@ export const PermissionLine = z
   .strict();
 export type PermissionLine = z.infer<typeof PermissionLine>;
 
-/** Why an allowed request did not run, when it is one of these. */
+/** Why an allowed request did not run, when it is one of these. An allowed tool not run and with no reason is asked again by the agent. */
 export const NOT_RUN = {
   /** Input to a screen or a page, aimed at a picture that is now old. */
   aimed: 'aimed',
@@ -43,7 +43,8 @@ export function permissionLinePrompt(
   if (ran === 'unknown') return { id: 'agent.permission-unknown', slots: { action } };
   if (reason === NOT_RUN.aimed) return { id: 'agent.permission-aimed', slots: { action } };
   if (reason === NOT_RUN.signedOut) return { id: 'agent.permission-signed-out', slots: { action } };
-  return { id: 'agent.permission-not-run', slots: { action, reason: reason ?? '' } };
+  if (reason === undefined) return { id: 'agent.permission-retry', slots: { action } };
+  return { id: 'agent.permission-not-run', slots: { action, reason } };
 }
 
 /** The line as it is recorded: `text` is what `permissionLinePrompt` rendered, and what the agent was sent. */
