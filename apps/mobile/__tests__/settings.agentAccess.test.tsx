@@ -20,7 +20,8 @@ import {
 import { mockClientApi } from './testUtils/mockClientApi';
 import { seedSettings, settingsFixture, signedInShared } from './testUtils/settingsFixtures';
 
-vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
+const send = vi.hoisted(() => vi.fn());
+vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
 mockClientApi({
   settings: vi.fn(),
   setPreferences: vi.fn(),
@@ -119,8 +120,30 @@ describe('Agent access (phone)', () => {
     });
   });
 
-  it('says trusted folders are not available yet', async () => {
-    expect(hasText(await open(), 'Not available yet')).toBe(true);
+  it('lists each computer’s trusted folders, and Remove sends to that computer', async () => {
+    usePresenceStore.setState({
+      connection: 'connected',
+      hosts: {
+        h1: {
+          hostId: 'h1',
+          online: true,
+          host: { hostName: 'Laptop', trustedFolders: ['/home/tom/app'] },
+        },
+      },
+    } as never);
+    const root = await open();
+    expect(hasText(findHost(root, byTestId('access-folder-h1')), 'app')).toBe(true);
+    await press(root, 'access-folder-remove-h1');
+    expect(send).toHaveBeenCalledWith({
+      type: 'host.trusted_folder_remove',
+      hostId: 'h1',
+      path: '/home/tom/app',
+    });
+    expect(queryHost(root, byTestId('access-folder-add'))).not.toBeNull();
+  });
+
+  it('shows Work started by webhooks after the four groups', async () => {
+    expect(queryHost(await open(), byTestId('outside-content'))).not.toBeNull();
   });
 
   it('says so on a server too old to have it, with no control', async () => {

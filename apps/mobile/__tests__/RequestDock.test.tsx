@@ -37,6 +37,7 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
     chatLevels: vi.fn().mockResolvedValue({ groups: [] }),
+    undoChatLevel: vi.fn().mockResolvedValue({}),
   },
 }));
 vi.mock('../src/lib/hookCheck', async (orig) => ({
@@ -302,6 +303,23 @@ describe('a settled request in the transcript', () => {
     expect(hasText(record, 'All agents can control Patch · 14:02')).toBe(true);
     act(() => findHost(r.root, byTestId('request-record-change')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/settings/agent-access');
+  });
+
+  it('offers Undo for a chat level on files, by the request that gave it', async () => {
+    const { api } = await import('../src/api/rest');
+    ask('r1', { access: { request: 'files.edit', group: 'files', title: 'Edit a file', details: [] } });
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'r1',
+      approve: true,
+      at: AT,
+      decision: 'approve',
+      level: 'chat',
+    } as never);
+    const r = renderRN(<PermissionItem chatId="c1" entry={entry('r1')} />);
+    act(() => findHost(r.root, byTestId('request-record-undo')).props.onPress());
+    expect(api.undoChatLevel).toHaveBeenCalledWith('c1', 'files', 'r1');
   });
 
   it('says Denied, and the reason', () => {
