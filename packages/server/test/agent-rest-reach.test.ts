@@ -4,12 +4,11 @@
 import { accessBody } from './helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AGENT_FILES_PROTOCOL,
-  ApprovalRequired,
-  PROMPT_CATALOGUE,
   AGENT_ACCESS_PROTOCOL,
+  PROMPT_CATALOGUE,
   type WireEvent,
 } from '@patch/wire';
+import { ApprovalRequired } from '@patch/wire/access';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -52,7 +51,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
 
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10, spawnErrorWaitMs: 10 });
-    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     rig.hostLink.realPath = (path) => path;
     for (const host of [HOST, OTHER]) {
       await rig.host(host);
@@ -169,7 +168,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
     expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
     expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
-    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     // The agent is on host-a: host-b naming it is shown nothing.
     for (const path of ['/api/chats', '/api/activity']) {
       const res = await rig.bridge(OTHER, 'GET', path, undefined, AGENT);
@@ -369,15 +368,15 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       expect(filesAskedSince(before)).toEqual(['resolve']);
       rig.hostLink.realPath = (at) => at;
 
-      rig.hostLink.protocol = AGENT_FILES_PROTOCOL - 1;
+      rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
       before = rig.hostLink.sent.length;
       const old = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
-      rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+      rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
       expect(old).toMatchObject({
         status: 403,
         body: {
-          error: 'file_host_too_old',
-          message: PROMPT_CATALOGUE.get('denial.access-file-host-too-old').default,
+          error: 'host_too_old',
+          message: PROMPT_CATALOGUE.get('denial.sensitive-host-too-old').default,
         },
       });
       expect(filesAskedSince(before)).toEqual([]);
