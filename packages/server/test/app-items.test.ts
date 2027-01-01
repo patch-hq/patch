@@ -59,6 +59,24 @@ describe('AppItemStore', () => {
     expect(s.item(app.id, 'm3').posts).toHaveLength(0);
   });
 
+  it('lists the posts of a chat that still wait on the person', () => {
+    let now = 1000;
+    const s = new AppItemStore({ dir, now: () => now, logger: silent });
+    const { app } = s.addApp({ name: 'To do' });
+    const waiting = (lastUserActivity = 0) =>
+      s.waitingPosts({ chatId: 'c1', lastUserActivity }).map((p) => p.needs);
+    const one = s.tie(app.id, 't1', { chatId: 'c1', title: 'Bus game' });
+    s.post('c1', { ...POST, needs: 'Approve it' });
+    expect(waiting()).toEqual(['Approve it']);
+    expect(waiting(2000)).toEqual([]);
+    s.tie(app.id, 't2', { chatId: 'c1', title: 'Mail' });
+    s.post('c1', { ...POST, item: one.ref, needs: 'Buy it' });
+    expect(waiting(2000)).toEqual(['Buy it']);
+    now = 3000;
+    s.sent(s.item(app.id, 't1'), true);
+    expect(waiting()).toEqual([]);
+  });
+
   it('ties an item for a job by the name of the app', () => {
     const s = open();
     const { app } = s.addApp({ name: 'To do' });

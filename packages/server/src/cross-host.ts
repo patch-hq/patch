@@ -17,6 +17,7 @@
 // an error naming the problem, returned to the CALLING host so the tool call
 // resolves inside the turn rather than hanging.
 
+import type { AppItemStore } from './app-items/store.js';
 import type { LostChats } from './lost-chats.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
@@ -71,6 +72,7 @@ export interface CrossHostBridgeDeps {
   permissions: Permissions;
   refuseAway: RefuseAway;
   lostChats: Pick<LostChats, 'entry'>;
+  appItems: Pick<AppItemStore, 'waitingPosts'>;
 }
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
@@ -88,6 +90,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     permissions,
     refuseAway,
     lostChats,
+    appItems,
   } = deps;
 
   const sentMessages = new SentMessages();
@@ -401,7 +404,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       // is online. No requestId: an older host's audit record of a read it did
       // itself, with nobody waiting on an answer.
       if (fromHostId === null || event.requestId === undefined) return;
-      const reads = { chatState, records };
+      const reads = { chatState, records, appItems };
       const read = async () => {
         const peek = event.type === 'patch.peek.request';
         const denied = await unreadable(event, fromHostId, peek ? 'recent' : 'history', {

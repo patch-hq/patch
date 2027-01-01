@@ -5,6 +5,7 @@
 // same as any other.
 
 import { pendingWork, type ChatErrorCode, type ChatSummary, type WireEvent } from '@patch/wire';
+import type { AppItemStore } from './app-items/store.js';
 import type { ChatState } from './chat-state.js';
 import { pendingRequests } from './pending-requests.js';
 import type { RecordStore, TrackAsk } from './record-store.js';
@@ -18,6 +19,7 @@ export const LAST_MESSAGES = 20;
 export interface AgentReadDeps {
   chatState: Pick<ChatState, 'open'>;
   records: Pick<RecordStore, 'page' | 'lastMessages' | 'openRequests'>;
+  appItems: Pick<AppItemStore, 'waitingPosts'>;
 }
 
 export type ReadOutcome<T> =
@@ -51,11 +53,21 @@ async function latestMessages(deps: AgentReadDeps, chatId: string, track?: Track
 const lastAssistant = (messages: Array<{ role: string; content: string }>): string | undefined =>
   [...messages].reverse().find((m) => m.role === 'assistant')?.content;
 
+/** Everything the chat waits on a person for: its open requests, its decision cards, and its posts to an app that still ask. */
+async function waitingOnPerson(deps: AgentReadDeps, row: ChatSummary): Promise<unknown[]> {
+  return [
+    ...(await pendingRequests(deps.records, row.chatId, row, row.activeBranchId)),
+    // A row written before decision cards has no list of them.
+    ...(row.decisions ?? []).map((card) => ({ type: 'decision', ...card })),
+    ...deps.appItems.waitingPosts(row).map((post) => ({ type: 'post', ...post })),
+  ];
+}
+
 type Peek = {
   chat_state: Record<string, unknown>;
   events: unknown[];
   truncated: boolean;
-  pending: WireEvent[];
+  pending: unknown[];
 };
 
 export async function peekChat(
@@ -68,7 +80,7 @@ export async function peekChat(
   const [page, lastMessages, pending] = await Promise.all([
     deps.records.page(chatId, { limit: clamp(limit, PEEK_DEFAULT_LIMIT), ...trackOf(row) }),
     latestMessages(deps, chatId, trackOf(row).track),
-    pendingRequests(deps.records, chatId, row, row.activeBranchId),
+    waitingOnPerson(deps, row),
   ]);
   const chat_state: Record<string, unknown> = {
     chatId: row.chatId,
@@ -112,7 +124,7 @@ export async function chatHistory(
   chatId: string,
   fromSeq?: number,
   limit?: number,
-): Promise<ReadOutcome<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>> {
+): Promise<ReadOutcome<{ events: WireEvent[]; pending: unknown[]; nextFromSeq?: number }>> {
   const row = await deps.chatState.open(chatId);
   if (!row) return notFound(chatId);
   const from = fromSeq ?? 0;
@@ -122,9 +134,9 @@ export async function chatHistory(
       limit: clamp(limit, HISTORY_DEFAULT_LIMIT),
       ...trackOf(row),
     }),
-    pendingRequests(deps.records, chatId, row, row.activeBranchId),
+    waitingOnPerson(deps, row),
   ]);
-  const result: { events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number } = {
+  const result: { events: WireEvent[]; pending: unknown[]; nextFromSeq?: number } = {
     events: page.entries,
     pending,
   };

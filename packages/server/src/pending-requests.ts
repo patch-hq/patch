@@ -1,5 +1,5 @@
-// What a chat is waiting on a person for: the one definition every reader of
-// a chat's open requests uses (surfaces' history, `patch_peek`, `patch_history`).
+// The requests a chat has open: the one definition every reader of them uses
+// (surfaces' history, `patch_peek`, `patch_history`).
 
 import type { WireEvent } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';

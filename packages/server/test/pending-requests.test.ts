@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { chatHistory, peekChat } from '../src/agent-reads.js';
-import type { ChatSummary } from '@patch/wire';
+import type { AppPost, ChatSummary, DecisionView } from '@patch/wire';
 import { emptyFacts } from '../src/chat-status.js';
 import { openRequestIds, pendingRequests } from '../src/pending-requests.js';
 import { openStore } from './records/fixture.js';
@@ -33,7 +33,14 @@ async function world(state: string) {
     branches: [],
     chatStatus: { state },
   } as unknown as ChatSummary;
-  return { records, row, chatState: { open: async () => row } };
+  const posts: AppPost[] = [];
+  return {
+    records,
+    row,
+    posts,
+    chatState: { open: async () => row },
+    appItems: { waitingPosts: () => posts },
+  };
 }
 
 const ids = (events: WireEvent[]): string[] =>
@@ -103,7 +110,45 @@ describe('what an agent reads of a chat that is waiting', () => {
     const peek = await peekChat(w, 'c1');
     expect(peek.ok && ids(peek.result.pending as WireEvent[])).toEqual(['q1']);
     const history = await chatHistory(w, 'c1', 0, 1);
-    expect(history.ok && ids(history.result.pending)).toEqual(['q1']);
+    expect(history.ok && ids(history.result.pending as WireEvent[])).toEqual(['q1']);
+  });
+
+  it('shows its open decision cards and waiting posts whole, until they are settled', async () => {
+    const w = await world('waiting_for_user');
+    const card: DecisionView = {
+      id: 'd1',
+      kind: 'choice',
+      title: 'Which colour?',
+      context: 'For the door.',
+      options: ['Red', 'Blue'],
+      createdAt: 1000,
+    };
+    const post: AppPost = {
+      id: 'o1',
+      at: 2000,
+      about: 'Door',
+      happened: 'Priced',
+      needs: 'Buy it',
+    };
+    w.row.decisions = [card];
+    w.posts.push(post);
+    const shown = [
+      { type: 'decision', ...card },
+      { type: 'post', ...post },
+    ];
+    const read = async () => {
+      const peek = await peekChat(w, 'c1');
+      const history = await chatHistory(w, 'c1', 0, 1);
+      if (!peek.ok || !history.ok) throw new Error('refused');
+      expect(history.result.pending).toEqual(peek.result.pending);
+      return peek.result.pending;
+    };
+    expect((await read()).slice(2)).toEqual(shown);
+    // Surfaces get cards on the chat's row, so the requests they share stay requests only.
+    expect(ids(await pendingRequests(w.records, 'c1', w.row, MAIN))).toEqual(['q1', 'p1']);
+    w.row.decisions = [];
+    w.posts.length = 0;
+    expect(await read()).toHaveLength(2);
   });
 
   it('names no host in peek: the chat status says whether it is reachable', async () => {

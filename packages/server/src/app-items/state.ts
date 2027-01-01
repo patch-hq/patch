@@ -13,7 +13,11 @@ const WORKING: ReadonlySet<string> = new Set(['running', 'queued_offline']);
 const ASKING: ReadonlySet<string> = new Set(['waiting_for_user', 'waiting_for_sign_in']);
 
 /** Whether the last post still asks for something. `alone`: the chat has no other item. */
-function asks(item: StoredItem, row: ChatSummary, alone: boolean): boolean {
+export function asks(
+  item: StoredItem,
+  row: Pick<ChatSummary, 'lastUserActivity'>,
+  alone: boolean,
+): boolean {
   const last = item.posts.at(-1);
   if (!last || last.needs === null) return false;
   if ((item.answeredAt ?? 0) >= last.at) return false;

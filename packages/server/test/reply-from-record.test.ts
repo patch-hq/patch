@@ -395,7 +395,11 @@ describe('patch_peek carries where a chat says it stands', () => {
       todos: [{ text: 'tag the release', status: 'pending' }],
     } as unknown as ChatSummary;
     await records.append([msg(0, 'assistant', 'All 212 pass.')]);
-    const out = await peekChat({ chatState: { open: async () => row }, records }, 'c-laptop', 1);
+    const out = await peekChat(
+      { chatState: { open: async () => row }, records, appItems: { waitingPosts: () => [] } },
+      'c-laptop',
+      1,
+    );
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.result.chat_state).toMatchObject({

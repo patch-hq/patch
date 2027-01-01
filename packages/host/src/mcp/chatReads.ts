@@ -10,7 +10,7 @@ export function registerChatReads(ctx: ToolCtx): void {
     {
       _meta: { blurb: "Reads another chat's history, paginated." },
       description:
-        "Paginated read of another chat's record, from the Patch server. Returns { events, pending, nextFromSeq? }: pending is what the chat is waiting on a person for (an open question or permission request), on every page; events are entries with seq >= fromSeq (default 0), oldest first; pass nextFromSeq as fromSeq for the next page. limit defaults to 50; values above the 200 hard cap are clamped to 200 (not rejected). Use after patch_peek when you need older entries. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+        "Paginated read of another chat's record, from the Patch server. Returns { events, pending, nextFromSeq? }: pending is what the chat is waiting on a person for (an open question, permission request, decision card or patch_post), on every page; events are entries with seq >= fromSeq (default 0), oldest first; pass nextFromSeq as fromSeq for the next page. limit defaults to 50; values above the 200 hard cap are clamped to 200 (not rejected). Use after patch_peek when you need older entries. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         fromSeq: z
