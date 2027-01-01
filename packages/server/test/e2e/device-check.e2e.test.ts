@@ -96,8 +96,7 @@ describe('an approval while Computer use is on', () => {
   });
 });
 
-describe('what widens access needs the check, whatever the request is', () => {
-  const device = p256Device();
+
 
   it('an answer at a wider level than once is refused without a signature', async () => {
     const before = errors().length;

@@ -4,7 +4,7 @@ import { accessAll } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { HOST, startWhole, type Whole } from './whole-host.js';
+import { HOST, startWhole, type Card, type Whole } from './whole-host.js';
 
 let w: Whole;
 let agent: string;
@@ -26,8 +26,7 @@ beforeEach(async () => {
 const files = `/api/hosts/${HOST}/files`;
 const read = (path: string) =>
   w.server(agent, 'GET', `${files}/content?path=${encodeURIComponent(path)}`).answer;
-const shown = (card: { request: { sensitive: { details: { label: string; value: string }[] } } }) =>
-  card.request.access.details.find((d) => d.label === 'File')?.value;
+const shown = (card: Card) => card.request.access.details.find((d) => d.label === 'File')?.value;
 
 it('shows where a link leads, and reads that once it is allowed', async () => {
   symlinkSync(secret, notes);
