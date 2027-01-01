@@ -140,14 +140,14 @@ test('Allow turns Computer use on, and the record waits on the computer, then sa
   await expect(note).toContainText(
     'On dev-host: Turn on Patch Host in Privacy & Security → Accessibility.',
   );
-  await page.getByTestId('screen-control-open-again').click();
+  await note.getByTestId('screen-control-open-again').click();
   await expect.poll(() => fake.calls).toContain('open-permission');
   await page.screenshot({ path: 'test-results/screen-first-use-waiting.png' });
 
   // Someone at the computer allows it: the record ticks over by itself.
   await host(page, [], session({ action: 'Opening Google Chrome' }));
   await expect(note).toHaveText('The agent is carrying on.');
-  await expect(page.getByTestId('screen-control-open-again')).toHaveCount(0);
+  await expect(note.getByTestId('screen-control-open-again')).toHaveCount(0);
 });
 
 test("Cancel while waiting stops this chat's screen use only", async ({ page }) => {
@@ -155,7 +155,7 @@ test("Cancel while waiting stops this chat's screen use only", async ({ page }) 
   await page.goto(HARNESS);
   await page.waitForFunction(() => '__store' in window);
   await host(page, [request, allowed], session({ waitingFor: BLOCKED }));
-  await page.getByTestId('screen-control-cancel').click();
+  await page.getByTestId('screen-control-note').getByTestId('screen-control-cancel').click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __wsSent: unknown[] }).__wsSent))
     .toContainEqual({ type: 'patch.screen_control.drive', chatId: CHAT, action: 'stop' });
