@@ -14,6 +14,7 @@ import {
 import type { CallRequest } from '@patch/wire/call-command';
 import { callStartRefused } from '../changes/kinds.js';
 import { changeNow } from '../changes/submit.js';
+import { outbox } from '../delivery/outbox.js';
 
 export interface CallRecordHooks<S extends CallStore> {
   /** The surface's view of the call it holds, drawn from the records. */
@@ -81,8 +82,15 @@ export const callCommands = {
     changeNow('call.command', {
       type: 'call.command',
       requestId: `${request.op}-${Date.now().toString(36)}-${seq++}`,
+      askedAt: Date.now(),
       ...request,
     });
+  },
+  withdrawStart(): void {
+    for (const e of outbox.list()) {
+      if (e.kind !== 'change' || e.name !== 'call.command') continue;
+      if ((e.body as CallRequest).op === 'start') outbox.discard(e.lane, e.localId);
+    }
   },
 };
 
@@ -92,8 +100,13 @@ export function createCallSurface(o: {
   surfaceKind(): string | null;
   store(): CallStore;
 }): CallSurface {
-  return new CallSurface({
+  const surface = new CallSurface({
     ...o,
-    commands: { request: (request) => callCommands.request(request) },
+    commands: {
+      request: (request) => callCommands.request(request),
+      withdrawStart: () => callCommands.withdrawStart(),
+    },
   });
+  callStartRefused.subscribe(() => surface.giveUpStart());
+  return surface;
 }

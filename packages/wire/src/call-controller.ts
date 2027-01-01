@@ -146,7 +146,11 @@ export interface CallSurfaceOptions {
   surfaceId(): string | null;
   surfaceKind(): string | null;
   store(): CallStore;
-  commands: { request(request: CallRequest): void };
+  commands: {
+    request(request: CallRequest): void;
+    /** Take back a start that has not been answered yet: it is not sent again. */
+    withdrawStart(): void;
+  };
 }
 
 /** This surface's place among the calls: the one it holds, what rings for it, what it asks of the host. */
@@ -154,6 +158,8 @@ export class CallSurface {
   private readonly declined = new Set<string>();
   /** The ringing call this surface has answered, until the records say who has it. */
   private answering: string | null = null;
+  /** The last start was given up before its record came: a host that opens the call after all is told to end it. */
+  private gaveUp = false;
 
   constructor(private readonly o: CallSurfaceOptions) {}
 
@@ -167,7 +173,25 @@ export class CallSurface {
     return me === null ? undefined : heldBy(this.o.store().calls, me)[0];
   }
 
+  /** Stop waiting for the call being placed: the user hung up, or nothing took it in time. */
+  giveUpStart(): void {
+    this.gaveUp = true;
+    this.o.commands.withdrawStart();
+    this.o.store().callRefused();
+  }
+
+  /** Whether `record` is the call this surface gave up on, come late; its host is told to end it. */
+  private cameLate(record: CallRecord): boolean {
+    if (!this.gaveUp || record.state !== 'connecting' || record.surfaceId !== this.id()) {
+      return false;
+    }
+    this.gaveUp = false;
+    this.request({ op: 'end', callId: record.callId });
+    return true;
+  }
+
   request(request: CallRequest): void {
+    if (request.op !== 'end') this.gaveUp = false;
     this.o.commands.request(request);
     if (request.op !== 'accept' || request.callId === undefined) return;
     this.answering = request.callId;
@@ -244,12 +268,16 @@ export class CallSurface {
     const store = this.o.store();
     const me = this.id();
     if ('records' in event) {
-      store.setCallSet(event.records, me);
+      store.setCallSet(
+        event.records.filter((r) => !this.cameLate(r)),
+        me,
+      );
       if (this.answering !== null) {
         this.settleAnswer(event.records.find((r) => r.callId === this.answering) ?? null);
       }
       return { lostCall: false, rang: this.syncIncoming() };
     }
+    if (this.cameLate(event.record)) return { lostCall: false, rang: false };
     const lostCall = me !== null && takesCallFrom(store.calls, event.record, me);
     store.applyCallRecord(event.record, me);
     if (event.record.callId === this.answering) this.settleAnswer(event.record);

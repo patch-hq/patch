@@ -137,7 +137,30 @@ function IdlePanel({ chatId }: { chatId: string }): React.ReactElement | null {
   const colors = useTheme();
   const problem = useVoiceStore((s) => s.callProblem);
   const placing = useVoiceStore((s) => s.callPlacing);
-  if (placing) return null;
+  if (placing) {
+    return (
+      <PanelFrame testID="call-panel" label="connecting">
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text
+            testID="call-word"
+            style={{ fontFamily: fonts.body, fontSize: 14, color: colors.waiting }}
+          >
+            Connecting
+          </Text>
+          <Pressable
+            testID="call-end"
+            onPress={() => void endVoiceCall()}
+            accessibilityRole="button"
+            accessibilityLabel="End call"
+            style={{ ...buttonStyle(colors.red), marginLeft: 'auto' }}
+          >
+            <PhoneOff size={18} color={colors.onAccent} />
+            <Text style={labelStyle(colors.onAccent)}>End</Text>
+          </Pressable>
+        </View>
+      </PanelFrame>
+    );
+  }
   if (problem !== null && problem.chatId === chatId) {
     return (
       <PanelFrame testID="call-panel" label="problem">

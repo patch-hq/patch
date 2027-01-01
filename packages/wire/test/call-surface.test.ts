@@ -59,6 +59,7 @@ function rig() {
   const sent: CallRequest[] = [];
   const ended: string[] = [];
   const refused = { count: 0 };
+  const withdrawn = { count: 0 };
   const store: CallStore = {
     calls: EMPTY_CALL_SET,
     incomingCall: null,
@@ -82,9 +83,9 @@ function rig() {
     surfaceId: () => 'me',
     surfaceKind: () => 'mobile',
     store: () => store,
-    commands: { request: (r) => sent.push(r) },
+    commands: { request: (r) => sent.push(r), withdrawStart: () => withdrawn.count++ },
   });
-  return { store, surface, sent, ended, refused };
+  return { store, surface, sent, ended, refused, withdrawn };
 }
 
 describe('CallSurface', () => {
@@ -123,6 +124,27 @@ describe('CallSurface', () => {
     surface.apply({ record: record({ surfaceId: 'you', rev: 3 }) });
     expect(refused.count).toBe(0);
   });
+
+  it.each([
+    ['a record', (r: CallRecord) => ({ record: r })],
+    ['the whole set', (r: CallRecord) => ({ records: [r] })],
+  ])(
+    'a call given up while it was placed is ended, not joined, when it comes late in %s',
+    (_how, as) => {
+      const { store, surface, sent, refused, withdrawn } = rig();
+      surface.request({ op: 'start', chatId: 'chat', kind: 'direct' });
+      surface.giveUpStart();
+      expect([refused.count, withdrawn.count]).toEqual([1, 1]);
+      surface.apply(as(record({ state: 'connecting' })));
+      expect(surface.held()).toBeUndefined();
+      expect(sent.at(-1)).toEqual({ op: 'end', callId: 'c1' });
+      // The next call is this surface's as ever.
+      surface.request({ op: 'start', chatId: 'chat', kind: 'direct' });
+      surface.apply(as(record({ callId: 'c9', state: 'connecting' })));
+      expect(store.calls.calls['c9']).toBeDefined();
+      expect(surface.held()?.callId).toBe('c9');
+    },
+  );
 
   it('ends, pauses and resumes the call this surface holds, and nothing else', () => {
     const { store, surface, sent, ended } = rig();
