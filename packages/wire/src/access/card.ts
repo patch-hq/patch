@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { cleanDetail, Detail, MAX_DETAILS, SensitiveTooLong } from '../sensitive/card.js';
-import { quote, text, type Names } from './define.js';
+import { text, type Names } from './define.js';
 import { Group, Level, type LevelOffer } from './group.js';
 import { REQUESTS, RequestIdSchema, type Use } from './requests/index.js';
 
@@ -57,27 +57,63 @@ const headOf = (use: Use, { details }: { details?: Detail[] }) => {
 
 const LASTS_WORDS = 'Every use until this turn ends';
 
+/** Each plain value in a JSON text, however deep. */
+const leaves = (json: string): string[] => {
+  const walk = (v: unknown): string[] =>
+    v !== null && typeof v === 'object'
+      ? Object.values(v).flatMap(walk)
+      : v === null
+        ? []
+        : [String(v)];
+  try {
+    return walk(JSON.parse(json));
+  } catch {
+    return [json];
+  }
+};
+
+/** What a request holds that no detail of its entry shows, as sent: a field is shown unless all its values already are. */
+function unnamed(sent: Readonly<Record<string, string>>, shown: readonly Detail[]): Detail[] {
+  const said = shown.map((d) => d.value).join('\n');
+  return Object.entries(sent).flatMap(([label, words]): Detail[] =>
+    said.includes(words) ||
+    (words.startsWith('{') || words.startsWith('[')
+      ? leaves(words).every((v) => said.includes(v))
+      : false)
+      ? []
+      : [{ label, value: words, kind: 'text' }],
+  );
+}
+
 /**
  * The one card for a request, which may need several at once: the first gives the title and the rest are
- * named under it. `part`: which part of a read is asked for, left out where the approval covers every part.
+ * named under it.
  */
 export function cardOf(
   uses: readonly [Use, ...Use[]],
   names: Names,
-  { askedBy, part }: { askedBy?: string | undefined; part?: string | undefined } = {},
+  {
+    askedBy,
+    sent,
+  }: {
+    askedBy?: string | undefined;
+    /** The fields the request will run with, as words. */
+    sent?: Readonly<Record<string, string>> | undefined;
+  } = {},
 ): AccessCard {
   const [first, ...rest] = uses;
   const title = titleOf(first);
   const others = rest.map(titleOf).filter((t) => t !== title);
+  const named = [
+    ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
+    ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
+    ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : []),
+  ];
   // An agent's own tool has a card of no details: what it was given is drawn from its arguments, whatever their size.
   const listed = (
     groupOf(first) === 'files'
       ? uses.flatMap((u) => (checkedSubject(u), []))
-      : [
-          ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
-          ...uses.flatMap((u) => REQUESTS[u.request].details(checkedSubject(u) as never, names)),
-          ...(lastsOf(uses) ? text('Covers', LASTS_WORDS) : quote('Which part', part)),
-        ]
+      : [...named, ...unnamed(sent ?? {}, named)]
   ).map(cleanDetail);
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {

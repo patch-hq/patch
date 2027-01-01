@@ -170,6 +170,13 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
     return;
   }
   if (e.role === 'system' && !e.branchSendBack) {
+    const line = lineOf(e);
+    const asked = line?.type === 'permission' ? get(w, `p${line.requestId}`) : undefined;
+    // An answer that came after its call had gone is drawn inside the request's own record.
+    if (line?.type === 'permission' && asked) {
+      replace(w, asked, { ...asked, permissionLine: line });
+      return;
+    }
     appendOnce(w, {
       key: `s${e.seq}`,
       seq: e.seq,
@@ -505,6 +512,8 @@ function onPermissionRequest(w: Work, e: Of<'chat.permission_request'>): void {
     ...(e.request.agentWords ? { permissionAgentWords: true as const } : {}),
     ...(e.request.fileChanges ? { permissionFileChanges: true as const } : {}),
     ...(e.request.sensitive !== undefined ? { permissionSensitive: e.request.sensitive } : {}),
+    ...(e.request.access !== undefined ? { permissionAccess: e.request.access } : {}),
+    ...(e.request.levels !== undefined ? { permissionLevels: e.request.levels } : {}),
     toolArgs: e.request.args,
     ...(e.expiry !== undefined ? { permissionExpiry: e.expiry } : {}),
   };
@@ -532,6 +541,12 @@ function onPermissionResponse(w: Work, e: Of<'chat.permission_response'>): void 
           ...held,
           ...ended,
           permissionResolved: decision,
+          ...stated({
+            permissionLevel: e.level,
+            permissionAt: e.at,
+            permissionReason: e.reason,
+            permissionCause: e.cause,
+          }),
           ...(e.answers !== undefined ? { permissionAnswers: e.answers } : {}),
         },
   );
