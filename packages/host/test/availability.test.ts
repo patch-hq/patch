@@ -150,8 +150,8 @@ describe('host state', () => {
 
 describe('canRun composed over the chooser', () => {
   const MODEL = 'claude-fable-5-2';
-  const JAN = Date.UTC(2027, 0, 1);
-  const rejected = { kind: 'rate_limit', status: 'rejected', resetsAt: JAN };
+  const RESETS = Date.now() + 30 * 24 * 60 * 60_000;
+  const rejected = { kind: 'rate_limit', status: 'rejected', resetsAt: RESETS };
 
   function build(accounts: HeldAccount[], o: { awake?: () => boolean } = {}) {
     const directory = new AccountDirectory();
@@ -218,11 +218,11 @@ describe('canRun composed over the chooser', () => {
     const answer = await q.canRun(req());
     expect(answer).toMatchObject({
       kind: 'wait',
-      until: JAN,
+      until: RESETS,
       reason: {
         kind: 'limit',
         needsPerson: false,
-        limit: { accountId: 'one', resetsAt: JAN, message: 'Fable 5.2 requires usage credits' },
+        limit: { accountId: 'one', resetsAt: RESETS, message: 'Fable 5.2 requires usage credits' },
       },
     });
     // Another model runs on the same account; the user's resume allows one real attempt.
