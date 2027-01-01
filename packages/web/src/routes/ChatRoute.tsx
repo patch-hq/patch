@@ -260,7 +260,7 @@ function ChatPane({
           <BlobChatIdContext.Provider value={chatId}>
             <ApprovalSweepContext.Provider value={approvalSweep}>
               <section
-                className="chat-stream"
+                className="chat-stream contained"
                 data-testid="chat-stream"
                 ref={streamRef}
                 {...scroll.streamProps}

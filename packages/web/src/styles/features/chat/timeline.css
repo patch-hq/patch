@@ -7,8 +7,6 @@
    (which sets `margin:auto`) centres vertically as well as horizontally. */
 .chat-stream {
   flex: 1;
-  /* Layers inside the transcript stay under the composer's menus. */
-  isolation: isolate;
   overflow-y: auto;
   /* Edge gutters (spec/14 § Main chat panel — Breathing room): the first message
      never touches the header rule and the last never presses on the composer,
@@ -36,6 +34,12 @@
   scroll-padding-bottom: var(--dock-h);
   --measure: 780px;
   --measure-slack: max(0px, calc((100cqw - var(--measure)) / 2));
+}
+
+/* A chat's layers stay under the composer's menus. The new-chat page's stream holds its folder
+   popup, which has to rise above the composer, so it is not contained. */
+.chat-stream.contained {
+  isolation: isolate;
 }
 /* Everything under the transcript. Its transparent 14px top padding is the band
    `.chat-stream` runs under, whatever sits first here (agents, tasks, cards or
