@@ -26,6 +26,8 @@ interface DictationModeCallbacks {
   /** Interim words of the utterance being spoken; '' once it ends. */
   onPartial?(text: string): void;
   onError(message: string): void;
+  /** The microphone is gone: nothing more is heard, and what was said up to then still comes through `onText`. */
+  onMicLost(): void;
 }
 
 export interface DictationModeHandle {
@@ -128,6 +130,8 @@ export function startDictationMode(
   });
   let stopped = false;
   let micStarted = false;
+  /** The microphone has been let go already; another recording may have it by now. */
+  let lost = false;
   let pending = 0;
   let chain: Promise<void> = Promise.resolve();
   let preview: DictationPreview | null = null;
@@ -183,20 +187,29 @@ export function startDictationMode(
     });
   }
 
+  function micLost(message: string): void {
+    if (stopped || lost) return;
+    lost = true;
+    cb.onError(message);
+    cb.onMicLost();
+    void stopMicCapture().catch(() => undefined);
+    void segmenter.flush().then((utterance) => {
+      if (utterance && !stopped) enqueue(utterance);
+    });
+  }
+
   void (async () => {
     try {
       await startMicCapture(
         (pcm) => {
           if (!stopped) segmenter.push(pcm);
         },
-        (message) => {
-          if (!stopped) cb.onError(`dictation mic failed: ${message}`);
-        },
+        (message) => micLost(`dictation mic failed: ${message}`),
       );
       micStarted = true;
       if (stopped) await stopMicCapture().catch(() => undefined);
     } catch (e) {
-      if (!stopped) cb.onError(`dictation setup failed: ${(e as Error).message}`);
+      micLost(`dictation setup failed: ${(e as Error).message}`);
     }
   })();
 
@@ -205,7 +218,7 @@ export function startDictationMode(
       if (stopped) return;
       stopped = true;
       closePreview();
-      if (micStarted) await stopMicCapture().catch(() => undefined);
+      if (micStarted && !lost) await stopMicCapture().catch(() => undefined);
     },
   };
 }

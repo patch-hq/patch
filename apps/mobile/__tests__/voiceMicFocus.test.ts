@@ -32,9 +32,9 @@ const transport = readFileSync(resolve(root, 'plugins/native/CallTransport.kt'),
 describe('PatchVoiceMic audio focus', () => {
   it('requests transient-exclusive focus before recording starts', () => {
     expect(focus).toContain('AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE');
-    expect(
-      plugin.indexOf('if (takesFocus) focus.acquire()\n      rec.startRecording()'),
-    ).toBeGreaterThan(-1);
+    expect(plugin.indexOf('focus.acquire()\n      }\n      rec.startRecording()')).toBeGreaterThan(
+      -1,
+    );
   });
   it('gives focus back and stops watching devices on stop; a failed start stops', () => {
     expect(body('stop')).toContain('focus.release()');
@@ -53,8 +53,15 @@ describe('PatchVoiceMic audio focus', () => {
     expect(transport).toContain('mic.start(takesFocus = false)');
     expect(micModule).toContain('capture.start(takesFocus)');
   });
-  it('the JS-facing module releases the microphone on stop and teardown', () => {
-    expect(micModule.match(/capture\.stop\(\)/g)!.length).toBe(2);
+  it('the JS-facing module releases the microphone on stop, a failed start and teardown', () => {
+    expect(micModule.match(/capture\.stop\(\)/g)!.length).toBe(3);
+  });
+  it('acts on Android silencing the microphone, outside a call only', () => {
+    expect(body('start')).toMatch(
+      /if \(takesFocus\) \{\s*rec\.registerAudioRecordingCallback\(ctx\.mainExecutor, recordingCallback\)/,
+    );
+    expect(plugin).toContain('configs.any { it.isClientSilenced }');
+    expect(body('readLoop')).toMatch(/if \(silenced\) \{[^}]*listener\.onError\(/);
   });
   it('keeps the android copy identical to the plugin source', () => {
     expect(android).toBe(plugin);

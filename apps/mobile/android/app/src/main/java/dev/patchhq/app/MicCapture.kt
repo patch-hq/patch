@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
@@ -26,7 +27,9 @@ import android.os.Looper
  * the focus, and an audio device coming or going (spec/07 § Call logs).
  *
  * NO FALLBACK: an AudioRecord that cannot initialise throws from [start]; a
- * read that fails mid-stream reports [Listener.onError] and stops.
+ * read that fails mid-stream reports [Listener.onError] and stops. So does a
+ * microphone Android silences outside a call: its reads go on succeeding, with
+ * zeros where the voice should be (spec/07 § Nothing said is lost).
  */
 class MicCapture(
   private val ctx: Context,
@@ -78,6 +81,15 @@ class MicCapture(
 
       override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
         if (running) audioStopped("output_device_changed", "removed ${describe(removed)}")
+      }
+    }
+
+  @Volatile private var silenced = false
+
+  private val recordingCallback =
+    object : AudioManager.AudioRecordingCallback() {
+      override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+        silenced = configs.any { it.isClientSilenced }
       }
     }
 
@@ -138,7 +150,11 @@ class MicCapture(
       record = rec
       running = true
       watchDevices()
-      if (takesFocus) focus.acquire()
+      silenced = false
+      if (takesFocus) {
+        rec.registerAudioRecordingCallback(ctx.mainExecutor, recordingCallback)
+        focus.acquire()
+      }
       rec.startRecording()
     } catch (e: Throwable) {
       stop()
@@ -187,6 +203,11 @@ class MicCapture(
         off += n
       }
       if (!running) break
+      if (silenced) {
+        PatchLog.e(TAG, "mic: silenced by Android")
+        listener.onError("Android stopped the microphone")
+        return
+      }
       if (firstFrame) {
         PatchLog.i(TAG, "mic: first PCM frame captured")
         firstFrame = false
