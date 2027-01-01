@@ -79,7 +79,7 @@ import { ringOutcomeTurn } from './calls/ringOutcome.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ApprovalGate } from './permission/gate.js';
-import { OpenCards } from './permission/openCards.js';
+import { OwedCancels } from './permission/owedCancels.js';
 import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
@@ -465,7 +465,7 @@ async function startHost(
       if (greeting_.hostCredential) credential.replace(greeting_.hostCredential);
       greeting.onAuthed(send, greeting_);
       broker.connected();
-      openCards.flush();
+      owedCancels.flush();
       remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
@@ -595,7 +595,7 @@ async function startHost(
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
-  const openCards = new OpenCards({
+  const owedCancels = new OwedCancels({
     file: join(config.patchHome, 'open-approvals.json'),
     serverApi: serverApiClient.request,
     logger,
@@ -603,7 +603,7 @@ async function startHost(
   const gate = new ApprovalGate({
     permissions: daemon.permissions,
     serverApi: serverApiClient.request,
-    cards: openCards,
+    cancels: owedCancels,
     isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
     turnSignal: (chatId) => daemon.turnControl.signalOf(chatId),
     tell: tellChat,

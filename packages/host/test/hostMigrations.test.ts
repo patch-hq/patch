@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { HostStateStore } from '../src/hostState.js';
 import { runHostMigrations } from '../src/hostMigrations.js';
-import { createMetaStore, type ChatMeta } from '../src/meta.js';
+import { chatDirOf, createMetaStore, type ChatMeta } from '../src/meta.js';
 import { rootBranch, rootBranchId, type WireEvent } from '@patch/wire';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -43,7 +43,7 @@ describe('the pin-clearing migration', () => {
     runHostMigrations(store, { daemon, secrets });
 
     expect(Object.fromEntries(pins())).toEqual({ [a]: undefined, [b]: 'aws', [c]: undefined });
-    expect(store.get().migrations).toBe(1);
+    expect(store.get().migrations).toBe(2);
 
     daemon.settings.setPreferredAccount(a, 'work');
     runHostMigrations(store, { daemon, secrets });
@@ -84,4 +84,19 @@ describe('the pin-clearing migration at scale', () => {
     expect(states.map((e) => (e as { chatId: string }).chatId)).toEqual([loaded]);
     expect((states[0] as { preferredAccountId?: string | null }).preferredAccountId).toBeNull();
   });
+});
+
+it('withdraws the requests an older host kept without their cards', async () => {
+  const emitted: WireEvent[] = [];
+  const { daemon, store, folder } = await setup(emitted);
+  const chatId = await daemon.spawner.spawn({ folder });
+  const old = join(chatDirOf(daemon.metaStore, chatId), 'pending-decisions.json');
+  writeFileSync(old, JSON.stringify([{ requestId: 'r1', tool: 'Bash', args: {}, createdAt: 1 }]));
+
+  runHostMigrations(store, { daemon, secrets: { claude: [], codex: [] } });
+
+  expect(emitted.filter((e) => e.type === 'chat.permission_response')).toMatchObject([
+    { chatId, requestId: 'r1', approve: false, withdrawn: true },
+  ]);
+  expect(existsSync(old)).toBe(false);
 });

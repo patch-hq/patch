@@ -355,6 +355,7 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
             tool: 'Bash',
             args: bashArgs,
             description: 'Run: echo hi',
+            callId: randomUUID(),
           });
           if (!decision.approve) {
             yield {
@@ -401,6 +402,7 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
             tool: 'Write',
             args: editArgs,
             description: 'Write: .claude/settings.json (sensitive file)',
+            callId: randomUUID(),
           });
           if (!decision.approve) {
             yield {
@@ -461,6 +463,7 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
             tool: 'AskUserQuestion',
             args: askArgs,
             description: 'Ask the user a question',
+            callId: randomUUID(),
           });
           if (!decision.approve) {
             yield {

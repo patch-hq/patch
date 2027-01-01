@@ -167,7 +167,7 @@ provider: Claude, Codex and ACP differ only in the lines they speak. On start th
 host reads each branch's ledger (§ Chat sessions) against those directories. A
 process whose runner is still up, or which finished while no host was attached, is
 reattached: everything it said meanwhile is read back, what the previous host had
-already handled is skipped, a permission it was waiting on is asked again, and a message
+already handled is skipped, a permission it was waiting on keeps its card, and a message
 the ledger calls handed over that the record of what was said to it does not hold (the
 host went before it was written) is handed over again. A
 directory no ledger entry owes is ended and removed. Until the host has done this
@@ -214,12 +214,22 @@ directions. The thread id is read back from that record, so a reattached process
 resumes the thread nor starts it again; one whose thread was never recorded had not begun, and
 starts again. Everything app-server said since the chat last settled is replayed; the session
 works out from the point the previous host had handled what to say again, and each request of
-app-server's (an approval, a question) that no host had answered is asked again. Responses to
+app-server's (an approval, a question) that no host had answered keeps its card. Responses to
 the previous host's own requests are not replayed, and the new host's request ids continue past
 the highest the old one used.
 
 A chat on a model endpoint is no different either: it is a Codex chat (or a
 Claude Code one) like any other, and is reattached the same way.
+
+A request waiting on a person keeps its card through a restart: the same id, the same words, and for an approval
+what is left of its hour (a question has a fresh window). The chat's open requests are in `open-requests.json`
+beside its meta, written before each is announced, and are put back before the host says what its chats wait on.
+An agent's process that outlived the host repeats its own id for the call, and that call takes up the card it had;
+if the person answered first, the answer is kept for it. A card whose process did not survive is withdrawn. A Patch
+tool's call ends with the host, so the answer is told to the chat that asked, and the same request sent again is
+held to it: a sensitive action by the server (`10-auth.md` § Asking a person), any other by this host until its hour
+ends. Nothing is approved that the person did not answer. The server holds approvals in memory only, so each time
+the link comes up the host sends the requests it has open, ahead of its chats' states.
 
 A script job's command runs detached in its own process group, with its output
 written to files and its exit code to a sidecar file, and its record is on disk

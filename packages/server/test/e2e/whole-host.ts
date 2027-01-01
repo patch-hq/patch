@@ -74,9 +74,14 @@ export async function startWhole(opts: WholeOptions = {}) {
   writeFileSync(join(home, 'host.json'), JSON.stringify({ speechBackend: 'mock' }));
 
   vi.stubEnv('PATCH_DOWNLOADS_DIR', downloads);
-  const built = await buildAll({ registry, logger: false, hostAway: { graceMs: 0 } });
-  await built.app.listen({ port: 0, host: '127.0.0.1' });
-  const at = `127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
+  const serve = async (port: number) => {
+    const server = await buildAll({ registry, logger: false, hostAway: { graceMs: 0 } });
+    await server.app.listen({ port, host: '127.0.0.1' });
+    return server;
+  };
+  let built = await serve(0);
+  const { port } = built.app.server.address() as AddressInfo;
+  const at = `127.0.0.1:${port}`;
 
   for (const [name, value] of Object.entries({
     PATCH_HOME: home,
@@ -270,6 +275,19 @@ export async function startWhole(opts: WholeOptions = {}) {
     restartHost: async (): Promise<void> => {
       await host.shutdown();
       host = await boot();
+    },
+    /** Stops the server and starts it again on the same data; the host connects to it by itself. */
+    restartServer: async (): Promise<void> => {
+      await built.app.close();
+      built = await serve(port);
+      const { hostLink } = built;
+      await new Promise<void>((resolve) => {
+        const off = hostLink.onEvent((event) => {
+          if (event.type !== 'folders.list') return;
+          off();
+          resolve();
+        });
+      });
     },
     close: async (): Promise<void> => {
       await web.client.close();

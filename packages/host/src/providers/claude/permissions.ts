@@ -281,6 +281,7 @@ export function buildCanUseTool(
               ? { agentWords: true as const }
               : {}),
           }),
+      callId: sdkCtx.toolUseID,
       ...(sdkCtx.decisionReason ? { decisionReason: sdkCtx.decisionReason } : {}),
     });
     // The card was Bash-shaped: the tool keeps its own input, and there is no rule to add.

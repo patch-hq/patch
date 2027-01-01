@@ -95,7 +95,7 @@ it('runs nothing for an agent that has gone, tells the chat, and lets it repeat 
   expect((await third.answer).status).toBe(403);
 });
 
-it('a page of the chat says which cards are open, and leaves out one a restart ended', async () => {
+it('a page of the chat says which cards are open, one a restart put back included', async () => {
   type Page = Extract<WireEvent, { type: 'chat.history' }>;
   const pages = record(w.app.client, ['chat.history']) as Page[];
   const openNow = async (): Promise<string[] | undefined> => {
@@ -113,21 +113,62 @@ it('a page of the chat says which cards are open, and leaves out one a restart e
   await says([requestId]);
   await w.restartHost();
   await asked;
-  await says([]);
+  await says([requestId]);
 }, 30_000);
 
-it('a restart takes the open card with it, and a yes to that one is worth nothing after', async () => {
+/** What the chat was sent by Patch itself about `title`. */
+const told = (title: string) =>
+  w.app.seen.filter(
+    (e) => e.type === 'chat.message' && e.chatId === agent && JSON.stringify(e).includes(title),
+  );
+
+it('a restart leaves the card as it was: the request sent again waits on it, and runs on a yes', async () => {
   const asked = rename('Around a restart').answer.catch(() => undefined);
   const card = await w.app.card();
   await w.restartHost();
   await asked;
-  w.app.answer(card, 'approve');
+  const shown = new Set(w.app.cards().map((c) => c.requestId)).size;
 
   const again = rename('Around a restart');
-  const next = await w.app.card();
-  expect(next.requestId).not.toBe(card.requestId);
+  await new Promise((r) => setTimeout(r, 200));
   expect(nameNow()).not.toBe('Around a restart');
-  w.app.answer(next, 'approve');
+  w.app.answer(card, 'approve');
   expect((await again.answer).status).toBe(200);
   expect(nameNow()).toBe('Around a restart');
-});
+  expect(new Set(w.app.cards().map((c) => c.requestId)).size).toBe(shown);
+  expect(told(card.request.sensitive.title)).toEqual([]);
+}, 30_000);
+
+it.each(['approve', 'deny'] as const)(
+  'tells the chat of a person’s %s when the restart ended the call that asked',
+  async (decision) => {
+    const asked = rename(`Told ${decision}`).answer.catch(() => undefined);
+    const card = await w.app.card();
+    await w.restartHost();
+    await asked;
+    w.app.answer(card, decision);
+    await until(() => told(card.request.sensitive.title).length === 1, 5000, 'the chat is told');
+    expect(nameNow()).not.toBe(`Told ${decision}`);
+  },
+  30_000,
+);
+
+it('a server restart leaves the card open for an app that connects after it, and the same yes runs it', async () => {
+  type Page = Extract<WireEvent, { type: 'chat.history' }>;
+  const asked = rename('Around the server').answer;
+  const card = await w.app.card();
+  await w.restartServer();
+
+  const phone = await w.signIn('web', 'web-2');
+  const pages = record(phone.client, ['chat.history']) as Page[];
+  phone.client.send({ type: 'chat.history_request', requestId: 'after', chatId: agent });
+  await until(() => pages.length === 1, 5000, 'the page is answered');
+  expect(pages[0]!.pending).toMatchObject([
+    { type: 'chat.permission_request', requestId: card.requestId, request: card.request },
+  ]);
+  expect(nameNow()).not.toBe('Around the server');
+  phone.answer(card, 'approve');
+  expect((await asked).status).toBe(200);
+  expect(nameNow()).toBe('Around the server');
+  await phone.client.close();
+}, 30_000);

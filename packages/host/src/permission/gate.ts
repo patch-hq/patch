@@ -9,20 +9,20 @@ import {
   type SensitiveRefusal,
 } from '@patch/wire';
 import type { ServerApiRpc } from '../accountsClient.js';
-import type { ChatPermissions, PermissionResult } from '../chat/permissions.js';
+import type { ChatPermissions, PermissionResult, Unheard } from '../chat/permissions.js';
 import { askServer } from '../control/errors.js';
 import { Refusal, refuse } from '../control/refusal.js';
 import { prompts } from '../promptStore.js';
 import { ApprovalNeeded, SensitiveRefused, serverTooOld, type Asking } from './asking.js';
-import type { OpenCards } from './openCards.js';
+import type { OwedCancels } from './owedCancels.js';
 import { digestOf, type Work } from './work.js';
 
 const CHECK_PATH = '/api/permissions/check';
 
 export interface ApprovalGateDeps {
-  permissions: Pick<ChatPermissions, 'ask'>;
+  permissions: Pick<ChatPermissions, 'ask' | 'onUnheard'>;
   serverApi: ServerApiRpc;
-  cards: Pick<OpenCards, 'opened' | 'answered' | 'cancel' | 'settle'>;
+  cancels: Pick<OwedCancels, 'cancel' | 'settle'>;
   /** Whether outside content started what the chat does now, from this host's own record. */
   isRestricted: (chatId: string) => boolean;
   /** Aborted when the chat's running turn is ended. */
@@ -48,7 +48,9 @@ export function spentFailure(err: unknown): unknown {
 }
 
 export class ApprovalGate {
-  constructor(private readonly d: ApprovalGateDeps) {}
+  constructor(private readonly d: ApprovalGateDeps) {
+    d.permissions.onUnheard((request, answer) => this.unheard(request, answer));
+  }
 
   /**
    * `attempt`, and again with the approval if the server says a person must be asked. The two are the same
@@ -59,7 +61,7 @@ export class ApprovalGate {
     attempt: (asking: Asking) => Promise<T>,
     { left, onApproved }: GateOptions = {},
   ): Promise<T> {
-    await this.d.cards.settle();
+    await this.d.cancels.settle();
     const asking: Asking = this.d.isRestricted(chatId) ? { restricted: true } : {};
     let need: ApprovalRequired;
     try {
@@ -74,7 +76,7 @@ export class ApprovalGate {
       return await attempt({ ...asking, approvalId: need.approvalId });
     } catch (err) {
       if (!(err instanceof ApprovalNeeded)) throw err;
-      this.d.cards.cancel(err.need.approvalId);
+      this.d.cancels.cancel(err.need.approvalId);
       throw refused('approval_not_given', need.card.title);
     }
   }
@@ -108,23 +110,38 @@ export class ApprovalGate {
     }
   }
 
-  /** Resolves when the person approved and somebody is still there to have the answer. */
+  /** Resolves when the person approved. */
   private async askPerson(
     chatId: string,
     { approvalId, card }: ApprovalRequired,
     left: AbortSignal | undefined,
   ): Promise<void> {
-    this.d.cards.opened(approvalId);
-    const answer = await this.d.permissions.ask(chatId, approvalId, card);
-    if (answer.by === 'user') this.d.cards.answered(approvalId);
-    else this.d.cards.cancel(approvalId);
+    const answer = await this.d.permissions.ask(chatId, approvalId, card, left);
+    if (answer === undefined) {
+      throw refuse(
+        409,
+        'caller_gone',
+        'The call that asked ended before the answer came. Nothing ran.',
+      );
+    }
+    if (answer.by !== 'user') this.d.cancels.cancel(approvalId);
     if (!answer.approve) throw notApproved(answer, card.title);
-    if (!left?.aborted) return;
-    this.d.tell(chatId, prompts.render(SENSITIVE_ANSWERED_LATE_PROMPT, { action: card.title }));
-    throw refuse(
-      409,
-      'caller_gone',
-      'The call that asked ended before the answer came. Nothing ran.',
+  }
+
+  /** The call that asked ended, or a restart took it, before the card was settled: the chat is told what the person said. */
+  private unheard(
+    { chatId, requestId, action, sensitive }: Unheard,
+    answer: PermissionResult,
+  ): void {
+    if (answer.by !== 'user') {
+      if (sensitive) this.d.cancels.cancel(requestId);
+      return;
+    }
+    this.d.tell(
+      chatId,
+      answer.approve
+        ? prompts.render(SENSITIVE_ANSWERED_LATE_PROMPT, { action })
+        : notApproved(answer, action).message,
     );
   }
 }

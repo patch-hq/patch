@@ -278,25 +278,58 @@ describe('other ways a host goes away', () => {
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
   }, 60000);
 
-  it('closes a card the previous host left open, on an agent it takes over', async () => {
+  const ask = (d: Daemon, chatId: string, callId = 'call-1') =>
+    d.permissions.request(chatId, 'Bash', { command: 'ls' }, undefined, undefined, undefined, {
+      callId,
+    });
+  const ofType = (type: WireEvent['type']) => events.filter((e) => e.type === type);
+
+  it('keeps a card open on an agent it takes over, and gives its call the answer', async () => {
     const { folder, cfg, attached } = setupLive();
     const first = host(fakeClaudeSessions(attached), cfg);
     const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
-    first.permissions.raise(chatId, { requestId: 'left-open', tool: 'Bash', args: {} });
+    void ask(first, chatId);
+    const [card] = first.permissions.requestsFor(chatId);
 
     restart();
     const next = host(fakeClaudeSessions(attached), cfg);
     next.startup.hydrate();
     await until(() => attached.length === 2, 'the next host to reattach');
-    expect(events.filter((e) => e.type === 'chat.permission_response')).toMatchObject([
-      { chatId, requestId: 'left-open', approve: false },
-    ]);
+    expect(next.permissions.snapshot()).toEqual([card]);
+    const answer = ask(next, chatId);
+    expect(ofType('chat.permission_request')).toHaveLength(1);
+    expect(ofType('chat.permission_response')).toEqual([]);
+    next.permissions.respond({ requestId: card!.requestId, decision: 'approve' });
+    expect(await answer).toMatchObject({ approve: true, by: 'user' });
     writeFileSync(join(folder, 'release-long'), '');
-    await until(
-      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
-      'the turn to finish',
-    );
+  }, 60000);
+
+  it('keeps an answer given before the agent asks again, through another restart, for that call alone', async () => {
+    const { folder, cfg, attached } = setupLive();
+    const first = host(fakeClaudeSessions(attached), cfg);
+    const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
+    await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
+    void ask(first, chatId);
+    const { requestId } = first.permissions.requestsFor(chatId)[0]!;
+
+    restart();
+    const second = host(fakeClaudeSessions(attached), cfg);
+    second.startup.hydrate();
+    await until(() => attached.length === 2, 'the second host to reattach');
+    second.permissions.respond({ requestId, decision: 'approve' });
+
+    restart();
+    const third = host(fakeClaudeSessions(attached), cfg);
+    third.startup.hydrate();
+    await until(() => attached.length === 3, 'the third host to reattach');
+    expect(third.permissions.hasPending(chatId)).toBe(false);
+    void ask(third, chatId, 'call-2');
+    expect(third.permissions.hasPending(chatId)).toBe(true);
+    expect(await ask(third, chatId)).toMatchObject({ approve: true });
+    void ask(third, chatId);
+    expect(third.permissions.requestsFor(chatId)).toHaveLength(2);
+    writeFileSync(join(folder, 'release-long'), '');
   }, 60000);
 
   it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
