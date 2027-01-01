@@ -2,11 +2,16 @@
 // choice. The four groups are ordinary choice rows of the registry.
 
 import type { JSX } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { setNewChatMode, useNewChatModes } from '@patch/client';
+import { folderName, shortHomePath } from '@patch/wire';
+import { setNewChatMode, useNewChatModes, usePresenceStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { Select } from '../../components/Select.js';
+import { HostFolderPicker } from '../../components/HostFolderPicker.js';
 import { Row } from './ui.js';
+import { hostLabel } from './hostScope.js';
+import { sendToHost } from './hostWrite.js';
 import { ScreenModeSelect } from './ComputerUseGroups.js';
 
 /** A row for each computer that reports screen control: the same setting as the computer's own page. */
@@ -48,7 +53,59 @@ export function AccessFilesRows(): JSX.Element {
   );
 }
 
-/** Waits for the host's list, add and remove of trusted folders. */
+const FOLDERS_SHOWN = 5;
+
+/** Every computer's trusted folders, the first few with the computer's name and Remove, then Add folder. */
 export function AccessFoldersRows(): JSX.Element {
-  return <Row title="Trusted folders" sub="Not available yet" testid="access-folders-pending" />;
+  const hosts = usePresenceStore((s) => s.hosts);
+  const [all, setAll] = useState(false);
+  const [target, setTarget] = useState({ hostId: '', folder: '' });
+  const folders = Object.entries(hosts).flatMap(([hostId, h]) =>
+    (h.host?.trustedFolders ?? []).map((path) => ({ hostId, host: h, path })),
+  );
+  const shown = all ? folders : folders.slice(0, FOLDERS_SHOWN);
+  return (
+    <>
+      {shown.map(({ hostId, host, path }) => (
+        <Row
+          key={`${hostId}:${path}`}
+          title={folderName(path)}
+          sub={`${hostLabel(host) ?? ''} · ${shortHomePath(path)}`}
+          testid={`access-folder-${hostId}`}
+        >
+          <button
+            type="button"
+            className="btn"
+            onClick={() => sendToHost(host, { type: 'host.trusted_folder_remove', hostId, path })}
+          >
+            Remove
+          </button>
+        </Row>
+      ))}
+      {folders.length > FOLDERS_SHOWN && !all ? (
+        <Row title="" testid="access-folders-all">
+          <button type="button" className="btn" onClick={() => setAll(true)}>
+            Show all {folders.length}
+          </button>
+        </Row>
+      ) : null}
+      <Row title="Add folder" testid="access-folder-add">
+        <HostFolderPicker
+          testid="access-folder-pick"
+          hostId={target.hostId}
+          folder={target.folder}
+          onChange={(hostId, folder) => {
+            const host = hosts[hostId];
+            if (
+              folder !== '' &&
+              host &&
+              sendToHost(host, { type: 'host.trusted_folder_add', hostId, path: folder })
+            ) {
+              setTarget({ hostId, folder: '' });
+            } else setTarget({ hostId, folder });
+          }}
+        />
+      </Row>
+    </>
+  );
 }

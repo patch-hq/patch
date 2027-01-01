@@ -45,7 +45,9 @@ export function useAnswering(chatId: string): CardAnswering | undefined {
 /** The request Send denies: the open one, whose reason the composer holds. Undefined when folded. */
 export function useDenying(chatId: string, branchId?: string): OpenRequest | undefined {
   const { current, open } = useDock(chatId, branchId);
-  return open && current?.kind === 'request' ? current.request : undefined;
+  return open && current?.kind === 'request' && !current.request.folderTrust
+    ? current.request
+    : undefined;
 }
 
 /** Whether `text` and `attached` files answer the open card as it stands, and the message and `answers` they would send. */

@@ -348,6 +348,7 @@ describe('answering a card', () => {
       buttons: { allow: 'Allow once', deny: 'Deny' },
       levels: [],
       screen: false,
+      folderTrust: false,
     };
   };
   const answers = () =>

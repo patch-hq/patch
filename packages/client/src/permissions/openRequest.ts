@@ -30,6 +30,8 @@ export interface OpenRequest {
   levels: readonly LevelOffer[];
   /** Screen control, whose first allow turns Computer use on. */
   screen: boolean;
+  /** Whether a message typed in the composer answers it: trusting a folder is asked once, and sending is "Not now". */
+  folderTrust: boolean;
 }
 
 const NO_LEVELS: readonly LevelOffer[] = [];
@@ -70,6 +72,7 @@ export function openRequestOf(
     buttons: { allow: access?.buttons?.yes ?? ALLOW_ONCE, deny: access?.buttons?.no ?? DENY },
     levels: p.levels ?? NO_LEVELS,
     screen: requestCard(p) === 'screen',
+    folderTrust: access?.request === 'folder.trust',
   };
 }
 

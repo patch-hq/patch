@@ -70,6 +70,7 @@ describe('openRequestOf', () => {
       group: 'patch',
       buttons: { allow: 'Allow once', deny: 'Deny' },
       screen: false,
+      folderTrust: false,
     });
     expect(r.details).toEqual(card.details);
     expect(r.levels).toEqual(levels);
