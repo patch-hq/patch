@@ -282,7 +282,7 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
         },
         paintsAtStart,
       );
-      for (const url of d.republished) chatPlatform().artifactRepublished(url);
+      for (const url of d.republished) chatPlatform().artifactRepublished?.(url);
       return d.cuts;
     },
 

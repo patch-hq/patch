@@ -10,7 +10,6 @@ import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
 import { ApiError, PAGE_QUIET_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { mediaApi } from '../../../client/dist/rest/endpoints/media.js';
-import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
 
 const chatId = 'chat_a';
@@ -94,15 +93,27 @@ describe('ArtifactPane', () => {
     open.mockRestore();
   });
 
-  it('reloads itself when the same artifact is republished, not another', async () => {
+  it('leaves the page to reload itself when it is republished', async () => {
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
     const set = vi.fn();
     Object.defineProperty(frame, 'src', { configurable: true, get: () => 'x', set });
-    act(() => refreshArtifact(`/api/chats/${chatId}/artifact/other?sig=s`));
+    vi.mocked(mediaApi.viewArtifact).mockClear();
+    act(() =>
+      useChatStore.getState().applyEvent({
+        type: 'chat.artifact',
+        chatId,
+        artifactId: 'abc',
+        title: 'Later bus times',
+        url,
+        path: 'out/buses.html',
+        updatedAt: 2,
+        seq: 2,
+      } as WireEvent),
+    );
+    expect(screen.getByTestId('artifact-pane-address')).toHaveTextContent('Later bus times');
+    expect(mediaApi.viewArtifact).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
-    act(() => refreshArtifact(url));
-    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
   });
 
   const askFirst = (): void =>
