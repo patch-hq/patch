@@ -85,6 +85,17 @@ export class LateRuns {
       });
       return;
     }
+    // An agent's tool, allowed after its process was ended: the fresh turn this line starts asks again, and is let through.
+    if (held.carried !== undefined) {
+      tell({
+        requestId,
+        title,
+        outcome: 'allowed',
+        ...(level !== undefined ? { level } : {}),
+        ran: 'no',
+      });
+      return;
+    }
     // A restart found it under way: it may have run, and is not run again.
     if (held.running) {
       tell({

@@ -1,5 +1,6 @@
 // The requests a chat has open, in one map, and what can be asked of it. `ChatPermissions` adds how they are raised and answered.
 
+import { isDeepStrictEqual } from 'node:util';
 import type { ChatPermissionRequestEvent } from '@patch/wire';
 import type { ReleaseCause } from '../turnControl.js';
 import { chatDirOf } from '../meta.js';
@@ -13,6 +14,9 @@ import {
   type PermissionResult,
 } from './kept.js';
 import { QuestionClock } from './question.js';
+
+/** How long an answer kept for a fresh turn waits for its call. */
+const CARRIED_MS = 60 * 60 * 1000;
 
 export type PermissionsHost = ChatPart<
   | 'turnControl'
@@ -138,7 +142,13 @@ export abstract class Requests {
    */
   processGone(chatId: string, branchId: string): void {
     for (const r of [...this.requests.values()]) {
-      if (r.ev.chatId !== chatId || r.ev.branchId !== branchId || r.callId === undefined) continue;
+      if (
+        r.ev.chatId !== chatId ||
+        r.ev.branchId !== branchId ||
+        r.callId === undefined ||
+        r.carried !== undefined
+      )
+        continue;
       if (r.answer) this.collect(r);
       else
         this.respond({
@@ -163,6 +173,7 @@ export abstract class Requests {
     chatId: string,
     tool: string,
     callId: string | undefined,
+    args: Record<string, unknown>,
     branchId: string = this.host.events.branchIdFor(chatId),
   ): Promise<PermissionResult> | undefined {
     const again = [...this.requests.values()].find(
@@ -172,7 +183,7 @@ export abstract class Requests {
         r.ev.branchId === branchId &&
         r.ev.request.tool === tool &&
         r.ev.request.sensitive === undefined &&
-        r.callId === callId,
+        (r.carried !== undefined ? this.carriedFor(r, args) : r.callId === callId),
     );
     if (!again) return undefined;
     if (again.answer) {
@@ -180,6 +191,18 @@ export abstract class Requests {
       return Promise.resolve(again.answer);
     }
     return this.wait(again.ev.requestId);
+  }
+
+  /**
+   * An answer kept for a fresh turn (the process that asked was ended) is for the call the fresh turn makes with the
+   * same input, within the hour: it is a new process, so the call has a new id.
+   */
+  private carriedFor(r: Request, args: Record<string, unknown>): boolean {
+    return (
+      r.answer !== undefined &&
+      this.host.now() - (r.carried ?? 0) < CARRIED_MS &&
+      isDeepStrictEqual(r.ev.request.args, args)
+    );
   }
 
   /** The answer to a request an agent's call asked of the last host has been had, or never will be. */

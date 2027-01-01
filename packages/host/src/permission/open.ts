@@ -1,4 +1,5 @@
 import type { ReleaseCause } from '../turnControl.js';
+import { ASK_USER_QUESTION } from '../chat/permissionPolicy.js';
 import { prompts } from '../promptStore.js';
 import { Announcing, type Raise } from './announce.js';
 import { decide, type PermissionAnswer } from './answer.js';
@@ -117,17 +118,24 @@ export class ChatPermissions extends Announcing {
   protected settle(req: Request, answer: PermissionResult): void {
     const { requestId, chatId } = req.ev;
     const waiting = this.calls.get(requestId);
-    if (waiting?.length && req.run !== undefined && this.lapsed(req)) {
+    if (waiting?.length && this.lapsed(req) && req.ev.request.tool !== ASK_USER_QUESTION) {
       // The process that asked has a credential that will not see its turn out: its call is taken as gone, the
-      // process ended, and the host runs the request, so that what the agent is told starts a turn on a fresh one.
-      this.requests.set(requestId, { ...req, answer });
+      // process ended, and what it asked is settled without it. A request of Patch's own is run by the host; a
+      // tool's allowance is kept for the call the fresh turn makes, and a denial is told. The line starts that turn.
+      const carried = req.run === undefined && answer.approve ? { carried: this.host.now() } : {};
+      // Its waiters are left unanswered: their process is the one being ended.
+      this.calls.delete(requestId);
+      const held = { ...req, answer, ...carried };
+      this.requests.set(requestId, held);
       this.persist(chatId);
-      const { heldBy } = req;
       void this.host.sessionTurns
-        .endProcess(heldBy, this.branchOf(req), 'token')
-        .then(() => this.settleLate(req, answer))
+        .endProcess(req.heldBy, this.branchOf(req), 'token')
+        .then(() => this.settleLate(held, answer))
         .catch((err: unknown) => {
-          this.host.logger.error({ chatId, requestId, err }, 'the request could not be run late');
+          this.host.logger.error(
+            { chatId, requestId, err },
+            'the request could not be settled late',
+          );
         });
       return;
     }
@@ -164,6 +172,8 @@ export class ChatPermissions extends Announcing {
   private settleLate(req: Request, answer: PermissionResult): void {
     const { chatId, requestId } = req.ev;
     const done = (): void => {
+      // An allowance kept for the fresh turn stays until its call asks.
+      if (req.carried !== undefined) return;
       this.requests.delete(requestId);
       this.persist(chatId);
     };

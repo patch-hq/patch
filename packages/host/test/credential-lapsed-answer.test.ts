@@ -71,6 +71,7 @@ describe('an answer after the credential has lapsed', () => {
     clock.expires = clock.now + expiresIn;
     const { daemon, folder } = make();
     const told: string[] = [];
+    const lines: Array<Record<string, unknown>> = [];
     const ran: string[] = [];
     daemon.permissions.setLate(
       new LateRuns({
@@ -78,7 +79,10 @@ describe('an answer after the credential has lapsed', () => {
           ran.push('run');
           return { status: 200, body: 'ok' };
         },
-        record: (_c, localId) => void told.push(localId),
+        record: (_c, localId, line) => {
+          told.push(localId);
+          lines.push(line as unknown as Record<string, unknown>);
+        },
         render: (id) => id,
         restrictedNow: () => false,
         cancel: () => undefined,
@@ -89,7 +93,7 @@ describe('an answer after the credential has lapsed', () => {
     await until(() => daemon.chatState.get(chatId)?.activity === 'running', 'the turn to start');
     const left = new AbortController();
     const call = daemon.permissions.ask(chatId, 'ap-1', { card, run }, left.signal);
-    return { daemon, chatId, told, ran, call };
+    return { daemon, chatId, told, ran, call, lines };
   }
 
   it('ends the process and runs the request at once, its call gone', async () => {
@@ -113,6 +117,96 @@ describe('an answer after the credential has lapsed', () => {
     expect(await call).toMatchObject({ approve: true });
     expect(ran).toEqual([]);
     expect(told).toEqual([]);
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+
+  const args = { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' };
+
+  it("keeps a tool's allowance for the fresh turn, which is let through once without a second card", async () => {
+    const { daemon, chatId, told, lines } = await asked(60_000);
+    const first = daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c1',
+    });
+    const card = daemon.permissions.requestsFor(chatId).find((r) => r.request.tool === 'Edit')!;
+    clock.now += 3_600_000;
+    daemon.permissions.respond({ requestId: card.requestId, decision: 'approve', fromApp: true });
+    await until(
+      () => lines.some((l) => l['requestId'] === card.requestId),
+      'the fresh turn to be told',
+    );
+    expect(lines.find((l) => l['requestId'] === card.requestId)).toMatchObject({
+      outcome: 'allowed',
+      ran: 'no',
+    });
+    await until(() => daemon.chatState.get(chatId)?.activity === 'idle', 'the turn to end');
+    void first;
+    // The fresh turn makes the call again, with a new id of its own.
+    expect(
+      await daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+        callId: 'c2',
+      }),
+    ).toMatchObject({ approve: true });
+    expect(daemon.permissions.requestsFor(chatId).filter((r) => r.request.tool === 'Edit')).toEqual(
+      [],
+    );
+    expect(told.filter((t) => t === `permission:${card.requestId}`)).toHaveLength(1);
+    // Used once: the same call again asks.
+    void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c3',
+    });
+    expect(daemon.permissions.requestsFor(chatId).some((r) => r.request.tool === 'Edit')).toBe(
+      true,
+    );
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+
+  it('does not let a different input through on the kept allowance', async () => {
+    const { daemon, chatId, lines } = await asked(60_000);
+    void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c1',
+    });
+    const card = daemon.permissions.requestsFor(chatId).find((r) => r.request.tool === 'Edit')!;
+    clock.now += 3_600_000;
+    daemon.permissions.respond({ requestId: card.requestId, decision: 'approve', fromApp: true });
+    await until(() => lines.length > 0, 'the fresh turn to be told');
+    void daemon.permissions.request(
+      chatId,
+      'Edit',
+      { ...args, new_string: 'c' },
+      'edit',
+      undefined,
+      undefined,
+      { callId: 'c2' },
+    );
+    expect(
+      daemon.permissions.requestsFor(chatId).filter((r) => r.request.tool === 'Edit'),
+    ).toHaveLength(1);
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+
+  it('tells the fresh turn of a denial, with nothing kept', async () => {
+    const { daemon, chatId, lines } = await asked(60_000);
+    void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c1',
+    });
+    const card = daemon.permissions.requestsFor(chatId).find((r) => r.request.tool === 'Edit')!;
+    clock.now += 3_600_000;
+    daemon.permissions.respond({ requestId: card.requestId, decision: 'deny', fromApp: true });
+    await until(
+      () => lines.some((l) => l['requestId'] === card.requestId),
+      'the fresh turn to be told',
+    );
+    expect(lines.find((l) => l['requestId'] === card.requestId)).toMatchObject({
+      outcome: 'denied',
+      ran: 'no',
+    });
+    await until(() => daemon.chatState.get(chatId)?.activity === 'idle', 'the turn to end');
+    void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c2',
+    });
+    expect(daemon.permissions.requestsFor(chatId).some((r) => r.request.tool === 'Edit')).toBe(
+      true,
+    );
     await daemon.sessionTurns.close(chatId, 'archive');
   }, 30_000);
 });

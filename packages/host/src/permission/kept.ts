@@ -47,6 +47,8 @@ const OpenRequest = z
     expiredMessage: z.string().optional(),
     /** An agent's tool answered while nothing waited on it: kept for the call that asks again. */
     answer: PermissionResult.optional(),
+    /** ms epoch the answer was kept for a fresh turn: its process was ended, so the call that asks again is a new one with the same input. */
+    carried: z.number().int().optional(),
     /** A request of Patch's own: set while the call waits, so that the host can run it if the call goes. */
     run: Run.optional(),
     /** Allowed by this person, and the run is under way. A restart that finds this does not run it again. */

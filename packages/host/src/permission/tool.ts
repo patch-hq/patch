@@ -27,7 +27,7 @@ export function askTool(
   decisionReason: string | undefined,
   { agentWords, fileChanges, callId }: ToolAsk = {},
 ): Promise<PermissionResult> {
-  const again = open.reAsk(chatId, tool, callId, branchId);
+  const again = open.reAsk(chatId, tool, callId, args, branchId);
   if (again) return again;
   const mode = host.permissionMode.running(chatId, branchId);
   const refused = refusal({

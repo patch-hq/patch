@@ -1,7 +1,6 @@
 // What a person let a chat do beyond one request ("Let this chat use Bash"): the tools, kept in the chat's own
 // directory so that a host restart does not take it back. It is the host's alone, whichever provider asks, because
-// each provider's own session allow is lost with its process. Undoing it (the request's record, or the chat's
-// list in Settings) is `undo`.
+// each provider's own session allow is lost with its process. Undoing it (from the request's record) is `undo`.
 
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,11 +62,11 @@ export class ChatLevels {
     if (!this.has(chatId, tool)) this.save(chatId, [...this.of(chatId), { tool, requestId }]);
   }
 
-  /** Takes back what `requestId` granted, or all of the chat's if none is named. */
-  undo(chatId: string, requestId?: string): void {
+  /** Takes back what `requestId` granted. */
+  undo(chatId: string, requestId: string): void {
     this.save(
       chatId,
-      requestId === undefined ? [] : this.of(chatId).filter((g) => g.requestId !== requestId),
+      this.of(chatId).filter((g) => g.requestId !== requestId),
     );
   }
 }
