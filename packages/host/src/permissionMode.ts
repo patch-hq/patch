@@ -5,6 +5,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   isAnthropicApiKey,
+  harnessForModel,
   newChatMode,
   resolvePermissionModeForModel,
   type ChatMessageEvent,
@@ -40,6 +41,8 @@ export type PermissionModeHost = ChatPart<'sessionTurns', 'permissionModeDefault
  */
 export class ChatPermissionMode {
   private hostDefault: SdkPermissionMode;
+  /** What each provider's new chats start in, as the account set it (`permissionModes`). Empty until one is set. */
+  private modes: Readonly<Record<string, SdkPermissionMode>> = {};
   private readonly announcedDegrades = new Set<string>();
   /** Whether each branch's latest prompted turn was a restricted one; absent until asked or told. */
   private readonly restricted = new Map<string, boolean>();
@@ -131,9 +134,20 @@ export class ChatPermissionMode {
     this.hostDefault = mode;
   }
 
-  /** The mode a new chat on `model` is stamped with. */
+  /** What each provider's new chats start in; reaches no existing chat. */
+  setModes(modes: Readonly<Record<string, SdkPermissionMode>>): void {
+    this.modes = modes;
+  }
+
+  /**
+   * The mode a new chat on `model` is stamped with: its provider's, as the account set it; with none set,
+   * `auto` (`newChatMode` gives Ask first where the provider has none). While no provider has one, the
+   * host-wide default an older server sends still stands.
+   */
   defaultFor(model: string | null | undefined): SdkPermissionMode {
-    return newChatMode(this.hostDefault, model);
+    const set = Object.keys(this.modes).length > 0;
+    const chosen = set ? (this.modes[harnessForModel(model)] ?? 'auto') : this.hostDefault;
+    return newChatMode(chosen, model);
   }
 
   /** A person's choice. Re-picking the current mode changes nothing and marks nothing. */

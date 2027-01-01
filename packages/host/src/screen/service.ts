@@ -5,7 +5,7 @@
 
 import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
 import type { Logger } from 'pino';
-import type { PermissionResult } from '../chat/permissions.js';
+import type { PermissionResult } from '../permission/kept.js';
 import type {
   InputGuard,
   PointerRequest,

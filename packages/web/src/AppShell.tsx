@@ -550,6 +550,8 @@ export function AppShell(): JSX.Element {
         const chatId = focusedChatId(useLayoutStore.getState());
         if (chatId !== null) toggleRef({ kind: 'terminal', chatId });
       },
+      onNewTab: () => openPath(newChatPath(), 'add'),
+      onReopenTab: () => useLayoutStore.getState().reopen(),
       onCloseTab: () => {
         const layout = useLayoutStore.getState();
         const workspace = focusedWorkspace(layout);

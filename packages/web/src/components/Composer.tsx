@@ -48,6 +48,7 @@ import { SkillMenu } from './composer/SkillMenu.js';
 import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js';
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 import { openPath } from '../lib/open.js';
+import { useUiStore } from '../stores/uiStore.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -313,9 +314,10 @@ export function Composer({
       : !hasContent;
 
   // Esc, once the menus and dictation have declined it: leave an earlier-turn edit, else stop the turn.
+  // In zen it leaves zen (zenMode.ts), and the turn goes on.
   function onEscape(): boolean {
     if (editingTurn) editingTurn.onCancel();
-    else if (running && onStop) onStop();
+    else if (running && onStop && !useUiStore.getState().zenMode) onStop();
     else return false;
     return true;
   }

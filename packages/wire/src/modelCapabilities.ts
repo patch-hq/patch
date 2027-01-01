@@ -101,6 +101,10 @@ const FREEDOM: Record<HarnessId, Record<PermissionMode, number>> = {
 };
 const freedom = ({ mode, model }: ModeOnModel): number => FREEDOM[harnessForModel(model)][mode];
 
+/** Whether `a` leaves an agent more freedom than `b` does, both on the same provider. */
+export const isWiderModeOn = (harness: HarnessId, a: PermissionMode, b: PermissionMode): boolean =>
+  FREEDOM[harness][a] > FREEDOM[harness][b];
+
 /** Whether `a` leaves an agent more freedom than `b` does. */
 export const isWiderMode = (a: ModeOnModel, b: ModeOnModel): boolean => freedom(a) > freedom(b);
 

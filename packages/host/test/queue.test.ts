@@ -316,7 +316,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
   });
 
   it('stops a turn parked on a TOOL APPROVAL too — a stop is not selective', async () => {
@@ -331,7 +331,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
   });
 
   it('a BARE stop on a parked turn still settles the chat and clears the card', async () => {
@@ -343,7 +343,7 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
   });
 
   it('a stop on a chat with nothing pending resolves no permission at all', async () => {

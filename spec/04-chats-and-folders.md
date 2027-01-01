@@ -682,6 +682,13 @@ A project folder can carry settings, hooks, skills, instructions and MCP servers
 of its own, some of which run commands. A host loads them only from a trusted
 folder, and asks that one question for every provider.
 
+**Asked once.** When a person's message starts a turn in a folder that is not trusted and holds any of that
+config, the host first raises `Trust this folder` (`14-design-web.md` § Requests), with `Trust` and `Not now`,
+and the turn starts once it is answered. Either answer is kept with the list, so the folder is asked about once
+on that host; a message sent instead is `Not now`. A turn that nobody is there for (a job, a wake, another
+agent's message) never asks: it runs without the folder's config. Settings → Agent access → Trusted folders
+adds and removes folders at any time. An agent can do none of this.
+
 Trusted folders are:
 
 - a folder listed in `<patchHome>/trusted-folders.json`, and anything beneath
@@ -738,12 +745,11 @@ neither reload its plugins nor reconnect a server of the folder's. Codex reads t
 folder's config only as a session starts. An ACP agent has one session per process; whether
 one reads its settings during it has not been tested.
 
-Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
-a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
+Only a person on a surface trusts a folder, on that card or in Settings:
 
 - The host says `folderUntrusted` on every `chat.state`. A folder that is
   missing is not called untrusted.
-- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open only to an
+- Apps from before the card show a chip on the chat, whose Trust is `POST /api/chats/:id/trust-folder`, open only to an
   app a person drives (no CLI, host or agent). The server sends the chat's host
   `chat.trust_folder_request {chatId}`, and the host takes the folder from the
   chat. The frame is not accepted on a surface or host socket, and the host has

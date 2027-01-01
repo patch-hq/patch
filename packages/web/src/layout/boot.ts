@@ -55,7 +55,8 @@ export const persistOnChange = (): (() => void) =>
       state.root !== prev.root ||
       state.focusedGroupId !== prev.focusedGroupId ||
       state.workspaces !== prev.workspaces ||
-      state.history !== prev.history
+      state.history !== prev.history ||
+      state.closed !== prev.closed
     ) {
       saveLayout(localStorage, state);
     }

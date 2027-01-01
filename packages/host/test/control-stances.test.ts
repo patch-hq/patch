@@ -19,7 +19,6 @@ const restriction = () => ({
   restrictedNow: () => false,
   forRestrictedCaller: <T>(_chatId: string, answer: () => Promise<T>) => answer(),
 });
-const isAttended = () => true;
 const health = () => ({ ok: true }) as never;
 
 describe('a route with no stance', () => {
@@ -33,7 +32,7 @@ describe('a route with no stance', () => {
 
   it('does not compile, registered through the kit', () => {
     const a = (app = Fastify());
-    const kit = createRouteKit({ limiter, restriction, isAttended, gate: testGate() });
+    const kit = createRouteKit({ limiter, restriction, gate: testGate() });
     kit.route(a, hostHealthz, open(health));
     // @ts-expect-error a bare handler states nothing
     const unstated = () => kit.route(Fastify(), hostHealthz, health);
@@ -52,7 +51,6 @@ describe('a caller that hangs up', () => {
     const kit = createRouteKit({
       limiter,
       restriction,
-      isAttended,
       gate: {
         ...testGate(),
         withApproval: (_chatId, _attempt, options) => {

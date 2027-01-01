@@ -323,7 +323,6 @@ export class ChatEvents {
 
   emit(event: WireEvent, o: { skipHistory?: boolean; ctx?: EmitContext } = {}): void {
     const skipHistory = o.skipHistory === true;
-    this.host.permissions.noteEcho(event);
     const chatId = (event as { chatId?: unknown }).chatId;
     const seq = (event as { seq?: unknown }).seq;
     let nativeRef: NativeRef | undefined;

@@ -1695,7 +1695,10 @@ describe('src/index.ts main() — full host boot', () => {
 
       boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a command');
       gemini.userSays('no');
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
       const second = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
       // A yes before the voice has said the request, or inside a sentence, is not an answer to it.
       await waitFor(() => gemini.toldOf('run another command') === 1, 10_000);
@@ -1704,15 +1707,18 @@ describe('src/index.ts main() — full host boot', () => {
       gemini.voiceSays('It wants to run another command. Yes or no?');
       gemini.userSays('okay, and also add a summary');
       await waitFor(() => gemini.toldOf('run another command') === 3, 10_000);
-      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(second);
+      expect(boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(second);
       gemini.voiceSays('It wants to run another command. Yes or no?');
       gemini.userSays('Yes.');
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
       // Words that are not an answer leave a waiting permission alone.
       const third = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'a third');
       gemini.userSays('what does that command do');
       await new Promise((r) => setTimeout(r, 300));
-      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(third);
+      expect(boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(third);
       ws.close();
       await new Promise((r) => setTimeout(r, 100));
     } finally {
@@ -1766,13 +1772,16 @@ describe('src/index.ts main() — full host boot', () => {
         'Bash',
         'run another command',
       );
-      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(requestId2);
+      expect(boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(requestId2);
       boot.fakeServer.send({
         type: 'patch.diag.voice_inject',
         surfaceId: 'surface-mobile-1',
         text: 'no',
       });
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
 
       // The yes counts once the request has been said: wait for the device to be asked.
       let asked = false;
@@ -1786,7 +1795,10 @@ describe('src/index.ts main() — full host boot', () => {
         surfaceId: 'surface-mobile-1',
         text: 'yes',
       });
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
 
       // An ordinary (non-yes/no) utterance, with no permission left waiting,
       // falls through to a real turn on the chat's agent.

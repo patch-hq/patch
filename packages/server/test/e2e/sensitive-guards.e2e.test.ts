@@ -1,5 +1,6 @@
 // What no setting and no agent gets round: outside content, minting, the setting itself, and who may answer.
 
+import { accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SensitiveActionsMode } from '@patch/wire';
 import { until } from './harness.js';
@@ -15,7 +16,8 @@ beforeEach(async () => {
   agent = await w.app.chat('Agent');
 });
 
-const set = (sensitiveActions: SensitiveActionsMode) => w.app.settings({ sensitiveActions });
+const set = (sensitiveActions: SensitiveActionsMode) =>
+  w.app.settings(accessBody(sensitiveActions));
 const rename = (hostName: string) =>
   w.server(agent, 'POST', '/api/hosts/rename', { hostId: HOST, hostName });
 const nameNow = () => w.registry.hostName(HOST);
@@ -155,8 +157,8 @@ describe('an agent', () => {
     const setting = async () =>
       (await w.app.rest('GET', '/api/settings/shared')).body['settings'] as object;
     for (const changes of [
-      { sensitiveActions: 'always' },
-      { questionExpiry: false, sensitiveActions: 'always' },
+      accessBody('always'),
+      { questionExpiry: false, ...accessBody('always') },
     ]) {
       const asked = w.server(agent, 'PATCH', '/api/settings', changes);
       const { request } = await w.app.answers('deny');
@@ -164,7 +166,7 @@ describe('an agent', () => {
       expect((await asked.answer).body['error']).toBe('approval_denied');
       expect(await setting()).toMatchObject({ sensitiveActions: 'ask' });
     }
-    const allowed = w.server(agent, 'PATCH', '/api/settings', { sensitiveActions: 'always' });
+    const allowed = w.server(agent, 'PATCH', '/api/settings', accessBody('always'));
     await w.app.answers('approve');
     expect((await allowed.answer).status).toBe(200);
     expect(await setting()).toMatchObject({ sensitiveActions: 'always' });

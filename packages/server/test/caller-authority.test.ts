@@ -12,7 +12,7 @@ import { mintSurfaceCredential } from '@patch/auth';
 import {
   NEEDS_PERSON_ERROR,
   needsPerson,
-  SENSITIVE_ACTIONS_PROTOCOL,
+  AGENT_ACCESS_PROTOCOL,
   VOICE_APP_FORBIDDEN,
   type WireEvent,
 } from '@patch/wire';
@@ -470,7 +470,7 @@ describe('a host through its link', () => {
     const ask = () => rig.bridge('host-a', 'GET', '/api/hosts');
     expect((await ask()).status).toBe(200);
     const { protocol } = rig.hostLink;
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
     try {
       expect(await ask()).toMatchObject({ status: 403, body: { error: 'host_too_old' } });
     } finally {

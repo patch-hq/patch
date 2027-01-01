@@ -35,6 +35,8 @@ test.describe('zen mode', () => {
     await expect(page.getByTestId('chat-head-actions')).toBeVisible();
     await page.keyboard.press('ControlOrMeta+.');
     await expect(page.getByTestId('sidebar')).toHaveCount(0);
+    // The cursor is in the message box of a chat that is running: Escape leaves zen, not the turn.
+    await expect(page.getByTestId('composer-input')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('sidebar')).toBeVisible();
   });

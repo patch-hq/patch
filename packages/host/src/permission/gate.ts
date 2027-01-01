@@ -2,15 +2,14 @@
 // this host does. The server decides and holds the answer; this draws the card, waits, and asks again once.
 
 import {
-  SENSITIVE_ANSWERED_LATE_PROMPT,
   SENSITIVE_DENIAL_PROMPTS,
-  SENSITIVE_WAITING_PROMPT,
   type ApprovalRequired,
   type PermissionCheckBody,
   type SensitiveRefusal,
 } from '@patch/wire';
 import type { ServerApiRpc } from '../accountsClient.js';
-import type { ChatPermissions, PermissionResult, Unheard } from '../chat/permissions.js';
+import type { ChatPermissions } from './open.js';
+import type { PermissionResult, Run } from './kept.js';
 import { askServer } from '../control/errors.js';
 import { Refusal, refuse } from '../control/refusal.js';
 import { prompts } from '../promptStore.js';
@@ -21,20 +20,24 @@ import { digestOf, type Work } from './work.js';
 const CHECK_PATH = '/api/permissions/check';
 
 export interface ApprovalGateDeps {
-  permissions: Pick<ChatPermissions, 'ask' | 'onUnheard'>;
+  permissions: Pick<ChatPermissions, 'ask'>;
   serverApi: ServerApiRpc;
   cancels: Pick<OwedCancels, 'cancel' | 'settle'>;
   /** Whether outside content started what the chat does now, from this host's own record. */
   isRestricted: (chatId: string) => boolean;
   /** Aborted when the chat's running turn is ended. */
   turnSignal: (chatId: string) => AbortSignal | undefined;
-  /** A message to the chat from Patch itself. */
-  tell: (chatId: string, message: string) => void;
 }
 
 export interface GateOptions {
-  /** Aborted when whoever sent the request does not stay for the answer: the chat is sent it instead. */
+  /** Aborted when whoever sent the request goes away before the answer: the request stays, and the host runs `run` when it is allowed. */
   left?: AbortSignal | undefined;
+  /** The request as it was sent, for the host to run if `left`. Absent for work only this call can do. */
+  run?: (() => Run) | undefined;
+  /** Told when a person is about to be asked, so that the caller can say it waits. */
+  onAsked?: (() => void) | undefined;
+  /** The approval the person already gave, when the host is the one running the request. */
+  approvalId?: string | undefined;
   /** Told when a person approved, just before their approval is spent. */
   onApproved?: () => void;
 }
@@ -49,9 +52,7 @@ export function spentFailure(err: unknown): unknown {
 }
 
 export class ApprovalGate {
-  constructor(private readonly d: ApprovalGateDeps) {
-    d.permissions.onUnheard((request, answer) => this.unheard(request, answer));
-  }
+  constructor(private readonly d: ApprovalGateDeps) {}
 
   /**
    * `attempt`, and again with the approval if the server says a person must be asked. The two are the same
@@ -60,18 +61,24 @@ export class ApprovalGate {
   async withApproval<T>(
     chatId: string,
     attempt: (asking: Asking) => Promise<T>,
-    { left, onApproved }: GateOptions = {},
+    { left, run, approvalId, onApproved, onAsked }: GateOptions = {},
   ): Promise<T> {
     await this.d.cancels.settle();
-    const asking: Asking = this.d.isRestricted(chatId) ? { restricted: true } : {};
+    const asking: Asking = {
+      ...(this.d.isRestricted(chatId) ? { restricted: true as const } : {}),
+      ...(approvalId !== undefined ? { approvalId } : {}),
+    };
     let need: ApprovalRequired;
     try {
       return await attempt(asking);
     } catch (err) {
       if (!(err instanceof ApprovalNeeded)) throw err;
+      // What the person allowed is not what is asked now: the host does not ask again behind their back.
+      if (approvalId !== undefined) throw refused('approval_not_given', err.need.card.title);
       need = err.need;
     }
-    await this.askPerson(chatId, need, left);
+    onAsked?.();
+    await this.askPerson(chatId, need, left, run);
     onApproved?.();
     try {
       return await attempt({ ...asking, approvalId: need.approvalId });
@@ -116,34 +123,20 @@ export class ApprovalGate {
     chatId: string,
     { approvalId, card }: ApprovalRequired,
     left: AbortSignal | undefined,
+    run: (() => Run) | undefined,
   ): Promise<void> {
-    const answer = await this.d.permissions.ask(chatId, approvalId, card, left);
+    const answer = await this.d.permissions.ask(
+      chatId,
+      approvalId,
+      { card, ...(run !== undefined ? { run: run() } : {}) },
+      left,
+    );
     if (answer === undefined) {
-      throw refuse(
-        409,
-        'approval_waiting',
-        prompts.render(SENSITIVE_WAITING_PROMPT, { action: card.title }),
-      );
+      // The call that asked went away, and the request stays for its answer.
+      throw refuse(409, 'call_gone', `The call that asked for "${card.title}" went away.`);
     }
     if (answer.by !== 'user') this.d.cancels.cancel(approvalId);
     if (!answer.approve) throw notApproved(answer, card.title);
-  }
-
-  /** The call that asked ended, or a restart took it, before the card was settled: the chat is told what the person said. */
-  private unheard(
-    { chatId, requestId, action, sensitive }: Unheard,
-    answer: PermissionResult,
-  ): void {
-    if (answer.by !== 'user') {
-      if (sensitive) this.d.cancels.cancel(requestId);
-      return;
-    }
-    this.d.tell(
-      chatId,
-      answer.approve
-        ? prompts.render(SENSITIVE_ANSWERED_LATE_PROMPT, { action })
-        : notApproved(answer, action).message,
-    );
   }
 }
 
@@ -154,22 +147,12 @@ export const refused = (error: SensitiveRefusal['error'], action: string): Sensi
   });
 
 function notApproved(answer: PermissionResult, action: string): Refusal {
-  switch (answer.by) {
-    case 'expiry':
-      return new SensitiveRefused({
-        error: 'approval_expired',
-        message: prompts.text(SENSITIVE_DENIAL_PROMPTS.approval_expired),
+  if (answer.by === 'cancelled') return refuse(409, 'stopped', answer.denyMessage);
+  const said = refused('approval_denied', action);
+  return answer.denyMessage === undefined
+    ? said
+    : new SensitiveRefused({
+        error: 'approval_denied',
+        message: `${said.message}\n\n${answer.denyMessage}`,
       });
-    case 'cancelled':
-      return refuse(409, 'stopped', answer.denyMessage);
-    case 'user': {
-      const said = refused('approval_denied', action);
-      return answer.denyMessage === undefined
-        ? said
-        : new SensitiveRefused({
-            error: 'approval_denied',
-            message: `${said.message}\n\n${answer.denyMessage}`,
-          });
-    }
-  }
 }

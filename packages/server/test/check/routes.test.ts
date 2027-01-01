@@ -1,3 +1,4 @@
+import { accessBody } from '../helpers/access-body.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,8 +90,7 @@ describe('the check on routes', () => {
     await hostReports('ask');
     expect((await state()).required).toBe(false);
     expect(
-      (await call(phone, 'PATCH', '/api/settings/shared', { sensitiveActions: 'always' }))
-        .statusCode,
+      (await call(phone, 'PATCH', '/api/settings/shared', accessBody('always'))).statusCode,
     ).toBe(200);
   });
 
@@ -108,7 +108,7 @@ describe('the check on routes', () => {
   it('stops a change to Sensitive actions with a challenge for that very call', async () => {
     await computerUse(true);
     await hostReports('ask');
-    const res = await call(phone, 'PATCH', '/api/settings/shared', { sensitiveActions: 'always' });
+    const res = await call(phone, 'PATCH', '/api/settings/shared', accessBody('always'));
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({
       error: 'check_required',
@@ -126,7 +126,7 @@ describe('the check on routes', () => {
       device,
       'PATCH',
       '/api/settings/shared',
-      { sensitiveActions: 'always' },
+      accessBody('always'),
       true,
     );
     expect(res.statusCode).toBe(200);
@@ -170,12 +170,10 @@ describe('the check on routes', () => {
     await hostReports('ask');
     const device = ed25519Device();
     const url = '/api/settings/shared';
-    const body = { sensitiveActions: 'always' };
+    const body = accessBody('always');
     const refused = await call(phone, 'PATCH', url, body);
     const proof = proofFor(refused.json().challenge, device, true);
-    expect((await call(phone, 'PATCH', url, { sensitiveActions: 'never' }, proof)).statusCode).toBe(
-      403,
-    );
+    expect((await call(phone, 'PATCH', url, everything, proof)).statusCode).toBe(403);
     const replay = await call(phone, 'PATCH', url, body, proof);
     expect(replay.statusCode).toBe(403);
     expect(replay.json().error).toBe('check_failed');
@@ -188,7 +186,7 @@ describe('the check on routes', () => {
       method: 'PATCH',
       url: '/api/settings/shared',
       headers: { ...phone, [CHECK_HEADER]: '%%%not-base64-json' },
-      payload: { sensitiveActions: 'always' },
+      payload: accessBody('always'),
     });
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe('check_failed');
@@ -197,20 +195,13 @@ describe('the check on routes', () => {
   it('does not let a second device set itself up, and does not use the answer of one account on another', async () => {
     await computerUse(true);
     await hostReports('ask');
-    await checked(
-      phone,
-      p256Device(),
-      'PATCH',
-      '/api/settings/shared',
-      { sensitiveActions: 'always' },
-      true,
-    );
+    await checked(phone, p256Device(), 'PATCH', '/api/settings/shared', accessBody('always'), true);
     const res = await checked(
       web,
       ed25519Device(),
       'PATCH',
       '/api/settings/shared',
-      { sensitiveActions: 'ask' },
+      everything,
       true,
     );
     expect(res.statusCode).toBe(403);
@@ -226,19 +217,15 @@ describe('the check on routes', () => {
   });
 });
 
+/** Wider than `accessBody('always')`, so it needs the check after it has been set. */
+const everything = { agentAccess: { ...accessBody('always').agentAccess, accounts: 'allow' } };
+
 describe('a new device asking to be allowed', () => {
   const setUpPhone = async () => {
     await computerUse(true);
     await hostReports('ask');
     const device = p256Device();
-    await checked(
-      phone,
-      device,
-      'PATCH',
-      '/api/settings/shared',
-      { sensitiveActions: 'always' },
-      true,
-    );
+    await checked(phone, device, 'PATCH', '/api/settings/shared', accessBody('always'), true);
     return device;
   };
   const ask = async (device: SoftDevice) => {
@@ -353,14 +340,7 @@ describe('the reset', () => {
   const setUp = async () => {
     await computerUse(true);
     await hostReports('ask');
-    await checked(
-      phone,
-      p256Device(),
-      'PATCH',
-      '/api/settings/shared',
-      { sensitiveActions: 'always' },
-      true,
-    );
+    await checked(phone, p256Device(), 'PATCH', '/api/settings/shared', accessBody('always'), true);
   };
 
   it('is shut to a person’s app', async () => {
@@ -395,7 +375,7 @@ describe('the reset', () => {
       ed25519Device(),
       'PATCH',
       '/api/settings/shared',
-      { sensitiveActions: 'ask' },
+      everything,
       true,
     );
     expect(res.statusCode).toBe(200);

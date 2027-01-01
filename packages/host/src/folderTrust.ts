@@ -22,11 +22,23 @@ import { chatTokenSecretPath } from './localKey.js';
 import type { SdkBackend, SdkRunOptions } from './sdkBackend.js';
 import { worktreeListSync } from './safeGit.js';
 
+/** What a project folder keeps that a trusted host loads: a file or folder of each of these is config. */
+const PROJECT_CONFIG = [
+  '.mcp.json',
+  '.claude',
+  '.codex',
+  '.gemini',
+  'CLAUDE.md',
+  'AGENTS.md',
+  'GEMINI.md',
+];
+
 const TrustFile = z.object({ folders: z.array(z.string().min(1)) }).strict();
 
 export class FolderTrust {
   private readonly path: string;
   private readonly scratch: string;
+  private readonly askedPath: string;
   /** Real paths. */
   private readonly listed: Set<string>;
   /** Worktrees git has confirmed, by their `.git` file as it then was, with their repository; asked once, not per state frame. */
@@ -49,6 +61,7 @@ export class FolderTrust {
   ) {
     this.path = join(patchHome, 'trusted-folders.json');
     this.scratch = join(patchHome, 'threads');
+    this.askedPath = join(patchHome, 'trust-asked.json');
     this.listed = new Set();
     this.holds = new FolderConfigHolds(join(patchHome, 'folder-config-holds.json'), logger, () =>
       this.changed(),
@@ -72,6 +85,51 @@ export class FolderTrust {
         `${this.path} cannot be read as the trusted folder list: no folder on it is trusted. The file is left as it is.`,
       );
     }
+  }
+
+  /**
+   * Whether the folder holds settings, hooks, skills, instructions or MCP servers that trust would load, so
+   * that asking about it means something (spec/04 § Folder trust).
+   */
+  hasConfig(folder: string): boolean {
+    const real = realIfPresent(folder);
+    return (
+      real !== undefined &&
+      PROJECT_CONFIG.some(
+        (name) => lstatSync(join(real, name), { throwIfNoEntry: false }) !== undefined,
+      )
+    );
+  }
+
+  /** Whether a person has been asked about the folder, whichever way they answered. */
+  wasAsked(folder: string): boolean {
+    const real = realIfPresent(folder);
+    return real !== undefined && this.asked().has(real);
+  }
+
+  markAsked(folder: string): void {
+    const real = realIfPresent(folder);
+    if (real === undefined) return;
+    writeFileAtomicSync(this.askedPath, JSON.stringify({ folders: [...this.asked(), real] }));
+  }
+
+  private asked(): Set<string> {
+    if (!existsSync(this.askedPath)) return new Set();
+    try {
+      return new Set(TrustFile.parse(JSON.parse(readFileSync(this.askedPath, 'utf8'))).folders);
+    } catch (err) {
+      // Asking again is the safe way to be wrong.
+      this.logger.error(
+        { err, path: this.askedPath },
+        'the folders a person was asked about could not be read',
+      );
+      return new Set();
+    }
+  }
+
+  /** The folders listed, as real paths, for Settings. */
+  list(): string[] {
+    return [...this.listed];
   }
 
   isTrusted(folder: string): boolean {

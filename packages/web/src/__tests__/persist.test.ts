@@ -7,6 +7,7 @@ import {
   saveLayout,
 } from '../layout/persist.js';
 import { LayoutCorruptError } from '../layout/read.js';
+import { closeTabs } from '../model/close.js';
 import { focusedSubject, tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout, Ref } from '../model/types.js';
@@ -39,6 +40,14 @@ describe('save and load', () => {
     expect(out.focusedGroupId).toBe('g2');
     expect(out.history).toEqual(sample().history);
     expect(localStorage.getItem(LAYOUT_KEY)).toContain('"v":4');
+  });
+
+  it('keeps the closed tabs, and reads a layout saved before they were kept', () => {
+    const closed = closeTabs(sample(), ['wa-t1']);
+    saveLayout(localStorage, closed);
+    expect(loadLayout(localStorage).closed).toEqual(closed.closed);
+    const { closed: _, ...older } = JSON.parse(encodeLayout(closed)) as Record<string, unknown>;
+    expect(decodeLayout(older).closed).toEqual([]);
   });
 
   it('starts with one new-chat group when nothing is stored', () => {

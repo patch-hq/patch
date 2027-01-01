@@ -16,6 +16,10 @@ export class UdsError extends Error {
   }
 }
 
+/** Said on stderr as soon as the host says a person is being asked, so a command that hangs is not mistaken for one that is stuck. */
+export const WAITING_NOTICE =
+  'patch: waiting for the person to allow this. The request stays open and runs when they allow it, even if this command ends. Do not send it again.\n';
+
 export interface UdsClientOptions {
   socketPath: string;
   bearer: string | null;
@@ -85,6 +89,10 @@ export class UdsClient {
           });
         },
       );
+      // 102 Processing: the host has put the request to a person.
+      req.on('information', ({ statusCode }) => {
+        if (statusCode === 102) process.stderr.write(WAITING_NOTICE);
+      });
       req.on('error', reject);
       if (payload !== undefined) req.write(payload);
       req.end();

@@ -3,8 +3,9 @@
 // and is refused the same. Every action here runs against a thing on the asking host and the same
 // thing on another, and the two answers must match.
 
+import { accessBody } from './helpers/access-body.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { AGENT_FILES_PROTOCOL, HOST_CALLER_ID, type WireEvent } from '@patch/wire';
+import { AGENT_ACCESS_PROTOCOL, HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -184,7 +185,7 @@ describe('one network: the same answer for a thing on the asking host and on ano
   let person: { authorization: string };
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10 });
-    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     for (const host of [ASKING, OTHER, 'host-c']) {
       await rig.host(host);
       rig.hostLink.addOnlineHost(host);
@@ -215,7 +216,7 @@ describe('one network: the same answer for a thing on the asking host and on ano
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { sensitiveActions },
+      payload: accessBody(sensitiveActions),
     });
     expect(res.statusCode).toBe(200);
   };

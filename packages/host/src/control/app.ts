@@ -7,7 +7,6 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { HealthzResponse } from '@patch/wire';
 import { hostHealthz } from '@patch/wire/control';
 import { processLoopLag } from '@patch/wire/loop-lag';
-import { isAttended } from '../permission/turn.js';
 import { RateLimiter } from '../rate-limit.js';
 import { GIT_SHA, VERSION } from '../version.js';
 import { registerAccount } from './account.js';
@@ -16,6 +15,7 @@ import { registerBackground } from './background.js';
 import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
 import { callerFromBearer } from './caller.js';
+import { isReplayBearer } from './caller.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
 import type { ControlDeps } from './deps.js';
@@ -56,7 +56,6 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
     limiter,
     gate: deps.gate,
     restriction: () => deps.daemon.permissionMode,
-    isAttended: (chatId) => isAttended(chatId, deps.daemon),
   });
 
   kit.route(
@@ -86,7 +85,11 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
       ? header.slice('Bearer '.length).trim()
       : undefined;
     const caller =
-      deps.localKey && bearer !== undefined ? callerFromBearer(bearer, deps) : undefined;
+      bearer !== undefined && isReplayBearer(bearer)
+        ? deps.replays.take(bearer, req)
+        : deps.localKey && bearer !== undefined
+          ? callerFromBearer(bearer, deps)
+          : undefined;
     if (!caller) {
       const reason = !deps.localKey
         ? 'local-key not configured'

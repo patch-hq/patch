@@ -305,7 +305,7 @@ describe('a reply an agent asks for', () => {
     return w.sent[0]!.event;
   };
   const text = { ok: true, result: { text: 'All 212 pass.' } };
-  const card = { ok: false, sensitive: { error: 'approval_required' } };
+  const card = { ok: false, access: { error: 'approval_required' } };
 
   it('to a message it sent, still waiting behind a turn: no card, answered when it comes', async () => {
     const w = await world();
@@ -359,7 +359,7 @@ describe('a reply an agent asks for', () => {
     w.ask('r1', 'L1', 'c-laptop', 'manager', 'host-z');
     expect(await answerOf(w)).toMatchObject({
       ok: false,
-      sensitive: { error: 'never_for_agents' },
+      access: { error: 'never_for_agents' },
     });
   });
 

@@ -69,7 +69,8 @@ function open(layout: Layout, ref: Ref, seq?: number): Layout {
   return showRef(reveal(layout, subject), ref, seq);
 }
 
-function groupBeside(layout: Layout, workspace: Workspace, groupId: string): Layout {
+/** A new focused group showing `workspace`, right of `groupId`. */
+export function groupBeside(layout: Layout, workspace: Workspace, groupId: string): Layout {
   const created = newGroup(workspace.id);
   return {
     ...put(layout, workspace),
