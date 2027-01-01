@@ -142,4 +142,45 @@ describe('the agent process dies while a tool of its asked', () => {
     expect(daemon.permissions.requestsFor(chatId)).toEqual([]);
     await daemon.sessionTurns.close(chatId, 'archive');
   }, 30_000);
+
+  it('tells the chat when a question its process was lost for runs out of time', async () => {
+    const { daemon, folder } = make();
+    const said: string[] = [];
+    daemon.permissions.setLate(
+      new LateRuns({
+        say: (_c, _id, text) => void said.push(text),
+        inject: () => Promise.reject(new Error('nothing to run')),
+        record: () => undefined,
+        render: (id) => id,
+        restrictedNow: () => false,
+        cancel: () => undefined,
+      }),
+    );
+    daemon.permissions.clock.set({ enabled: true, seconds: 5 });
+    const chatId = await daemon.spawner.spawn({ folder });
+    void daemon.intake.sendInput({ chatId, message: 'first hello', localId: 'D1', fromUser: true });
+    await until(() => daemon.chatState.get(chatId)?.activity === 'running', 'the turn to start');
+    await until(
+      () => !daemon.sessionTurns.personWaits(chatId, daemon.events.branchIdFor(chatId)),
+      'the agent to begin the message',
+    );
+    const questions = [{ question: 'Which?', header: 'H', options: [], multiSelect: false }];
+    void daemon.permissions.request(
+      chatId,
+      'AskUserQuestion',
+      { questions },
+      'q',
+      undefined,
+      undefined,
+      {
+        callId: 'q1',
+      },
+    );
+    writeFileSync(join(folder, 'exit-after-result'), '');
+    writeFileSync(join(folder, 'release-first'), '');
+    await until(() => said.length > 0, 'the chat to be told it ran out');
+    expect(said).toHaveLength(1);
+    expect(daemon.permissions.requestsFor(chatId)).toEqual([]);
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
 });

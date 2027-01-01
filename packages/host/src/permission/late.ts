@@ -74,6 +74,14 @@ export class LateRuns {
       );
       finished();
     };
+    if (request.tool === ASK_USER_QUESTION && answer.by === 'expiry') {
+      // Its window ran out with no call waiting: the chat is told what a waiting call would have been.
+      const said = answer.denyMessage ?? held.expiredMessage;
+      if (said === undefined) throw new Error('a question ran out with nothing to tell the chat');
+      this.d.say(chatId, `${QUESTION_ID}${requestId}`, said);
+      finished();
+      return;
+    }
     if (answer.by !== 'user') {
       this.d.cancel(requestId);
       finished();
