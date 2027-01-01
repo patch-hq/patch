@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { RotateCw } from 'lucide-react-native';
-import { useLinkDown, useLoadView } from '@patch/client';
+import { useLinkDown, useRetryView } from '@patch/client';
 import { resolveTheme, useTheme } from '../../../lib/theme';
 import { NotLoaded } from '../../NotLoaded';
 import { Spinner } from '../../ui/Spinner';
@@ -25,9 +25,12 @@ export function ImageWait({
   const theme = useTheme();
   const colors = onShade ? resolveTheme('dark') : theme;
   const linkDown = useLinkDown();
-  const view = useLoadView({ hasValue: false, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: false, pending: error === null, error },
+    onRetry,
+  );
   React.useEffect(() => {
-    if (!linkDown && error !== null) onRetry();
+    if (!linkDown && error !== null) retry();
   }, [linkDown]);
   const stopped = view === 'failed' || view === 'slow';
   return (
@@ -45,7 +48,7 @@ export function ImageWait({
           testID="image-retry"
           accessibilityRole="button"
           accessibilityLabel={view === 'failed' ? `${error}. Retry` : 'Retry'}
-          onPress={onRetry}
+          onPress={retry}
           style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }}
         >
           <RotateCw size={18} color={view === 'failed' ? colors.red : colors.ink2} />
@@ -57,7 +60,7 @@ export function ImageWait({
           view={view}
           error={view === 'failed' ? error : null}
           onShade={onShade}
-          onRetry={onRetry}
+          onRetry={retry}
         />
       )}
     </View>
