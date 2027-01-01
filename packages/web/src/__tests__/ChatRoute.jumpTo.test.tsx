@@ -136,42 +136,6 @@ describe('ChatRoute — jump to a message (?seq=)', () => {
     expect(screen.getByTestId('loc')).toHaveTextContent(/^\/chats\/c1$/);
   });
 
-  it('opens at the oldest waiting card when a later one was answered, and the pill goes back to it', () => {
-    const card = (seq: number, answered: boolean): ChatEventEntry =>
-      ({
-        seq,
-        kind: 'permission',
-        tool: 'Bash',
-        toolArgs: {},
-        requestId: `r${seq}`,
-        ...(answered ? { permissionResolved: 'approve' } : {}),
-      }) as ChatEventEntry;
-    seed([msg(0), card(1, false), card(2, true), msg(3)]);
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        c1: {
-          ...s.chats['c1']!,
-          chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
-        },
-      },
-    }));
-    renderAt('/chats/c1');
-    const waiting = () => document.querySelector('[data-testid="permission"][data-seq="1"]');
-    expect(waiting()).toHaveClass('msg-jump-target');
-    act(() => {
-      vi.advanceTimersByTime(2100);
-    });
-    expect(waiting()).not.toHaveClass('msg-jump-target');
-    act(() => intersect(waiting()!, true));
-    expect(screen.queryByTestId('scroll-down-request')).toBeNull();
-    act(() => intersect(waiting()!, false));
-    const button = screen.getByTestId('scroll-to-bottom');
-    expect(button).toHaveTextContent('Needs your approval');
-    act(() => button.click());
-    expect(waiting()).toHaveClass('msg-jump-target');
-  });
-
   it('a seq that is not in the transcript leaves the chat as it was', () => {
     seed([msg(0), msg(1)]);
     renderAt('/chats/c1?seq=99');

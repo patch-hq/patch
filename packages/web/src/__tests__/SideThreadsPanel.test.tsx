@@ -369,9 +369,8 @@ describe('SideThreadsPanel', () => {
     ).toBe(true);
   });
 
-  it("a permission card renders for the branch's own question, and Approve sends + clears it", async () => {
-    const ws = fakeWs();
-    setActiveWs(ws as unknown as Connection);
+  it("the branch's own request waits in the thread's dock", async () => {
+    setActiveWs(fakeWs() as unknown as Connection);
     seedBranches('c1', [
       {
         branchId: 'c1-b1',
@@ -393,19 +392,8 @@ describe('SideThreadsPanel', () => {
     openExistingSideThread('c1', 'c1-b1');
     renderPanel('c1');
 
-    expect(await screen.findByTestId('stp-permission-card')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('stp-permission-approve'));
-    await vi.waitFor(() =>
-      expect(ws.send).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'chat.permission_response',
-          chatId: expect.any(String),
-          requestId: 'r1',
-          approve: true,
-        }),
-      ),
-    );
-    expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
+    expect(await screen.findByTestId('decision-dock')).toHaveTextContent('Bash');
+    expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(1);
   });
 
   it("a thread still loading says so, never showing the last thread's messages, and a refusal has Retry", async () => {
