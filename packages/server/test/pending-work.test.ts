@@ -18,7 +18,7 @@ describe('archiveCancelled', () => {
       { ...idle, pendingWake: { message: 'm', fireAt: 5 } },
       noSubscriptions,
     );
-    expect(once).toMatchObject({ turn: false, wake: { fireAt: 5 } }, noSubscriptions);
+    expect(once).toMatchObject({ turn: false, wake: { fireAt: 5 } });
     const loop = archiveCancelled(
       { ...idle, pendingWake: { message: 'm', fireAt: 0, every: 60000 } },
       noSubscriptions,
@@ -29,5 +29,10 @@ describe('archiveCancelled', () => {
       noSubscriptions,
     );
     expect(running.turn).toBe(true);
+  });
+
+  it('counts the subscriptions that end with the chat', () => {
+    const subscriptions = { ofChat: (chatId: string) => (chatId === 'c1' ? [{} as never] : []) };
+    expect(archiveCancelled(idle, subscriptions).watches).toBe(1);
   });
 });

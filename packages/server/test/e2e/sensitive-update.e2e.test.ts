@@ -71,8 +71,7 @@ it('is approved once, installed, and reported to the chat by the host it brings'
 
   // Another restart has nothing left to say, and another update is another question.
   await w.restartHost();
-  const again = update();
+  expect((await update()).body['error']).toBe('approval_waiting');
   await w.app.answers('deny');
-  expect((await again).body['error']).toBe('approval_denied');
   expect(told()).toBe(1);
 }, 60_000);

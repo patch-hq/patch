@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
+import { until } from './harness.js';
 import { HOST, startWhole, type Whole } from './whole-host.js';
 
 let w: Whole;
@@ -87,15 +88,30 @@ it('keeps what was approved after its call had gone, whatever else the chat asks
   const card = await w.app.card();
   await asked.leave();
   w.app.answer(card, 'approve');
+  await until(
+    () =>
+      w.app.seen.some(
+        (e) =>
+          e.type === 'chat.message' &&
+          e.chatId === agent &&
+          JSON.stringify(e).includes(card.request.sensitive.title),
+      ),
+    5000,
+    'the chat is told',
+  );
 
-  for (const [other, decision] of [
-    ['Between', 'approve'],
-    ['Never', 'deny'],
-  ] as const) {
-    const { answer } = rename(other);
-    await w.app.answers(decision);
-    await answer;
-  }
+  // Patch started the turn that was told, so its calls do not wait for the person.
+  const waits = async (name: string) =>
+    expect((await rename(name).answer).body['error']).toBe('approval_waiting');
+  await waits('Between');
+  await w.app.answers('approve');
+  await until(
+    async () => (await rename('Between').answer).status === 200,
+    5000,
+    'it runs once allowed',
+  );
+  await waits('Never');
+  await w.app.answers('deny');
   expect(nameNow()).toBe('Between');
 
   const shown = w.app.cards().length;
@@ -103,9 +119,8 @@ it('keeps what was approved after its call had gone, whatever else the chat asks
   expect(nameNow()).toBe('Kept');
   expect(w.app.cards()).toHaveLength(shown);
 
-  const again = rename('Kept');
+  await waits('Kept');
   await w.app.answers('deny');
-  expect((await again.answer).status).toBe(403);
 });
 
 it('shows one card for two identical requests at once, and runs one of them', async () => {

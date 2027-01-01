@@ -11,12 +11,17 @@ import type { SubscriptionStore } from './jobs/webhook/subscriptions.js';
 
 export type ChatSubscriptions = Pick<SubscriptionStore, 'ofChat'>;
 
-export const inFlightOf = (row: ChatSummary, subscriptions: ChatSubscriptions): ChatInFlight =>
+type InFlightRow = Pick<
+  ChatSummary,
+  'chatId' | 'pendingWake' | 'goalSet' | 'backgroundTasks' | 'runningAgents'
+>;
+
+export const inFlightOf = (row: InFlightRow, subscriptions: ChatSubscriptions): ChatInFlight =>
   pendingWork({ ...row, subscriptions: subscriptions.ofChat(row.chatId).length });
 
 /** What archiving this chat stops: its in-flight work, plus a turn that is running. */
 export function archiveCancelled(
-  row: ChatSummary,
+  row: InFlightRow & Pick<ChatSummary, 'chatStatus'>,
   subscriptions: ChatSubscriptions,
 ): ArchiveCancelled {
   const p = inFlightOf(row, subscriptions);
