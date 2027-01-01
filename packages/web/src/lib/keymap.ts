@@ -53,7 +53,9 @@ export type ActionId =
   | 'globalVoice'
   | 'prevTab'
   | 'nextTab'
+  | 'newTab'
   | 'closeTab'
+  | 'reopenTab'
   | 'splitPane'
   | 'historyBack'
   | 'historyForward';
@@ -120,7 +122,9 @@ export const ACTIONS: ActionDef[] = [
   def('toggleFiles', 'Switch the sidebar between Chats and Files', '⌘E'),
   def('quickOpen', 'Find a file', '⌘P'),
   def('captureScreen', 'Capture this screen for agents', '⌘⇧K'),
+  def('newTab', 'New tab', '⌘T'),
   def('closeTab', 'Close tab', '⌘W'),
+  def('reopenTab', 'Reopen closed tab', '⌘⇧T'),
   def('prevTab', 'Previous tab', '⌘⌥←'),
   def('nextTab', 'Next tab', '⌘⌥→'),
   def('splitPane', 'Split pane', '⌘\\'),

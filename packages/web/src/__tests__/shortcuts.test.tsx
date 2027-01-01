@@ -38,7 +38,9 @@ function makeHandlers(): ShortcutHandlers {
     onToggleFiles: vi.fn(),
     onQuickOpen: vi.fn(),
     onCaptureScreen: vi.fn(),
+    onNewTab: vi.fn(),
     onCloseTab: vi.fn(),
+    onReopenTab: vi.fn(),
     onPrevTab: vi.fn(),
     onNextTab: vi.fn(),
     onSelectTab: vi.fn(),
@@ -229,6 +231,30 @@ describe('useShortcuts — panes and tabs chords', () => {
     input.dispatchEvent(ev);
     expect(handlers.onCloseTab).toHaveBeenCalledTimes(1);
     expect(ev.defaultPrevented).toBe(true);
+    document.body.removeChild(input);
+  });
+
+  it('⌘T opens a tab and ⌘⇧T reopens one, from a text field and off a chat view too', () => {
+    cleanup();
+    handlers = makeHandlers();
+    render(<Harness handlers={handlers} isChatView={false} />);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const send = (shiftKey: boolean): void =>
+      void input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          bubbles: true,
+          key: shiftKey ? 'T' : 't',
+          metaKey: true,
+          shiftKey,
+        }),
+      );
+    send(false);
+    expect(handlers.onNewTab).toHaveBeenCalledTimes(1);
+    expect(handlers.onReopenTab).not.toHaveBeenCalled();
+    send(true);
+    expect(handlers.onReopenTab).toHaveBeenCalledTimes(1);
+    expect(handlers.onNewTab).toHaveBeenCalledTimes(1);
     document.body.removeChild(input);
   });
 

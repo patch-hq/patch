@@ -129,9 +129,11 @@ The address bar is output only: it shows the focused tab and updates without add
 
 ### Keyboard
 
-`⌘ W` closes the focused tab; with no tab left it closes the window. It is claimed unconditionally, never ceded to a focused text field, because the OS's own meaning for the chord is closing the real browser tab or window, which is worse than overriding a field's native keys that nothing here collides with. `⌘ ⌥ ←` / `⌘ ⌥ →` step the focused group's tabs, wrapping at the ends. `⌘ 1` to `⌘ 8` go to the tab at that position and `⌘ 9` to the last, as in a browser; a number past the last tab does nothing. `⌘ \` puts a new chat to the right of the focused tab, in the same group. These read past a focused text field.
+`⌘ W` closes the focused tab; with no tab left it closes the window. It is claimed unconditionally, never ceded to a focused text field, because the OS's own meaning for the chord is closing the real browser tab or window, which is worse than overriding a field's native keys that nothing here collides with. `⌘ ⌥ ←` / `⌘ ⌥ →` step the focused group's tabs, wrapping at the ends. `⌘ 1` to `⌘ 8` go to the tab at that position and `⌘ 9` to the last, as in a browser; a number past the last tab does nothing. `⌘ T` adds a new chat as a tab of the focused group, as the first row of the + menu does. `⌘ \` puts a new chat to the right of the focused tab, in the same group. These read past a focused text field.
 
 `` ⌃ ` `` toggles the active chat's Terminal tab (§ Terminal), as the chat bar's button does (§ Opening things); it is scoped to a chat view and reads past a focused text field. `⌘ E` switches the sidebar between Chats and Files (§ Files) and `⌘ P` opens Find from anywhere.
+
+`⌘ ⇧ T` puts back what was closed last, and again the one before it, up to the last 25. One press undoes one close: a tab returns to its place in its subject's row; a closed group returns with all its tabs and its splits, to the right of the focused group, or in the focused group when it was the only one. A page already open in that row is activated, not added twice. Things that are gone for good (a deleted file, an archived chat) are not reopened, and unsaved edits discarded on closing stay discarded. The list persists with the layout. A web browser keeps `⌘ T`, `⌘ W` and `⌘ ⇧ T` for its own tabs and never passes them to the page, so there these three need rebinding; the desktop app gets them.
 
 ### Back and Forward
 
@@ -1671,7 +1673,9 @@ It sits bottom-centre, 168px above the window's lower edge, over the app and nev
 | `⌘ K`            | Focus the page's search field (§ Reserved OS chords)                                                                                                                                              | Anywhere                           |
 | `⌘ F`            | Focus the page's search field (§ Reserved OS chords)                                                                                                                                              | Page with a search field           |
 | `⌘ /`            | Toggle sidebar (same as the brand-row `‹` chevron / the collapsed state's `›` chevron)                                                                                                            | Anywhere                           |
+| `⌘ T`            | A new chat as a tab of the focused group (§ Panes and tabs)                                                                                                                                       | Anywhere                           |
 | `⌘ W`            | Close the active pane's active tab (§ Panes and tabs)                                                                                                                                             | Anywhere                           |
+| `⌘ ⇧ T`          | Reopen what was closed last (§ Panes and tabs)                                                                                                                                                    | Anywhere                           |
 | `⌘ N`            | New chat in the current or most-recently-used (host, folder) pair                                                                                                                                 | Anywhere                           |
 | `⌘ ⇧ N`          | New chat with folder picker                                                                                                                                                                       | Anywhere                           |
 | `⌘ ↑ / ⌘ ↓`      | Prev / next chat in sidebar. Never fires from a text field, the composer included: there it moves the caret to the start / end of the text — § Discoverability                                    | Chat view                          |
@@ -1720,7 +1724,7 @@ the job editor, Settings, or the file editor. A text field keeps its native keys
 even inside a Chat view chord's scope — a job's prompt, a settings field, a
 search box, and the composer — with one exception: the
 panes-and-tabs chords (`⌘ ⌥ ← / ⌘ ⌥ →`, `⌘ 1` – `⌘ 9`, `⌘ \`, `⌥ E`, `` ⌃ ` ``, `⌘ ⇧ '`, and
-`⌘ W` — the latter scoped Anywhere, not Chat view — § Panes and tabs §
+`⌘ T` / `⌘ W` / `⌘ ⇧ T` — these three scoped Anywhere, not Chat view — § Panes and tabs §
 Keyboard) read past any field, since none of them collides with a field's own
 keys.
 
