@@ -97,9 +97,9 @@ jobs:
           unzip -q zip/in.zip -d in
           # The version is read from the file's name and checked for what it is, never run.
           shopt -s nullglob
-          apks=(in/patch-voice-*.apk)
+          apks=(in/patch-voice-app-*.apk)
           [ "${#apks[@]}" = 1 ] || { echo "expected one APK, found: ${apks[*]}" >&2; exit 1; }
-          version=${apks[0]#in/patch-voice-}
+          version=${apks[0]#in/patch-voice-app-}
           version=${version%.apk}
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $version" >&2; exit 1; }
           tag="dev-$version"
@@ -117,15 +117,22 @@ jobs:
             fi
           fi
           echo "todo=true" >> "$GITHUB_OUTPUT"
-      - name: The build's provenance names Voice's workflow and this commit
+      - name: Every file handed over has provenance naming Voice's workflow and this commit
         if: steps.pick.outputs.todo == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh attestation verify "in/patch-voice-$version.apk" --repo "$VOICE_REPO" \
-            --signer-workflow "$VOICE_REPO/.github/workflows/release.yml" \
-            --source-ref refs/heads/main --source-digest "$sha" --deny-self-hosted-runners
+          # Every file, not the APK alone: the sidecar, the bundle manifest and the bundle's files
+          # are what phones are told to trust, so each must come from that workflow on that commit.
+          shopt -s nullglob
+          files=(in/*)
+          [ "${#files[@]}" -gt 0 ] || { echo "the artifact is empty" >&2; exit 1; }
+          for f in "${files[@]}"; do
+            gh attestation verify "$f" --repo "$VOICE_REPO" \
+              --signer-workflow "$VOICE_REPO/.github/workflows/release.yml" \
+              --source-ref refs/heads/main --source-digest "$sha" --deny-self-hosted-runners
+          done
       - name: The folder is exactly a release, and the APK is Patch Voice
         if: steps.pick.outputs.todo == 'true'
         run: |
@@ -133,13 +140,13 @@ jobs:
           # The APK, its sidecar and bundle manifest, and the bundle's own files named by content.
           # scripts/sign-voice-release.mjs holds the folder to the same rule again, where the keys are.
           [ -z "$(cd in && find . -mindepth 1 \( -type d -o -type l \))" ] || { echo "the artifact holds a folder or a link" >&2; exit 1; }
-          for name in "patch-voice-$version.apk" voice-latest.json voice-mobile-update.json; do
+          for name in "patch-voice-app-$version.apk" voice-latest.json voice-mobile-update.json; do
             [ -f "in/$name" ] || { echo "the artifact has no $name" >&2; exit 1; }
           done
-          stray=$(cd in && ls | grep -vxE "patch-voice-$version\.apk|voice-latest\.json|voice-mobile-update\.json|mobile-update-[0-9a-f]{32}\.[A-Za-z0-9]+" || true)
+          stray=$(cd in && ls | grep -vxE "patch-voice-app-$version\.apk|voice-latest\.json|voice-mobile-update\.json|mobile-update-[0-9a-f]{32}\.[A-Za-z0-9]+" || true)
           [ -z "$stray" ] || { echo "the artifact holds files of no release: $stray" >&2; exit 1; }
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
-          badging=$("$aapt2" dump badging "in/patch-voice-$version.apk")
+          badging=$("$aapt2" dump badging "in/patch-voice-app-$version.apk")
           head -1 <<<"$badging" | grep -q "^package: name='dev.patchhq.voice' " || { head -1 <<<"$badging" >&2; echo "the APK is not package dev.patchhq.voice" >&2; exit 1; }
           IFS=. read -r major minor patch <<<"$version"
           code=$((major * 10000000 + minor * 100000 + patch))
@@ -178,6 +185,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/sign-voice-release.mjs
+            /scripts/lib/voice-release.mjs
             /scripts/sign-release.mjs
             /release/
             /apps/mobile/certs/
@@ -214,7 +222,7 @@ jobs:
           KEY_PASS=$(field keyPassword)
           alias=$(field keyAlias)
           export STORE_PASS KEY_PASS
-          apk="in/patch-voice-$VERSION.apk"
+          apk="in/patch-voice-app-$VERSION.apk"
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$apksigner" sign --ks "$keys/upload.keystore" --ks-key-alias "$alias" \
             --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \

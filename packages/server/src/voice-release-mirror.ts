@@ -35,6 +35,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { githubHeaders, ProblemReporter, RateLimitedError, throwIfRefused } from './github-api.js';
 import { VOICE_UPDATE_FILE } from './mobile-updates.js';
+import { VOICE_OWN_FILES } from './voice-files.js';
 import { VOICE_RELEASE_REPO } from './release-channel.js';
 import { newestDevBuild, type Channel, type Release } from './release-mirror.js';
 
@@ -42,7 +43,7 @@ export const VOICE_SIDECAR = 'voice-latest.json';
 const STATE_FILE = 'voice-release-mirror.json';
 
 /** The APK of a Voice release: the name is fixed by the version, so the sidecar cannot name another. */
-export const voiceApkName = (version: string): string => `patch-voice-${version}.apk`;
+export const voiceApkName = (version: string): string => `patch-voice-app-${version}.apk`;
 
 /** `voice-latest.json`, as Patch Voice's release publishes it. */
 export interface VoiceSidecar {
@@ -79,6 +80,11 @@ export function readVoiceMirrorState(
  * What a release's sidecar and bundle must say for it to be served. Everything is checked against
  * the signed manifest's version and the release's tag, so a file that is correctly signed but is
  * another release's, another app's or for another runtime is refused.
+ *
+ * The release's own tag is `dev-<version>`, or `v<version>` when it is signed as stable. A stable
+ * release is a development build's files published again, so its sidecar and bundle still say the
+ * development tag where they were built, and the APK is on both: the sidecar may say either tag of
+ * THIS version, and no other.
  */
 export function checkVoiceFiles(
   manifest: ReleaseManifest,
@@ -91,12 +97,19 @@ export function checkVoiceFiles(
   const refuse = (why: string): never => {
     throw new ReleaseRefused(`Patch Voice release ${tag}: ${why}: refusing it`);
   };
+  const own = manifest.channel === 'stable' ? `v${manifest.version}` : `dev-${manifest.version}`;
+  if (tag !== own)
+    refuse(
+      `a ${manifest.channel ?? 'development'} release of ${manifest.version} is tagged ${own}, not ${tag}`,
+    );
   if (s.version !== manifest.version)
     refuse(`${VOICE_SIDECAR} says ${String(s.version)}, the signed manifest ${manifest.version}`);
   if (s.file !== voiceApkName(manifest.version))
     refuse(`${VOICE_SIDECAR} names ${String(s.file)}, not ${voiceApkName(manifest.version)}`);
-  if (s.repo !== repo || s.tag !== tag)
-    refuse(`${VOICE_SIDECAR} says it is ${String(s.repo)} ${String(s.tag)}`);
+  if (s.repo !== repo) refuse(`${VOICE_SIDECAR} says it is in ${String(s.repo)}`);
+  if (s.tag !== `dev-${manifest.version}` && s.tag !== `v${manifest.version}`) {
+    refuse(`${VOICE_SIDECAR} says it is ${String(s.tag)}, not a tag of ${manifest.version}`);
+  }
   if (typeof s.runtimeVersion !== 'string' || !s.runtimeVersion.startsWith(VOICE_RUNTIME_PREFIX)) {
     refuse(`its runtime ${String(s.runtimeVersion)} does not start with ${VOICE_RUNTIME_PREFIX}`);
   }
@@ -226,14 +239,20 @@ export async function mirrorVoiceOnce(opts: VoiceMirrorOptions): Promise<string 
     await writeFile(join(staging, VOICE_RELEASE_MANIFEST), manifestBytes);
     await writeFile(join(staging, VOICE_RELEASE_SIGNATURE), signature);
 
-    // Into place: the APK first, then what clients poll.
-    for (const n of [
+    // Into place: the APK first, then what clients poll. Only names that are Voice's own.
+    const placed = [
       apk,
       VOICE_RELEASE_MANIFEST,
       VOICE_RELEASE_SIGNATURE,
       VOICE_UPDATE_FILE,
       VOICE_SIDECAR,
-    ]) {
+    ];
+    for (const n of placed) {
+      if (!VOICE_OWN_FILES.test(n)) {
+        throw new Error(`voice mirror: ${n} is not a name this mirror writes`);
+      }
+    }
+    for (const n of placed) {
       await rename(join(staging, n), join(opts.downloadsDir, n));
     }
     const state: VoiceMirrorState = {

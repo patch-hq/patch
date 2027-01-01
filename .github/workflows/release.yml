@@ -552,6 +552,7 @@ jobs:
             /scripts/sign-release.mjs
             /scripts/carry-apps.sh
             /scripts/carry-voice.mjs
+            /scripts/lib/voice-release.mjs
             /scripts/name-phone-apps.sh
             /scripts/newest-release.sh
             /scripts/check-release.sh

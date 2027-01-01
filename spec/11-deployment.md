@@ -829,7 +829,7 @@ stable code.
   server cannot hand such a phone the file either, so `android-latest.json` also
   names the release tag, and the phone downloads from that release over https:
   in the repository its own build names, and only the file named as its own APK
-  (`patch-<version>.apk`; Patch Voice's, `patch-voice-<version>.apk`, from Patch Voice's own
+  (`patch-<version>.apk`; Patch Voice's, `patch-voice-app-<version>.apk`, from Patch Voice's own
   repository, `patch-hq/patch-voice`, named by its own sidecar).
 - Checking. The app checks at launch, every 30 minutes and on every return to
   the foreground, and only downloads. NO automatic reload: expo-updates
@@ -872,19 +872,37 @@ stable code.
   (`.github/workflows/sign-voice.yml`): the workflow checks that what it was handed is that
   repository's release workflow on a commit of its main branch, that the APK is package
   `dev.patchhq.voice` with the `versionCode` of its version, and that the folder holds only a
-  release's files; signs the APK with the release key, whose certificate must be the one installed
+  release's files, and that EVERY file it was handed has build provenance naming that workflow and
+  commit (`gh attestation verify` on each, not the APK alone); signs the APK with the release key, whose certificate must be the one installed
   apps have (`release/android-certificate.sha256`); signs its bundle and its manifest; and
   publishes the result in `patch-hq/patch-voice`, tagged like this project's own. The job that
-  holds the keys runs nothing that came from that repository.
+  holds the keys runs nothing that came from that repository, and before signing it holds the bundle
+  manifest to the release: every file URL in it is this release's in `patch-hq/patch-voice`, each
+  file it names is in the folder under the name its content gives, with the digest it states, and
+  the folder holds no bundle file it does not name.
   - `voice-release.json` and `.sig` are signed with the project release key like `release.json`,
     and say `app: "patch-voice"`. Verification takes the app it expects, and refuses a manifest
     that says another: a release of one app is never taken for the other's, wherever it was found.
-  - `voice-latest.json` says the version, file (`patch-voice-<version>.apk`), runtime, and the
-    repository and tag that hold the APK. A server mirrors the newest Voice release of the channel
+  - `voice-latest.json` says the version, file (`patch-voice-app-<version>.apk`), runtime, and the
+    repository and tag that hold the APK. The name is Voice's alone: the copy carried in a Patch
+    release for older installs is `patch-voice-<Patch's version>.apk`, and the two can never be the
+    same file name, because Voice's version counts up from the Patch it is pinned to and can equal
+    it. The Patch mirror refuses a release that holds a name of Voice's, and Voice's mirror writes
+    only names on its own list (`voice-files.ts`), so neither can replace the other's file. Its
+    release tag is `dev-<version>`, or `v<version>` once promoted; the sidecar may say either tag of
+    its version, since it is built under the first and the same file is on both. A server mirrors the newest Voice release of the channel
     it follows (`voice-release-mirror.ts`), verifies the manifest, checks each file against its
     signed digest, refuses a version older than the one it serves, and that the sidecar, bundle and
     runtime all belong to that release and to Voice, then moves the files into place, the sidecar
-    last. It touches nothing of this project's own release.
+    last. It touches nothing of this project's own release. On the stable channel it takes the
+    newest `v<version>` release only when its manifest is signed as stable by both keys, as for Patch.
+  - Stable. A development build becomes stable by `.github/workflows/promote-voice.yml`, the same
+    approval (the `stable` environment) and the same stable signature as `promote.yml`: the checks
+    run first and show the manifest to be signed, the environment's reviewer approves, the two keys
+    sign it, and the same files are published again as `v<version>` in `patch-hq/patch-voice`
+    (`scripts/promote-voice.mjs`). A Patch release is not made stable while the Patch Voice it
+    carries is neither a stable one nor what the last stable Patch release carried
+    (`scripts/check-voice-carried.mjs`, in `promote.yml`): promote Patch Voice first.
   - Its runtime version starts with `voice-`. `GET /api/mobile/updates` chooses the bundle by the
     runtime the phone reports: `voice-mobile-update.json` for a `voice-` runtime, `mobile-update.json`
     for any other. Each file is refused when its own runtime is on the wrong side of that prefix,
@@ -900,7 +918,10 @@ stable code.
     `patch-voice-<this release's version>.apk` from THIS release, checked against `release.json`.
     Until they have moved, each release carries the newest Patch Voice under those names
     (`scripts/carry-voice.mjs`, from Voice's release, verified against the release key), and a
-    release made before Patch Voice has one carries the last as before. They see a newer build on
+    release made before Patch Voice has one carries the last as before. The carried sidecar says
+    the APK's real version, not the Patch release's (older installs decide by Patch's signed
+    version and the runtime, so they are offered it once and not again), and a Voice whose
+    `versionCode` is lower than the one already carried is refused. They see a newer build on
     a runtime of its own and offer to install it, and nothing in between changes what they run.
 - The signing key. `PATCH_UPDATE_SIGNING_KEY` is in the password manager
   (`patch-update-signing-key`); its certificate ships in

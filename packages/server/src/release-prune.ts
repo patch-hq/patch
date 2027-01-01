@@ -8,8 +8,8 @@ import { join } from 'node:path';
 
 export const KEEP_VERSIONS = 3;
 
-// `<name>-<x.y.z>...`: Patch-1.1.1552.dmg, patch-host-1.1.1558-linux-x64.tar.gz, patch-1.1.1552.apk, patch-tv-1.1.1552.apk, patch-voice-1.1.1552.apk.
-const VERSIONED = /^(?:patch|Patch)(?:-host|-tv|-voice)?-(\d+)\.(\d+)\.(\d+)(?=[-.])/;
+// `<name>-<x.y.z>...`: Patch-1.1.1552.dmg, patch-host-1.1.1558-linux-x64.tar.gz, patch-1.1.1552.apk, patch-tv-1.1.1552.apk, patch-voice-1.1.1552.apk, patch-voice-app-0.3.9.apk.
+const VERSIONED = /^(?:patch|Patch)(?:-host|-tv|-voice(?:-app)?)?-(\d+)\.(\d+)\.(\d+)(?=[-.])/;
 export const MANIFEST = /(?:-latest\.json|^latest[\w-]*\.yml|^(?:voice-)?mobile-update\.json)$/;
 
 function versionOf(name: string): [number, number, number] | null {

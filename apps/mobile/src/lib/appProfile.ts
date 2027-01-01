@@ -87,7 +87,8 @@ export const PATCH_VOICE: PublishedApp = {
   id: 'dev.patchhq.voice',
   name: 'Patch Voice',
   sidecar: 'voice-latest.json',
-  stem: 'patch-voice',
+  // Not `patch-voice`: the copy Patch's own release carries for older installs has that name.
+  stem: 'patch-voice-app',
   repo: VOICE_RELEASE_REPO,
   manifest: VOICE_RELEASE_MANIFEST,
   signature: VOICE_RELEASE_SIGNATURE,

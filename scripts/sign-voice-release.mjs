@@ -13,11 +13,12 @@
 //   PATCH_RELEASE_SIGNING_KEY   path to the project release key (Ed25519, PKCS8 PEM)
 //   PATCH_UPDATE_SIGNING_KEY    path to the update key (RSA, PEM) whose certificate the app carries
 //
-// <dir> holds exactly: patch-voice-<version>.apk (already signed by apksigner with the app key),
+// <dir> holds exactly: patch-voice-app-<version>.apk (already signed by apksigner with the app key),
 // voice-latest.json and voice-mobile-update.json. It writes the bundle's signature and
 // voice-release.json with `.sig`, whose `app` says `patch-voice`.
 
 import { readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { REPO_ROOT, releaseKey, sha256File, signMobileUpdate, sshSign } from './sign-release.mjs';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ const SIGNATURE = 'voice-release.json.sig';
 
 /** `mobile-update-<md5>.<ext>`, as Patch's buildManifest names a bundle's files. */
 const BUNDLE_FILE = /^mobile-update-[0-9a-f]{32}\.[A-Za-z0-9]+$/;
-const apkName = (version) => `patch-voice-${version}.apk`;
+const apkName = (version) => `patch-voice-app-${version}.apk`;
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 /**
@@ -76,7 +77,48 @@ export function checkVoiceInputs({ dir, version, tag, repo = VOICE_RELEASE_REPO 
   if (update.signature) throw new Error('voice-mobile-update.json arrived signed: it must not');
   const bundle = JSON.parse(update.manifest);
   say('the bundle manifest runtime', bundle.runtimeVersion, sidecar.runtimeVersion);
+  checkBundleFiles({ dir, bundle, repo, tag });
   return { sidecar, update };
+}
+
+/**
+ * The bundle's manifest is signed next, and a phone downloads whatever its URLs name and runs it. So
+ * each URL must be a file of THIS release in THIS repository, the file must be in the folder, and it
+ * must be the bytes the manifest's hash and key say: the bundle is exactly what is in the release, and
+ * it cannot name a file from anywhere else. Every bundle file in the folder must be named by it too.
+ */
+export function checkBundleFiles({ dir, bundle, repo, tag }) {
+  const base = `https://github.com/${repo}/releases/download/${tag}/`;
+  const entries = [
+    ['launchAsset', bundle.launchAsset],
+    ...(bundle.assets ?? []).map((a, i) => [`assets[${i}]`, a]),
+  ];
+  if (!bundle.launchAsset) throw new Error('the bundle manifest has no launchAsset');
+  const named = new Set();
+  for (const [what, asset] of entries) {
+    const url = asset?.url;
+    if (typeof url !== 'string' || !url.startsWith(base))
+      throw new Error(`the bundle manifest's ${what} is at ${url}, not in ${base}`);
+    const name = url.slice(base.length);
+    if (!BUNDLE_FILE.test(name))
+      throw new Error(`the bundle manifest's ${what} names ${name}, which is not a bundle file`);
+    if (!readdirSync(dir).includes(name))
+      throw new Error(`the bundle manifest's ${what} names ${name}, which is not in the release`);
+    const bytes = readFileSync(join(dir, name));
+    if (createHash('sha256').update(bytes).digest('base64url') !== asset.hash)
+      throw new Error(`${name} is not the file the bundle manifest's hash says`);
+    if (
+      createHash('md5').update(bytes).digest('hex') !== asset.key ||
+      !name.startsWith(`mobile-update-${asset.key}.`)
+    )
+      throw new Error(`${name} is not named by the content the bundle manifest's key says`);
+    named.add(name);
+  }
+  const stray = readdirSync(dir).filter((n) => BUNDLE_FILE.test(n) && !named.has(n));
+  if (stray.length > 0)
+    throw new Error(
+      `${stray.join(', ')} is in the release but the bundle manifest does not name it`,
+    );
 }
 
 export async function signVoiceRelease({

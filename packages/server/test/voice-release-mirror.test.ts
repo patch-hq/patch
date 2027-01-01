@@ -96,7 +96,7 @@ describe('mirroring a Voice release', () => {
     expect(await mirrorVoiceOnce(opts(fetchImpl))).toBe('dev-0.3.2000');
     expect(names()).toEqual(
       [
-        'patch-voice-0.3.2000.apk',
+        'patch-voice-app-0.3.2000.apk',
         'voice-latest.json',
         'voice-mobile-update.json',
         'voice-release.json',
@@ -151,19 +151,159 @@ describe('mirroring a Voice release', () => {
       mirrorVoiceOnce(opts(github(await release('0.3.1999')).fetchImpl)),
     ).rejects.toThrow(/older than the 0.3.2001/);
     expect(readVoiceMirrorState(dir)?.version).toBe('0.3.2001');
-    expect(existsSync(join(dir, 'patch-voice-0.3.1999.apk'))).toBe(false);
+    expect(existsSync(join(dir, 'patch-voice-app-0.3.1999.apk'))).toBe(false);
   });
 
-  it('follows only a stable-signed release on the stable channel', async () => {
+  it('follows a stable release made by the real scripts, whose files still say the development tag they were built under', async () => {
     const stable = await release('0.3.2000', { stable: 'stable' });
+    expect(stable.tag).toBe('v0.3.2000');
+    // A promotion republishes the development files: the sidecar and bundle are not changed by it.
+    expect(JSON.parse(stable.files['voice-latest.json']!.toString())).toMatchObject({
+      tag: 'dev-0.3.2000',
+    });
+    expect(JSON.parse(stable.files['voice-release.json']!.toString())).toMatchObject({
+      channel: 'stable',
+      app: 'patch-voice',
+    });
     expect(await mirrorVoiceOnce(opts(github(stable).fetchImpl, 'stable'))).toBe('v0.3.2000');
-    // A development build offered as the latest: it is not signed as stable.
+    expect(readVoiceMirrorState(dir)).toMatchObject({ tag: 'v0.3.2000', version: '0.3.2000' });
+    expect(JSON.parse(readFileSync(join(dir, 'voice-latest.json'), 'utf8'))).toMatchObject({
+      tag: 'dev-0.3.2000',
+    });
+    expect(readMobileUpdate(dir, VOICE_UPDATE_FILE)?.runtimeVersion).toBe('voice-0.3.39');
+    // The development channel takes the same release as it takes any other of this version.
+    rmSync(dir, { recursive: true, force: true });
+    dir = mkdtempSync(join(tmpdir(), 'patch-voice-mirror-'));
+    expect(
+      await mirrorVoiceOnce(opts(github({ ...stable, prerelease: true }).fetchImpl, 'dev')),
+    ).toBe('v0.3.2000');
+  });
+
+  it('on the stable channel takes nothing that is not signed as stable, however GitHub labels it', async () => {
     const dev = await release('0.3.2001');
-    const { fetchImpl } = github({ ...dev, prerelease: false });
-    await expect(mirrorVoiceOnce(opts(fetchImpl, 'stable'))).rejects.toThrow(
+    await expect(
+      mirrorVoiceOnce(opts(github({ ...dev, prerelease: false }).fetchImpl, 'stable')),
+    ).rejects.toThrow(/not signed as stable/);
+    expect(names()).toEqual([]);
+    // Nor a stable-signed one that is missing the stable key's signature.
+    const half = await release('0.3.2002', { stable: 'stable' });
+    half.files['voice-release.json.sig'] = Buffer.from(
+      /-----BEGIN SSH SIGNATURE-----[\s\S]*?-----END SSH SIGNATURE-----\n/.exec(
+        half.files['voice-release.json.sig']!.toString(),
+      )![0],
+    );
+    await expect(mirrorVoiceOnce(opts(github(half).fetchImpl, 'stable'))).rejects.toThrow(
       /not signed as stable/,
     );
-    expect(readVoiceMirrorState(dir)?.version).toBe('0.3.2000');
+    expect(names()).toEqual([]);
+  });
+
+  it('refuses a release under the wrong tag for its channel, and a stable one older than what it serves', async () => {
+    const stable = await release('0.3.2000', { stable: 'stable' });
+    await expect(
+      mirrorVoiceOnce(
+        opts(github({ ...stable, tag: 'dev-0.3.2000', prerelease: true }).fetchImpl, 'dev'),
+      ),
+    ).rejects.toThrow(/tagged v0.3.2000, not dev-0.3.2000/);
+    const dev = await release('0.3.2000');
+    await expect(
+      mirrorVoiceOnce(opts(github({ ...dev, tag: 'v0.3.2000' }).fetchImpl, 'dev')),
+    ).rejects.toThrow(/tagged dev-0.3.2000, not v0.3.2000/);
+    expect(names()).toEqual([]);
+    await mirrorVoiceOnce(
+      opts(github(await release('0.3.2005', { stable: 'stable' })).fetchImpl, 'stable'),
+    );
+    await expect(mirrorVoiceOnce(opts(github(stable).fetchImpl, 'stable'))).rejects.toThrow(
+      /older than the 0.3.2005/,
+    );
+  });
+});
+
+describe('one downloads folder, two mirrors', () => {
+  const carried = (version: string) => {
+    writeFileSync(join(dir, `patch-voice-${version}.apk`), `CARRIED ${version}`);
+    writeFileSync(
+      join(dir, 'android-voice-latest.json'),
+      JSON.stringify({
+        file: `patch-voice-${version}.apk`,
+        version: '0.3.1',
+        runtimeVersion: 'voice-0.3.39',
+      }),
+    );
+  };
+
+  it('Voice’s own APK and the copy Patch’s release carries have different names, so equal versions never meet', async () => {
+    // Voice counts up from Patch's version, so Patch 0.3.2000 and Voice 0.3.2000 are both possible.
+    carried('0.3.2000');
+    await mirrorVoiceOnce(opts(github(await release('0.3.2000')).fetchImpl));
+    expect(readFileSync(join(dir, 'patch-voice-0.3.2000.apk'), 'utf8')).toBe('CARRIED 0.3.2000');
+    expect(readFileSync(join(dir, 'patch-voice-app-0.3.2000.apk'), 'utf8')).toBe(
+      'VOICE-APK-0.3.2000',
+    );
+    expect(JSON.parse(readFileSync(join(dir, 'android-voice-latest.json'), 'utf8')).file).toBe(
+      'patch-voice-0.3.2000.apk',
+    );
+    expect(JSON.parse(readFileSync(join(dir, 'voice-latest.json'), 'utf8')).file).toBe(
+      'patch-voice-app-0.3.2000.apk',
+    );
+    // And pruning, which reads both, keeps what each sidecar names.
+    const { pruneDownloads } = await import('../src/release-prune.js');
+    for (const v of ['0.3.1990', '0.3.1991', '0.3.1992', '0.3.1993'])
+      writeFileSync(join(dir, `patch-voice-app-${v}.apk`), 'old');
+    await pruneDownloads(dir);
+    expect(names()).toEqual(
+      expect.arrayContaining(['patch-voice-0.3.2000.apk', 'patch-voice-app-0.3.2000.apk']),
+    );
+    expect(names()).not.toContain('patch-voice-app-0.3.1990.apk');
+  });
+
+  it('Patch’s mirror refuses a release that carries any of Voice’s own names, so it cannot replace a file of Voice’s', async () => {
+    const { planMirror } = await import('../src/release-mirror.js');
+    for (const name of [
+      'patch-voice-app-1.1.1.apk',
+      'voice-latest.json',
+      'voice-release.json',
+      'voice-release.json.sig',
+      'voice-mobile-update.json',
+      'voice-release-mirror.json',
+    ]) {
+      expect(() => planMirror(['release.json', 'release.json.sig', name]), name).toThrow(
+        /Patch Voice's own files/,
+      );
+    }
+    // The copy Patch carries is its own to serve.
+    expect(
+      planMirror([
+        'release.json',
+        'release.json.sig',
+        'patch-voice-1.1.1.apk',
+        'android-voice-latest.json',
+      ]).files,
+    ).toEqual(['patch-voice-1.1.1.apk', 'android-voice-latest.json']);
+  });
+
+  it('Voice’s mirror writes only names of its own, and never a name of Patch’s', async () => {
+    const { VOICE_OWN_FILES } = await import('../src/voice-files.js');
+    for (const n of [
+      'patch-voice-1.1.1.apk',
+      'android-voice-latest.json',
+      'release.json',
+      'release.json.sig',
+      'android-latest.json',
+      'mobile-update.json',
+      'release-mirror.json',
+      'patch-1.1.1.apk',
+      'patch-voice-1.1.1-linux-x64.tar.gz',
+    ])
+      expect(VOICE_OWN_FILES.test(n), n).toBe(false);
+    for (const n of [
+      'patch-voice-app-1.1.1.apk',
+      'voice-latest.json',
+      'voice-release.json',
+      'voice-release.json.sig',
+      'voice-mobile-update.json',
+    ])
+      expect(VOICE_OWN_FILES.test(n), n).toBe(true);
   });
 });
 
@@ -200,7 +340,7 @@ describe('what is refused, leaving the folder as it was', () => {
 
   it('an APK that is not the one signed', async () => {
     const r = await release('0.3.2000');
-    r.files['patch-voice-0.3.2000.apk'] = Buffer.from('SWAPPED');
+    r.files['patch-voice-app-0.3.2000.apk'] = Buffer.from('SWAPPED');
     await refused(r, /does not match/);
   });
 
@@ -209,7 +349,7 @@ describe('what is refused, leaving the folder as it was', () => {
     r.files['voice-latest.json'] = Buffer.from(
       JSON.stringify({
         version: '0.3.2000',
-        file: 'patch-voice-0.3.2000.apk',
+        file: 'patch-voice-app-0.3.2000.apk',
         runtimeVersion: '0.3.39',
       }),
     );
@@ -228,7 +368,7 @@ describe('checkVoiceFiles: a correctly signed release of the wrong shape is stil
   };
   const sidecar = {
     version: '0.3.2000',
-    file: 'patch-voice-0.3.2000.apk',
+    file: 'patch-voice-app-0.3.2000.apk',
     runtimeVersion: 'voice-0.3.39',
     repo: 'o/voice',
     tag: 'dev-0.3.2000',
@@ -245,15 +385,17 @@ describe('checkVoiceFiles: a correctly signed release of the wrong shape is stil
         { ...update, ...u },
       );
   it('accepts the right one', () =>
-    expect(check()()).toMatchObject({ file: 'patch-voice-0.3.2000.apk' }));
+    expect(check()()).toMatchObject({ file: 'patch-voice-app-0.3.2000.apk' }));
   it('refuses Patch’s runtime', () =>
     expect(check({ runtimeVersion: '0.3.39' }, { runtimeVersion: '0.3.39' })).toThrow(
       /does not start with voice-/,
     ));
   it('refuses another repository', () => expect(check({ repo: 'x/y' })).toThrow(/x\/y/));
   it('refuses another tag', () => expect(check({ tag: 'dev-0.3.1' })).toThrow(/dev-0.3.1/));
+  it('refuses a stable tag on a development release', () =>
+    expect(check({ tag: 'v0.3.2000' }, {}, 'dev-0.3.2000', {})).not.toThrow());
   it('refuses a file that is another version’s', () =>
-    expect(check({ file: 'patch-voice-0.3.1.apk' })).toThrow(/names/));
+    expect(check({ file: 'patch-voice-app-0.3.1.apk' })).toThrow(/names/));
   it('refuses a bundle for another runtime', () =>
     expect(check({}, { runtimeVersion: 'voice-9' })).toThrow(/update bundle/));
   it('refuses a bundle of another version', () =>
