@@ -20,9 +20,12 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { NotificationRouter } from './notifications/router.js';
+import { VOICE_RUNTIME_PREFIX } from '@patch/wire';
 import { readMirrorState } from './release-mirror.js';
 
 export const MOBILE_UPDATE_FILE = 'mobile-update.json';
+/** Patch Voice's own bundle (voice-release-mirror.ts); it runs only on Voice's runtimes. */
+export const VOICE_UPDATE_FILE = 'voice-mobile-update.json';
 
 /** What CI writes as `mobile-update.json` (scripts/build-mobile-update.mjs). */
 export interface MobileUpdate {
@@ -37,16 +40,36 @@ export interface MobileUpdate {
   signature: string;
 }
 
-export function readMobileUpdate(downloadsDir: string): MobileUpdate | null {
-  const file = join(downloadsDir, MOBILE_UPDATE_FILE);
+export function readMobileUpdate(
+  downloadsDir: string,
+  name: string = MOBILE_UPDATE_FILE,
+): MobileUpdate | null {
+  const file = join(downloadsDir, name);
   if (!existsSync(file)) return null;
   const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<MobileUpdate>;
   for (const key of ['runtimeVersion', 'manifest', 'signature'] as const) {
     if (typeof parsed[key] !== 'string' || parsed[key] === '') {
-      throw new Error(`${MOBILE_UPDATE_FILE} has no ${key}`);
+      throw new Error(`${name} has no ${key}`);
     }
   }
+  // The two apps' bundles are told apart by runtime, and a bundle on the wrong side of it is a
+  // fault in what was published, never something to hand to a phone.
+  const forVoice = name === VOICE_UPDATE_FILE;
+  if (parsed.runtimeVersion!.startsWith(VOICE_RUNTIME_PREFIX) !== forVoice) {
+    throw new Error(
+      `${name} is for runtime ${parsed.runtimeVersion}, which ${forVoice ? 'does not start' : 'starts'} with ${VOICE_RUNTIME_PREFIX}`,
+    );
+  }
   return parsed as MobileUpdate;
+}
+
+/**
+ * The bundle a phone on `runtime` may be offered: Patch Voice's for a runtime that starts with
+ * `voice-`, Patch's for any other. Chosen by the phone's runtime alone, so neither app can be
+ * offered the other's bundle, and then held to that runtime again by the caller.
+ */
+export function updateFileFor(runtime: string): string {
+  return runtime.startsWith(VOICE_RUNTIME_PREFIX) ? VOICE_UPDATE_FILE : MOBILE_UPDATE_FILE;
 }
 
 /** The multipart/mixed body the Expo Updates protocol (v1) expects. */
@@ -84,15 +107,18 @@ export function registerMobileUpdateRoutes(
     }
     let update: MobileUpdate | null;
     try {
-      update = readMobileUpdate(deps.downloadsDir);
+      update = readMobileUpdate(deps.downloadsDir, updateFileFor(runtime));
     } catch (err) {
       deps.logger.warn({ err: (err as Error).message }, 'mobile update: unreadable');
       return reply.code(500).send({ error: `mobile update unreadable: ${(err as Error).message}` });
     }
     // NO FALLBACK: a server with nothing published says so, rather than telling
     // every phone it is up to date.
-    if (!update)
-      return reply.code(404).send({ error: 'this server has no phone update published' });
+    if (!update) {
+      return reply.code(404).send({
+        error: `this server has no ${runtime.startsWith(VOICE_RUNTIME_PREFIX) ? 'Patch Voice' : 'phone'} update published`,
+      });
+    }
     const headers = {
       'expo-protocol-version': '1',
       'expo-sfv-version': '0',

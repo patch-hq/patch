@@ -1,0 +1,309 @@
+# Signs Patch Voice (patch-hq/patch-voice) with the project's keys and publishes it there.
+#
+# Patch Voice is its own app in its own repository, and its workflow (release.yml there) builds an
+# UNSIGNED release and hands it over as an artifact. The keys never leave this repository: this
+# workflow decides whether what was handed over may be signed, signs it, and publishes the result.
+# Nothing here is run on a schedule by the other repository, and it holds no secret of ours.
+#
+#   verify   no secret. Picks Voice's newest successful build on its main branch and checks it:
+#            the run is that repository's release.yml on a commit that is on main, its provenance
+#            attestation names that workflow and commit, the APK is package dev.patchhq.voice with
+#            the versionCode of its version, and the folder holds exactly the files of a release.
+#            Reads the artifact as data; runs nothing from it or from the other repository.
+#   sign     the only job with the keys. Installs nothing and runs no code from the artifact or
+#            the other repository: the runner's apksigner, and scripts/sign-voice-release.mjs
+#            (Node's own modules only) from THIS repository at the commit being run. The certificate
+#            of the signed APK is compared with the one installed apps have, and the result checked
+#            against the committed public key before it is handed on.
+#   publish  holds a token that can write to patch-hq/patch-voice and no key, and installs nothing.
+#            Tags the verified commit, and publishes the signed folder through publish-release.sh.
+#
+# Nothing is published twice: a version that already has a release is left alone, and one that is
+# not newer than the newest release is refused.
+
+name: sign voice
+run-name: sign voice ${{ inputs.run || 'newest' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The patch-hq/patch-voice release.yml run to sign (the newest successful one on main if empty)
+        type: string
+        required: false
+  # Voice is signed within minutes of its build. GitHub's schedule is best effort; the manual
+  # dispatch above is the way to do it now.
+  schedule:
+    - cron: '*/15 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-voice
+  cancel-in-progress: false
+
+env:
+  VOICE_REPO: patch-hq/patch-voice
+
+jobs:
+  verify:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      todo: ${{ steps.pick.outputs.todo }}
+      sha: ${{ steps.pick.outputs.sha }}
+      version: ${{ steps.pick.outputs.version }}
+      tag: ${{ steps.pick.outputs.tag }}
+      artifact: ${{ steps.checked.outputs.artifact-id }}
+    timeout-minutes: 20
+    steps:
+      - name: Choose the build, and check it is Voice's own, on main
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RUN" ]; then
+            RUN=$(gh api "repos/$VOICE_REPO/actions/workflows/release.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            [ -n "$RUN" ] || { echo "no successful Voice build yet"; echo "todo=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          fi
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "run is not a number" >&2; exit 1; }
+          read -r path repo branch event conclusion sha < <(gh api "repos/$VOICE_REPO/actions/runs/$RUN" \
+            --jq '"\(.path) \(.repository.full_name) \(.head_branch) \(.event) \(.conclusion) \(.head_sha)"')
+          if [ "$path" != .github/workflows/release.yml ] || [ "$repo" != "$VOICE_REPO" ] || [ "$branch" != main ] \
+            || [ "$event" != push ] || [ "$conclusion" != success ]; then
+            echo "run $RUN is $path of $repo on $branch ($event, $conclusion), not a finished release build on main" >&2
+            exit 1
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "not a commit: $sha" >&2; exit 1; }
+          where=$(gh api "repos/$VOICE_REPO/compare/$sha...main" --jq .status)
+          case "$where" in
+            ahead | identical) ;;
+            *) echo "$sha is not on main of $VOICE_REPO ($where)" >&2; exit 1 ;;
+          esac
+          echo "run=$RUN" >> "$GITHUB_ENV"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_ENV"
+          # The artifact is the one THAT run made: by its id and its run, never its name alone.
+          read -r id < <(gh api "repos/$VOICE_REPO/actions/runs/$RUN/artifacts" \
+            --jq '[.artifacts[] | select(.name == "patch-voice-unsigned" and .expired == false and .workflow_run.id == '"$RUN"' and .workflow_run.head_sha == "'"$sha"'")][0].id // empty')
+          [ -n "${id:-}" ] || { echo "run $RUN has no patch-voice-unsigned artifact" >&2; exit 1; }
+          mkdir in zip
+          gh api "repos/$VOICE_REPO/actions/artifacts/$id/zip" > zip/in.zip
+          unzip -q zip/in.zip -d in
+          # The version is read from the file's name and checked for what it is, never run.
+          shopt -s nullglob
+          apks=(in/patch-voice-*.apk)
+          [ "${#apks[@]}" = 1 ] || { echo "expected one APK, found: ${apks[*]}" >&2; exit 1; }
+          version=${apks[0]#in/patch-voice-}
+          version=${version%.apk}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $version" >&2; exit 1; }
+          tag="dev-$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_ENV"
+          # Already released: nothing to do. Not newer than the newest: refused.
+          newest=$(gh api "repos/$VOICE_REPO/releases?per_page=30" --jq '[.[] | select(.draft == false) | .tag_name | ltrimstr("dev-") | ltrimstr("v")] | sort_by(split(".") | map(tonumber)) | last // empty')
+          if [ -n "$newest" ]; then
+            if [ "$newest" = "$version" ]; then echo "$version is already released"; echo "todo=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+            if [ "$(printf '%s\n%s\n' "$newest" "$version" | sort -V | tail -1)" != "$version" ]; then
+              echo "$version is not newer than the released $newest" >&2
+              exit 1
+            fi
+          fi
+          echo "todo=true" >> "$GITHUB_OUTPUT"
+      - name: The build's provenance names Voice's workflow and this commit
+        if: steps.pick.outputs.todo == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "in/patch-voice-$version.apk" --repo "$VOICE_REPO" \
+            --signer-workflow "$VOICE_REPO/.github/workflows/release.yml" \
+            --source-ref refs/heads/main --source-digest "$sha" --deny-self-hosted-runners
+      - name: The folder is exactly a release, and the APK is Patch Voice
+        if: steps.pick.outputs.todo == 'true'
+        run: |
+          set -euo pipefail
+          # The APK, its sidecar and bundle manifest, and the bundle's own files named by content.
+          # scripts/sign-voice-release.mjs holds the folder to the same rule again, where the keys are.
+          [ -z "$(cd in && find . -mindepth 1 \( -type d -o -type l \))" ] || { echo "the artifact holds a folder or a link" >&2; exit 1; }
+          for name in "patch-voice-$version.apk" voice-latest.json voice-mobile-update.json; do
+            [ -f "in/$name" ] || { echo "the artifact has no $name" >&2; exit 1; }
+          done
+          stray=$(cd in && ls | grep -vxE "patch-voice-$version\.apk|voice-latest\.json|voice-mobile-update\.json|mobile-update-[0-9a-f]{32}\.[A-Za-z0-9]+" || true)
+          [ -z "$stray" ] || { echo "the artifact holds files of no release: $stray" >&2; exit 1; }
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          badging=$("$aapt2" dump badging "in/patch-voice-$version.apk")
+          head -1 <<<"$badging" | grep -q "^package: name='dev.patchhq.voice' " || { head -1 <<<"$badging" >&2; echo "the APK is not package dev.patchhq.voice" >&2; exit 1; }
+          IFS=. read -r major minor patch <<<"$version"
+          code=$((major * 10000000 + minor * 100000 + patch))
+          head -1 <<<"$badging" | grep -q "versionCode='$code' " || { head -1 <<<"$badging" >&2; echo "versionCode is not $code for $version" >&2; exit 1; }
+          # Patch's own permission and nothing that lets it read as another app.
+          grep -q "^native-code: 'arm64-v8a'" <<<"$badging" || { echo "no arm64 code" >&2; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: checked
+        if: steps.pick.outputs.todo == 'true'
+        with:
+          name: voice-checked
+          if-no-files-found: error
+          path: in/*
+          compression-level: 0
+
+  sign:
+    needs: [verify]
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.verify.outputs.todo == 'true'
+    environment:
+      name: release
+      deployment: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.signed.outputs.artifact-id }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &sign-voice-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/sign-voice-release.mjs
+            /scripts/sign-release.mjs
+            /release/
+            /apps/mobile/certs/
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *sign-voice-code
+      # By the id `verify` gave it: another artifact of the same name cannot take its place.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          path: in
+      - name: Sign the APK with the app key, and the release with the release keys
+        env:
+          KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
+          CREDENTIALS_JSON: ${{ secrets.PATCH_ANDROID_CREDENTIALS_JSON }}
+          RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
+          UPDATE_KEY: ${{ secrets.PATCH_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_B64 CREDENTIALS_JSON RELEASE_KEY UPDATE_KEY; do
+            [ -n "${!name}" ] || { echo "a signing secret is not set: a release missing a signature is not published" >&2; exit 1; }
+          done
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$TAG" = "dev-$VERSION" && "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected inputs" >&2; exit 1; }
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/keys.XXXXXX")
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$keys/upload.keystore"
+          field() { printf '%s' "$CREDENTIALS_JSON" | jq -re ".android.keystore.$1"; }
+          STORE_PASS=$(field keystorePassword)
+          KEY_PASS=$(field keyPassword)
+          alias=$(field keyAlias)
+          export STORE_PASS KEY_PASS
+          apk="in/patch-voice-$VERSION.apk"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" sign --ks "$keys/upload.keystore" --ks-key-alias "$alias" \
+            --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \
+            --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled false --v4-signing-enabled false "$apk"
+          # An app signed by any other certificate installs over nothing: it would not update
+          # an installed Patch Voice, and Patch could not hand a pairing code to it.
+          expected=$(cat release/android-certificate.sha256)
+          report=$("$apksigner" verify --print-certs "$apk")
+          got=$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$report" | sort -u)
+          if [ "$got" != "$expected" ]; then
+            echo "$report" >&2
+            echo "$apk is signed by certificate '$got', not the one installed apps have ($expected)" >&2
+            exit 1
+          fi
+          printf '%s\n' "$RELEASE_KEY" > "$keys/release.key"
+          printf '%s\n' "$UPDATE_KEY" > "$keys/update.key"
+          unset KEYSTORE_B64 CREDENTIALS_JSON RELEASE_KEY UPDATE_KEY STORE_PASS KEY_PASS
+          PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
+          PATCH_UPDATE_SIGNING_KEY="$keys/update.key" \
+          node scripts/sign-voice-release.mjs in --version "$VERSION" --git-sha "$SHA" --tag "$TAG"
+      - name: Check the result against the committed public key and the files
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          printf 'patch-release %s\n' "$(cut -d' ' -f1-2 release/patch-release.pub)" > "$work/signers"
+          ssh-keygen -Y verify -f "$work/signers" -I patch-release -n patch-release \
+            -s in/voice-release.json.sig < in/voice-release.json
+          [ "$(jq -re .app in/voice-release.json)" = patch-voice ]
+          [ "$(jq -re .version in/voice-release.json)" = "$VERSION" ]
+          cd in
+          jq -r '.files | to_entries[] | "\(.value.sha256)  \(.key)"' voice-release.json | sha256sum -c -
+          [ "$(ls | wc -l)" = "$(($(jq '.files | length' voice-release.json) + 2))" ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: signed
+        with:
+          name: voice-signed
+          if-no-files-found: error
+          path: in/*
+          compression-level: 0
+
+  publish:
+    needs: [verify, sign]
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.verify.outputs.todo == 'true'
+    environment:
+      name: voice-publish
+      deployment: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &publish-voice-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/publish-release.sh
+            /scripts/gh-retry.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *publish-voice-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          path: signed
+      - name: Tag the verified commit and publish the signed release to Patch Voice's repository
+        env:
+          GH_TOKEN: ${{ secrets.VOICE_RELEASE_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "VOICE_RELEASE_TOKEN is not set" >&2; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$TAG" = "dev-$VERSION" && "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected inputs" >&2; exit 1; }
+          # The tag is the verified commit's. One already there must be on it.
+          if tagged=$(gh api "repos/$VOICE_REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null); then
+            [ "$tagged" = "$SHA" ] || { echo "$TAG is on $tagged, not on $SHA" >&2; exit 1; }
+          else
+            gh api -X POST "repos/$VOICE_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" --silent
+          fi
+          export GITHUB_REPOSITORY="$VOICE_REPO" PUBLISH_MANIFEST=voice-release.json PUBLISH_TITLE="Patch Voice"
+          bash scripts/publish-release.sh stage "$VERSION" signed
+          bash scripts/publish-release.sh publish "$VERSION" signed

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Names the phone app in a folder after the release they go into, and says so in its json.
+# Names the phone apps in a folder after the release they go into, and says so in their json.
 #
 #   bash scripts/name-phone-apps.sh <dir> <version being released>
 #
@@ -7,13 +7,12 @@
 # (apps/mobile/src/lib/updateCheck.ts), and the build a release carries is often an older one.
 set -euo pipefail
 cd "$1"
-json=android-latest.json
-if [ -f "$json" ]; then
+for json in android-latest.json android-voice-latest.json; do
+  [ -f "$json" ] || continue
   file=$(jq -re .file "$json")
   to="${file%-*}-$2.apk"
-  if [ "$file" != "$to" ]; then
-    mv "$file" "$to"
-    jq -c --arg file "$to" '.file = $file' "$json" > named
-    mv named "$json"
-  fi
-fi
+  [ "$file" != "$to" ] || continue
+  mv "$file" "$to"
+  jq -c --arg file "$to" '.file = $file' "$json" > named
+  mv named "$json"
+done

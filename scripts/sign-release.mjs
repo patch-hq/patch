@@ -41,14 +41,14 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NAMESPACE = 'patch-release';
 const MANIFEST = 'release.json';
 const SIGNATURE = 'release.json.sig';
 /** What every host from before release.json has seen as `signingPublicKey`. */
 const ARTIFACT_PUBLIC_KEY = 'OP20pg3ATDkyVQq9zm6AZDrO3IEmjA035ngt1L8X7QQ';
 
-const sha256File = (path) =>
+export const sha256File = (path) =>
   new Promise((resolve, reject) => {
     const hash = createHash('sha256');
     createReadStream(path)
@@ -98,7 +98,7 @@ export function sshSign(message, privateKey) {
 }
 
 /** The release key in the file at `path`, the private half of release/patch-release.pub. */
-function releaseKey(path, repoRoot) {
+export function releaseKey(path, repoRoot) {
   const pem = path ? readFileSync(path, 'utf8').trim() : '';
   if (!pem) throw new Error('PATCH_RELEASE_SIGNING_KEY is not set: the release cannot be signed');
   const key = createPrivateKey(pem);
@@ -179,7 +179,7 @@ async function signHostManifests(dir, key, version) {
  * Sign the phone's over-the-air manifest, as `expo-updates` checks it: RSA-SHA256 over its
  * exact bytes, under the key id in the app's `codeSigningMetadata`.
  */
-function signMobileUpdate(path, keyPath, certificate) {
+export function signMobileUpdate(path, keyPath, certificate) {
   if (!keyPath)
     throw new Error('PATCH_UPDATE_SIGNING_KEY is not set: the phone update cannot be signed');
   const update = JSON.parse(readFileSync(path, 'utf8'));

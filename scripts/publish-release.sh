@@ -17,6 +17,10 @@
 # Nothing in the draft is trusted: `publish` compares each file's size and the sha256 GitHub
 # computed with the file in <dir>, uploads what differs or is missing and removes the rest.
 #
+# Another app's releases (sign-voice.yml puts Patch Voice's into its own repository) name their
+# manifest and title in the environment: PUBLISH_MANIFEST (default release.json) and PUBLISH_TITLE
+# (default Patch). GITHUB_REPOSITORY and GH_TOKEN say where, and the tag is expected to exist.
+#
 # Drafts are found by title. The two kinds are staged by workflows that can run at the same
 # time, so each sees only its own.
 set -euo pipefail
@@ -137,11 +141,13 @@ case "$step" in
       exit 1
     fi
     retry fill
-    signed=$(jq -re .version "$dir/release.json")
-    sha=$(jq -re .gitSha "$dir/release.json")
+    manifest=${PUBLISH_MANIFEST:-release.json}
+    title=${PUBLISH_TITLE:-Patch}
+    signed=$(jq -re .version "$dir/$manifest")
+    sha=$(jq -re .gitSha "$dir/$manifest")
     body="Development build $signed of ${sha::8}"
     [ "$mac" = false ] || body+=", with the Mac app built in ${version%-mac}"
-    retry gh api -X PATCH "$api/$id" -F draft=false -F prerelease=true -f name="Patch $signed" \
+    retry gh api -X PATCH "$api/$id" -F draft=false -F prerelease=true -f name="$title $signed" \
       -f body="$body." --jq .html_url
     cut -d' ' -f1 "$work/wanted"
     ;;

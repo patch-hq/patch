@@ -349,9 +349,15 @@ export default [
     },
   },
   {
-    // sign-release runs beside the release keys, so it imports nothing but Node's own modules (release.yml).
+    // sign-release runs beside the release keys, so it imports nothing but Node's own modules (release.yml),
+    // and so do the scripts that sign or carry Patch Voice (sign-voice.yml, release.yml).
     files: ['scripts/*.mjs'],
-    ignores: ['scripts/*.test.mjs', 'scripts/sign-release.mjs'],
+    ignores: [
+      'scripts/*.test.mjs',
+      'scripts/sign-release.mjs',
+      'scripts/sign-voice-release.mjs',
+      'scripts/carry-voice.mjs',
+    ],
     plugins: { patch: patchRules },
     rules: { 'patch/entry-guard': 'error' },
   },

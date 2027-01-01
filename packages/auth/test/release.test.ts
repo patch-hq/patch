@@ -11,6 +11,7 @@ import {
   checkReleaseIsNewer,
   compareVersions,
   verifyRelease,
+  verifyVoiceRelease,
 } from '../src/release.js';
 
 const sshString = (b: Buffer | string) => {
@@ -29,10 +30,11 @@ function keypair(): { privateKey: KeyObject; publicKey: string } {
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
-function release(version = '1.1.10') {
+function release(version = '1.1.10', app?: string) {
   return Buffer.from(
     JSON.stringify({
       version,
+      ...(app ? { app } : {}),
       gitSha: 'abc1234',
       builtAt: '2026-12-22T00:00:00.000Z',
       files: { 'patch-server.tar.gz': { bytes: 6, sha256: sha('server') } },
@@ -140,5 +142,32 @@ describe('the built-in key', () => {
   it('is the key in release/patch-release.pub', () => {
     const file = readFileSync(join(__dirname, '../../../release/patch-release.pub'), 'utf8');
     expect(file.trim().split(/\s+/).slice(0, 2).join(' ')).toBe(RELEASE_PUBLIC_KEY);
+  });
+});
+
+describe('a release of Patch Voice and one of Patch', () => {
+  const key = keypair();
+
+  it('each is taken only as itself, though one key signs both', () => {
+    const patch = release('1.1.10');
+    const voice = release('1.1.10', 'patch-voice');
+    expect(verifyRelease(patch, sshSign(patch, key.privateKey), key.publicKey).app).toBeUndefined();
+    expect(verifyVoiceRelease(voice, sshSign(voice, key.privateKey), key.publicKey).app).toBe(
+      'patch-voice',
+    );
+    // Patch Voice's release put where Patch's is read, or the other way about.
+    expect(() => verifyRelease(voice, sshSign(voice, key.privateKey), key.publicKey)).toThrow(
+      /release of patch-voice, not of Patch/,
+    );
+    expect(() => verifyVoiceRelease(patch, sshSign(patch, key.privateKey), key.publicKey)).toThrow(
+      /release of Patch, not of patch-voice/,
+    );
+  });
+
+  it('another app named in a release is no more accepted than none', () => {
+    const other = release('1.1.10', 'patch-tv');
+    expect(() => verifyVoiceRelease(other, sshSign(other, key.privateKey), key.publicKey)).toThrow(
+      ReleaseRefused,
+    );
   });
 });

@@ -18,6 +18,7 @@ import type { ServerConfig } from './config.js';
 import { RelayService } from './relay-service.js';
 import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js';
 import { startReleaseMirror } from './release-mirror.js';
+import { startVoiceMirror } from './voice-release-mirror.js';
 import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater, readRestartTarget } from './self-update.js';
@@ -274,7 +275,11 @@ export async function startServer(
   });
   app.addHook('onClose', async () => stopLoopLag());
   let stopMirror: (() => void) | undefined;
-  app.addHook('onClose', async () => stopMirror?.());
+  let stopVoiceMirror: (() => void) | undefined;
+  app.addHook('onClose', async () => {
+    stopMirror?.();
+    stopVoiceMirror?.();
+  });
   let stopFirmwareWatch: (() => void) | undefined;
   app.addHook('onClose', async () => stopFirmwareWatch?.());
   await app.ready();
@@ -319,6 +324,15 @@ export async function startServer(
           }),
         }
       : {}),
+  });
+  // Patch Voice is its own app with its own releases (voice-release-mirror.ts): followed on the same
+  // channel, held by the same switch, and never touching Patch's own release.
+  stopVoiceMirror = startVoiceMirror({
+    channel: () => readChannel(config.dataDir),
+    downloadsDir,
+    hold: () => !updateControl.mayUpdate(),
+    log: (msg) => app.log.info(msg),
+    logError: (msg) => app.log.warn(msg),
   });
   // A new voice-device firmware release is announced to connected devices at once.
   stopFirmwareWatch = startFirmwareWatch({

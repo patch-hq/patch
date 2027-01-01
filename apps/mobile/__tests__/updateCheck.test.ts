@@ -200,4 +200,31 @@ describe('fetchPublishedApk', () => {
     vi.stubGlobal('fetch', async () => new Response('', { status: 500 }));
     await expect(fetchPublishedApk()).rejects.toThrow('HTTP 500');
   });
+
+  it('downloads each app from its own repository over a relay', async () => {
+    vi.doMock('../src/lib/buildInfo', () => ({ mobileBuildInfo: () => ({ version: '0.1.500' }) }));
+    const { setRoute } = await import('../src/config');
+    setRoute({ kind: 'relay', relay: { url: 'wss://relay.test', channel: 'c' } } as never);
+    const { PATCH_VOICE } = await import('../src/lib/appProfile');
+    const { fetchPublishedApk } = await import('../src/lib/updateCheck');
+    serveRelease(
+      {
+        runtimeVersion: 'voice-1',
+        version: '0.1.540',
+        file: 'patch-voice-0.1.540.apk',
+        tag: 'dev-0.1.540',
+      },
+      signedRelease('0.1.540', { 'patch-voice-0.1.540.apk': 'apk' }, undefined, 'patch-voice'),
+    );
+    expect((await fetchPublishedApk(PATCH_VOICE))?.url).toBe(
+      'https://github.com/patch-hq/patch-voice/releases/download/dev-0.1.540/patch-voice-0.1.540.apk',
+    );
+    serveRelease(
+      { runtimeVersion: '0.1.7', releaseTag: 'dev-0.1.540' },
+      signedRelease('0.1.540', { 'patch-0.1.540.apk': 'apk' }),
+    );
+    expect((await fetchPublishedApk())?.url).toBe(
+      'https://github.com/patch-hq/patch/releases/download/dev-0.1.540/patch-0.1.540.apk',
+    );
+  });
 });

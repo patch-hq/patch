@@ -414,7 +414,7 @@ The seam is one `AppProfile` (`apps/mobile/src/lib/appProfile.ts`): the app's pu
 
 It keeps one application id (`dev.patchhq.voice`), signs with the phone app's release key, and declares the same signature-level permission as the phone app (`dev.patchhq.app.permission.PAIR_VOICE`, from Patch's `withVoiceHandover` plugin), which is what lets the phone app hand it a pairing code and check that the app it hands it to is signed with its own key. Its native code is Patch's, built into its APK; its manifest removes the phone app's widgets, share sheet, `patch://` link and incoming-call service and adds the receiving activity.
 
-It is released on its own, and its runtime version is its own, so Patch's over-the-air bundle, which has no voice screens, never reaches it. How it is built, signed, found by the server and kept in step with Patch's releases is `docs/release.md` in its repository.
+It is released on its own, and its runtime version is its own (it starts with `voice-`), so Patch's over-the-air bundle, which has no voice screens, never reaches it, nor its bundle the phone app. The repository hands over an unsigned release and Patch signs it (`11-deployment.md` § Mobile updates); a server follows and verifies it as its own release, and the phone app installs it against its own signed manifest. How it is built, found by the server and kept in step with Patch's releases is `docs/release.md` in its repository.
 
 ## Surfaces covered here
 

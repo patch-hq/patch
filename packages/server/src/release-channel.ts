@@ -15,9 +15,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReleaseManifest } from '@patch/auth';
-import { RELEASE_REPO } from '@patch/wire';
+import { RELEASE_REPO, VOICE_RELEASE_REPO } from '@patch/wire';
 
-export { RELEASE_REPO };
+export { RELEASE_REPO, VOICE_RELEASE_REPO };
 
 /** The tag a signed release is published under (deploy.md § Channels). */
 export const signedTag = ({ channel, version }: ReleaseManifest): string =>
