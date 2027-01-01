@@ -143,7 +143,7 @@ describe('patch.host_log.request', () => {
       asker: { hostId: 'host-a', chatId: 'src', approvalId: 'a1', restricted: undefined },
       uses: [
         {
-          action: 'computer.diagnostics',
+          request: 'computers.see',
           subject: { computer: 'host-b', what: 'Reads its log' },
         },
       ],

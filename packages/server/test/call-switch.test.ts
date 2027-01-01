@@ -408,11 +408,11 @@ describe('what a host may ask of calls on other computers', () => {
     const moving = { ...ask, message: 'go', restricted: true as const };
     await switcher.fromHost(moving, 'h1');
     expect(sent('call.take')).toEqual([]);
-    const { sensitive } = sent('patch.call_switch.response')[0]!.event as {
-      sensitive?: { approvalId: string };
+    const { access } = sent('patch.call_switch.response')[0]!.event as {
+      access?: { approvalId: string };
     };
-    answer(sensitive!.approvalId);
-    return { ...moving, approvalId: sensitive!.approvalId };
+    answer(access!.approvalId);
+    return { ...moving, approvalId: access!.approvalId };
   };
 
   it("hands a restricted chat's note on as restricted", async () => {

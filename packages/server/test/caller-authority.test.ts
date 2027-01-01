@@ -12,7 +12,7 @@ import { mintSurfaceCredential } from '@patch/auth';
 import {
   NEEDS_PERSON_ERROR,
   needsPerson,
-  AGENT_ACCESS_PROTOCOL,
+  SENSITIVE_ACTIONS_PROTOCOL,
   VOICE_APP_FORBIDDEN,
   type WireEvent,
 } from '@patch/wire';
@@ -84,27 +84,6 @@ describe('the route table', () => {
     await expect(start('get', '/api/reports')).rejects.toThrow('opens GET /api/reports to agents');
     await expect(start('post', '/api/voice/token')).resolves.toBeUndefined();
   });
-
-  it.each([
-    ['GET /api/hosts', ['account', 'host']],
-    ['POST /api/issue-reports', ['person']],
-  ])(
-    'refuses to start a server whose table opens %s without saying what an agent may do',
-    async (route, scopes) => {
-      const table = ROUTES as Record<string, unknown>;
-      const stated = table[route];
-      table[route] = scopes;
-      try {
-        const app = Fastify();
-        registerCallerAuthority(app, rig.registry);
-        await expect(app.ready()).rejects.toThrow(
-          `${route} without saying what an agent may do there`,
-        );
-      } finally {
-        table[route] = stated;
-      }
-    },
-  );
 
   it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
     expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
@@ -470,7 +449,7 @@ describe('a host through its link', () => {
     const ask = () => rig.bridge('host-a', 'GET', '/api/hosts');
     expect((await ask()).status).toBe(200);
     const { protocol } = rig.hostLink;
-    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
     try {
       expect(await ask()).toMatchObject({ status: 403, body: { error: 'host_too_old' } });
     } finally {

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { AGENT_ACCESS_PROTOCOL, type SensitiveActionsMode, type WireEvent } from '@patch/wire';
+import { DEFAULT_AGENT_ACCESS } from '@patch/wire/access';
 import { DEFAULT_FIRE_BUDGET } from '@patch/wire/jobs';
 import type { WebhookRequestPage } from '@patch/wire/jobs';
 import { buildAll } from '../src/app.js';
@@ -29,7 +30,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** `allowed` are the chats always allowed webhooks; every other chat asks. */
+  /** `allowed` are the chats let use Control Patch; every other chat asks. */
   async function setup(opts: { allowed?: string[]; mode?: SensitiveActionsMode } = {}) {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(21));
     const registry = Registry.load(dir);
@@ -54,8 +55,8 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
     const link = new InProcessHostLink();
     link.protocol = AGENT_ACCESS_PROTOCOL;
     if (opts.allowed) {
-      const allowed = Object.fromEntries(opts.allowed.map((id) => [id, ['webhooks']]));
-      writeFileSync(join(dir, 'always-allowed.json'), JSON.stringify(allowed));
+      const allowed = Object.fromEntries(opts.allowed.map((id) => [id, ['patch']]));
+      writeFileSync(join(dir, 'chat-levels.json'), JSON.stringify(allowed));
     }
     const made = await buildAll({ logger: false, registry, hostLink: link });
     // The job store the app was built with, which is the file-backed one.
@@ -997,7 +998,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
       }
     });
 
-    it('a chat is given an existing secret only when it is allowed webhooks and asks for it', async () => {
+    it('a chat is given an existing secret only when accounts are allowed and it asks for it', async () => {
       const { built, api, rpc, makeAddress } = await setup({ allowed: ['c1'] });
       try {
         await makeAddress('Phone');
@@ -1005,9 +1006,16 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
         const open = await rpc('c2', 'get', { webhook: 'Phone' });
         expect(open.result).toMatchObject({ sender: 'bearer', check: { type: 'token' } });
         expect(JSON.stringify(open.result)).not.toMatch(/secret/i);
-        expect((await rpc('c2', 'get', { webhook: 'Phone', showSecret: true })).error?.code).toBe(
-          'forbidden',
-        );
+        // A level for a chat never covers the secret: it is in the accounts group.
+        for (const chat of ['c1', 'c2']) {
+          expect((await rpc(chat, 'get', { webhook: 'Phone', showSecret: true })).error?.code).toBe(
+            'forbidden',
+          );
+        }
+        const allowAccounts = await api('PATCH', '/api/settings', {
+          agentAccess: { ...DEFAULT_AGENT_ACCESS, accounts: 'allow' },
+        });
+        expect(allowAccounts.status).toBe(200);
         expect(JSON.stringify((await rpc('c1', 'get', { webhook: 'Phone' })).result)).not.toMatch(
           /secret/i,
         );

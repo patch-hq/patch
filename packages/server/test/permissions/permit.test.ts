@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatSummary, WireEvent } from '@patch/wire';
 import type { Permission, Request } from '../../src/permissions/permit.js';
+import { agentAccessFromSensitiveActions } from '@patch/wire/access';
 import { use } from '../../src/permissions/stance.js';
 import { cardFrom, permissionsRig, surfaceCaller } from '../helpers/permissions-rig.js';
 
@@ -104,6 +105,18 @@ describe('who may ask, and what is asked about', () => {
     const r = rig();
     const wider = send('me', 'x', { lineage: 'not-enough' });
     expect(why(await r.permissions.permit(wider))).toBe('approval_required');
+  });
+
+  it('a turn outside content started asks as any other does, once the account lets it follow its settings', async () => {
+    const r = rig('always');
+    r.state.outsideContent = 'settings';
+    const asked = () => r.permissions.permit(send('other', 'x', as('me', { restricted: true })));
+    expect(why(await asked())).toBe('ok');
+    r.state.access = agentAccessFromSensitiveActions('ask');
+    expect(why(await asked())).toBe('approval_required');
+    r.state.outsideContent = 'ask';
+    r.state.access = agentAccessFromSensitiveActions('always');
+    expect(why(await asked())).toBe('approval_required');
   });
 
   it('refuses everything that is not its own work when Control Patch is Off, a level included', async () => {

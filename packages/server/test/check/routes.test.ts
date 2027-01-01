@@ -117,6 +117,15 @@ describe('the check on routes', () => {
     });
   });
 
+  it('stops a change to Work started by webhooks, and not a write that leaves it as it is', async () => {
+    await computerUse(true);
+    await hostReports('ask');
+    const set = (outsideContent: string) =>
+      call(phone, 'PATCH', '/api/settings/shared', { outsideContent });
+    expect((await set('settings')).json()).toMatchObject({ error: 'check_required' });
+    expect((await set('ask')).statusCode).toBe(200);
+  });
+
   it('lets the change through with a proof, and sets the first device up', async () => {
     await computerUse(true);
     await hostReports('ask');

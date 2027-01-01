@@ -23,8 +23,27 @@ export const ALWAYS_ALLOW_WARNING = {
   action: 'Always allow',
 } as const;
 
+/** What a turn a webhook started is held to: it asks about everything, or follows the account's settings. */
+export const OUTSIDE_CONTENT_MODES = ['ask', 'settings'] as const;
+export const OutsideContentMode = z.enum(OUTSIDE_CONTENT_MODES);
+export type OutsideContentMode = z.infer<typeof OutsideContentMode>;
+
+export const OUTSIDE_CONTENT_LABEL = 'Work started by webhooks';
+
+export const OUTSIDE_CONTENT_OPTION_LABELS: Record<OutsideContentMode, string> = {
+  ask: 'Always ask',
+  settings: 'Use my settings',
+};
+
+export const OUTSIDE_CONTENT_WARNING = {
+  title: 'Let webhooks start work without asking?',
+  message:
+    'Messages, emails and comments written by other people can wake your chats and jobs. Someone could use one to trick an agent, and you would not be asked first.',
+  action: 'Use my settings',
+} as const;
+
 /** Settings only a person on an app may change. A write that names one is refused for every other caller, inside a larger write too. */
-export const PROTECTED_SETTING_PATHS: readonly string[] = ['sensitiveActions'];
+export const PROTECTED_SETTING_PATHS: readonly string[] = ['sensitiveActions', 'outsideContent'];
 
 /** The switch this setting replaced. Older apps still write it, and are refused with a message to update. */
 export const RETIRED_SETTING_PATHS: readonly string[] = ['agentsControlChats'];

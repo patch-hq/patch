@@ -1,7 +1,7 @@
 // The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
-import { accessAll, accessBody } from './helpers/access-body.js';
+import { accessAll } from './helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_ACCESS_PROTOCOL,
@@ -536,7 +536,11 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     // Taking one away is the person's.
     const refused = await rig.bridge(HOST, 'DELETE', `/api/apps/${app.id}`, undefined, AGENT);
     expect(refused.body).toMatchObject({ error: 'never_for_agents' });
-    const gone = await rig.app.inject({ method: 'DELETE', url: `/api/apps/${app.id}`, headers: person });
+    const gone = await rig.app.inject({
+      method: 'DELETE',
+      url: `/api/apps/${app.id}`,
+      headers: person,
+    });
     expect(gone.statusCode).toBe(200);
   });
 

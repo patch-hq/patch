@@ -92,7 +92,8 @@ export function sensitiveAnswers(deps: {
     if (said === 'approve_with_edits') {
       return { refused: 'This can be approved or denied, not changed.' };
     }
-    if (!held && said !== 'deny') return widenedByHost(requestId, said, level, app.surfaceId, check, viaNotification);
+    if (!held && said !== 'deny')
+      return widenedByHost(requestId, said, level, app.surfaceId, check, viaNotification);
     const open = approvals.waiting(requestId);
     // Answered already: the host is told, and asks the server what the answer was.
     if (!open) return 'pass';
