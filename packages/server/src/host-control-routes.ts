@@ -48,11 +48,6 @@ const HOST_CONTROLS: HostControl[] = [
   },
   { path: '/api/folders/add', type: 'host.folder_add', schema: HostFolderAddEvent },
   { path: '/api/folders/remove', type: 'host.folder_remove', schema: HostFolderRemoveEvent },
-  {
-    path: '/api/folders/trust',
-    type: 'host.trusted_folder_add',
-    schema: HostTrustedFolderAddEvent,
-  },
 ];
 
 export interface HostControlRoutesDeps {
