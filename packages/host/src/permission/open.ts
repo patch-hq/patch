@@ -206,7 +206,11 @@ export class ChatPermissions extends Requests {
       const leave = (): void => {
         this.drop(approvalId, resolve);
         // With nothing to run it by and nothing else waiting, nothing is left to allow.
-        if (this.requests.get(approvalId)?.run === undefined && !this.calls.has(approvalId)) {
+        if (
+          this.requests.has(approvalId) &&
+          this.requests.get(approvalId)?.run === undefined &&
+          !this.calls.has(approvalId)
+        ) {
           this.respond({
             requestId: approvalId,
             decision: 'deny',
@@ -414,6 +418,20 @@ export class ChatPermissions extends Requests {
   private settle(req: Request, answer: PermissionResult): void {
     const { requestId, chatId } = req.ev;
     const waiting = this.calls.get(requestId);
+    if (waiting?.length && req.run !== undefined && this.lapsed(req)) {
+      // The process that asked has a credential that will not see its turn out: its call is taken as gone, the
+      // process ended, and the host runs the request, so that what the agent is told starts a turn on a fresh one.
+      this.requests.set(requestId, { ...req, answer });
+      this.persist(chatId);
+      const { heldBy } = req;
+      void this.host.sessionTurns
+        .endProcess(heldBy, this.branchOf(req), 'token')
+        .then(() => this.settleLate(req, answer))
+        .catch((err: unknown) => {
+          this.host.logger.error({ chatId, requestId, err }, 'the request could not be run late');
+        });
+      return;
+    }
     this.calls.delete(requestId);
     if (waiting?.length) {
       this.requests.delete(requestId);
@@ -430,6 +448,17 @@ export class ChatPermissions extends Requests {
       this.requests.set(requestId, { ...req, answer });
       this.persist(chatId);
     }
+  }
+
+  private branchOf(req: Request): string {
+    return (
+      (req.heldBy === req.ev.chatId ? req.ev.branchId : undefined) ??
+      this.host.events.branchIdFor(req.heldBy)
+    );
+  }
+
+  private lapsed(req: Request): boolean {
+    return this.host.sessionTurns.credentialLapsed(req.heldBy, this.branchOf(req));
   }
 
   /** The host runs what its call left, once. A crash between the marks is found by `restore`. */

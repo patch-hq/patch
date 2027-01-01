@@ -460,6 +460,16 @@ export class SessionTurns {
     await this.registry.closeChat(chatId, reason);
   }
 
+  /** The process a chat's branch asked from has a credential that will not see a turn out. */
+  credentialLapsed(chatId: string, branchId: string): boolean {
+    return this.registry.get(chatId, branchId)?.credentialLapsed() ?? false;
+  }
+
+  /** End the process of one branch, and the turn it was on with it. */
+  async endProcess(chatId: string, branchId: string, reason: CloseReason): Promise<void> {
+    await this.registry.close(chatId, branchId, reason);
+  }
+
   async closeAll(reason: CloseReason): Promise<void> {
     await this.registry.closeAll(reason);
   }
