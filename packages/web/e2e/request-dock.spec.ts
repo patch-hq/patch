@@ -420,7 +420,7 @@ for (const [name, request] of Object.entries(HOST_CARDS)) {
     await ask(page, [request]);
     await openCard(page);
     await page.getByTestId('request-levels').click();
-    const words = await page.getByTestId('request-card').innerText();
+    const words = `${await page.getByTestId('request-card').innerText()}\n${await page.getByTestId('request-level-chat').innerText()}`;
     await shot(page, `host-${name}`);
     expect(words).not.toMatch(/\b(Bash|Edit|Write)\b|mcp__|Agent says|\bCommand\b/);
   });
