@@ -76,7 +76,7 @@ export function registerVoice(ctx: ToolCtx): void {
         blurb: 'Posts a result or a request to the app that sent this chat an item.',
       },
       description:
-        'Post to the app an item came from: only for a chat that was sent a message \'About "…" in <app> (item …)\'. The user sees your posts there, in a list of tasks, days later and without this chat: nothing else you write reaches them. Post when you need something from them (a question, a plan to approve, a design to look at, a captcha to press, something to buy), when you have a result, and when the work is finished, including when you gave up. Do not post progress. Write each part for someone who has forgotten what this is: plain words, no bare ticket or PR numbers, error codes or file names. Their answer arrives here as a message. Returns { id }.',
+        'Post to the app an item came from: only for a chat that was sent a message \'About "…" in <app> (item …)\'. The user sees your posts there, in a list of tasks, days later and without this chat. Do not post progress. Write each part for someone who has forgotten what this is: plain words, no bare ticket or PR numbers, error codes or file names. Their answer arrives here as a message. Returns { id }.',
       inputSchema: {
         item: z
           .string()

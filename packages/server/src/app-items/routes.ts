@@ -87,7 +87,6 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
   const view = async (item: StoredItem): Promise<AppItemView> => {
     const row = await deps.roster.get(item.chatId);
     const state = stateOf(item, row, {
-      alone: store.itemsOfChat(item.chatId).length === 1,
       now: deps.now(),
       subscriptions: deps.subscriptions.ofChat(item.chatId),
     });

@@ -71,10 +71,10 @@ it('a message reaches the agent, its post reaches the app, and activity follows 
   expect((await stack.hostControl(chatId, 'POST', '/internal/app-post', post)).status).toBe(200);
   expect((await call('GET', 't1')).posts).toMatchObject([post]);
 
-  // The question stands when the agent stops, and the person's answer ends it.
+  // The state follows the chat, whatever the post asks.
   told.length = 0;
   stack.release('work');
-  await reads('t1', 'pending');
+  await reads('t1', 'done');
   await call('POST', 't1/messages', { message: '[hold:more] Looks good', byUser: true });
   expect((await call('GET', 't1')).state).toBe('active');
   await until('the agent to read the answer', 30_000, () =>
@@ -139,7 +139,7 @@ it("a job ties its chat to the app's item, so the chat can post while the app is
   const post = { about: 'The gate', happened: 'Two ways to do it.', needs: 'Which one?' };
   expect((await stack.hostControl(chatId, 'POST', '/internal/app-post', post)).status).toBe(200);
   const item = await call('GET', 't9');
-  expect(item).toMatchObject({ chatId, title: 'Fix the gate', state: 'pending', posts: [post] });
+  expect(item).toMatchObject({ chatId, title: 'Fix the gate', state: 'active', posts: [post] });
   stack.release('job');
 }, 90_000);
 
@@ -176,12 +176,12 @@ it('an app has a chat started, answers its decisions one at a time, and stops it
     const { status } = await stack.hostControl(chatId, 'POST', '/internal/app-post', post);
     return status === 200;
   });
-  expect(await call('GET', 's1')).toMatchObject({ state: 'pending', posts: [post] });
+  expect(await call('GET', 's1')).toMatchObject({ state: 'active', posts: [post] });
 
   const postId = (await call('GET', 's1')).posts[0]!.id;
   const answer = (id: string, decisionId: string, text: string) =>
     call('POST', 's1/answers', { postId, id, answers: [{ decisionId, text }] });
-  expect((await answer('a1', 'd1', 'Oak, unless it is dear')).state).toBe('pending');
+  expect((await answer('a1', 'd1', 'Oak, unless it is dear')).state).toBe('active');
   await answer('a2', 'd2', 'Tin [hold:roof]');
   stack.release('shed');
   const got = await until('the agent to read the answers', 30_000, () =>

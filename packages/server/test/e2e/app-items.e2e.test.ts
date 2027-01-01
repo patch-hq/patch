@@ -65,7 +65,7 @@ describe('e2e: a connected app starts a chat for its item', () => {
     await until(() => inputsOf(chatId).length > 0, 5000, 'the host has the message');
     expect(new Set(inputsOf(chatId).map((i) => i.localId)).size).toBe(1);
     expect(inputsOf(chatId)[0]!.message).toMatch(
-      /^About "Bus game" in To do \(item \w+\):\n\nBuild it/,
+      /^About "Bus game" in To do \(item \w+\):\n\nBuild it$/,
     );
     expect(await h.built.store.roster.get(chatId)).toMatchObject({
       hidden: true,

@@ -146,7 +146,7 @@ describe('stateOf', () => {
   const plain = { ref: 'r', appId: 'a', id: 't', chatId: 'c1', title: 'T', posts: [] };
   const post = (needs: string | null) => ({ id: 'p', at: 50, about: 'a', happened: 'h', needs });
   const asked = { ...plain, posts: [post('Pick one')] };
-  const at = { alone: true, now: 200, subscriptions: [] };
+  const at = { now: 200, subscriptions: [] };
   const sub = (createdAt: number) => ({
     id: 's',
     chatId: 'c1',
@@ -176,7 +176,6 @@ describe('stateOf', () => {
   it('reads a chat last written before decision cards and wakes were kept', () => {
     const old = { status: 'active', lastActivityAt: 100, chatStatus: { state: 'idle', since: 1 } };
     expect(stateOf(plain, old as unknown as ChatSummary, at)).toBe('done');
-    expect(stateOf(asked, old as unknown as ChatSummary, at)).toBe('pending');
   });
 
   it('is active while its chat is being started', () => {
@@ -190,7 +189,6 @@ describe('stateOf', () => {
     expect(stateOf({ ...plain, was: 'pending' }, away, at)).toBe('offline');
     expect(stateOf(plain, away, at)).toBe('offline');
     expect(stateOf({ ...plain, was: 'done' }, away, at)).toBe('done');
-    expect(stateOf({ ...asked, was: 'pending' }, away, at)).toBe('pending');
     expect(stateOf({ ...plain, was: 'active' }, { ...away, status: 'archived' }, at)).toBe('done');
   });
 
@@ -198,20 +196,14 @@ describe('stateOf', () => {
     const back = row('host_restarting');
     expect(stateOf({ ...plain, was: 'done' }, back, at)).toBe('done');
     expect(stateOf({ ...plain, was: 'active' }, back, at)).toBe('active');
-    expect(stateOf({ ...asked, was: 'pending' }, back, at)).toBe('pending');
   });
 
-  it('a question stands over a working or sleeping agent, until it is answered', () => {
-    expect(stateOf(asked, row('running'), at)).toBe('pending');
-    expect(stateOf(asked, row('idle', wake), at)).toBe('pending');
-    expect(stateOf({ ...asked, answeredAt: 60 }, row('running'), at)).toBe('active');
-    expect(stateOf({ ...asked, posts: [post('x'), post(null)] }, row('idle'), at)).toBe('done');
-  });
-
-  it('writing in the chat answers its only item, and none of several', () => {
-    const wrote = row('running', { lastUserActivity: 60 });
-    expect(stateOf(asked, wrote, at)).toBe('active');
-    expect(stateOf(asked, wrote, { ...at, alone: false })).toBe('pending');
+  it('a post that asks for something leaves the state to the chat', () => {
+    expect(stateOf(asked, row('running'), at)).toBe('active');
+    expect(stateOf(asked, row('idle', wake), at)).toBe('active');
+    expect(stateOf(asked, row('idle'), at)).toBe('done');
+    expect(stateOf(asked, row('host_offline'), at)).toBe('offline');
+    expect(stateOf(asked, row('waiting_for_user'), at)).toBe('pending');
   });
 
   it('is active while its chat waits for a message, through a result, but not for one it waited for already', () => {
@@ -222,7 +214,6 @@ describe('stateOf', () => {
     expect(waitsSince(50)).toBe('done');
     expect(waitsSince(50, 150)).toBe('active');
     expect(stateOf(plain, row('idle'), { ...at, subscriptions: [sub(50)] })).toBe('active');
-    expect(stateOf(asked, row('idle'), { ...at, subscriptions: [sub(150)] })).toBe('pending');
   });
 
   it('a message just sent is work before the chat shows it, for a minute', () => {
@@ -390,7 +381,7 @@ describe('app item routes', () => {
       expect((await say({ message: 'Approve', byUser: true, id: 'a1' })).status).toBe(200);
       expect((await say({ message: 'A new comment' })).status).toBe(200);
       const inputs = sent.filter((e) => e.type === 'chat.input');
-      expect(inputs[0]!.message).toMatch(/^About "Bus game" in To do \(item \w+\):\n\nApprove\n/);
+      expect(inputs[0]!.message).toMatch(/^About "Bus game" in To do \(item \w+\):\n\nApprove$/);
       expect(inputs[0]).not.toHaveProperty('origin');
       expect(inputs[1]).toMatchObject({ origin: 'machine' });
 
@@ -482,8 +473,8 @@ describe('app item routes', () => {
       expect((await post([wood, { question: 'Name?' }])).status).toBe(200);
       const read = (await call(key, 'GET', '/api/app/items/t1')).body;
       expect(read).toMatchObject({
-        state: 'pending',
-        ended: null,
+        state: 'done',
+        ended: { how: 'stopped' },
         posts: [
           {
             context: 'Oak lasts longer.',
@@ -504,7 +495,7 @@ describe('app item routes', () => {
       expect((await answer('a1', [oak, { decisionId: 'd9', text: 'x' }])).status).toBe(404);
 
       const first = await answer('a1', [oak]);
-      expect(first.body).toMatchObject({ state: 'pending' });
+      expect(first.body).toMatchObject({ state: 'done' });
       expect(first.body.posts[0].decisions[0].answer).toEqual({ id: 'a1', option: 'Oak' });
       expect((await answer('a1', [oak])).status).toBe(200);
       expect((await answer('a2', [oak])).status).toBe(409);
