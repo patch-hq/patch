@@ -11,6 +11,9 @@ import {
   type Answerer,
 } from '@patch/client';
 import { labelText, type CardDetail } from '@patch/wire';
+import { useQuery } from '@tanstack/react-query';
+import { useChatStore, useHostName } from '@patch/client';
+import { api } from '../../api/rest.js';
 import { MenuButton } from '../MenuButton.js';
 
 /** How many lines of a command, message or diff show before `Show all`. */
@@ -48,6 +51,21 @@ function Boxed({ detail: { kind, value } }: { detail: CardDetail }): JSX.Element
   );
 }
 
+/** What the computer still needs before screen control can work, so the person knows before they allow it. */
+function ScreenNeeds({ chatId }: { chatId: string }): JSX.Element | null {
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
+  const hostName = useHostName(hostId);
+  const { data } = useQuery({ queryKey: ['computer-use'], queryFn: () => api.computerUse() });
+  const needs = data?.hosts.find((h) => h.hostId === hostId)?.screen?.blocked;
+  if (!needs) return null;
+  const on = hostName === null ? '' : ` on ${hostName}`;
+  return (
+    <p className="rq-about" data-testid="screen-needs">
+      Needs {needs.label}.{needs.canOpenSettings ? ` You allow it once${on}.` : ''}
+    </p>
+  );
+}
+
 export function RequestBody({ request }: { request: OpenRequest }): JSX.Element {
   const { title, about, details } = request;
   return (
@@ -56,6 +74,7 @@ export function RequestBody({ request }: { request: OpenRequest }): JSX.Element 
         {title}
       </p>
       {about === undefined ? null : <p className="rq-about">{about}</p>}
+      {request.screen ? <ScreenNeeds chatId={request.chatId} /> : null}
       {details.length > 0 ? (
         <dl className="rq-details" data-testid="request-details">
           {details.map((d, i) => (

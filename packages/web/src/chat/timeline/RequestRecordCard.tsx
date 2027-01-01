@@ -11,7 +11,6 @@ import {
   type ChatEventEntry,
 } from '@patch/client';
 import { errorCopy } from '@patch/wire';
-import { isSettingGroup } from '@patch/wire/access';
 import { formatClock } from '../../lib/formatDateTime.js';
 import { sendBrowser } from '../../lib/browserView.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -30,14 +29,14 @@ function Undoable({
   const { inForce, undo } = useChatLevels(chatId, entry.permissionLevel);
   const record = requestRecord(entry, inForce);
   const action = record?.action;
-  if (action?.kind !== 'undo' || !isSettingGroup(action.group)) return null;
-  const { group } = action;
+  if (action?.kind !== 'undo') return null;
+  const { group, requestId } = action;
   return (
     <button
       type="button"
       className="r-action"
       data-testid="record-undo"
-      onClick={() => void undo(group)}
+      onClick={() => void undo(group, requestId)}
     >
       Undo
     </button>

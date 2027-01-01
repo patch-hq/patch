@@ -31,7 +31,7 @@ export interface RequestRecord {
    * `change` opens Agent access (or the job's page, for `job`); `undo` takes the level off the chat and is only offered
    * while the chat still has it (`inForce`).
    */
-  action?: { kind: 'change' | 'undo'; level: Level; group: Group };
+  action?: { kind: 'change' | 'undo'; level: Level; group: Group; requestId?: string };
   /** What the agent was sent, for a request answered after its call had gone. */
   sent?: string;
 }
@@ -63,7 +63,10 @@ export function requestRecord(
     return {
       ...base,
       outcome: WORDS.denied,
-      ...(e.permissionReason ? { note: e.permissionReason } : {}),
+      // The echo carries the words while the chat is open; the settled line keeps them for a reload.
+      ...(e.permissionReason || e.permissionLine?.reason
+        ? { note: e.permissionReason || e.permissionLine?.reason }
+        : {}),
     };
   }
   const { permissionLevel: level } = e;
@@ -71,14 +74,19 @@ export function requestRecord(
   const line = e.permissionLine;
   const ran = line && line.ran === 'no' && line.outcome === 'allowed' ? line.reason : undefined;
   const done = level && e.permissionLevels?.find((l) => l.level === level)?.done;
-  // A chat's level is undone here only where the server holds it: the host's own tools keep theirs elsewhere.
+  // The server holds a chat's level for its four setting groups; the host holds it for files and commands and screen
+  // control, by the request that gave it, and undoes it from that.
   const action =
     level && group
       ? level !== 'chat'
         ? { kind: 'change' as const, level, group }
-        : isSettingGroup(group) && inForce.includes(group)
-          ? { kind: 'undo' as const, level, group }
-          : undefined
+        : isSettingGroup(group)
+          ? inForce.includes(group)
+            ? { kind: 'undo' as const, level, group }
+            : undefined
+          : e.requestId !== undefined
+            ? { kind: 'undo' as const, level, group, requestId: e.requestId }
+            : undefined
       : undefined;
   return {
     ...base,
@@ -92,7 +100,7 @@ export function requestRecord(
 export function useChatLevels(
   chatId: string,
   changed: unknown,
-): { inForce: readonly SettingGroup[]; undo(group: SettingGroup): Promise<void> } {
+): { inForce: readonly SettingGroup[]; undo(group: Group, requestId?: string): Promise<void> } {
   const [inForce, setInForce] = useState<readonly SettingGroup[]>([]);
   useEffect(() => {
     let live = true;
@@ -105,10 +113,10 @@ export function useChatLevels(
     };
   }, [chatId, changed]);
   const undo = useCallback(
-    async (group: SettingGroup): Promise<void> => {
+    async (group: Group, requestId?: string): Promise<void> => {
       try {
-        await api.undoChatLevel(chatId, group);
-        setInForce((held) => held.filter((g) => g !== group));
+        await api.undoChatLevel(chatId, group, requestId);
+        if (isSettingGroup(group)) setInForce((held) => held.filter((g) => g !== group));
       } catch (e) {
         reportSettingsRefusal('Undo', e);
       }
