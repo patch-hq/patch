@@ -1,5 +1,5 @@
 import type { ChatPermissionRequestEvent, SensitiveCard } from '@patch/wire';
-import type { LevelOffer } from '@patch/wire/access';
+import type { AccessCard, LevelOffer } from '@patch/wire/access';
 import { chatDirOf } from '../meta.js';
 import type { ReleaseCause } from '../turnControl.js';
 import { prompts } from '../promptStore.js';
@@ -31,6 +31,10 @@ export interface Raise {
   levels?: LevelOffer[];
   callId?: string;
   run?: Run;
+  /** The card to draw, when it is not one of an agent's tools. */
+  access?: AccessCard;
+  /** Asked of the person and of no call: a message answers it, and a restart does not keep it. */
+  transient?: true;
 }
 
 /**
@@ -249,11 +253,13 @@ export class ChatPermissions extends Requests {
         : {}),
       branchId: resolvedBranch,
     };
-    const access =
-      perm.sensitive === undefined
+    const access = perm.access
+      ? { access: perm.access }
+      : perm.sensitive === undefined
         ? accessOf(tool, { restricted: this.host.permissionMode.restrictedNow(chatId) })
         : undefined;
     if (access) Object.assign(ev.request, access);
+    if (perm.transient) this.transient.add(requestId);
     const waiting = perm.sensitive === undefined ? this.wait(requestId) : undefined;
     this.hold({
       ev,
@@ -292,7 +298,7 @@ export class ChatPermissions extends Requests {
       since,
       outlivesTurn: true,
       // A message answers a question; an approval is a turn paused on purpose.
-      ...(question ? { message: 'answers' as const } : {}),
+      ...(question || this.transient.has(requestId) ? { message: 'answers' as const } : {}),
       ...(isActive || branchId === undefined ? {} : { branchId }),
       release: (cause) => this.release(heldBy, requestId, cause),
     });
@@ -341,6 +347,7 @@ export class ChatPermissions extends Requests {
       throw new Error(`"${tool}" on chat ${chatId} is approved only by the person in an app`);
     }
     this.clock.clear(requestId);
+    this.transient.delete(requestId);
     this.host.turnControl.unregister(req.heldBy, requestId);
 
     const { decision, result, updatedInput, editError } = decide(req.ev, ans);

@@ -15,6 +15,7 @@ export type PermissionsHost = ChatPart<
   | 'snooze'
   | 'sessionTurns'
   | 'liveChats'
+  | 'folderTrust'
 >;
 
 export interface Request extends OpenRequest {
@@ -28,6 +29,8 @@ export const asArgs = (args: unknown): Record<string, unknown> =>
 export class Requests {
   /** Every request kept, by id. One with an `answer` is settled and only waits to be run or collected. */
   protected readonly requests = new Map<string, Request>();
+  /** Asked of this host's person and of nobody's call: not kept for a restart, which asks again when it matters. */
+  protected readonly transient = new Set<string>();
 
   constructor(protected readonly host: PermissionsHost) {}
 
@@ -96,7 +99,9 @@ export class Requests {
       // A Patch request with nothing to run it by lives only as long as the call that waits on it.
       .filter(
         (r) =>
-          r.ev.chatId === chatId && (r.run !== undefined || r.ev.request.sensitive === undefined),
+          !this.transient.has(r.ev.requestId) &&
+          r.ev.chatId === chatId &&
+          (r.run !== undefined || r.ev.request.sensitive === undefined),
       )
       .map(({ editPath: _path, ...open }): OpenRequest => open);
     if (kept.length > 0) this.host.liveChats.add(chatId);

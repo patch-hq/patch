@@ -1,3 +1,4 @@
+import { askFolderTrust } from '../permission/folderCard.js';
 import { PERMISSION_ID } from '../permission/late.js';
 import { type MaybeAsync } from '../session/maybeAsync.js';
 import { SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
@@ -18,6 +19,7 @@ export type IntakeHost = ChatPart<
   | 'chatLog'
   | 'delegates'
   | 'folderTrust'
+  | 'permissions'
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
@@ -111,6 +113,10 @@ export class Intake {
         'dropped an internal delivery to an archived chat',
       );
       return;
+    }
+    // A person's message into a folder nobody has decided about asks first, and starts the turn once it is answered.
+    if (req.fromUser === true && isPersonsMessage(req)) {
+      await askFolderTrust(this.host.permissions, this.host, req.chatId);
     }
     // Only a person's own message lifts a Stop on the chat's screen use.
     if (req.fromUser === true && isPersonsMessage(req))
