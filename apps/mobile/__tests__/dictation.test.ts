@@ -283,6 +283,20 @@ describe('startDictation — live preview (best-effort, never affects the final 
     expect(onError).toHaveBeenCalledWith('dictation mic failed: AudioRecord died');
   });
 
+  it('a mic that fails is let go, with its preview, so the next dictation opens a fresh one', async () => {
+    const { startDictation } = await import('../src/lib/dictation');
+    const onError = vi.fn();
+    startDictation('c1', vi.fn(), onError);
+    await flush();
+    FakeWebSocket.last().emitOpen();
+    micOnError!('Android stopped the microphone');
+    micOnError!('Android stopped the microphone');
+    await flush();
+    expect(onError).toHaveBeenCalledOnce();
+    expect(stopMicCaptureMock).toHaveBeenCalledOnce();
+    expect(FakeWebSocket.last().close).toHaveBeenCalled();
+  });
+
   it('mic permission denied surfaces onError and never starts capture', async () => {
     const Audio = await import('expo-audio');
     micNeedsPrompt();

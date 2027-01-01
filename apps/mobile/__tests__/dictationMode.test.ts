@@ -62,16 +62,18 @@ async function start(
   const texts: string[] = [];
   const errors: string[] = [];
   const busy: number[] = [];
+  const micLost = vi.fn();
   const h = startDictationMode(
     {
       onText: (t) => texts.push(t),
       onError: (m) => errors.push(m),
       onBusy: (n) => busy.push(n),
+      onMicLost: micLost,
     },
     { ...base, ...options },
   );
   await flush();
-  return { h, texts, errors, busy };
+  return { h, texts, errors, busy, micLost };
 }
 
 describe('mobile dictation mode', () => {
@@ -148,6 +150,7 @@ describe('mobile dictation mode', () => {
           throw new Error(m);
         },
         onBusy: () => {},
+        onMicLost: () => {},
         onPartial: (t) => partials.push(t),
       },
       { ...base, chatId: 'c1', previewFactory: previewFactory as never },
@@ -252,6 +255,18 @@ describe('mobile dictation mode', () => {
     const b = await start();
     onMicError!('read loop died');
     expect(b.errors).toEqual(['dictation mic failed: read loop died']);
+  });
+
+  it('a mic taken away mid-sentence ends the mode and still sends what was said', async () => {
+    const { h, texts, micLost } = await start();
+    await feed(speech, 800);
+    onMicError!('Android stopped the microphone');
+    await flush();
+    expect(micLost).toHaveBeenCalledOnce();
+    expect(stopMicCaptureMock).toHaveBeenCalledOnce();
+    expect(texts).toEqual(['hi']);
+    await h.stop();
+    expect(stopMicCaptureMock).toHaveBeenCalledOnce();
   });
 
   it('stop() releases the mic, and ignores audio afterwards', async () => {

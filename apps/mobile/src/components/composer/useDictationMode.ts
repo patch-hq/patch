@@ -34,14 +34,15 @@ export function useDictationMode({
   const [on, setOn] = React.useState(false);
   const [pending, setPending] = React.useState(0);
   const [partial, setPartial] = React.useState('');
-  const handleRef = React.useRef<DictationModeHandle | null>(null);
+  /** The open one, and any whose microphone is gone with its last words still on their way. */
+  const handles = React.useRef(new Set<DictationModeHandle>());
   function stop(): void {
-    const h = handleRef.current;
-    handleRef.current = null;
+    const open = [...handles.current];
+    handles.current.clear();
     setPartial('');
     setOn(false);
     setPending(0);
-    if (h) void h.stop();
+    for (const h of open) void h.stop();
   }
   function start(): void {
     withSettings((settings) => {
@@ -50,7 +51,7 @@ export function useDictationMode({
       Keyboard.dismiss();
       inputRef.current?.blur();
       setOn(true);
-      handleRef.current = (factory ?? startDictationMode)(
+      const handle = (factory ?? startDictationMode)(
         {
           onText: (t: string): void => {
             const cur = d.draftRef.current;
@@ -62,6 +63,7 @@ export function useDictationMode({
           onError: (message: string): void => {
             useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: message });
           },
+          onMicLost: () => setOn(false),
         },
         {
           chatId: dictationChatId ?? chatId,
@@ -69,6 +71,7 @@ export function useDictationMode({
           turnDetection: prefs.dictationTurnDetection,
         },
       );
+      handles.current.add(handle);
     });
   }
   React.useEffect(() => stop, [chatId]);

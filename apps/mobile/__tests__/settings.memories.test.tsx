@@ -51,7 +51,7 @@ const summary = (p: Partial<MemorySummary> & { id: string }): MemorySummary => (
   name: '',
   description: '',
   memoryType: 'user',
-  updatedAt: new Date(2026, 8, 13).getTime(),
+  updatedAt: new Date(new Date().getFullYear(), 8, 13).getTime(),
   ...p,
 });
 const nav = summary({

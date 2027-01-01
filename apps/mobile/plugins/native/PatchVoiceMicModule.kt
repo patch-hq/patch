@@ -83,6 +83,7 @@ class PatchVoiceMicModule(private val ctx: ReactApplicationContext) :
       capture.awaitFirstFrame(3000)
       promise.resolve(null)
     } catch (e: Throwable) {
+      capture.stop()
       PatchLog.e(TAG, "native mic: start failed: ${e.message}")
       promise.reject("mic_unavailable", e.message, e)
     }
