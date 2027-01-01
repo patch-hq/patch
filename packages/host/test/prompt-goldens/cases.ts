@@ -6,7 +6,6 @@
 //
 // A key is `<area>.<what>[.<branch>...]`, lower-case, dots only. It names the file `<key>.txt`.
 
-import { PROMPT_CATALOGUE } from '@patch/wire';
 import { paramList } from '../helpers/toolParams.js';
 import {
   DEFAULT_GOAL_MODEL,
