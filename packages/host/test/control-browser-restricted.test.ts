@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { pageAt } from '../src/browserAddress.js';
 import { placeOf, TabHold } from '../src/browserHold.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -17,6 +17,8 @@ import { digestOf } from '../src/permission/work.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
+import * as control from '@patch/wire/control';
+import { REQUESTS, REQUEST_IDS } from '@patch/wire/access';
 import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
@@ -41,6 +43,7 @@ async function setup({
   server = PATCH,
   /** The person has allowed the signed-in browser, and says no to the rest. */
   siteAllowed = false,
+  settings = {} as Partial<Record<string, 'off' | 'ask' | 'allow'>>,
 } = {}) {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-browser-restricted-')));
   let id = 0;
@@ -122,7 +125,7 @@ async function setup({
     value: (c: string) => (c === mine ? turn : undefined),
   });
 
-  const gate = testGate(answer, siteAllowed ? ['browser.use'] : []);
+  const gate = testGate(answer, siteAllowed ? ['browser.use'] : [], settings);
   const digests: string[] = [];
   const a = await buildControl(
     testControlDeps({
@@ -407,4 +410,77 @@ it('sends a file of the chat’s own without asking, and none that is missing', 
     body: { error: 'upload_file_not_found' },
   });
   expect(t.ran).toEqual([`upload ${file}`]);
+});
+
+/** A body for every browser route, on the tab of a site the person is signed in to. */
+const TAB = { tabId: 't' };
+const BROWSER: Record<string, object> = {
+  open: { url: `${A}/` },
+  read: TAB,
+  click: { ...TAB, ref: 'x' },
+  handoff: { ...TAB, reason: 'r' },
+  mouse: { ...TAB, action: 'move', x: 1, y: 1 },
+  key: { ...TAB, keys: ['a'] },
+  type: { ...TAB, ref: 'x', text: 'a' },
+  fill_form: { ...TAB, fields: [{ ref: 'x', value: 'a' }] },
+  select: { ...TAB, ref: 'x', value: 'a' },
+  upload: { ...TAB, filePaths: ['/nowhere'] },
+  screenshot: TAB,
+  close: TAB,
+  navigate: { ...TAB, action: 'goto', url: `${A}/` },
+  switch_tab: TAB,
+  wait: { ...TAB, ms: 100 },
+  interact: { ...TAB, action: 'hover', ref: 'x' },
+  dialog: TAB,
+  downloads: TAB,
+  state: { ...TAB, action: 'get' },
+  eval: { ...TAB, expression: '1' },
+  console: TAB,
+  network: TAB,
+  viewport: { ...TAB, reset: true },
+};
+
+/** These reach the host's real browser service, which this test has no stand-in for: their Allow is not run here. */
+const ON_THE_REAL_SERVICE = ['mouse', 'key'];
+
+/** What is not the signed-in browser's: closing a tab uses no site, and a sign-in copy is asked as an account's. */
+const NOT_THE_BROWSER = ['close', 'state'];
+
+describe('what an agent may do in the signed-in browser follows the setting for it', () => {
+  it('has a body for every browser route, so one added is not missed', () => {
+    const routes = (Object.values(control) as Array<{ path?: string; method?: string }>)
+      .filter((r) => r.method === 'POST' && r.path?.startsWith('/internal/browser/'))
+      .map((r) => r.path!.replace('/internal/browser/', ''))
+      .sort();
+    expect(Object.keys(BROWSER).sort()).toEqual(routes);
+    expect(REQUEST_IDS.filter((id) => REQUESTS[id].group === 'browser')).toEqual(['browser.use']);
+  });
+
+  describe.each(Object.entries(BROWSER).filter(([route]) => !NOT_THE_BROWSER.includes(route)))(
+    '%s',
+    (route, body) => {
+      it('is refused when the setting is Off', async () => {
+        const t = await setup({ restricted: false, settings: { browser: 'off' } });
+        const res = await t.call(route, body);
+        expect([res.status, res.body.error]).toEqual([403, 'sensitive_off']);
+        expect(t.ran).toEqual([]);
+      });
+
+      it('is asked about the site when the setting is Ask, and is not run if the person says no', async () => {
+        const t = await setup({ restricted: false, answer: 'deny', settings: { browser: 'ask' } });
+        expect((await t.call(route, body)).status).toBe(403);
+        expect(t.asked().map((s) => s.site)).toEqual([A]);
+        expect(t.ran).toEqual([]);
+      });
+
+      it.skipIf(ON_THE_REAL_SERVICE.includes(route))(
+        'is let through when the setting is Allow',
+        async () => {
+          const t = await setup({ restricted: false, settings: { browser: 'allow' } });
+          const res = await t.call(route, body);
+          expect(['sensitive_off', 'approval_denied']).not.toContain(res.body.error);
+        },
+      );
+    },
+  );
 });
