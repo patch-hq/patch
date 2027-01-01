@@ -237,6 +237,21 @@ describe('one predicate: search, Unread and state', () => {
     expect(list({ stateFilter: 'working' })).toEqual([{ kind: 'empty', reason: 'state' }]);
   });
 
+  it('Ready keeps a working pinned chat and drops a working project chat', () => {
+    const running = { state: 'running', since: 0 } as const;
+    seed(
+      row({ chatId: 'pin', pinned: true, pinnedAt: 1, chatStatus: running }),
+      row({ chatId: 'busy', chatStatus: running }),
+      row({ chatId: 'finished' }),
+    );
+    expect(outline(list({ stateFilter: 'done' }))).toEqual([
+      '# Pinned',
+      'pin only',
+      '# work',
+      'finished only',
+    ]);
+  });
+
   it('the three narrow together', () => {
     expect(ids(list({ query: 'broken', stateFilter: 'failed', unread: () => true }))).toEqual([
       'bad',
