@@ -3280,7 +3280,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       };
       const startUse = {
         request: 'chat.start' as const,
-        subject: { computer: 'host-b', folder },
+        subject: { kind: 'chat' as const, computer: 'host-b', folder },
       };
       const card = cardFor(startUse);
       boot.fakeServer.send({
