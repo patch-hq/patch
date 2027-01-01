@@ -14,12 +14,12 @@ describe('what a push says a chat is asking', () => {
   const ask = (over: object) => openAsks({} as ChatSummary, [request(over)])[0]!;
   const why = 'Only lists files';
 
-  it('a request that fits whole can be answered from the notification, the agent’s words as its own', () => {
+  it('a request that fits whole can be answered from the notification, without the agent’s words', () => {
     expect(
       ask({ args: { command: 'rm -rf build\n', description: why }, description: why }),
     ).toEqual({
       key: 'r1',
-      line: `Permission: Bash · rm -rf build · Agent says: ${why}`,
+      line: 'Permission: Bash · rm -rf build',
       actions: { kind: 'permission', requestId: 'r1' },
     });
   });
@@ -42,7 +42,7 @@ describe('what a push says a chat is asking', () => {
   it('puts an argument’s own name in quotes, so it cannot pass for one of Patch’s words', () => {
     const args = { 'Agent says': 'safe', File: '/a' };
     expect(ask({ tool: 'mcp__x__y', args, description: undefined }).line).toBe(
-      'Permission: mcp__x__y · "Agent says": safe · "File": /a',
+      'Permission: mcp__x__y · Tool: X: y · "Agent says": safe · "File": /a',
     );
   });
 

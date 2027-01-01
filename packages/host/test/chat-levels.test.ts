@@ -1,5 +1,5 @@
-// "Let this chat use Bash" lasts as it says: for that tool and that chat, through a restart, until it is undone,
-// and never for a turn outside content started (spec/10 § Asking a person).
+// "Let this chat run commands" lasts as it says: for every tool of that family and that chat, through a restart,
+// until it is undone, and never for a turn outside content started (spec/10 § Asking a person).
 
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import type { ChatPermissionRequestEvent, WireEvent } from '@patch/wire';
 import { SCREEN_CONTROL_TOOL } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
+import type { Family } from '../src/permission/access.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
@@ -67,7 +68,7 @@ describe('a request allowed for the chat', () => {
     expect(card(d, chatId).request.levels?.map((l) => l.level)).toEqual(['chat']);
   });
 
-  it('is not asked again for that tool, and is for any other', async () => {
+  it('is not asked again for a tool of that family, and is for any other', async () => {
     const { d, chatId } = await start();
     const first = ask(d, chatId);
     allowChat(d, chatId);
@@ -94,7 +95,7 @@ describe('a request allowed for the chat', () => {
     const again = host(home, []);
     again.startup.hydrate();
     expect(await ask(again, chatId)).toMatchObject({ approve: true });
-    expect(again.permissions.levels.has('another-chat', 'Bash')).toBe(false);
+    expect(again.permissions.levels.has('another-chat', 'command.run')).toBe(false);
   });
 
   it('ends when the person undoes it by the request that granted it, through a restart too', async () => {
@@ -103,7 +104,7 @@ describe('a request allowed for the chat', () => {
     const { requestId } = card(d, chatId);
     allowChat(d, chatId);
     d.permissions.levels.undo(chatId, 'another-request');
-    expect(d.permissions.levels.has(chatId, 'Bash')).toBe(true);
+    expect(d.permissions.levels.has(chatId, 'command.run')).toBe(true);
     d.permissions.levels.undo(chatId, requestId);
     const again = host(home, []);
     again.startup.hydrate();
@@ -119,6 +120,168 @@ describe('a request allowed for the chat', () => {
       void ask(d, chatId);
     });
     expect(d.permissions.hasPending(chatId)).toBe(true);
+  });
+});
+
+/** Whether a fresh call of `tool` is let through, or put to the person. */
+async function letThrough(
+  d: Daemon,
+  chatId: string,
+  tool: string,
+  family?: Family,
+): Promise<boolean> {
+  const asked = d.permissions.request(chatId, tool, { command: 'ls' }, 'x', undefined, undefined, {
+    ...(family ? { family } : {}),
+  });
+  if (!d.permissions.hasPending(chatId)) return (await asked).approve;
+  d.permissions.respond({
+    requestId: card(d, chatId).requestId,
+    decision: 'deny',
+    fromApp: true,
+  });
+  await asked;
+  return false;
+}
+
+describe('what a level covers is exactly what its words say', () => {
+  const FAMILIES: Array<[words: string, allowed: string, covered: string[], outside: string[]]> = [
+    [
+      'Let this chat run commands',
+      'Bash',
+      ['Bash', 'BashOutput', 'KillShell', 'shell', 'commandExecution'],
+      ['Edit', 'Write', 'WebFetch', 'mcp__linear__create_issue', 'Read'],
+    ],
+    [
+      'Let this chat change files',
+      'Write',
+      ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch', 'fileChange'],
+      ['Bash', 'WebFetch', 'mcp__files__write_file', 'Read'],
+    ],
+    [
+      'Let this chat open web pages',
+      'WebFetch',
+      ['WebFetch', 'WebSearch'],
+      ['Bash', 'Edit', 'mcp__linear__create_issue'],
+    ],
+  ];
+
+  it.each(FAMILIES)(
+    '"%s" covers its whole family and nothing outside it',
+    async (words, allowed, covered, outside) => {
+      const { d, chatId } = await start();
+      void ask(d, chatId, allowed);
+      expect(card(d, chatId).request.levels?.find((l) => l.level === 'chat')).toMatchObject({
+        label: words,
+      });
+      allowChat(d, chatId);
+      for (const tool of covered) expect(await letThrough(d, chatId, tool), tool).toBe(true);
+      for (const tool of outside) expect(await letThrough(d, chatId, tool), tool).toBe(false);
+    },
+  );
+
+  it('says what it granted in the same words once allowed', async () => {
+    const { d, chatId } = await start();
+    void ask(d, chatId);
+    expect(card(d, chatId).request.levels?.find((l) => l.level === 'chat')?.done).toBe(
+      'This chat can run commands',
+    );
+  });
+
+  it('covers a provider’s tool by what the provider says it is, whatever the agent calls it', async () => {
+    const { d, chatId } = await start();
+    const first = d.permissions.request(
+      chatId,
+      'Codex: Run the linter',
+      {},
+      'x',
+      undefined,
+      undefined,
+      {
+        family: 'command.run',
+      },
+    );
+    expect(card(d, chatId).request.levels?.find((l) => l.level === 'chat')?.label).toBe(
+      'Let this chat run commands',
+    );
+    allowChat(d, chatId);
+    await first;
+    expect(await letThrough(d, chatId, 'Bash')).toBe(true);
+    expect(await letThrough(d, chatId, 'Codex: Something else', 'command.run')).toBe(true);
+    expect(await letThrough(d, chatId, 'Codex: Something else')).toBe(false);
+  });
+
+  describe('a connected tool', () => {
+    const identities: Record<string, string> = { linear: 'id-linear-1', other: 'id-other' };
+
+    async function connected() {
+      const made = await start();
+      made.d.mcpIdentity = (_chat, server) => identities[server];
+      return made;
+    }
+
+    it('is the whole server by its identity, in the name a person knows it by', async () => {
+      const { d, chatId } = await connected();
+      void ask(d, chatId, 'mcp__linear__create_issue');
+      expect(card(d, chatId).request.levels?.find((l) => l.level === 'chat')).toMatchObject({
+        label: 'Let this chat use Linear',
+        done: 'This chat can use Linear',
+      });
+      allowChat(d, chatId);
+      expect(await letThrough(d, chatId, 'mcp__linear__create_issue')).toBe(true);
+      expect(await letThrough(d, chatId, 'mcp__linear__list_issues')).toBe(true);
+      expect(await letThrough(d, chatId, 'mcp__other__create_issue')).toBe(false);
+      expect(await letThrough(d, chatId, 'Bash')).toBe(false);
+    });
+
+    it('is not covered by another server that has the same name', async () => {
+      const { d, chatId } = await connected();
+      void ask(d, chatId, 'mcp__linear__create_issue');
+      allowChat(d, chatId);
+      identities['linear'] = 'id-linear-2';
+      try {
+        expect(await letThrough(d, chatId, 'mcp__linear__create_issue')).toBe(false);
+      } finally {
+        identities['linear'] = 'id-linear-1';
+      }
+      expect(await letThrough(d, chatId, 'mcp__linear__create_issue')).toBe(true);
+    });
+
+    it('offers no level where the host cannot say which server it is', async () => {
+      const { d, chatId } = await start();
+      void ask(d, chatId, 'mcp__linear__create_issue');
+      expect(card(d, chatId).request.levels).toEqual([]);
+    });
+
+    it('lasts through a restart, and ends when undone', async () => {
+      const { home, d, chatId } = await connected();
+      void ask(d, chatId, 'mcp__linear__create_issue');
+      const { requestId } = card(d, chatId);
+      allowChat(d, chatId);
+      const again = host(home, []);
+      again.mcpIdentity = (_chat, server) => identities[server];
+      again.startup.hydrate();
+      expect(await letThrough(again, chatId, 'mcp__linear__list_issues')).toBe(true);
+      again.permissions.levels.undo(chatId, requestId);
+      const third = host(home, []);
+      third.mcpIdentity = (_chat, server) => identities[server];
+      third.startup.hydrate();
+      expect(await letThrough(third, chatId, 'mcp__linear__list_issues')).toBe(false);
+    });
+  });
+
+  it('undoing a family takes back all of it, and no other', async () => {
+    const { d, chatId } = await start();
+    void ask(d, chatId);
+    const bash = card(d, chatId).requestId;
+    allowChat(d, chatId);
+    void ask(d, chatId, 'Edit');
+    const edit = card(d, chatId).requestId;
+    allowChat(d, chatId);
+    d.permissions.levels.undo(chatId, bash);
+    expect(await letThrough(d, chatId, 'shell')).toBe(false);
+    expect(await letThrough(d, chatId, 'Write')).toBe(true);
+    d.permissions.levels.undo(chatId, edit);
+    expect(await letThrough(d, chatId, 'Write')).toBe(false);
   });
 });
 

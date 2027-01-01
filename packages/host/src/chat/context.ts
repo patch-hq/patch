@@ -71,6 +71,7 @@ export interface ChatContext {
   readonly logger: Logger;
   readonly opts: ChatOpts;
   readonly folderTrust: FolderTrust;
+  readonly mcpIdentity: (chatId: string, server: string) => string | undefined;
   now(): number;
   emitState(chatId: string): void;
 

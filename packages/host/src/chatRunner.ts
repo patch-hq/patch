@@ -129,6 +129,11 @@ export class Daemon implements ChatContext {
   readonly metaStore: MetaStore;
   readonly logger: Logger;
   readonly folderTrust: FolderTrust;
+  /**
+   * Who a connected server is, for a chat's level for its tools: the same server under any name, never another under
+   * the same one. Undefined where the host cannot say, and then no level is offered. Set where the servers are known.
+   */
+  mcpIdentity: (chatId: string, server: string) => string | undefined = () => undefined;
 
   /**
    * The running turn's end and what it is parked on (spec/02 § Turn control):

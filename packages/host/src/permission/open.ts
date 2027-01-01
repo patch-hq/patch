@@ -74,8 +74,8 @@ export class ChatPermissions extends Announcing {
     if (ans.level === 'all-agents' && result.approve && req.ev.request.access?.group === 'screen') {
       result.sessionAllow = true;
     }
-    if (ans.level === 'chat' && result.approve && req.ev.request.access)
-      this.levels.grant(req.heldBy, tool, requestId);
+    if (ans.level === 'chat' && result.approve && req.grants !== undefined)
+      this.levels.grant(req.heldBy, req.grants, requestId);
     this.settle(req, result);
     if (editError) {
       this.host.logger.error(
