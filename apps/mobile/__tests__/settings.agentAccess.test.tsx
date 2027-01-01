@@ -143,7 +143,7 @@ describe('Agent access (phone)', () => {
   });
 
   it('shows Work started by webhooks after the four groups', async () => {
-    expect(queryHost(await open(), byTestId('outside-content'))).not.toBeNull();
+    expect(queryHost(await open(), byTestId('outside-content-ask'))).not.toBeNull();
   });
 
   it('says so on a server too old to have it, with no control', async () => {

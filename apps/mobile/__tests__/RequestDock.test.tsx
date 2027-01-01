@@ -26,6 +26,7 @@ import {
   useComposerDraftStore,
   useDeckStore,
   usePresenceStore,
+  api as shared,
 } from '@patch/client';
 import type { DecisionView, WireEvent } from '@patch/wire';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
@@ -37,7 +38,6 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
     chatLevels: vi.fn().mockResolvedValue({ groups: [] }),
-    undoChatLevel: vi.fn().mockResolvedValue({}),
   },
 }));
 vi.mock('../src/lib/hookCheck', async (orig) => ({
@@ -306,7 +306,7 @@ describe('a settled request in the transcript', () => {
   });
 
   it('offers Undo for a chat level on files, by the request that gave it', async () => {
-    const { api } = await import('../src/api/rest');
+    const undo = vi.spyOn(shared, 'undoChatLevel').mockResolvedValue({} as never);
     ask('r1', { access: { request: 'files.edit', group: 'files', title: 'Edit a file', details: [] } });
     useChatStore.getState().applyEvent({
       type: 'chat.permission_response',
@@ -319,7 +319,7 @@ describe('a settled request in the transcript', () => {
     } as never);
     const r = renderRN(<PermissionItem chatId="c1" entry={entry('r1')} />);
     act(() => findHost(r.root, byTestId('request-record-undo')).props.onPress());
-    expect(api.undoChatLevel).toHaveBeenCalledWith('c1', 'files', 'r1');
+    expect(undo).toHaveBeenCalledWith('c1', 'files', 'r1');
   });
 
   it('says Denied, and the reason', () => {
