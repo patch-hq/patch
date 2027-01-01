@@ -27,10 +27,13 @@ import { __injected, __resetWebView } from './stubs/webview';
 import {
   __getLinkingOpenedUrls,
   __resetLinkingOpenedUrls,
+  __backListenerCount,
+  __pressBack,
   __setScrollContent,
 } from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
-import { __resetArtifactViewer } from '../src/components/ArtifactViewer';
+import { ArtifactViewerHost, __resetArtifactViewer } from '../src/components/ArtifactViewer';
+import { useArtifactViewerStore } from '../src/stores/artifactViewerStore';
 import { routerMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 
@@ -56,6 +59,13 @@ vi.mock('../src/api/ws', () => ({
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 
 let ChatDetailScreen: React.ComponentType;
+/** The chat with the viewer the root layout draws over every screen. */
+const Chat = (): React.ReactElement => (
+  <>
+    <ChatDetailScreen />
+    <ArtifactViewerHost />
+  </>
+);
 
 const artifactEvent = (artifactId: string, title: string, seq: number, chatId = 'c1') => ({
   type: 'chat.artifact' as const,
@@ -98,7 +108,7 @@ beforeEach(async () => {
 describe('Artifact card', () => {
   it('renders the artifact title and its source filename, nothing else carried', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     const card = findHost(r.root, byTestId('artifact-card'));
     expect(hasText(card, 'Bristol bus times')).toBe(true);
     expect(hasText(card, 'out/a1.html')).toBe(true);
@@ -106,7 +116,7 @@ describe('Artifact card', () => {
 
   it('lays out as content-sized: a rounded group around one row, no fixed height, a non-pill radius', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     const flat = (s: unknown): Record<string, unknown> => Object.assign({}, ...[s].flat(9));
     const cell = flat(findHost(r.root, byTestId('artifact-card-cell')).props.style);
     expect(cell.height).toBeUndefined();
@@ -115,7 +125,7 @@ describe('Artifact card', () => {
 
   it('tapping the card opens the artifact full-screen with an Open in browser action', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     expect(queryHost(r.root, byTestId('artifact-viewer'))).toBeNull();
 
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
@@ -151,7 +161,7 @@ describe('Artifact card', () => {
       url.endsWith('/auto') ? sent(url, init) : Promise.reject(new Error(`unexpected ${url}`)),
     );
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Dinner', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     act(r, { id: 'x1', text: 'Step done' });
@@ -187,7 +197,7 @@ describe('Artifact card', () => {
           : Promise.reject(new Error(`unexpected ${url}`)),
     );
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Dinner', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const action = { id: 'x1', text: 'Step done' };
@@ -221,7 +231,7 @@ describe('Artifact card', () => {
       url: '/api/chats/c1/artifact/a1?sig=s',
       ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
     });
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const webview = findHost(r.root, byTestId('artifact-viewer-webview'));
@@ -239,7 +249,7 @@ describe('Artifact card', () => {
       ...artifactEvent('a1', 'Bristol bus times', 1),
       ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
     });
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     expect(queryHost(r.root, byTestId('artifact-share-panel'))).toBeNull();
     await actAsync(() => findHost(r.root, byTestId('artifact-viewer-share')).props.onPress());
@@ -265,14 +275,14 @@ describe('Artifact card', () => {
 
   it('a served file that is not a published artifact offers no share', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     expect(queryHost(r.root, byTestId('artifact-viewer-share'))).toBeNull();
   });
 
   it('shows a spinner while the page loads and an error if the load fails', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const webview = findHost(r.root, byTestId('artifact-viewer-webview'));
@@ -288,7 +298,7 @@ describe('Artifact card', () => {
 
   it('a failed page has Retry that loads it again', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     actSync(() =>
@@ -304,7 +314,7 @@ describe('Artifact card', () => {
 
   it('an HTTP error status from the page is shown as an error', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     actSync(() =>
@@ -317,7 +327,7 @@ describe('Artifact card', () => {
 
   it('republishing the artifact on show reloads the viewer; another artifact does not', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const before = findHost(r.root, byTestId('artifact-viewer-webview'));
@@ -334,7 +344,7 @@ describe('Artifact card', () => {
 
   it('a page that loads again is told where it was scrolled to, and one never scrolled is not', async () => {
     useChatStore.getState().applyEvent(artifactEvent('scrolled', 'Dinner', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const page = () => findHost(r.root, byTestId('artifact-viewer-webview')).props;
@@ -357,7 +367,7 @@ describe('Artifact card', () => {
       ...artifactEvent('pad-p1', 'Settings pad', 1),
       url: '/pads/p1',
     });
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/pads/p1');
     actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
@@ -366,20 +376,77 @@ describe('Artifact card', () => {
     expect(queryHost(r.root, byTestId('artifact-viewer'))).toBeNull();
   });
 
-  it('closing the viewer removes it from the tree', () => {
-    useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
-    expect(queryHost(r.root, byTestId('artifact-viewer'))).not.toBeNull();
+  describe('kept loaded', () => {
+    const pages = (r: ReturnType<typeof renderRN>) =>
+      findAllHost(r.root, byTestId('artifact-viewer-webview'));
+    const display = (r: ReturnType<typeof renderRN>): unknown =>
+      Object.assign({}, ...[findHost(r.root, byTestId('artifact-viewer')).props.style].flat(9))
+        .display;
+    const openCard = async (r: ReturnType<typeof renderRN>, at: number): Promise<void> => {
+      actSync(() => findAllHost(r.root, byTestId('artifact-card'))[at]!.props.onPress());
+      await flush();
+    };
+    const show = (count: number): ReturnType<typeof renderRN> => {
+      for (let i = 1; i <= count; i++)
+        useChatStore.getState().applyEvent(artifactEvent(`a${i}`, `Plan ${i}`, i));
+      return renderRN(<Chat />);
+    };
 
-    actSync(() => findHost(r.root, byTestId('artifact-viewer-close')).props.onPress());
-    expect(queryHost(r.root, byTestId('artifact-viewer'))).toBeNull();
+    it('a closed page is hidden, not unloaded, and is the same page when opened again', async () => {
+      const r = show(1);
+      await openCard(r, 0);
+      const page = pages(r)[0]!;
+      expect(display(r)).toBe('flex');
+      actSync(() => findHost(r.root, byTestId('artifact-viewer-close')).props.onPress());
+      expect(display(r)).toBe('none');
+      await openCard(r, 0);
+      expect(display(r)).toBe('flex');
+      expect(pages(r)).toEqual([page]);
+    });
+
+    it('back closes it, and once closed back is the screen\u2019s again', async () => {
+      const r = show(1);
+      const before = __backListenerCount();
+      await openCard(r, 0);
+      actSync(() => void __pressBack());
+      expect(display(r)).toBe('none');
+      expect(__backListenerCount()).toBe(before);
+    });
+
+    it('keeps the last three', async () => {
+      const r = show(4);
+      for (const at of [0, 1, 2, 3]) await openCard(r, at);
+      expect(pages(r)).toHaveLength(3);
+    });
+
+    it('one republished while hidden is loaded again', async () => {
+      const r = show(1);
+      await openCard(r, 0);
+      const page = pages(r)[0]!;
+      actSync(() => findHost(r.root, byTestId('artifact-viewer-close')).props.onPress());
+      actSync(() => useChatStore.getState().applyEvent(artifactEvent('a1', 'Plan 1', 9)));
+      await flush();
+      expect(pages(r)).toHaveLength(1);
+      expect(pages(r)[0]).not.toBe(page);
+    });
+
+    it('one the system took back is let go while hidden, and loaded again on show', async () => {
+      const r = show(1);
+      await openCard(r, 0);
+      const page = pages(r)[0]!;
+      actSync(() => page.props.onRenderProcessGone());
+      await flush();
+      expect(pages(r)[0]).not.toBe(page);
+      actSync(() => findHost(r.root, byTestId('artifact-viewer-close')).props.onPress());
+      actSync(() => pages(r)[0]!.props.onRenderProcessGone());
+      expect(useArtifactViewerStore.getState().pages).toEqual([]);
+    });
   });
 
   it('republishing the same artifact updates the existing card instead of adding one', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times v2', 9));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     const cards = findAllHost(r.root, byTestId('artifact-card'));
     expect(cards).toHaveLength(1);
     expect(hasText(cards[0]!, 'Bristol bus times v2')).toBe(true);
@@ -396,14 +463,14 @@ describe('Artifact status', () => {
     findAllHost(r.root, byTestId('artifact-list-row')).map((i) => i.props.accessibilityLabel);
 
   it('shows nothing for a chat that has published nothing', () => {
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 
   it('is one count chip, however many artifacts; its sheet lists them newest first', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     useChatStore.getState().applyEvent(artifactEvent('a2', 'Garden plan', 2));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     expect(chipIds(r)).toEqual(['status-chip-artifact']);
     expect(textOf(findHost(r.root, byTestId('status-chip-artifact')))).toBe('2');
     actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
@@ -412,7 +479,7 @@ describe('Artifact status', () => {
 
   it('a tap on a row in the sheet opens the artifact', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
     actSync(() => findHost(r.root, byTestId('artifact-list-row')).props.onPress());
     await flush();
@@ -425,7 +492,7 @@ describe('Artifact status', () => {
   it('republishing the same artifact updates it instead of adding one', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times v2', 9));
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     expect(textOf(findHost(r.root, byTestId('status-chip-artifact')))).toBe('1');
     actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
     expect(rowTitles(r)).toEqual(['Bristol bus times v2']);
@@ -437,7 +504,7 @@ describe('Artifact status', () => {
         .getState()
         .applyEvent(artifactEvent(`a${i}`, `Plan ${i}${i === 2 ? ' special' : ''}`, i));
     }
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(<Chat />);
     expect(textOf(findHost(r.root, byTestId('status-chip-artifact')))).toBe('200');
     actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
     const first = findAllHost(r.root, byTestId('artifact-list-row'));

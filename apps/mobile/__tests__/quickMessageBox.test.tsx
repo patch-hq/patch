@@ -8,6 +8,7 @@ import { galleryOf, type Preview } from '@patch/client';
 import { PreviewViewer } from '../src/components/preview/PreviewViewer';
 import { actAsync, actSync, byTestId, findHost, renderRN } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { __setCurrentRoute } from './stubs/expo-router';
 import { __emitKeyboardEvent } from './stubs/react-native';
 import {
   ArtifactViewerHost,
@@ -21,12 +22,13 @@ vi.mock('../src/lib/outbox', () => ({ sendMessage: (...a: unknown[]) => sendMess
 beforeEach(() => {
   __clearAllMmkv();
   __resetArtifactViewer();
+  __setCurrentRoute('chats/[chatId]', { chatId: 'c9' });
   sendMessage.mockReset();
 });
 
 describe('QuickMessageBox in the artifact viewer', () => {
   it('sends the typed text to the viewer chat and clears the box', async () => {
-    const r = renderRN(<ArtifactViewerHost chatId="c9" />);
+    const r = renderRN(<ArtifactViewerHost />);
     await actAsync(() => openArtifactViewer('http://h/api/chats/c9/artifact/a', 'Page'));
     const input = findHost(r.root, byTestId('quick-message-input'));
     await actAsync(() => input.props.onChangeText('  hello  '));
@@ -36,7 +38,7 @@ describe('QuickMessageBox in the artifact viewer', () => {
   });
 
   it('cannot send an empty box', async () => {
-    const r = renderRN(<ArtifactViewerHost chatId="c9" />);
+    const r = renderRN(<ArtifactViewerHost />);
     await actAsync(() => openArtifactViewer('http://h/api/chats/c9/artifact/a', 'Page'));
     const send = findHost(r.root, byTestId('quick-message-send'));
     expect(send.props.onPress).toBeUndefined();
@@ -46,7 +48,7 @@ describe('QuickMessageBox in the artifact viewer', () => {
   const pageUrl = 'http://h/api/chats/c9/artifact/a';
   const page: Preview = { kind: 'page', url: pageUrl, name: 'Page', file: null };
   it.each([
-    ['artifact-viewer-frame', <ArtifactViewerHost chatId="c9" />],
+    ['artifact-viewer-frame', <ArtifactViewerHost />],
     ['preview-frame', <PreviewViewer chatId="c9" gallery={galleryOf(page, () => {})} />],
   ])('in %s sits above the navigation bar, and the open keyboard', async (frame, viewer) => {
     const was = Platform.OS;

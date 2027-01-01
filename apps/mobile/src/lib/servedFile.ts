@@ -35,7 +35,7 @@ export function absoluteUrl(address: string): string {
 }
 
 /** What names a file however it is linked: the address without its link, which changes. */
-function fileKey(address: string): string {
+export function fileKey(address: string): string {
   if (!address.startsWith('/')) return address;
   const [path = '', query = ''] = address.split('?');
   const rest = query

@@ -1,6 +1,5 @@
 import React from 'react';
 import { ChatPreviews } from '../../src/components/chat/ChatPreviews';
-import { ArtifactViewerHost } from '../../src/components/ArtifactViewer';
 import { BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ChatErrorBoundary } from '../../src/components/ChatErrorBoundary';
 import { ChatFindBar } from '../../src/components/ChatFindBar';
@@ -185,7 +184,6 @@ function ChatTab(): React.ReactElement {
           <ComposerArea chatId={chatId} folder={row?.folder} agents={status.agents} />
         </KeyboardAvoidingView>
         <MessageActionsHost />
-        <ArtifactViewerHost chatId={chatId} />
       </View>
     </ChatHostContext.Provider>
   );

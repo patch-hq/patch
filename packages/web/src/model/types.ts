@@ -5,6 +5,7 @@ import type { Tab as BaseTab, Workspace as BaseWorkspace } from '@patch/client';
 
 /** Field lists per kind. `id` fields form the ref's identity key, `data` fields
  *  ride along without identifying it. A trailing `?` marks an optional string.
+ *  `kept` leaves the page loaded for a while once its tab is out of sight.
  *  `home` says which subject a ref belongs to: itself, its chat, Jobs, Pads or Artifacts. */
 export const KINDS = {
   chat: { id: ['chatId'], data: [], home: 'self' },
@@ -25,7 +26,7 @@ export const KINDS = {
   artifacts: { id: [], data: ['tab?'], home: 'self' },
   template: { id: ['templateId'], data: [], home: 'artifacts' },
   inbox: { id: [], data: [], home: 'self' },
-  artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat' },
+  artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat', kept: true },
   view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },
   lifecycle: { id: ['section'], data: ['folder?', 'host?'], home: 'self' },
   web: { id: ['url'], data: [], home: 'self' },
@@ -37,6 +38,7 @@ export const KINDS = {
     data: readonly string[];
     home: 'self' | 'chat' | 'jobs' | 'pads' | 'artifacts';
     dirtyAware?: true;
+    kept?: true;
   }
 >;
 
@@ -135,6 +137,8 @@ const ID_NAMES = Object.fromEntries(kinds.map((k) => [k, KINDS[k].id.map(fieldNa
 
 export const kindOf = (value: string): Kind | null =>
   Object.hasOwn(KINDS, value) ? (value as Kind) : null;
+
+export const isKept = (ref: Ref): boolean => 'kept' in KINDS[ref.kind];
 
 /** The fields a ref of this kind carries, by name. */
 export const fieldNames = (kind: Kind): string[] => NAMES[kind];

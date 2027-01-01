@@ -104,7 +104,7 @@ describe('Artifacts', () => {
     expect(hasText(get(r, 'artifact-row-a1'), 'Sunday roast')).toBe(true);
     expect(hasText(get(r, 'artifact-row-a1'), 'Kitchen')).toBe(true);
     await press(r, 'artifact-row-a1');
-    expect(useArtifactViewerStore.getState().artifact).toMatchObject({
+    expect(useArtifactViewerStore.getState().pages[0]).toMatchObject({
       title: 'Sunday roast',
       key: { chatId: 'c1', artifactId: 'a1' },
     });

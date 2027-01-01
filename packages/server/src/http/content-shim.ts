@@ -52,6 +52,8 @@ const MAX_STATE_CHARS = 10_000;
 export interface LiveSide {
   rev: number;
   data: unknown;
+  /** Names the page as it was served; another once it is published again. */
+  version: string;
   /** The page's own address, which its `live` stream hangs off. */
   base: string;
   /** Whether what is done here is kept and may be sent: false for whoever holds a link that only reads. */
@@ -66,7 +68,7 @@ export interface LiveSide {
  * one that does not wake sends nothing.
  * On a screen it tells the display the colour at its foot, which the app carries on behind the system's navigation bar.
  * It holds one event stream while the page is in view (a browser allows few per server); each time that opens the page is given
- * whatever changed meanwhile. An action is put to the app showing the page, with the page's state when that has
+ * whatever changed meanwhile, and loads again if it was itself published again. An action is put to the app showing the page, with the page's state when that has
  * changed since the last one; the app sends it, or shows the user that text and sends it when they press Send.
  * A page still open as its link runs out asks for a new one.
  */
@@ -99,7 +101,8 @@ act:function(name,detail){return declared(name).wake?ask(name+(detail===undefine
 Object.defineProperty(window,'patch',{value:patch,configurable:true});
 addEventListener('patch-redraw',function(e){if(on.saved.length)e.preventDefault()});
 addEventListener('patch-saved',function(){tell('saved')});
-function open(){clearTimeout(dial);if(es||!seen||document.hidden)return;es=new EventSource(side.base+'/live'+(q?q+'&':'?')+'rev='+side.rev);
+function open(){clearTimeout(dial);if(es||!seen||document.hidden)return;es=new EventSource(side.base+'/live'+(q?q+'&':'?')+'rev='+side.rev+'&version='+side.version);
+es.addEventListener('republished',reload);
 es.addEventListener('data',function(e){var d=JSON.parse(e.data);if(d.rev===side.rev)return;side.rev=d.rev;side.data=d.data;if(on.data.length)tell('data',d.data);else reload()});
 es.addEventListener('saved',function(){window.dispatchEvent(new CustomEvent('patch-look'))});
 es.onerror=function(){close();dial=setTimeout(open,3000)}}
