@@ -36,11 +36,29 @@ export const RETRY_AFTER_FAILURE_MS = 5 * 60_000;
 
 const SPECIAL_IDS: ReadonlySet<string> = new Set(Object.values(SPECIAL_THREAD_IDS));
 
-/** What survives a server restart: the chats still to deliver, the batch window and the last delivery. */
+/** What a chat had to say when it was sent to the Manager: its latest reply, and the requests it had open. */
+const Said = z
+  .object({ replySeq: z.number().int().min(-1), requests: z.array(z.string().min(1)) })
+  .strict();
+type Said = z.infer<typeof Said>;
+
+/** A delivery the home host has not confirmed, with what each of its chats had to say. */
+const InFlight = z
+  .object({
+    runId: z.string().min(1),
+    since: z.number().int().nonnegative(),
+    chats: z.record(z.string().min(1), Said),
+  })
+  .strict();
+
+/** What survives a server restart. */
 const StoredFile = z
   .object({
     version: z.literal(4),
     pending: z.array(z.string().min(1)),
+    /** This and `reported` are absent from a file written before they were kept. */
+    inFlight: InFlight.nullable().default(null),
+    reported: z.record(z.string().min(1), Said).default({}),
     windowStartedAt: z.number().int().nonnegative().nullable(),
     lastSent: z
       .object({ at: z.number().int().nonnegative(), chats: z.number().int().positive() })
@@ -57,7 +75,7 @@ export type SendFinishedOutcome =
   | { outcome: 'refused'; reason: string };
 
 export interface ManagerFinishedDeps {
-  chats: Pick<ChatState, 'open' | 'held'>;
+  chats: Pick<ChatState, 'open' | 'held' | 'factsOf'>;
   /** An app tells the person about this chat itself (spec/01 § App items). */
   isQuiet?: (chatId: string) => boolean;
   settings: () => AccountSettings;
@@ -98,9 +116,10 @@ export class ManagerFinishedCollector {
   /** When the first chat joined an empty batch; the batched interval runs from here. */
   private windowStartedAt: number | null = null;
   private lastSent: { at: number; chats: number } | null = null;
-  /** The home host that has been reported as too old, so it is said once. */
   /** The delivery whose result has not come back — one at a time — and its chats. */
-  private inFlight: { runId: string; since: number; chats: string[] } | undefined;
+  private inFlight: z.infer<typeof InFlight> | null = null;
+  /** What each chat had to say when the Manager was last told about it. */
+  private reported = new Map<string, Said>();
   /** Set after a failed delivery: its chats are sent again once this passes. */
   private retryAfter: number | undefined;
   /** Whether the user has been told about the current run of failures. */
@@ -131,6 +150,8 @@ export class ManagerFinishedCollector {
     try {
       const stored = StoredFile.parse(JSON.parse(text));
       this.pending = new Set(stored.pending);
+      this.inFlight = stored.inFlight;
+      this.reported = new Map(Object.entries(stored.reported));
       this.windowStartedAt = this.pending.size > 0 ? stored.windowStartedAt : null;
       this.lastSent = stored.lastSent;
     } catch (err) {
@@ -143,14 +164,15 @@ export class ManagerFinishedCollector {
     }
   }
 
-  /** Written atomically (temp file + rename); a chat in flight is kept until it is confirmed. */
+  /** Written atomically (temp file + rename). */
   private save(): void {
     const { path } = this.deps;
     if (path === undefined) return;
-    const pending = [...new Set([...(this.inFlight?.chats ?? []), ...this.pending])];
     const body: z.infer<typeof StoredFile> = {
       version: 4,
-      pending,
+      pending: [...this.pending],
+      inFlight: this.inFlight,
+      reported: Object.fromEntries(this.reported),
       windowStartedAt: this.windowStartedAt,
       lastSent: this.lastSent,
     };
@@ -230,6 +252,7 @@ export class ManagerFinishedCollector {
     const wasGoalOpen = this.lastGoalOpen.get(chatId);
     if (event.goalSet !== undefined) this.lastGoalOpen.set(chatId, goalSetOpen(event.goalSet));
     if (SPECIAL_IDS.has(chatId)) return;
+    if (event.status === 'deleted' && this.reported.delete(chatId)) this.save();
     // Started waiting on the user: the Manager fields it, goal or not.
     // The first sighting since a restart is not a change, so is not said again.
     if (previous !== undefined && !wasWaiting && this.waitingOnUser.has(chatId)) {
@@ -259,8 +282,23 @@ export class ManagerFinishedCollector {
     if (this.deps.settings().managerWake === 'each') this.attempt(home);
   }
 
+  private saying(chatId: string): Said {
+    return {
+      replySeq: this.deps.chats.held(chatId)?.lastMessageSeq ?? -1,
+      requests: this.deps.chats.factsOf(chatId).host.requests.map((r) => r.id),
+    };
+  }
+
+  /** Whether the chat has a reply or a request the Manager has not been told about. */
+  private hasNews(chatId: string): boolean {
+    const told = this.reported.get(chatId);
+    if (told === undefined) return true;
+    const { replySeq, requests } = this.saying(chatId);
+    return replySeq > told.replySeq || requests.some((id) => !told.requests.includes(id));
+  }
+
   /**
-   * Whether a chat is one the Manager is told about: active, not snoozed, not
+   * Whether a chat is one the Manager is told about: with something new to say, active, not snoozed, not
    * hidden, not kept quiet by an app, not a special thread, and either waiting on the user or idle with
    * no goal in progress. Checked when it finishes and again when the delivery goes.
    */
@@ -272,6 +310,7 @@ export class ManagerFinishedCollector {
     if (isSnoozedAt(chat, this.now())) return false;
     if (chat.hidden) return false;
     if (this.deps.isQuiet?.(chatId)) return false;
+    if (!this.hasNews(chatId)) return false;
     // Waiting on the user: the Manager fields it, whatever its turn or goal.
     if (this.waitingOnUser.has(chatId)) return true;
     // As the host last said: the registry's own activity is the server's verdict.
@@ -306,9 +345,9 @@ export class ManagerFinishedCollector {
             : 'the Manager is disabled',
       };
     }
-    if (this.inFlight !== undefined) {
+    if (this.inFlight !== null) {
       if (this.now() - this.inFlight.since < IN_FLIGHT_STALE_MS) {
-        return { outcome: 'in-flight', chats: this.inFlight.chats.length };
+        return { outcome: 'in-flight', chats: Object.keys(this.inFlight.chats).length };
       }
       this.deps.logger.warn(
         { runId: this.inFlight.runId },
@@ -335,7 +374,11 @@ export class ManagerFinishedCollector {
       return { outcome: 'nothing-waiting' };
     }
     const runId = this.idGenerator();
-    this.inFlight = { runId, since: this.now(), chats: chats.map((c) => c.chatId) };
+    this.inFlight = {
+      runId,
+      since: this.now(),
+      chats: Object.fromEntries(chats.map((c) => [c.chatId, this.saying(c.chatId)])),
+    };
     this.save();
     const batched = settings.managerWake === 'batched' && !force;
     try {
@@ -375,8 +418,8 @@ export class ManagerFinishedCollector {
    * otherwise by a notification.
    */
   private failed(home: ChatSummary | undefined, reason: string, recorded: boolean): void {
-    const chats = this.inFlight?.chats ?? [];
-    this.inFlight = undefined;
+    const chats = Object.keys(this.inFlight?.chats ?? {});
+    this.inFlight = null;
     // A disabled Manager is sent nothing and nothing is kept.
     if (this.isOff(home)) {
       this.clearPending();
@@ -434,7 +477,7 @@ export class ManagerFinishedCollector {
     const held = waiting > 0 && !this.isOff(home) ? this.heldBy(this.onlineHost(home)) : undefined;
     return {
       waiting,
-      sending: this.inFlight?.chats.length ?? 0,
+      sending: Object.keys(this.inFlight?.chats ?? {}).length,
       lastSent: this.lastSent,
       ...(held ? { held: held.reason } : {}),
     };
@@ -467,9 +510,12 @@ export class ManagerFinishedCollector {
       return;
     }
     if (event.delivered > 0) {
+      for (const [chatId, said] of Object.entries(this.inFlight.chats)) {
+        this.reported.set(chatId, said);
+      }
       this.lastSent = { at: this.now(), chats: event.delivered };
     }
-    this.inFlight = undefined;
+    this.inFlight = null;
     this.retryAfter = undefined;
     this.failureReported = false;
     this.save();

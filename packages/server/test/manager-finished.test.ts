@@ -371,11 +371,90 @@ describe('ManagerFinishedCollector', () => {
     nowMs += 20 * 60_000;
     expect(await collector.tick()).toBe(true);
     expect(ids(0)).toEqual(['c1', 'c2']);
-    // Unconfirmed when the server stops: still there after it starts.
+    // Unconfirmed when the server stops: still waited for after it starts, and sent again if no answer comes.
     collector = make({ path });
-    expect(collector.pendingChats()).toEqual(['c1', 'c2']);
+    expect(await collector.status()).toMatchObject({ waiting: 0, sending: 2 });
+    nowMs += IN_FLIGHT_STALE_MS;
+    expect(await collector.tick()).toBe(false);
+    nowMs += RETRY_AFTER_FAILURE_MS;
+    expect(await collector.tick()).toBe(true);
+    expect(ids(1)).toEqual(['c1', 'c2']);
     expect(existsSync(`${path}.tmp`)).toBe(false);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: 4 });
+  });
+
+  describe('a chat already reported, after the server restarts', () => {
+    let path: string;
+    const offline = { chatStatus: { state: 'host_offline', since: 0 } };
+
+    async function report(): Promise<void> {
+      await collector.sendNow();
+      await collector.onResult({ runId: `run-${delivered.length - 1}`, delivered: 1 });
+    }
+
+    beforeEach(() => {
+      path = join(mkdtempSync(join(tmpdir(), 'mf-')), 'manager-finished.json');
+      collector = make({ path });
+    });
+
+    test('an idle chat is not said again, whatever its status passes through on the way back', async () => {
+      await finish('c1', { lastMessageSeq: 4 });
+      await report();
+      collector = make({ path });
+      await emit(state('c1', { ...offline, activity: undefined }));
+      await emit(state('c1', { activity: 'running', lastMessageSeq: 4 }));
+      await emit(state('c1', { activity: 'idle', lastMessageSeq: 4 }));
+      expect(collector.pendingChats()).toEqual([]);
+    });
+
+    test('a waiting chat is not said again when its host comes back', async () => {
+      await emit(spawned('asks'));
+      await emit(state('asks', { activity: 'running' }));
+      await emit(state('asks', { activity: 'awaiting-permission', lastMessageSeq: 4 }));
+      await report();
+      collector = make({ path });
+      await collector.observe(state('asks', { ...offline, activity: undefined }));
+      await emit(state('asks', { activity: 'awaiting-permission', lastMessageSeq: 4 }));
+      expect(collector.pendingChats()).toEqual([]);
+    });
+
+    test('a new reply is said once', async () => {
+      await finish('c1', { lastMessageSeq: 4 });
+      await report();
+      collector = make({ path });
+      await finish('c1', { lastMessageSeq: 9 });
+      expect(collector.pendingChats()).toEqual(['c1']);
+      await report();
+      await finish('c1', { lastMessageSeq: 9 });
+      expect(collector.pendingChats()).toEqual([]);
+    });
+
+    test('a new request for the user is said though no reply came with it', async () => {
+      await finish('c1', { lastMessageSeq: 4 });
+      await report();
+      collector = make({ path });
+      await emit(state('c1', { activity: 'running', lastMessageSeq: 4 }));
+      await emit(state('c1', { activity: 'awaiting-permission', lastMessageSeq: 4 }));
+      expect(collector.pendingChats()).toEqual(['c1']);
+    });
+
+    test('a delivery confirmed after the restart is not sent again', async () => {
+      await finish('c1', { lastMessageSeq: 4 });
+      await collector.sendNow();
+      collector = make({ path });
+      await collector.onResult({ runId: 'run-0', delivered: 1 });
+      nowMs += IN_FLIGHT_STALE_MS + 31 * 60_000;
+      expect(await collector.tick()).toBe(false);
+      expect(delivered).toHaveLength(1);
+    });
+  });
+
+  test('a reply that lands while its chat is being delivered is said next', async () => {
+    await finish('c1', { lastMessageSeq: 4 });
+    await collector.sendNow();
+    await finish('c1', { lastMessageSeq: 9 });
+    await collector.onResult({ runId: 'run-0', delivered: 1 });
+    expect(await collector.sendNow()).toEqual({ outcome: 'sent', chats: 1 });
   });
 
   test('an unreadable file is logged and the collector starts empty', async () => {
