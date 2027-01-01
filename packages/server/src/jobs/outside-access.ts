@@ -18,8 +18,8 @@ export const jobOfEvent = (event: WireEvent): string | undefined =>
 export const alwaysAsksFor =
   (
     mode: () => OutsideContentMode,
-    jobs: { get(id: string): { outsideAccess?: unknown } | undefined },
-    subscriptions: { get(id: string): { outsideAccess?: unknown } | undefined },
+    jobs: { get(id: string): { outsideAccess?: unknown } | null | undefined },
+    subscriptions: { get(id: string): { outsideAccess?: unknown } | null | undefined },
   ) =>
   (jobId?: string): boolean =>
     mode() !== 'settings' &&
