@@ -134,7 +134,7 @@ function PlainToolCall({
       summary={phrase}
       source={toolSource(entry.tool)}
       time={boxTime(entry.startedAt)}
-      onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
+      onLongPress={() => showMessageActions({ text: copyableText(entry) ?? '' })}
       accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to expand`}
       right={
         inFlight && turnSince !== undefined ? <ToolTurnClock turnSince={turnSince} /> : undefined

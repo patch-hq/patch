@@ -396,6 +396,40 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
     expect(findHost(r.root, byTestId('message-copied-toast'))).toBeDefined();
   });
 
+  it.each([
+    ['View x.png', { id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' }],
+    ['doc.pdf', { id: 'a1', name: 'doc.pdf', mimeType: 'application/pdf', kind: 'file' }],
+  ] as const)('long-press an attachment (%s) → the sheet of its message', (label, attachment) => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 1,
+      role: 'user',
+      content: 'see this',
+      attachments: [attachment],
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byLabel(label)).props.onLongPress());
+    expect(findAllHost(r.root, byTestId('message-actions-sheet'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('message-action-copy'))).toHaveLength(1);
+  });
+
+  it('long-press an image sent without words → the actions that need none', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 1,
+      role: 'user',
+      content: '',
+      attachments: [{ id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' }],
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byLabel('View x.png')).props.onLongPress());
+    expect(findAllHost(r.root, byTestId('message-action-retry'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('message-action-copy'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('message-action-select'))).toHaveLength(0);
+  });
+
   it('long-press the assistant reply → Select text opens ONE selectable block of the message', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
