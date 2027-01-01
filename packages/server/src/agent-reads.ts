@@ -17,7 +17,7 @@ export const LAST_MESSAGES = 20;
 
 export interface AgentReadDeps {
   chatState: Pick<ChatState, 'open'>;
-  records: Pick<RecordStore, 'page' | 'lastMessages' | 'openRequests'>;
+  records: Pick<RecordStore, 'page' | 'lastMessages' | 'lastReply' | 'openRequests'>;
 }
 
 export type ReadOutcome<T> =
@@ -30,7 +30,7 @@ const notFound = (chatId: string): ReadOutcome<never> => ({
 });
 
 /** The track a read is laid out on: the chat's active branch. */
-function trackOf(row: ChatSummary): { track: TrackAsk } {
+export function trackOf(row: ChatSummary): { track: TrackAsk } {
   return { track: { branches: row.branches, branchId: row.activeBranchId } };
 }
 
@@ -48,9 +48,6 @@ async function latestMessages(deps: AgentReadDeps, chatId: string, track?: Track
   }));
 }
 
-const lastAssistant = (messages: Array<{ role: string; content: string }>): string | undefined =>
-  [...messages].reverse().find((m) => m.role === 'assistant')?.content;
-
 type Peek = {
   chat_state: Record<string, unknown>;
   events: unknown[];
@@ -65,9 +62,10 @@ export async function peekChat(
 ): Promise<ReadOutcome<Peek>> {
   const row = await deps.chatState.open(chatId);
   if (!row) return notFound(chatId);
-  const [page, lastMessages, pending] = await Promise.all([
+  const [page, lastMessages, lastReply, pending] = await Promise.all([
     deps.records.page(chatId, { limit: clamp(limit, PEEK_DEFAULT_LIMIT), ...trackOf(row) }),
     latestMessages(deps, chatId, trackOf(row).track),
+    deps.records.lastReply(chatId, trackOf(row).track),
     pendingRequests(deps.records, chatId, row, row.activeBranchId),
   ]);
   const chat_state: Record<string, unknown> = {
@@ -92,7 +90,7 @@ export async function peekChat(
     lastUserActivity: row.lastUserActivity,
     lastMessages,
     // The latest thing the chat's agent said.
-    lastMessage: lastAssistant(lastMessages),
+    lastMessage: lastReply?.content,
     // How much the chat has ever said: true whether or not any of it is in `events`.
     eventCount: page.through + 1,
   };

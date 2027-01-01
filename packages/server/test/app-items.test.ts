@@ -306,7 +306,7 @@ describe('app item routes', () => {
       });
       return { status: res.statusCode, body: res.json() };
     };
-    return { app, call, sent, signIn };
+    return { app, hostLink, call, sent, signIn };
   }
 
   it('an app reaches its own items and nothing else', async () => {
@@ -363,6 +363,49 @@ describe('app item routes', () => {
       const { id } = apps.find((a: { name: string }) => a.name === 'To do');
       expect((await call(person, 'DELETE', `/api/apps/${id}`)).status).toBe(200);
       expect((await call(todo, 'GET', '/api/app/items')).status).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('gives the last thing the agent said, alone and in the list, until the chat is gone', async () => {
+    const { app, hostLink, call, signIn } = await rig();
+    try {
+      const person = await signIn('web');
+      const { key } = (await call(person, 'POST', '/api/apps', { name: 'To do' })).body;
+      await call(key, 'PUT', '/api/app/items/t1', { chatId: 'c1', title: 'Bus game' });
+      const last = async () => {
+        const one = (await call(key, 'GET', '/api/app/items/t1')).body.lastMessage;
+        expect((await call(key, 'GET', '/api/app/items')).body.items[0].lastMessage).toEqual(one);
+        return one;
+      };
+      let seq = 0;
+      const say = (role: 'user' | 'assistant' | 'system', content: string) =>
+        hostLink.emit(
+          {
+            type: 'chat.message',
+            chatId: 'c1',
+            role,
+            content,
+            seq: ++seq,
+            createdAt: 1000 + seq,
+          } as WireEvent,
+          'd1',
+        );
+      expect(await last()).toBeNull();
+      await say('assistant', '**Blocked**: which branch?');
+      await say('system', 'Stopped');
+      await say('user', 'Wait');
+      expect(await last()).toEqual({ text: '**Blocked**: which branch?', at: 1001 });
+      await say('assistant', '🚌'.repeat(4000));
+      expect((await last()).text).toBe('🚌'.repeat(4000));
+      await say('assistant', 'x'.repeat(4001));
+      expect((await last()).text).toBe(`${'x'.repeat(4000)}…`);
+      await hostLink.emit(
+        { type: 'chat.state', chatId: 'c1', status: 'deleted' } as WireEvent,
+        'd1',
+      );
+      expect(await last()).toBeNull();
     } finally {
       await app.close();
     }
@@ -459,6 +502,7 @@ describe('app item routes, an unexpected failure', () => {
       updates: {} as AppUpdates,
       registry: {} as Registry,
       roster: { get: async () => undefined },
+      records: { lastReply: async () => undefined },
       chats: {} as never,
       options: async () => ({ hosts: [], models: [] }),
       publicUrl: () => '',

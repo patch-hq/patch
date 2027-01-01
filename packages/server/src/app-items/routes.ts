@@ -7,16 +7,21 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
+  APP_ITEM_MESSAGE_MAX,
   AppItemAnswers,
   AppItemMessage,
   AppItemStart,
   AppItemTie,
   AppPostBody,
   ConnectedAppCreate,
+  headCodePoints,
   type AppItemView,
   type AppOptions,
+  type ChatSummary,
   type ConnectedApp,
 } from '@patch/wire';
+import { trackOf } from '../agent-reads.js';
+import type { RecordStore } from '../record-store.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
@@ -32,6 +37,7 @@ export interface AppItemRoutesDeps {
   logger: Logger;
   registry: Registry;
   roster: Pick<Roster, 'get'>;
+  records: Pick<RecordStore, 'lastReply'>;
   store: AppItemStore;
   updates: AppUpdates;
   chats: ItemChats;
@@ -66,6 +72,16 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     }
   };
 
+  const lastMessageOf = async (
+    row: ChatSummary | undefined,
+  ): Promise<AppItemView['lastMessage']> => {
+    if (!row || row.status === 'deleted') return null;
+    const said = await deps.records.lastReply(row.chatId, trackOf(row).track);
+    if (!said) return null;
+    const text = headCodePoints(said.content, APP_ITEM_MESSAGE_MAX);
+    return { text: text === said.content ? text : `${text}…`, at: said.createdAt ?? null };
+  };
+
   const view = async (item: StoredItem): Promise<AppItemView> => {
     const row = await deps.roster.get(item.chatId);
     const state = stateOf(item, row, {
@@ -83,6 +99,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       state,
       ended: state === 'done' ? endedOf(item, row) : null,
       lastActiveAt: row?.lastActivityAt ?? null,
+      lastMessage: await lastMessageOf(row),
       chatUrl: origin === '' ? null : `${origin}/app/chats/${encodeURIComponent(item.chatId)}`,
       posts: item.posts,
     };
