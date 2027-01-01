@@ -29,8 +29,8 @@ export interface RequestDef {
   group: Group;
   /** The words a person is shown. A request reaching no entry is an error, never a generic title. */
   title: string;
-  /** What Allow lets a chat or all agents do, after "Let this chat …". */
-  allows: string;
+  /** What Allow lets a chat or all agents do, after "Let this chat …": exactly what is granted for this subject. */
+  allows(subject: never): string;
   buttons?: Buttons;
   subject: z.ZodTypeAny;
   details(subject: never, names: Names): Detail[];
@@ -47,10 +47,11 @@ export interface RequestDef {
 interface Spec<S extends z.ZodTypeAny> {
   group: Group;
   title: string;
-  allows: string;
+  allows: string | ((subject: z.infer<S>) => string);
   buttons?: Buttons;
   subject: S;
-  details: (subject: z.infer<S>, names: Names) => Detail[];
+  /** None for a request of the `files` group: what the agent's own tool was given is drawn from its arguments. */
+  details?: (subject: z.infer<S>, names: Names) => Detail[];
   chats?: (subject: z.infer<S>) => string[];
   reach?: Reach | ((subject: z.infer<S>) => Reach);
   every?: (subject: z.infer<S>) => boolean;
@@ -61,13 +62,13 @@ const fn = <T, R>(value: R | ((subject: T) => R) | undefined, fallback: R): ((s:
   typeof value === 'function' ? (value as (s: T) => R) : () => value ?? fallback;
 
 export function request<S extends z.ZodTypeAny>(spec: Spec<S>): RequestDef {
-  const { group, title, allows, subject, details, buttons } = spec;
+  const { group, title, subject, buttons } = spec;
   return {
     group,
     title,
-    allows,
+    allows: fn<never, string>(spec.allows, '') as RequestDef['allows'],
     subject,
-    details: details as RequestDef['details'],
+    details: (spec.details ?? (() => [])) as RequestDef['details'],
     chats: (spec.chats ?? (() => [])) as RequestDef['chats'],
     reach: fn<never, Reach>(spec.reach, 'none') as RequestDef['reach'],
     every: (spec.every ?? (() => false)) as RequestDef['every'],

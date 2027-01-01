@@ -1,57 +1,35 @@
 // What a computer's agent asks for under the chat's permission mode and its own tools: the host raises these.
+// A card for one carries no details: what the agent's own tool was given is drawn from its arguments
+// (`requestView`), whatever its size. The subject is what the title and the levels need.
 
-import { z } from 'zod';
-import { optStr, path, quote, request, str, strict, text } from '../define.js';
+import { request, str, strict } from '../define.js';
 
-const only = (allows: string) => ({ group: 'files', allows, reach: 'chat' }) as const;
+/** `tool`: the name the host's session allow is keyed by, so that "Let this chat use X" is exactly what it grants. */
+const byTool = { tool: str };
+const only = {
+  group: 'files',
+  allows: (s: { tool: string }) => `use ${s.tool}`,
+  reach: 'chat',
+  subject: strict(byTool),
+} as const;
 
 export const FILE_REQUESTS = {
-  'command.run': request({
-    ...only('run commands'),
-    title: 'Run a command',
-    subject: strict({ command: str }),
-    details: (s) => quote('Command', s.command),
-  }),
-  'edit.file': request({
-    ...only('change files'),
-    title: 'Change a file',
-    subject: strict({ file: str, change: optStr }),
-    details: (s) => [...path('File', s.file), ...quote('Change', s.change)],
-  }),
-  'web.open': request({
-    ...only('open web pages'),
-    title: 'Open a web page',
-    subject: strict({ page: str }),
-    details: (s) => text('Page', s.page),
-  }),
-  'tool.use': request({
-    ...only('use connected tools'),
-    title: 'Use a connected tool',
-    /** What the tool was given, as labelled values. */
-    subject: strict({
-      tool: str,
-      given: z.array(strict({ label: str, value: z.string() })).max(12),
-    }),
-    details: (s) => [...text('Tool', s.tool), ...s.given.flatMap((g) => quote(g.label, g.value))],
-  }),
+  'command.run': request({ ...only, title: 'Run a command' }),
+  'edit.file': request({ ...only, title: 'Change a file' }),
+  'web.open': request({ ...only, title: 'Open a web page' }),
+  'tool.use': request({ ...only, title: 'Use a connected tool' }),
   'plan.start': request({
     group: 'files',
-    allows: 'start on plans',
+    allows: '',
     title: 'Start on this plan',
     buttons: { yes: 'Start', no: 'Keep planning' },
-    subject: strict({ plan: str }),
-    details: (s) => quote('Plan', s.plan),
+    subject: strict({}),
   }),
   'folder.trust': request({
     group: 'files',
-    allows: 'trust folders',
+    allows: '',
     title: 'Trust this folder',
     buttons: { yes: 'Trust', no: 'Not now' },
-    subject: strict({ folder: str, computer: optStr }),
-    details: (s, n) => [
-      ...text('Computer', s.computer && n.computer(s.computer)),
-      ...path('Folder', s.folder),
-      ...text('Loads', 'Settings, hooks, tools and skills'),
-    ],
+    subject: strict({}),
   }),
 };

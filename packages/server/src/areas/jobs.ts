@@ -30,7 +30,6 @@ import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
-import { moveWebhookAccess } from '../permissions/migrate.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { AppItemsArea } from './app-items.js';
@@ -272,12 +271,6 @@ export function buildJobsArea(
       });
     },
   });
-  moveWebhookAccess(
-    accountDir,
-    permissions.allowances,
-    (running) => webhookService.endPending(running),
-    log,
-  );
   importWebhookOutbox(accountDir, log, (hostId, event) =>
     hostLink.sendTo(hostId, 'webhook-delivery', event),
   );

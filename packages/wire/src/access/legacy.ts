@@ -4,11 +4,21 @@
 import type { SensitiveCard } from '../sensitive/card.js';
 import type { AccessCard } from './card.js';
 
-export const legacyCard = ({ request, title, details, askedBy }: AccessCard): SensitiveCard => ({
-  actionId: request,
-  area: 'account',
+/** Only for a request of Patch's own: an agent's own tool and the screen go to an older app as they always did. */
+export const legacyCard = ({
+  request,
+  group,
   title,
   details,
-  canAlways: false,
-  ...(askedBy === undefined ? {} : { askedBy }),
-});
+  askedBy,
+}: AccessCard): SensitiveCard | undefined =>
+  group === 'files' || group === 'screen'
+    ? undefined
+    : {
+        actionId: request,
+        area: 'account',
+        title,
+        details,
+        canAlways: false,
+        ...(askedBy === undefined ? {} : { askedBy }),
+      };

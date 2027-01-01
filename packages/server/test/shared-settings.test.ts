@@ -27,6 +27,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { DEFAULT_MANAGER_PROMPT, SESSION_HISTORY_PROTOCOL } from '@patch/wire';
+import { DEFAULT_AGENT_ACCESS } from '@patch/wire/access';
 import {
   SettingsError,
   SharedSettingsService,
@@ -672,6 +673,58 @@ describe('SharedSettingsService', () => {
     ]);
   });
 
+  describe('a settings file from before agent access', () => {
+    const stored = (over: Record<string, unknown>) => {
+      const { agentAccess: _a, permissionModes: _m, ...old } = DEFAULT_SHARED_SETTINGS;
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ ...old, ...over }));
+      writeFileSync(join(dir, 'always-allowed.json'), '{}');
+    };
+
+    it('becomes agentAccess and permissionModes, and the allowances file goes', () => {
+      stored({ sensitiveActions: 'always', permissionModeDefault: 'auto' });
+      const svc = make();
+      expect(svc.current().agentAccess).toEqual({ ...DEFAULT_AGENT_ACCESS, patch: 'allow' });
+      expect(svc.current().permissionModes).toEqual({
+        claude: 'auto',
+        codex: 'default',
+        acp: 'default',
+      });
+      expect(svc.current().sensitiveActions).toBe('always');
+      expect(existsSync(join(dir, 'always-allowed.json'))).toBe(false);
+    });
+
+    it('keeps Off off for accounts, and leaves the modes alone when none was stored', () => {
+      stored({ sensitiveActions: 'off' });
+      const svc = make();
+      expect(svc.current().agentAccess).toEqual({
+        ...DEFAULT_AGENT_ACCESS,
+        patch: 'off',
+        accounts: 'off',
+      });
+    });
+
+    it('runs once: a later start reads the new file, and a stop before the file was written starts again', () => {
+      stored({ sensitiveActions: 'off' });
+      make();
+      const written = readFileSync(join(dir, 'settings.json'), 'utf8');
+      writeFileSync(join(dir, 'always-allowed.json'), '{}');
+      expect(make().current().agentAccess.patch).toBe('off');
+      expect(readFileSync(join(dir, 'settings.json'), 'utf8')).toBe(written);
+      expect(existsSync(join(dir, 'always-allowed.json'))).toBe(true);
+    });
+
+    it('an app that writes sensitiveActions is told to update, and one that writes permissionModeDefault sets every provider', () => {
+      const svc = make();
+      expect(() => svc.update({ sensitiveActions: 'always' }, { person: true })).toThrow(/too old/);
+      svc.update({ permissionModeDefault: 'auto' }, { person: true });
+      expect(svc.current().permissionModes).toEqual({
+        claude: 'auto',
+        codex: 'default',
+        acp: 'default',
+      });
+    });
+  });
+
   it('under Always allow, a host too old to say which chat is asking is told to keep its agents to their own chats', () => {
     const told: Record<string, boolean> = {};
     const svc: SharedSettingsService = new SharedSettingsService({
@@ -688,7 +741,7 @@ describe('SharedSettingsService', () => {
       broadcast: () => undefined,
       keyCheckFetch: providerAnswers(200),
     });
-    svc.update({ sensitiveActions: 'always' }, { person: true });
+    svc.update({ agentAccess: { ...DEFAULT_AGENT_ACCESS, patch: 'allow' } }, { person: true });
     expect(told).toEqual({ '20': false, '21': false, '22': true });
     expect(svc.current().agentsControlChats).toBe(true);
   });
