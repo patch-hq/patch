@@ -30,6 +30,7 @@ export function bridge(
     registry: { isRegisteredHost: () => true } as unknown as Registry,
     store: deps.store,
     appItems: { waitingPosts: () => [] },
+    subscriptions: { ofChat: () => [] },
     records: deps.store.records,
     chatState: { open: (chatId: string) => deps.store.roster.get(chatId) },
     activity: createActivityReader({ records: deps.store.records, roster: deps.store.roster }),

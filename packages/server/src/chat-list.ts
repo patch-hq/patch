@@ -3,13 +3,13 @@
 // the first LIST_CHATS_DEFAULT_LIMIT chats and no `next`.
 import {
   LIST_CHATS_DEFAULT_LIMIT,
-  pendingWork,
   type ChatQuery,
   type ChatSummary,
   type PatchListChatsRequestEvent,
   type PatchListChatsResponseEvent,
 } from '@patch/wire';
 import { runQuery, type QueryDeps } from './chat-query-run.js';
+import { inFlightOf, type ChatSubscriptions } from './pending-work.js';
 
 const SCOPES: Record<NonNullable<PatchListChatsRequestEvent['scope']> | 'current', ChatQuery> = {
   current: { section: 'active' },
@@ -19,7 +19,7 @@ const SCOPES: Record<NonNullable<PatchListChatsRequestEvent['scope']> | 'current
 };
 
 export async function listChatsPage(
-  deps: QueryDeps,
+  deps: QueryDeps & { subscriptions: ChatSubscriptions },
   event: PatchListChatsRequestEvent,
   sees: (row: ChatSummary) => boolean = () => true,
 ): Promise<Pick<PatchListChatsResponseEvent, 'chatCount' | 'next' | 'chats'>> {
@@ -47,7 +47,7 @@ export async function listChatsPage(
       pinnedAt: c.pinnedAt,
       lastUpdated: c.lastUpdated,
       statusSummary: c.statusSummary,
-      inFlight: pendingWork(c),
+      inFlight: inFlightOf(c, deps.subscriptions),
     })),
   };
 }

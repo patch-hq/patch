@@ -335,7 +335,7 @@ export class ChatPermissions {
    * Put a sensitive action the server asks about to the person, whatever the chat's mode. The server gives
    * identical requests one id, so they share a card and each has its answer. A subagent's is shown on the
    * chat above it that the person has open, however many subagents are between. Undefined once the caller has
-   * `left`: the card stays for the person to answer.
+   * `left`: the card stays for the person to answer, with no time limit if there was nobody to hold up.
    */
   ask(
     chatId: string,
@@ -344,26 +344,33 @@ export class ChatPermissions {
     left?: AbortSignal,
   ): Promise<PermissionResult | undefined> {
     return new Promise((gate) => {
-      left?.addEventListener('abort', () => {
-        const open = this.requests.get(approvalId);
-        if (open) open.gates = open.gates.filter((g) => g !== gate);
-        gate(undefined);
-      });
       const open = this.requests.get(approvalId);
-      if (open) {
-        open.gates.push(gate);
-        return;
+      if (open) open.gates.push(gate);
+      else {
+        let shownOn = chatId;
+        let above: string | undefined;
+        while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
+        this.raise(
+          shownOn,
+          {
+            requestId: approvalId,
+            tool: card.title,
+            args: {},
+            sensitive: card,
+            ...(left?.aborted ? { untilAnswered: true as const } : {}),
+          },
+          undefined,
+          gate,
+          chatId,
+        );
       }
-      let shownOn = chatId;
-      let above: string | undefined;
-      while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
-      this.raise(
-        shownOn,
-        { requestId: approvalId, tool: card.title, args: {}, sensitive: card },
-        undefined,
-        gate,
-        chatId,
-      );
+      const leave = (): void => {
+        const held = this.requests.get(approvalId);
+        if (held) held.gates = held.gates.filter((g) => g !== gate);
+        gate(undefined);
+      };
+      if (left?.aborted) leave();
+      else left?.addEventListener('abort', leave);
     });
   }
 
@@ -381,6 +388,8 @@ export class ChatPermissions {
       fileChanges?: true;
       sensitive?: SensitiveCard;
       callId?: string;
+      /** No turn is held on it, so no clock ends it. */
+      untilAnswered?: true;
     },
     branchId?: string,
     gate?: (result: PermissionResult) => void,
@@ -389,7 +398,7 @@ export class ChatPermissions {
     const { requestId, tool } = perm;
     const since = this.host.now();
     const edit = computeEditInfo(tool, asArgs(perm.args));
-    const window = answerWindow(tool, this.questionExpiry);
+    const window = perm.untilAnswered ? null : answerWindow(tool, this.questionExpiry);
     const activeBranchId = this.host.events.branchIdFor(chatId);
     const resolvedBranch = branchId ?? activeBranchId;
     const ev: ChatPermissionRequestEvent = {

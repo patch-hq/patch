@@ -4,6 +4,7 @@
 import {
   SENSITIVE_ANSWERED_LATE_PROMPT,
   SENSITIVE_DENIAL_PROMPTS,
+  SENSITIVE_WAITING_PROMPT,
   type ApprovalRequired,
   type PermissionCheckBody,
   type SensitiveRefusal,
@@ -32,7 +33,7 @@ export interface ApprovalGateDeps {
 }
 
 export interface GateOptions {
-  /** Aborted when whoever sent the request is no longer there to be answered. */
+  /** Aborted when whoever sent the request does not stay for the answer: the chat is sent it instead. */
   left?: AbortSignal | undefined;
   /** Told when a person approved, just before their approval is spent. */
   onApproved?: () => void;
@@ -120,8 +121,8 @@ export class ApprovalGate {
     if (answer === undefined) {
       throw refuse(
         409,
-        'caller_gone',
-        'The call that asked ended before the answer came. Nothing ran.',
+        'approval_waiting',
+        prompts.render(SENSITIVE_WAITING_PROMPT, { action: card.title }),
       );
     }
     if (answer.by !== 'user') this.d.cancels.cancel(approvalId);

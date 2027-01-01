@@ -44,6 +44,12 @@ describe('pendingWork', () => {
     expect(p.agents).toBeNull();
   });
 
+  it('counts what the chat is subscribed to as watches, whatever its host reports', () => {
+    expect(pendingWork({ ...idle, backgroundTasks: 1, subscriptions: 2 }).watches).toBe(3);
+    expect(pendingWork({ ...idle, backgroundTasks: null, subscriptions: 1 }).watches).toBe(1);
+    expect(pendingWork({ ...idle, backgroundTasks: null, subscriptions: 0 }).watches).toBeNull();
+  });
+
   it('names the open goal and its phase', () => {
     const goalSet = goalSetWith('waiting');
     const p = pendingWork({ ...idle, goalSet });

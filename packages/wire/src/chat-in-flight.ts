@@ -1,5 +1,5 @@
-// What a chat still has in flight — a self-wake or loop, an open goal, watches and
-// sub-agents running — read off the mirror of the chat every surface already holds.
+// What a chat still has in flight — a self-wake or loop, an open goal, watches, webhook
+// subscriptions and sub-agents running — read off the mirror of the chat every surface already holds.
 // The one place that decides a chat is "waiting" rather than finished, so the server's
 // lists, `patch_peek`, the archive answer and the row line on web and phone agree.
 
@@ -9,12 +9,17 @@ import type { ChatSummary } from './chat-summary.js';
 import { formatWakeAt } from './snooze-format.js';
 
 type InFlightSource = Pick<ChatSummary, 'pendingWake' | 'goalSet'> &
-  Partial<Pick<ChatSummary, 'backgroundTasks' | 'runningAgents'>>;
+  Partial<Pick<ChatSummary, 'backgroundTasks' | 'runningAgents'>> & {
+    /** The webhook subscriptions and watches the server holds for the chat. Absent where only the row is known. */
+    subscriptions?: number;
+  };
 
 /** A count the host has not reported (`null` or absent) stays unknown rather than becoming zero. */
 export function pendingWork(row: InFlightSource): ChatInFlight {
   const backgroundTasks = row.backgroundTasks ?? null;
   const runningAgents = row.runningAgents ?? null;
+  const tasks =
+    backgroundTasks !== null && runningAgents !== null ? backgroundTasks - runningAgents : null;
   return {
     wake: row.pendingWake ?? null,
     goal:
@@ -25,8 +30,7 @@ export function pendingWork(row: InFlightSource): ChatInFlight {
             phase: row.goalSet.phase,
           }
         : null,
-    watches:
-      backgroundTasks !== null && runningAgents !== null ? backgroundTasks - runningAgents : null,
+    watches: row.subscriptions ? (tasks ?? 0) + row.subscriptions : tasks,
     agents: runningAgents,
   };
 }

@@ -74,16 +74,17 @@ describe('one approval', () => {
     },
   );
 
-  it('ends with its hour, answered or not', () => {
+  it('waits as long as it takes to be answered, and counts for an hour from then', () => {
     const l = load();
-    const unanswered = opened(l);
-    const approved = opened(l, { digest: 'd2' });
-    l.answer(approved.id, yes);
-    now += APPROVAL_LIFE_MS;
-    expect(l.answer(unanswered.id, yes)).toBe(false);
-    expect(l.use(unanswered.id, unanswered)).toBe('approval_expired');
-    expect(l.use(approved.id, approved)).toBe('approval_expired');
-    expect(l.useGiven(approved)).toBeUndefined();
+    const a = opened(l);
+    now += 5 * APPROVAL_LIFE_MS;
+    expect(opened(load()).id).toBe(a.id);
+    expect(l.answer(a.id, yes)).toBe(true);
+    now += APPROVAL_LIFE_MS - 1;
+    expect(load().useGiven(a)?.id).toBe(a.id);
+    now += 1;
+    expect(l.use(a.id, a)).toBe('approval_expired');
+    expect(l.useGiven(a)).toBeUndefined();
   });
 
   it('is found by the identical request sent again after its asker had gone', () => {
@@ -183,9 +184,9 @@ describe('many', () => {
     expect(l.open(asked({ chatId: 'x', cardChatId: 'x' }))).toBe('approval_too_many');
   });
 
-  it('leave nothing behind once their hour is over', () => {
+  it('leave nothing behind once answered and their hour is over', () => {
     const l = load();
-    for (let i = 0; i < 5; i++) opened(l, { digest: `d${i}` });
+    for (let i = 0; i < 5; i++) l.answer(opened(l, { digest: `d${i}` }).id, 'denied');
     now += APPROVAL_LIFE_MS;
     opened(l, { digest: 'later' });
     expect(readdirSync(dir)).toHaveLength(1);

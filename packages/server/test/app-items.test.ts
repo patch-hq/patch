@@ -95,6 +95,17 @@ describe('AppItemStore', () => {
     expect(s.tie(app.id, 't1', { chatId: 'c2', title: 'New name' }).was).toBeUndefined();
   });
 
+  it('remembers when an item was tied to its chat, and starts again with another', () => {
+    let now = 1;
+    const s = new AppItemStore({ dir, now: () => now, logger: silent });
+    const { app } = s.addApp({ name: 'To do' });
+    const tie = (chatId: string) => s.tie(app.id, 't1', { chatId, title: 'Bus game' }).tiedAt;
+    expect(tie('c1')).toBe(1);
+    now = 2;
+    expect(tie('c1')).toBe(1);
+    expect(tie('c2')).toBe(2);
+  });
+
   it('is quiet about the chat the app had started, while the item is tied to it', () => {
     const s = open();
     const { app } = s.addApp({ name: 'To do', startsChats: true });
@@ -135,7 +146,15 @@ describe('stateOf', () => {
   const plain = { ref: 'r', appId: 'a', id: 't', chatId: 'c1', title: 'T', posts: [] };
   const post = (needs: string | null) => ({ id: 'p', at: 50, about: 'a', happened: 'h', needs });
   const asked = { ...plain, posts: [post('Pick one')] };
-  const at = { alone: true, now: 200 };
+  const at = { alone: true, now: 200, subscriptions: [] };
+  const sub = (createdAt: number) => ({
+    id: 's',
+    chatId: 'c1',
+    address: 'a1',
+    filter: null,
+    line: 'A reply',
+    createdAt,
+  });
 
   it.each([
     ['running', row('running'), 'active'],
@@ -193,6 +212,17 @@ describe('stateOf', () => {
     const wrote = row('running', { lastUserActivity: 60 });
     expect(stateOf(asked, wrote, at)).toBe('active');
     expect(stateOf(asked, wrote, { ...at, alone: false })).toBe('pending');
+  });
+
+  it('is active while its chat waits for a message, through a result, but not for one it waited for already', () => {
+    const tied = { ...plain, tiedAt: 100, posts: [post(null)] };
+    const waitsSince = (...times: number[]) =>
+      stateOf(tied, row('idle'), { ...at, subscriptions: times.map(sub) });
+    expect(waitsSince(150)).toBe('active');
+    expect(waitsSince(50)).toBe('done');
+    expect(waitsSince(50, 150)).toBe('active');
+    expect(stateOf(plain, row('idle'), { ...at, subscriptions: [sub(50)] })).toBe('active');
+    expect(stateOf(asked, row('idle'), { ...at, subscriptions: [sub(150)] })).toBe('pending');
   });
 
   it('a message just sent is work before the chat shows it, for a minute', () => {
@@ -258,6 +288,7 @@ describe('AppUpdates', () => {
       now: () => 1000,
       lookMs: 5,
       retryMs: [5, 5],
+      subscriptions: { ofChat: () => [] },
       roster: {
         get: async () => undefined,
         feedPosition: async () => 0,
@@ -521,6 +552,7 @@ describe('app item routes, an unexpected failure', () => {
       registry: {} as Registry,
       roster: { get: async () => undefined },
       records: { lastReply: async () => undefined },
+      subscriptions: { ofChat: () => [] },
       chats: {} as never,
       options: async () => ({ hosts: [], models: [] }),
       publicUrl: () => '',

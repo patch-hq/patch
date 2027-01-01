@@ -255,6 +255,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
     permissions,
     appItems,
+    subscriptions: jobs.subscriptions,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub, appItems });
   const rehome = buildRehome(core, { hub });
@@ -276,11 +277,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     artifacts,
     rehome,
     permissions,
+    subscriptions: jobs.subscriptions,
   });
   const { tieAppItem } = buildAppItemsArea(app, core, {
     store: appItems,
     chatStarter,
     folders: hosts.folderRegistry,
+    subscriptions: jobs.subscriptions,
   });
   buildAccountsArea(app, opts, core, { settings, permissions });
   const issueFiler = buildSupportArea(app, core, logging, {

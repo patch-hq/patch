@@ -10,7 +10,7 @@ import { SensitiveCard, SensitiveUse, type SensitiveRefusalCode } from '@patch/w
 import { SCOPES } from '../caller/caller.js';
 import { writeAtomic } from '../shared-settings/store.js';
 
-/** As long as every approval a chat asks for. */
+/** How long an answer counts. A question waits until it is answered or withdrawn. */
 export const APPROVAL_LIFE_MS = 60 * 60_000;
 export const MAX_WAITING_PER_CHAT = 10;
 export const MAX_WAITING = 100;
@@ -32,6 +32,7 @@ const Approval = z
     /** The scopes the request itself needs, any one of them. */
     scopes: z.array(z.enum(SCOPES)).optional(),
     card: SensitiveCard,
+    /** When the hour ends: from the answer, once there is one. */
     expiresAt: z.number(),
     state: z.enum(['waiting', 'approved', 'denied', 'used']),
     /** The app that approved it. */
@@ -53,7 +54,6 @@ const matches = (a: Approval, use: Use): boolean =>
   (a.lasts ? a.cardChatId === use.cardChatId : a.chatId === use.chatId);
 
 export class Approvals {
-  /** Oldest first, which is also the order they expire in. */
   private readonly byId: Map<string, Approval>;
 
   constructor(
@@ -96,7 +96,7 @@ export class Approvals {
   /** The approval, while it is still waiting for a person. */
   waiting(id: string): Approval | undefined {
     const found = this.byId.get(id);
-    return found?.state === 'waiting' && !this.expired(found) ? found : undefined;
+    return found?.state === 'waiting' ? found : undefined;
   }
 
   has(id: string): boolean {
@@ -107,9 +107,11 @@ export class Approvals {
   answer(id: string, by: { approvedBy: string } | 'denied'): boolean {
     const found = this.waiting(id);
     if (!found) return false;
-    this.save(
-      by === 'denied' ? { ...found, state: 'denied' } : { ...found, state: 'approved', ...by },
-    );
+    this.save({
+      ...found,
+      expiresAt: this.now() + APPROVAL_LIFE_MS,
+      ...(by === 'denied' ? { state: 'denied' } : { state: 'approved', ...by }),
+    });
     return true;
   }
 
@@ -155,14 +157,11 @@ export class Approvals {
   }
 
   private expired(a: Approval): boolean {
-    return a.expiresAt <= this.now();
+    return a.state !== 'waiting' && a.expiresAt <= this.now();
   }
 
   private dropExpired(): void {
-    for (const a of this.byId.values()) {
-      if (!this.expired(a)) return;
-      this.drop(a.id);
-    }
+    for (const a of [...this.byId.values()]) if (this.expired(a)) this.drop(a.id);
   }
 
   private save(a: Approval): Approval {

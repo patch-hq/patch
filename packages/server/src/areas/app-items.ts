@@ -6,6 +6,7 @@ import { AppItemStore } from '../app-items/store.js';
 import { AppUpdates } from '../app-items/updates.js';
 import type { ChatStarter } from '../chat-starter.js';
 import type { FolderRegistry } from '../folder-registry.js';
+import type { SubscriptionStore } from '../jobs/webhook/subscriptions.js';
 import { configuredPublicUrl } from '../public-url.js';
 import type { CoreArea } from './core.js';
 
@@ -28,18 +29,26 @@ export function buildAppItemsArea(
     store,
     chatStarter,
     folders,
-  }: { store: AppItemStore; chatStarter: ChatStarter; folders: FolderRegistry },
+    subscriptions,
+  }: {
+    store: AppItemStore;
+    chatStarter: ChatStarter;
+    folders: FolderRegistry;
+    subscriptions: SubscriptionStore;
+  },
 ): AppItemsArea {
   const { registry, hostLink, idGenerator, now } = core;
   const { roster, records } = core.store;
   const logger = logOf(core);
-  const updates = new AppUpdates({ store, roster, now, logger });
+  const updates = new AppUpdates({ store, roster, subscriptions, now, logger });
+  const unwatch = subscriptions.onMoved((chatId) => updates.chatMoved(chatId));
   registerAppItemRoutes(app, {
     logger,
     registry,
     roster,
     records,
     store,
+    subscriptions,
     updates,
     chats: new ItemChats({
       store,
@@ -56,7 +65,10 @@ export function buildAppItemsArea(
     now,
   });
   app.addHook('onReady', async () => updates.start());
-  app.addHook('onClose', async () => updates.stop());
+  app.addHook('onClose', async () => {
+    unwatch();
+    updates.stop();
+  });
   return {
     tieAppItem: ({ app: name, id, title }, chatId) => {
       const item = store.tieFor(name, id, { chatId, title });

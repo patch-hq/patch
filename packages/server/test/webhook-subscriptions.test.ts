@@ -60,6 +60,21 @@ describe('subscriptions', () => {
     expect(store.subscriptions.get(other.id)).toBeDefined();
   });
 
+  it('says which chat gained or lost one, however it ended, and nothing of a delivery', () => {
+    vi.useFakeTimers();
+    const store = open();
+    hook(store);
+    const moved: string[] = [];
+    store.subscriptions.onMoved((chatId) => moved.push(chatId));
+    const sub = subscribe(store, 'c1');
+    store.subscriptions.spend(sub.id);
+    expect(moved).toEqual(['c1']);
+    store.unsubscribe(sub.id);
+    subscribe(store, 'c2', Date.now() + 1000);
+    vi.advanceTimersByTime(2000);
+    expect(moved).toEqual(['c1', 'c1', 'c2', 'c2']);
+  });
+
   it('ends at its end time without anything polling for it', () => {
     vi.useFakeTimers();
     const store = open();

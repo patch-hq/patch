@@ -42,6 +42,7 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
     // The callers have every tool on.
     disabledTools: () => undefined,
     chatState: new ChatStateMap(),
+    turnOrigins: { isAttended: () => true },
     // Every provider these fakes stand in for declares every capability.
     refuseUnlessCapable: () => false,
     stateEvent: { activity: () => null },

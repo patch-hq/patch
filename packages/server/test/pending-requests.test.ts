@@ -40,6 +40,7 @@ async function world(state: string) {
     posts,
     chatState: { open: async () => row },
     appItems: { waitingPosts: () => posts },
+    subscriptions: { ofChat: () => [] },
   };
 }
 

@@ -3,6 +3,7 @@
 // sleeps until a timer.
 
 import { pendingWork, type AppItemEnded, type AppItemState, type ChatSummary } from '@patch/wire';
+import type { Subscription } from '../jobs/webhook/subscriptions.js';
 import type { StoredItem } from './store.js';
 
 /** How long a message counts as work before the chat shows it was taken. */
@@ -25,7 +26,15 @@ export function asks(
   return !(alone && row.lastUserActivity > last.at);
 }
 
-function works(item: StoredItem, row: ChatSummary, now: number): boolean {
+export interface StateFacts {
+  /** The chat has no other item. */
+  alone: boolean;
+  now: number;
+  /** What the chat is subscribed to. */
+  subscriptions: readonly Subscription[];
+}
+
+function works(item: StoredItem, row: ChatSummary, { now, subscriptions }: StateFacts): boolean {
   const state = row.chatStatus?.state;
   if (state !== undefined && WORKING.has(state)) return true;
   // What the chat last said is from before the message.
@@ -34,7 +43,9 @@ function works(item: StoredItem, row: ChatSummary, now: number): boolean {
   if (state === 'failed') return false;
   // Paused at a usage limit: it carries on by itself only when the host says when.
   if (state === 'paused') return row.chatStatus?.limit?.resumeAt !== undefined;
-  const { wake, goal, watches, agents } = pendingWork(row);
+  // One the chat already had when the item was tied to it is there for something else.
+  const forItem = subscriptions.filter((s) => s.createdAt >= (item.tiedAt ?? 0));
+  const { wake, goal, watches, agents } = pendingWork({ ...row, subscriptions: forItem.length });
   return wake !== null || goal !== null || (watches ?? 0) > 0 || (agents ?? 0) > 0;
 }
 
@@ -44,7 +55,7 @@ export const isAway = (row: ChatSummary): boolean => row.chatStatus?.away !== un
 export function stateOf(
   item: StoredItem,
   row: ChatSummary | undefined,
-  { alone, now }: { alone: boolean; now: number },
+  facts: StateFacts,
 ): AppItemState {
   // Its chat is on its way: the host has not answered yet.
   if (item.start?.sent === false) return 'active';
@@ -52,11 +63,11 @@ export function stateOf(
   const state = row.chatStatus?.state;
   if (state !== undefined && ASKING.has(state)) return 'pending';
   // A row written before decision cards has no list of them.
-  if ((row.decisions ?? []).length > 0 || asks(item, row, alone)) return 'pending';
+  if ((row.decisions ?? []).length > 0 || asks(item, row, facts.alone)) return 'pending';
   // A computer that is away says nothing about the work: what had ended has, and the rest waits for it.
   if (state === 'host_restarting') return item.was === 'done' ? 'done' : 'active';
   if (state === 'host_offline') return item.was === 'done' ? 'done' : 'offline';
-  return works(item, row, now) ? 'active' : 'done';
+  return works(item, row, facts) ? 'active' : 'done';
 }
 
 /** How the work of an item that is `done` ended. */

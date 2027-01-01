@@ -173,7 +173,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       const row = await knownChat(deps, reply, req.params.id);
       if (!row) return reply;
-      const cancelled = parsed.data.archived ? archiveCancelled(row) : null;
+      const cancelled = parsed.data.archived ? archiveCancelled(row, deps.subscriptions) : null;
       const refusal = await archiveChat(
         deps,
         senderOf(caller),

@@ -38,6 +38,7 @@ import { listChatsPage } from './chat-list.js';
 import { searchChats } from './chat-search.js';
 import type { Store } from './store.js';
 import { chatHistory, peekChat } from './agent-reads.js';
+import type { ChatSubscriptions } from './pending-work.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
 import { wordsFor } from './permissions/answer.js';
 import type { Asker, Permissions, Uses } from './permissions/permit.js';
@@ -61,6 +62,7 @@ export interface CrossHostBridgeDeps {
   records: RecordStore;
   chatState: ChatState;
   store: Pick<Store, 'roster' | 'search'>;
+  subscriptions: ChatSubscriptions;
   /** Voice timers and alarms; a host's voice tools act on these. */
   timers?: TimerService;
   /** What each screen shows; a host's screen tools act on these. */
@@ -404,7 +406,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       // is online. No requestId: an older host's audit record of a read it did
       // itself, with nobody waiting on an answer.
       if (fromHostId === null || event.requestId === undefined) return;
-      const reads = { chatState, records, appItems };
+      const reads = { chatState, records, appItems, subscriptions: deps.subscriptions };
       const read = async () => {
         const peek = event.type === 'patch.peek.request';
         const denied = await unreadable(event, fromHostId, peek ? 'recent' : 'history', {

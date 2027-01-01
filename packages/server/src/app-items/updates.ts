@@ -4,6 +4,7 @@
 
 import type { Logger } from 'pino';
 import type { AppItemState } from '@patch/wire';
+import type { ChatSubscriptions } from '../pending-work.js';
 import type { Roster } from '../roster.js';
 import { isAway, stateOf } from './state.js';
 import type { AppItemStore } from './store.js';
@@ -16,6 +17,7 @@ const PAGE = 500;
 export interface AppUpdatesDeps {
   store: AppItemStore;
   roster: Pick<Roster, 'get' | 'feedPosition' | 'changedSince'>;
+  subscriptions: ChatSubscriptions;
   logger: Logger;
   now: () => number;
   fetch?: typeof fetch;
@@ -78,6 +80,15 @@ export class AppUpdates {
     if (!this.timers.has(appId)) this.send(appId, 0, 0);
   }
 
+  /** What a chat waits for changed, which its row does not show. */
+  chatMoved(chatId: string): void {
+    try {
+      for (const item of this.o.store.itemsOfChat(chatId)) this.changed(item.appId, item.id);
+    } catch (err) {
+      this.o.logger.error({ err: (err as Error).message, chatId }, 'app items: no update is sent');
+    }
+  }
+
   private next(): void {
     if (this.stopped) return;
     this.look = setTimeout(() => {
@@ -100,8 +111,14 @@ export class AppUpdates {
       const rows = await this.o.roster.changedSince(this.feed, PAGE);
       for (const row of rows) {
         const items = this.o.store.itemsOfChat(row.chatId);
+        if (items.length === 0) continue;
+        const facts = {
+          alone: items.length === 1,
+          now: this.o.now(),
+          subscriptions: this.o.subscriptions.ofChat(row.chatId),
+        };
         for (const item of items) {
-          const state = stateOf(item, row, { alone: items.length === 1, now: this.o.now() });
+          const state = stateOf(item, row, facts);
           if (!isAway(row)) this.o.store.seen(item, state);
           if (this.states.get(item.ref) === state) continue;
           this.changed(item.appId, item.id);

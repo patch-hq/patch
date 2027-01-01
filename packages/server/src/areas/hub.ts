@@ -18,6 +18,7 @@ import type { SharedSettingsService } from '../shared-settings/index.js';
 import { VERSION } from '../version.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ringEndedPush } from '../notifications/ring-ended-push.js';
+import type { ChatSubscriptions } from '../pending-work.js';
 import type { WsHub } from '../ws-hub.js';
 import { createWsHub } from '../ws/index.js';
 import type { ActivityArea } from './activity.js';
@@ -55,6 +56,7 @@ export function buildHubArea(
     web: WebArea;
     permissions: PermissionsArea;
     appItems: AppItemStore;
+    subscriptions: ChatSubscriptions;
   },
 ): HubArea {
   const { settings, drafts, devices, activity, notifications, downloads, web, permissions } = deps;
@@ -324,6 +326,7 @@ export function buildHubArea(
     activity: activity.reader,
     records: core.store.records,
     store: core.store,
+    subscriptions: deps.subscriptions,
   });
 
   // A host's own CLI manages patch through the link, with no paired credential,

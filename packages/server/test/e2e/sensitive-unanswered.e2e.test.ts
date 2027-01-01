@@ -90,9 +90,9 @@ it('runs nothing for an agent that has gone, tells the chat, and lets it repeat 
   expect(nameNow()).toBe('Approved late');
   expect(w.app.cards()).toHaveLength(shown);
 
-  const third = rename('Approved late');
+  // Patch started the turn that was told, so nobody is taken to be there and the call does not wait.
+  expect((await rename('Approved late').answer).body).toMatchObject({ error: 'approval_waiting' });
   await w.app.answers('deny');
-  expect((await third.answer).status).toBe(403);
 });
 
 it('a page of the chat says which cards are open, one a restart put back included', async () => {

@@ -1,16 +1,25 @@
-// What archiving a chat stops, read off the same in-flight view the lists show.
+// What a chat has in flight as the server knows it: what its host reports, and the webhook subscriptions and
+// watches the server holds for it.
 
-import { pendingWork, type ArchiveCancelled } from '@patch/wire';
-import type { ChatSummary } from '@patch/wire';
+import {
+  pendingWork,
+  type ArchiveCancelled,
+  type ChatInFlight,
+  type ChatSummary,
+} from '@patch/wire';
+import type { SubscriptionStore } from './jobs/webhook/subscriptions.js';
+
+export type ChatSubscriptions = Pick<SubscriptionStore, 'ofChat'>;
+
+export const inFlightOf = (row: ChatSummary, subscriptions: ChatSubscriptions): ChatInFlight =>
+  pendingWork({ ...row, subscriptions: subscriptions.ofChat(row.chatId).length });
 
 /** What archiving this chat stops: its in-flight work, plus a turn that is running. */
 export function archiveCancelled(
-  row: Pick<
-    ChatSummary,
-    'pendingWake' | 'goalSet' | 'backgroundTasks' | 'runningAgents' | 'chatStatus'
-  >,
+  row: ChatSummary,
+  subscriptions: ChatSubscriptions,
 ): ArchiveCancelled {
-  const p = pendingWork(row);
+  const p = inFlightOf(row, subscriptions);
   return {
     turn: row.chatStatus?.state === 'running',
     wake: p.wake
