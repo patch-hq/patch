@@ -227,9 +227,7 @@ put back before the host says what its chats wait on. An agent's process that ou
 the call, and that call takes up the card it had; if the person answered first, the answer is kept for it. A Patch
 request holds all that is needed to run it, so the host runs it once it is allowed and tells the chat in a Permission
 line (`10-auth.md` § Asking a person). A tool of the agent's own can only be run by the process that asked, so if that
-has gone the request ends as `Not run`, `The agent ended`. Nothing is allowed that the person did not allow. The server
-holds approvals in memory only, so each time the link comes up the host sends the requests it has open, ahead of its
-chats' states.
+has gone the request ends as `Not run`, `The agent ended`. Nothing is allowed that the person did not allow. Each time the link comes up the host sends the requests it has open, ahead of its chats' states.
 
 A script job's command runs detached in its own process group, with its output
 written to files and its exit code to a sidecar file, and its record is on disk
@@ -666,7 +664,7 @@ happens to look.
 The SDK's classifier sometimes gives up on a `Bash` call and hands it to the
 host as an approval request anyway. Under `auto`, on a turn the host started itself (job, trigger, self-wake — `origin: machine`), the host treats that as the
 classifier's denial: it refuses the call at once, tells the agent so, and raises
-no approval card — the denial shown in the transcript carries the classifier's own stated reason when the SDK gives one — a card in an unattended job chat only stalls it. A goal follow-up turn is `origin: machine` but belongs to a person's chat, so it asks like a user turn unless the chat is hidden. On a turn the user started, someone can answer, so the call is put to them as an ordinary approval card — this is how an advance approval is honoured rather than refused. Other
+no approval card — the denial shown in the transcript carries the classifier's own stated reason when the SDK gives one — this is the classifier's refusal and not a request, so nothing waits on a person. A goal follow-up turn is `origin: machine` but belongs to a person's chat, so it asks like a user turn unless the chat is hidden. On a turn the user started, someone can answer, so the call is put to them as an ordinary approval card — this is how an advance approval is honoured rather than refused. Other
 escalations under `auto` (a sensitive-file write, a question) still ask.
 
 `bypassPermissions` never prompts — every tool call runs immediately.
@@ -1395,7 +1393,7 @@ request (`10-auth.md` § Asking a person) this host raised waits, in any chat,
 and a restricted turn sends none while any card or question does. An ordinary turn is
 not held by a tool approval or a question, or one left overnight would stop all screen
 work. It is checked before every key, click and `patch_screen_open`, and the call fails
-with `screen_card_waiting`; reading and screenshots go on.
+with `screen_card_waiting`, naming the chat and the request it waits for; reading and screenshots go on.
 
 The Patch app. Its own window is where a person answers cards and changes what agents may
 do, so input to it asks every time (`computer.screen` with `patch`,
