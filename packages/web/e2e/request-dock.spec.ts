@@ -269,3 +269,102 @@ test('what is hidden in a command is marked', async ({ page }) => {
     'cat notes.txt ‹U+202E›# txt.seton teled‹U+202C› && rm‹U+200B› -rf build',
   );
 });
+
+/** What a second window, or the host, says to this one. */
+async function hostSays(page: Page, event: Record<string, unknown>): Promise<void> {
+  await page.evaluate(
+    (e) =>
+      (window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }).__store
+        .getState()
+        .applyEvent(e),
+    event,
+  );
+}
+
+test('answered from a second window: the card goes and the record says how', async ({ page }) => {
+  await ask(page, [REQUESTS['bash']!]);
+  await openCard(page);
+  await hostSays(page, {
+    type: 'chat.permission_response',
+    chatId: CHAT,
+    requestId: 'r0',
+    approve: true,
+    seq: 30,
+  });
+  await expect(page.getByTestId('request-card')).toHaveCount(0);
+  await expect(page.getByTestId('decision-record')).toContainText('Allowed once');
+});
+
+test('the host restarting with the request waiting leaves one card that still answers', async ({
+  page,
+}) => {
+  await ask(page, [REQUESTS['bash']!]);
+  await openCard(page);
+  await ask(page, [REQUESTS['bash']!]);
+  await openCard(page);
+  await expect(page.getByTestId('request-card')).toHaveCount(1);
+  await shown(page);
+  await page.getByTestId('request-allow').click();
+  await expect.poll(async () => (await answers(page)).length).toBe(1);
+});
+
+test('stopping the agent gives Not run, not Denied', async ({ page }) => {
+  await ask(page, [REQUESTS['bash']!]);
+  await openCard(page);
+  await hostSays(page, {
+    type: 'chat.permission_response',
+    chatId: CHAT,
+    requestId: 'r0',
+    approve: false,
+    cause: 'stopped',
+    seq: 30,
+  });
+  await expect(page.getByTestId('request-card')).toHaveCount(0);
+  await expect(page.getByTestId('decision-record')).toContainText('Not run');
+  await expect(page.getByTestId('decision-record')).not.toContainText('Denied');
+});
+
+test('a request allowed at all agents keeps a Change link to Agent access', async ({ page }) => {
+  await ask(page, [REQUESTS['patch']!]);
+  await openCard(page);
+  await hostSays(page, {
+    type: 'chat.permission_response',
+    chatId: CHAT,
+    requestId: 'r0',
+    approve: true,
+    level: 'all-agents',
+    seq: 30,
+  });
+  await expect(page.getByTestId('record-change')).toHaveAttribute(
+    'href',
+    /\/settings\/agent-access$/,
+  );
+});
+
+test('files allowed for the chat offer Undo, which asks the server by the request', async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  await page.route('**/api/permissions/chats/**', (route) => {
+    const { method, url } = { method: route.request().method(), url: route.request().url() };
+    if (method === 'DELETE') asked.push(url);
+    return route.fulfill({ json: method === 'GET' ? { groups: [] } : {} });
+  });
+  await ask(page, [
+    {
+      ...REQUESTS['patch']!,
+      access: { request: 'files.edit', group: 'files', title: 'Edit files', details: [] },
+    },
+  ]);
+  await openCard(page);
+  await hostSays(page, {
+    type: 'chat.permission_response',
+    chatId: CHAT,
+    requestId: 'r0',
+    approve: true,
+    level: 'chat',
+    seq: 30,
+  });
+  await page.getByTestId('record-undo').click();
+  await expect.poll(() => asked.join()).toContain('/files?requestId=r0');
+});

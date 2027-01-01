@@ -93,6 +93,14 @@ describe('openRequestOf', () => {
     expect(r.details.some((d) => d.kind === 'command' && d.value === 'ls')).toBe(true);
   });
 
+  it('marks the folder trust request, which the composer does not deny', () => {
+    const r = openRequestOf(
+      pending({ access: { ...card, request: 'folder.trust', group: 'files' }, levels: undefined }),
+      'c1',
+    );
+    expect(r.folderTrust).toBe(true);
+  });
+
   it('draws a card from a host below protocol 36 as an ordinary request', () => {
     const r = openRequestOf(
       pending({
@@ -383,6 +391,36 @@ describe('the record', () => {
         }),
       ),
     ).toMatchObject({ note: 'The agent ended' });
+  });
+
+  it('keeps a deny’s reason after a reload, from the line the host wrote', () => {
+    const line = {
+      requestId: 'r1',
+      title: card.title,
+      outcome: 'denied',
+      ran: 'no',
+      reason: 'wrong folder',
+      body: '[Permission] denied',
+    } as const;
+    expect(
+      requestRecord(settled({ permissionResolved: 'deny', permissionLine: line })),
+    ).toMatchObject({
+      outcome: 'Denied',
+      note: 'wrong folder',
+    });
+  });
+
+  it('offers Undo on the host’s own tools by the request that gave the level', () => {
+    const files = settled({
+      permissionAccess: { ...card, group: 'files' },
+      permissionLevel: 'chat',
+    });
+    expect(requestRecord(files)?.action).toEqual({
+      kind: 'undo',
+      level: 'chat',
+      group: 'files',
+      requestId: 'r1',
+    });
   });
 
   it('says an old request nobody answered was not run', () => {

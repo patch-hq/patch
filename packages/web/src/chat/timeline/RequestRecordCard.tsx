@@ -126,7 +126,7 @@ export function RequestRecordCard({
             >
               Change
             </Link>
-          ) : chatLevel ? (
+          ) : chatLevel || action?.kind === 'undo' ? (
             <Undoable chatId={chatId} entry={entry} />
           ) : null}
         </>

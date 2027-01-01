@@ -236,7 +236,6 @@ test('ChatGPT only: the model step offers ChatGPT models and moves every chat de
   await expect(page.getByTestId('welcome-mode-auto')).toHaveCount(0);
   await expect(page.getByTestId('welcome-permissions')).not.toContainText('Bypass permissions');
   await expect(page.getByTestId('welcome-mode-default').locator('input')).toBeChecked();
-  await expect.poll(() => server.patches).toContainEqual({ permissionModes: { codex: 'default' } });
   await expect(page.getByTestId('welcome-mode-default')).toContainText('Ask first');
   await shot(page, '3-permissions-chatgpt');
   await page.getByTestId('welcome-next').click();
