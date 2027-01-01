@@ -9,7 +9,7 @@ import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
 import { type SdkRunOptions } from '../sdkBackend.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import type { ChatPart } from './context.js';
-import type { PermissionResult } from './permissions.js';
+import type { PermissionResult } from '../permission/open.js';
 import { joinAppended } from './appendedPrompt.js';
 import { prompts } from '../promptStore.js';
 import type { TurnCapture } from '../context/capture.js';

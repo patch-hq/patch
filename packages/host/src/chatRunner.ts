@@ -41,7 +41,7 @@ import type { AppendedPiece } from './chat/appendedPrompt.js';
 import { ContextCapture } from './context/capture.js';
 import { prompts } from './promptStore.js';
 import { ChatPanels } from './chat/panels.js';
-import { ChatPermissions } from './chat/permissions.js';
+import { ChatPermissions } from './permission/open.js';
 import { restrictedPatchHome } from './chat/restriction.js';
 import { reaches } from './keyGuard.js';
 import { ChatLifecycle } from './chat/lifecycle.js';

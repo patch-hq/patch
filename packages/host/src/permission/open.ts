@@ -1,40 +1,19 @@
-import { randomUUID } from 'node:crypto';
-import type {
-  ChatPermissionRequestEvent,
-  PermissionDecisionBy,
-  SensitiveCard,
-  WireEvent,
-} from '@patch/wire';
-import {
-  QUESTION_EXPIRY_SECONDS_DEFAULT,
-  QUESTION_EXPIRY_SECONDS_MAX,
-  QUESTION_EXPIRY_SECONDS_MIN,
-} from '@patch/wire';
+import type { ChatPermissionRequestEvent, SensitiveCard, WireEvent } from '@patch/wire';
 import { chatDirOf } from '../meta.js';
+import type { ReleaseCause } from '../turnControl.js';
+import type { ChatPart } from '../chat/context.js';
+import { prompts } from '../promptStore.js';
+import { computeEditInfo, resolveAbsForChat } from '../chat/permissionEdits.js';
+import { ASK_USER_QUESTION, answerWindow } from '../chat/permissionPolicy.js';
+import { decide, type PermissionAnswer } from './answer.js';
 import {
   readOpenRequests,
   writeOpenRequests,
   type OpenRequest,
   type PermissionResult,
-} from '../openRequests.js';
-import type { ReleaseCause } from '../turnControl.js';
-import type { ChatPart } from './context.js';
-import { KeyedTimers } from './keyedTimers.js';
-import { prompts } from '../promptStore.js';
-import {
-  PermissionEditInvalidError,
-  computeEditInfo,
-  resolveAbsForChat,
-  updatedInputForPermissionEdit,
-} from './permissionEdits.js';
-import {
-  ASK_USER_QUESTION,
-  answerWindow,
-  defaultDenyMessage,
-  refusal,
-  type PermissionDecision,
-  type QuestionExpirySetting,
-} from './permissionPolicy.js';
+} from './kept.js';
+import { QuestionClock } from './question.js';
+import { askTool, type ToolAsk } from './tool.js';
 
 /** How many settled answers are remembered, to repeat the outcome to a surface that redelivers one. */
 const SETTLED_ECHO_CAP = 200;
@@ -49,25 +28,9 @@ export type PermissionsHost = ChatPart<
   | 'liveChats'
 >;
 
-export type { PermissionResult };
+export type { PermissionAnswer, PermissionResult };
 
-export interface PermissionAnswer {
-  requestId: string;
-  /** Only used to address the echo for a request this host no longer holds. */
-  chatId?: string;
-  decision: PermissionDecision;
-  editedNewString?: string;
-  /** Off the wire: what the agent is told. */
-  denyMessage?: string;
-  /** Off the wire: the user's own words on a deny. */
-  userReason?: string;
-  /** Off the wire: who decided. Absent → the user. */
-  by?: PermissionDecisionBy;
-  /** It came from the person in an app, the only thing that approves a sensitive action. */
-  fromApp?: true;
-}
-
-interface Request extends OpenRequest {
+export interface Request extends OpenRequest {
   /** Absolute path of the file an edit request would change, for the file browser's dirty marker. */
   editPath?: string;
   /** Everything waiting on the answer. None on a request a restart put back, until its call asks again. */
@@ -97,16 +60,17 @@ export class ChatPermissions {
   /** Answered with no call waiting, by request id: the call collects it when it asks again. */
   private readonly uncollected = new Map<string, Request & { answer: PermissionResult }>();
   private readonly echoes = new Map<string, WireEvent>();
-  private readonly surfaceFocus = new Map<string, string | null>();
-  private readonly timers = new KeyedTimers();
-  private questionExpiry: QuestionExpirySetting = {
-    enabled: true,
-    seconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
-  };
+  private readonly clock: QuestionClock;
 
   private unheard: ((request: Unheard, answer: PermissionResult) => void) | undefined;
 
-  constructor(private readonly host: PermissionsHost) {}
+  constructor(private readonly host: PermissionsHost) {
+    this.clock = new QuestionClock({
+      host,
+      requests: () => this.requests.values(),
+      expire: (requestId) => this.expire(requestId),
+    });
+  }
 
   /** Who is told of an answer no call is left to have. */
   onUnheard(listener: (request: Unheard, answer: PermissionResult) => void): void {
@@ -125,10 +89,10 @@ export class ChatPermissions {
   /** Start the clocks of what `restore` put back: a question has a fresh window, an approval what was left of its hour. */
   resume(chatId: string): void {
     this.persist(chatId);
-    this.refreshQuestion(chatId);
+    this.clock.refresh(chatId);
     for (const { ev } of this.openOn(chatId)) {
       if (ev.request.tool === ASK_USER_QUESTION || !ev.expiry) continue;
-      this.arm(ev.requestId, ev.expiry.at - this.host.now(), false);
+      this.clock.arm(ev.requestId, ev.expiry.at - this.host.now(), false);
     }
   }
 
@@ -145,28 +109,16 @@ export class ChatPermissions {
   }
 
   dispose(): void {
-    this.timers.dispose();
+    this.clock.dispose();
   }
 
-  /** Throws on a window outside the wire's bounds: a clamp would leave Settings showing a number the host is not running. */
+  /** The agent's own question: how long it waits (`QuestionClock.set`). */
   setQuestionExpiry(next: { enabled?: boolean; seconds?: number }): void {
-    if (next.seconds !== undefined) {
-      if (
-        !Number.isInteger(next.seconds) ||
-        next.seconds < QUESTION_EXPIRY_SECONDS_MIN ||
-        next.seconds > QUESTION_EXPIRY_SECONDS_MAX
-      ) {
-        throw new Error(
-          `question expiry must be a whole number of seconds between ${QUESTION_EXPIRY_SECONDS_MIN} and ${QUESTION_EXPIRY_SECONDS_MAX}, got ${next.seconds}`,
-        );
-      }
-      this.questionExpiry.seconds = next.seconds;
-    }
-    if (next.enabled !== undefined) this.questionExpiry.enabled = next.enabled;
+    this.clock.set(next);
   }
 
   questionExpirySetting(): { enabled: boolean; seconds: number } {
-    return { enabled: this.questionExpiry.enabled, seconds: this.questionExpiry.seconds };
+    return this.clock.current();
   }
 
   /** The requests outstanding on `chatId`, oldest first. */
@@ -234,54 +186,25 @@ export class ChatPermissions {
     description: string | undefined,
     branchId?: string,
     decisionReason?: string,
-    {
-      agentWords,
-      fileChanges,
-      callId,
-    }: { agentWords?: true; fileChanges?: true; callId?: string } = {},
+    ask?: ToolAsk,
   ): Promise<PermissionResult> {
+    return askTool(this, this.host, chatId, tool, args, description, branchId, decisionReason, ask);
+  }
+
+  /** A call asking again for the request the last host kept for it: its answer if it has one, else a gate on it. */
+  reAsk(
+    chatId: string,
+    tool: string,
+    callId: string | undefined,
+    branchId?: string,
+  ): Promise<PermissionResult> | undefined {
     const again = this.askedBefore(chatId, tool, callId, branchId);
-    if (again?.answer) {
+    if (!again) return undefined;
+    if (again.answer) {
       this.collect(again);
       return Promise.resolve(again.answer);
     }
-    if (again) return new Promise((gate) => again.gates.push(gate));
-    const mode = this.host.permissionMode.running(chatId, branchId);
-    const refused = refusal({
-      tool,
-      mode,
-      subagent: this.host.chatState.get(chatId)?.subagent !== undefined,
-      attended: this.host.turnOrigins.isAttended(chatId),
-      ...(decisionReason !== undefined ? { decisionReason } : {}),
-    });
-    if (refused) {
-      this.host.logger.warn({ chatId, tool }, refused.log);
-      return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
-    }
-    if (tool === 'Bash') {
-      this.host.logger.warn(
-        { chatId, tool, mode, decisionReason, description, command: args['command'] },
-        'Bash escalated to a human permission ask',
-      );
-    }
-    // The SDK's own reason is the only explanation for a card nobody expected.
-    const shown = description ?? decisionReason;
-    return new Promise<PermissionResult>((gate) => {
-      this.raise(
-        chatId,
-        {
-          requestId: randomUUID(),
-          tool,
-          args,
-          description: shown,
-          ...(agentWords ? { agentWords } : {}),
-          ...(fileChanges ? { fileChanges } : {}),
-          ...(callId !== undefined ? { callId } : {}),
-        },
-        branchId,
-        gate,
-      );
-    });
+    return new Promise((gate) => again.gates.push(gate));
   }
 
   /**
@@ -398,7 +321,7 @@ export class ChatPermissions {
     const { requestId, tool } = perm;
     const since = this.host.now();
     const edit = computeEditInfo(tool, asArgs(perm.args));
-    const window = perm.untilAnswered ? null : answerWindow(tool, this.questionExpiry);
+    const window = perm.untilAnswered ? null : answerWindow(tool, this.clock.current());
     const activeBranchId = this.host.events.branchIdFor(chatId);
     const resolvedBranch = branchId ?? activeBranchId;
     const ev: ChatPermissionRequestEvent = {
@@ -441,8 +364,8 @@ export class ChatPermissions {
       return;
     }
     if (window) {
-      this.arm(requestId, window.timeoutMs, false);
-      if (question && this.isFocused(chatId)) this.refreshQuestion(chatId);
+      this.clock.arm(requestId, window.timeoutMs, false);
+      if (question && this.clock.isFocused(chatId)) this.clock.refresh(chatId);
     }
   }
 
@@ -509,24 +432,11 @@ export class ChatPermissions {
       throw new Error(`"${tool}" on chat ${chatId} is approved only by the person in an app`);
     }
     this.requests.delete(requestId);
-    this.timers.clear(requestId);
+    this.clock.clear(requestId);
     this.host.turnControl.unregister(req.heldBy, requestId);
 
-    // A payload the tool cannot take denies the call and says why; it is never downgraded to a plain approval.
-    let updatedInput: Record<string, unknown> | undefined;
-    let editError: PermissionEditInvalidError | undefined;
-    if (ans.decision === 'approve_with_edits' && typeof ans.editedNewString === 'string') {
-      const original = asArgs(req.ev.request.args);
-      try {
-        updatedInput = updatedInputForPermissionEdit(tool, original, ans.editedNewString);
-      } catch (err) {
-        if (!(err instanceof PermissionEditInvalidError)) throw err;
-        editError = err;
-      }
-    }
-    const decision: PermissionDecision = editError ? 'deny' : ans.decision;
-    const approve = decision !== 'deny';
-    const denyMessage = ans.denyMessage ?? defaultDenyMessage(tool, ans.decision, ans.userReason);
+    const { decision, result, updatedInput, editError } = decide(req.ev, ans);
+    const approve = result.approve;
     this.host.events.record(
       chatId,
       {
@@ -538,13 +448,6 @@ export class ChatPermissions {
       },
       { sync: true },
     );
-    const result: PermissionResult = {
-      approve,
-      by: ans.by ?? 'user',
-      ...(decision === 'approve_with_session_allow' ? { sessionAllow: true } : {}),
-      ...(updatedInput !== undefined ? { updatedInput } : {}),
-      ...(denyMessage !== undefined ? { denyMessage } : {}),
-    };
     this.deliver(req, result);
     if (editError) {
       this.host.logger.error(
@@ -602,72 +505,27 @@ export class ChatPermissions {
     }
   }
 
-  /** The user is typing into the open question card: give it a fresh window. */
   noteQuestionActivity(chatId: string): void {
-    this.refreshQuestion(chatId);
+    this.clock.noteActivity(chatId);
   }
 
-  /**
-   * A surface named which chat it has open. Each edge that touches a chat
-   * restarts its pending question's clock; a repeat is not an edge.
-   */
   noteFocus(surfaceId: string, chatId: string | null): void {
-    const previous = this.surfaceFocus.get(surfaceId) ?? null;
-    this.surfaceFocus.set(surfaceId, chatId);
-    if (previous === chatId) return;
-    if (previous !== null) this.refreshQuestion(previous);
-    if (chatId !== null) this.refreshQuestion(chatId);
+    this.clock.noteFocus(surfaceId, chatId);
   }
 
-  private isFocused(chatId: string): boolean {
-    for (const focused of this.surfaceFocus.values()) if (focused === chatId) return true;
-    return false;
-  }
-
-  /** (Re)start a request's clock; a paused clock (someone is looking at the chat) holds at a full window. */
-  private arm(requestId: string, windowMs: number, paused: boolean): void {
-    this.timers.clear(requestId);
-    if (paused) return;
-    this.timers.set(requestId, windowMs, () => {
-      const req = this.requests.get(requestId);
-      if (!req) return;
-      this.host.logger.warn(
-        { chatId: req.ev.chatId, requestId, tool: req.ev.request.tool },
-        'permission request expired unanswered',
-      );
-      this.respond({
-        requestId,
-        decision: 'deny',
-        ...(req.expiredMessage !== undefined ? { denyMessage: req.expiredMessage } : {}),
-        by: 'expiry',
-      });
-    });
-  }
-
-  /** A fresh full window for the chat's pending question, at the window it was asked with. */
-  private refreshQuestion(chatId: string): void {
-    const found = [...this.requests.entries()].find(
-      ([, r]) => r.ev.chatId === chatId && r.ev.request.tool === ASK_USER_QUESTION,
+  /** A question's window ran out, or an approval's hour. */
+  private expire(requestId: string): void {
+    const req = this.requests.get(requestId);
+    if (!req) return;
+    this.host.logger.warn(
+      { chatId: req.ev.chatId, requestId, tool: req.ev.request.tool },
+      'permission request expired unanswered',
     );
-    if (!found) return;
-    const [requestId, req] = found;
-    const old = req.ev.expiry;
-    if (old === undefined) return;
-    const paused = this.isFocused(chatId);
-    const expiry = {
-      at: this.host.now() + old.windowMs,
-      windowMs: old.windowMs,
-      ...(paused ? { paused: true as const } : {}),
-    };
-    // Kept as the pending request so a replay carries the deadline announced here.
-    req.ev = { ...req.ev, expiry };
-    this.arm(requestId, old.windowMs, paused);
-    this.host.events.emit({
-      type: 'chat.permission_expiry_update',
-      chatId,
+    this.respond({
       requestId,
-      expiry,
-      seq: this.host.events.nextSeq(chatId),
+      decision: 'deny',
+      ...(req.expiredMessage !== undefined ? { denyMessage: req.expiredMessage } : {}),
+      by: 'expiry',
     });
   }
 

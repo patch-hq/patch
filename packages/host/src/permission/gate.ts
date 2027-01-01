@@ -10,7 +10,8 @@ import {
   type SensitiveRefusal,
 } from '@patch/wire';
 import type { ServerApiRpc } from '../accountsClient.js';
-import type { ChatPermissions, PermissionResult, Unheard } from '../chat/permissions.js';
+import type { ChatPermissions, Unheard } from './open.js';
+import type { PermissionResult } from './kept.js';
 import { askServer } from '../control/errors.js';
 import { Refusal, refuse } from '../control/refusal.js';
 import { prompts } from '../promptStore.js';

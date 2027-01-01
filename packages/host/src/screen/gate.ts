@@ -2,7 +2,7 @@
 // use the computer now, asking the person when it may not. It says nothing of who has the screen.
 
 import { SCREEN_CONTROL_TOOL, type ScreenMode } from '@patch/wire';
-import type { PermissionResult } from '../chat/permissions.js';
+import type { PermissionResult } from '../permission/kept.js';
 import { abortable } from './abortable.js';
 import { ScreenDeniedError, ScreenDisabledError } from './errors.js';
 import type { ScreenCall } from './session.js';

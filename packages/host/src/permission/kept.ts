@@ -4,7 +4,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { ChatPermissionRequestEvent, PermissionDecisionBy } from '@patch/wire';
-import { writeFileAtomicSync } from './atomicWrite.js';
+import { writeFileAtomicSync } from '../atomicWrite.js';
 
 const PermissionResult = z
   .object({
