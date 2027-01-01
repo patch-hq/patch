@@ -782,6 +782,7 @@ export class SessionTurns {
       output: (output) => this.output(chatId, turns, (output as ClaudeOutput).envelopes),
       settle: () => this.settle(chatId, turns),
       died: async (entries, exit) => {
+        this.host.permissions.processGone(chatId, turns.branchId);
         // What the agent had begun is carried on by a new process. A turn it opened itself had no message to
         // carry on: with its process gone it has said all it will, so it ends, and the chat is at rest.
         if (entries.length > 0) await this.endOpenTurn(turns, new TurnContinuedError());

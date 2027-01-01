@@ -93,16 +93,15 @@ export class ChatPermissions {
     this.clock.refresh(chatId);
   }
 
-  /** The agent process of a branch did not outlive the last host, so none of its calls will ask again. */
+  /**
+   * The agent process of a branch is gone, in a crash or because the last host did not outlive it: its calls
+   * will not ask again. What only it could run is over. A request of Patch's own waits on, for the host runs it.
+   */
   processGone(chatId: string, branchId: string): void {
-    const its = (r: Request): boolean =>
-      r.ev.chatId === chatId && r.ev.branchId === branchId && r.callId !== undefined;
     for (const r of [...this.requests.values()]) {
-      if (!its(r)) continue;
+      if (r.ev.chatId !== chatId || r.ev.branchId !== branchId || r.callId === undefined) continue;
       if (r.answer) this.collect(r);
-      else if (r.gates.length === 0) {
-        this.respond({ requestId: r.ev.requestId, decision: 'deny', by: 'cancelled' });
-      }
+      else this.respond({ requestId: r.ev.requestId, decision: 'deny', by: 'cancelled' });
     }
   }
 
