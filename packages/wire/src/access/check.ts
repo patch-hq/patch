@@ -55,9 +55,32 @@ const ApprovalRequiredShape = z
 export type ApprovalRequired = z.infer<typeof ApprovalRequiredShape>;
 export const ApprovalRequired: z.ZodType<ApprovalRequired> = ApprovalRequiredShape;
 
-/** On every answer to a request: why `ok` is false, when it is about agent access. */
-export const accessAnswerField = {
+/** On every request a host makes for a chat's agent. The server drops `approvalId` before relaying one to another host. */
+export const askingFields = {
+  /** The approval a person gave for this exact request, when the server answered the first try with a card. */
+  approvalId: z.string().min(1).optional(),
+  /** The asking chat's turn was started by outside content (spec/08 § Outside content), so what this starts is too. */
+  restricted: z.literal(true).optional(),
+};
+
+/**
+ * On a request for a list of the whole account. One without `mayAsk` is answered with what the chat is shown
+ * without anyone being asked, which is all a host from before protocol 28 asks for.
+ */
+export const listAskingFields = {
+  /** Echoed on the answer. */
+  requestId: z.string().min(1).optional(),
+  mayAsk: z.literal(true).optional(),
+  ...askingFields,
+};
+
+/** On every answer to a request: why `ok` is false, when it is about agent access. `sensitive` is what a host from before agent access reads. */
+const accessAnswerField = {
   access: z.union([ApprovalRequired, Refusal]).optional(),
+};
+export const sensitiveAnswerField = {
+  sensitive: Refusal.optional(),
+  ...accessAnswerField,
 };
 
 /**
@@ -76,3 +99,7 @@ export const CheckBody = z
   })
   .strict();
 export type CheckBody = z.infer<typeof CheckBody>;
+
+/** `POST /api/permissions/cancel`, host callers only: the card went away (Stop, a deleted chat, a restart). It also voids an approval given but not used. */
+export const CancelBody = z.object({ approvalId: z.string().min(1) }).strict();
+export type CancelBody = z.infer<typeof CancelBody>;

@@ -60,7 +60,7 @@ import { PermissionMode } from './permission-mode.js';
 import { AccessCard } from './access/card.js';
 import { AgentAccess, DEFAULT_AGENT_ACCESS, Level, LevelOffer } from './access/group.js';
 import { SensitiveCard } from './sensitive/card.js';
-import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
+import { askingFields, listAskingFields, sensitiveAnswerField } from './access/check.js';
 import { OutsideContentMode, SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';

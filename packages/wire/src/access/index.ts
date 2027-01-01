@@ -8,8 +8,3 @@ export * from './group.js';
 export * from './legacy.js';
 export * from './line.js';
 export * from './requests/index.js';
-export {
-  askingFields,
-  listAskingFields,
-  PermissionCancelBody as CancelBody,
-} from '../sensitive/check.js';

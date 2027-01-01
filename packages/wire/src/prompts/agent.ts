@@ -248,11 +248,6 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
     default: `Not run: you are a subagent and nobody is available to approve or answer this. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your final reply what you needed and why, so your parent can decide.`,
   }),
   denial({
-    id: 'denial.approval-expired',
-    title: 'Refused: an approval timed out',
-    default: `Not approved: the approval request timed out after 60 minutes without an answer. The user did not refuse — nobody saw it, and this chat may be unattended. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
-  }),
-  denial({
     id: 'denial.sensitive-off',
     title: 'Refused: Sensitive actions is off',
     slots: [

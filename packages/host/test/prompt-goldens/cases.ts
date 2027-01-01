@@ -578,7 +578,6 @@ export function buildPromptGoldens(): Goldens {
     reason: 'Dangerous rm operation',
   });
   g['denial.subagent'] = SUBAGENT_PERMISSION_DENIED_MESSAGE;
-  g['denial.approval-expired'] = PROMPT_CATALOGUE.get('denial.approval-expired').default;
   g['denial.question-superseded'] = QUESTION_SUPERSEDED_MESSAGE;
   g['denial.permission-stopped'] = PERMISSION_STOPPED_MESSAGE;
   g['denial.question-cancelled'] = QUESTION_CANCELLED_MESSAGE;

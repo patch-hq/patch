@@ -6,7 +6,7 @@
 // and change a call only by sending a `call.command`. Whoever holds the line owns
 // the audio, and reports what it does to the host as commands, never as state.
 
-import { askingFields, sensitiveAnswerField } from './sensitive/check.js';
+import { askingFields, sensitiveAnswerField } from './access/check.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 

@@ -1,20 +1,34 @@
 import { z } from 'zod';
 import type { Detail } from '../sensitive/card.js';
-import type { Names } from '../sensitive/define.js';
 import type { Group } from './group.js';
 
-export {
-  accountName,
-  chatName,
-  computerName,
-  optStr,
-  path,
-  quote,
-  str,
-  strict,
-  text,
-  type Names,
-} from '../sensitive/define.js';
+/** How the server names what a request points at, so a card says a chat's title, a computer's name and an account's label rather than ids. */
+export interface Names {
+  chat(chatId: string): string | undefined;
+  computer(hostId: string): string | undefined;
+  account(accountId: string): string | undefined;
+}
+
+export const text = (label: string, value: string | undefined): Detail[] =>
+  value === undefined || value === '' ? [] : [{ label, value, kind: 'text' }];
+export const path = (label: string, value: string | undefined): Detail[] =>
+  value === undefined || value === '' ? [] : [{ label, value, kind: 'path' }];
+export const quote = (label: string, value: string | undefined): Detail[] =>
+  value === undefined || value === '' ? [] : [{ label, value, kind: 'quote' }];
+
+const MAX_NAME_CHARS = 120;
+const short = (name: string): string =>
+  name.length > MAX_NAME_CHARS ? `${name.slice(0, MAX_NAME_CHARS)}…` : name;
+export const chatName = (names: Names, chatId: string): string =>
+  short(names.chat(chatId) ?? chatId);
+export const computerName = (names: Names, hostId: string): string =>
+  short(names.computer(hostId) ?? hostId);
+export const accountName = (names: Names, accountId: string): string =>
+  short(names.account(accountId) ?? accountId);
+
+export const str = z.string().min(1);
+export const optStr = z.string().optional();
+export const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
 
 /** How far a request can be allowed beyond once: not at all, for the chat, or for the chat and every agent. */
 export type Reach = 'none' | 'chat' | 'all';
