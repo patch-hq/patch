@@ -371,7 +371,7 @@ export class ChatPermissions extends Requests {
       result.sessionAllow = true;
     }
     if (ans.level === 'chat' && result.approve && req.ev.request.access)
-      this.levels.grant(req.heldBy, tool);
+      this.levels.grant(req.heldBy, tool, requestId);
     this.settle(req, result);
     if (editError) {
       this.host.logger.error(

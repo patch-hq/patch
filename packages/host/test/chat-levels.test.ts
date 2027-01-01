@@ -97,11 +97,14 @@ describe('a request allowed for the chat', () => {
     expect(again.permissions.levels.has('another-chat', 'Bash')).toBe(false);
   });
 
-  it('ends when it is undone, through a restart too', async () => {
+  it('ends when the person undoes it by the request that granted it, through a restart too', async () => {
     const { home, d, chatId } = await start();
     void ask(d, chatId);
+    const { requestId } = card(d, chatId);
     allowChat(d, chatId);
-    d.permissions.levels.undo(chatId);
+    d.permissions.levels.undo(chatId, 'another-request');
+    expect(d.permissions.levels.has(chatId, 'Bash')).toBe(true);
+    d.permissions.levels.undo(chatId, requestId);
     const again = host(home, []);
     again.startup.hydrate();
     void ask(again, chatId);

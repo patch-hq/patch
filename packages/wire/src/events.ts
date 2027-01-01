@@ -6749,6 +6749,20 @@ export const ChatTrustFolderRequestEvent = z
 export type ChatTrustFolderRequestEvent = z.infer<typeof ChatTrustFolderRequestEvent>;
 
 /**
+ * Server → host: a person took back what they allowed a chat with one answer (spec/10 § Asking a person), for a
+ * request the host decides (the files group). `requestId` is the request whose answer granted it. Sent only when
+ * a person's app asks the server to; never accepted from a surface, an agent or a host.
+ */
+export const ChatLevelUndoEvent = z
+  .object({
+    type: z.literal('chat.level_undo'),
+    chatId: z.string().min(1),
+    requestId: z.string().min(1),
+  })
+  .strict();
+export type ChatLevelUndoEvent = z.infer<typeof ChatLevelUndoEvent>;
+
+/**
  * Surface → host: a person untrusts the chat's folder, under the same rules as
  * `chat.trust_folder_request`. The host answers with `chat.state`, or
  * `chat.error` `folder_untrust_failed`.
@@ -12350,6 +12364,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatDecisionRequestEvent,
   ChatRenameRequestEvent,
   ChatTrustFolderRequestEvent,
+  ChatLevelUndoEvent,
   ChatUntrustFolderRequestEvent,
   ChatReminderRequestEvent,
   ChatLoopRequestEvent,
@@ -12736,6 +12751,7 @@ export const EVENT_SCHEMAS = {
   'chat.rename_request': ChatRenameRequestEvent,
   'chat.reminder_request': ChatReminderRequestEvent,
   'chat.trust_folder_request': ChatTrustFolderRequestEvent,
+  'chat.level_undo': ChatLevelUndoEvent,
   'chat.untrust_folder_request': ChatUntrustFolderRequestEvent,
   'chat.loop_request': ChatLoopRequestEvent,
   'chat.model_request': ChatModelRequestEvent,
@@ -13145,6 +13161,7 @@ export const EVENT_DIRECTIONS = {
   'chat.decision_request': SERVER_TO_HOST,
   'chat.rename_request': SERVER_TO_HOST,
   'chat.trust_folder_request': SERVER_TO_HOST,
+  'chat.level_undo': SERVER_TO_HOST,
   'chat.untrust_folder_request': SERVER_TO_HOST,
   'chat.reminder_request': SERVER_TO_HOST,
   'chat.loop_request': SERVER_TO_HOST,

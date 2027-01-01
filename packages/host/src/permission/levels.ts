@@ -10,10 +10,12 @@ import { writeFileAtomicSync } from '../atomicWrite.js';
 import { chatDirOf } from '../meta.js';
 import type { PermissionsHost } from './requests.js';
 
-const File = z.object({ version: z.literal(1), tools: z.array(z.string().min(1)) }).strict();
+const Granted = z.object({ tool: z.string().min(1), requestId: z.string().min(1) }).strict();
+const File = z.object({ version: z.literal(1), granted: z.array(Granted) }).strict();
+type Granted = z.infer<typeof Granted>;
 
 export class ChatLevels {
-  private readonly tools = new Map<string, Set<string>>();
+  private readonly granted = new Map<string, Granted[]>();
 
   constructor(private readonly host: PermissionsHost) {}
 
@@ -21,15 +23,13 @@ export class ChatLevels {
     return join(chatDirOf(this.host.metaStore, chatId), 'chat-levels.json');
   }
 
-  private of(chatId: string): Set<string> {
-    let tools = this.tools.get(chatId);
-    if (tools) return tools;
-    tools = new Set();
+  private of(chatId: string): Granted[] {
+    let list = this.granted.get(chatId);
+    if (list) return list;
+    list = [];
     if (existsSync(this.path(chatId))) {
       try {
-        File.parse(JSON.parse(readFileSync(this.path(chatId), 'utf8'))).tools.forEach((t) =>
-          tools!.add(t),
-        );
+        list.push(...File.parse(JSON.parse(readFileSync(this.path(chatId), 'utf8'))).granted);
       } catch (err) {
         // Asking again is the safe way to be wrong: what was allowed is lost, nothing more is.
         this.host.logger.error(
@@ -38,32 +38,36 @@ export class ChatLevels {
         );
       }
     }
-    this.tools.set(chatId, tools);
-    return tools;
+    this.granted.set(chatId, list);
+    return list;
+  }
+
+  private save(chatId: string, list: Granted[]): void {
+    this.granted.set(chatId, list);
+    if (list.length > 0) {
+      writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 1, granted: list }));
+    } else if (existsSync(this.path(chatId))) unlinkSync(this.path(chatId));
   }
 
   /** The tools `chatId` may use without asking, oldest first. */
   allowed(chatId: string): string[] {
-    return [...this.of(chatId)];
+    return this.of(chatId).map((g) => g.tool);
   }
 
   has(chatId: string, tool: string): boolean {
-    return this.of(chatId).has(tool);
+    return this.of(chatId).some((g) => g.tool === tool);
   }
 
-  grant(chatId: string, tool: string): void {
-    const tools = this.of(chatId);
-    tools.add(tool);
-    writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 1, tools: [...tools] }));
+  /** `requestId` is the request whose answer granted it, which is what a person's Undo names. */
+  grant(chatId: string, tool: string, requestId: string): void {
+    if (!this.has(chatId, tool)) this.save(chatId, [...this.of(chatId), { tool, requestId }]);
   }
 
-  /** Takes back all of it, or one tool's. */
-  undo(chatId: string, tool?: string): void {
-    const tools = this.of(chatId);
-    if (tool === undefined) tools.clear();
-    else tools.delete(tool);
-    if (tools.size > 0)
-      writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 1, tools: [...tools] }));
-    else if (existsSync(this.path(chatId))) unlinkSync(this.path(chatId));
+  /** Takes back what `requestId` granted, or all of the chat's if none is named. */
+  undo(chatId: string, requestId?: string): void {
+    this.save(
+      chatId,
+      requestId === undefined ? [] : this.of(chatId).filter((g) => g.requestId !== requestId),
+    );
   }
 }

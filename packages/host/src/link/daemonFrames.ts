@@ -113,6 +113,8 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     ),
     ...meetingFrames(services),
     // Not a chat command: the control socket and agents' tools reach those, and only a person may trust.
+    // A person took back a level one answer gave (spec/10 § Asking a person); only the server sends it.
+    'chat.level_undo': (e) => daemon.permissions.levels.undo(e.chatId, e.requestId),
     'chat.trust_folder_request': (e, send) => {
       try {
         daemon.trustChatFolder(e.chatId);
