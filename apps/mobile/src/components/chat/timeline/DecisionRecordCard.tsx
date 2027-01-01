@@ -8,25 +8,25 @@ import { QUESTION_SKIPPED, type DecisionRecord } from '@patch/wire';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 
-const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
+export const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
   answer: 'Answer',
   decision: 'Decision',
   ticked: 'Ticked',
 };
 
-export function DecisionRecordCard({
-  record,
-  turnText,
+/** The card every record is drawn on: its kind and title on one line, then what follows. */
+export function RecordFrame({
+  kind,
+  title,
   queued = false,
+  children,
 }: {
-  record: DecisionRecord;
-  /** The exact turn the agent receives, folded under the record. */
-  turnText: string;
-  /** Not yet delivered: marked "Queued", with no cancel or edit (the card is already settled). */
+  kind: string;
+  title: string;
   queued?: boolean;
+  children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
-  const body = { color: colors.ink2, fontSize: 15, lineHeight: 22, fontFamily: fonts.body };
   return (
     <View
       testID="decision-record"
@@ -47,11 +47,11 @@ export function DecisionRecordCard({
           testID="decision-record-kind"
           style={{ color: colors.permission, fontSize: textMin, fontFamily: fonts.bodyBold }}
         >
-          {record.form ? 'Answers' : KIND_LABEL[record.kind]}
+          {kind}
         </Text>
         {'  '}
         <Text testID="decision-record-title" style={{ fontFamily: fonts.bodyBold }}>
-          {record.title}
+          {title}
         </Text>
         {queued ? (
           <Text testID="decision-record-queued" style={{ color: colors.ink3, fontSize: textMin }}>
@@ -59,6 +59,30 @@ export function DecisionRecordCard({
           </Text>
         ) : null}
       </Text>
+      {children}
+    </View>
+  );
+}
+
+export function DecisionRecordCard({
+  record,
+  turnText,
+  queued = false,
+}: {
+  record: DecisionRecord;
+  /** The exact turn the agent receives, folded under the record. */
+  turnText: string;
+  /** Not yet delivered: marked "Queued", with no cancel or edit (the card is already settled). */
+  queued?: boolean;
+}): React.ReactElement {
+  const colors = useTheme();
+  const body = { color: colors.ink2, fontSize: 15, lineHeight: 22, fontFamily: fonts.body };
+  return (
+    <RecordFrame
+      kind={record.form ? 'Answers' : KIND_LABEL[record.kind]}
+      title={record.title}
+      queued={queued}
+    >
       {record.answer !== null ? (
         <Text testID="decision-record-answer" style={{ ...body, color: colors.ink }}>
           {record.answer}
@@ -100,6 +124,6 @@ export function DecisionRecordCard({
         summary="What the agent received"
         text={turnText}
       />
-    </View>
+    </RecordFrame>
   );
 }

@@ -28,6 +28,7 @@ import {
   usePresenceStore,
 } from '@patch/client';
 import type { DecisionView, WireEvent } from '@patch/wire';
+import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
 import { routerMock } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({
@@ -267,5 +268,54 @@ describe('a request in the dock', () => {
     update(r, <Dock />);
     expect(has(r, 'request-note')).toBe(true);
     expect(responses).toHaveLength(0);
+  });
+});
+
+/** 14:02 on the day the test clock starts. */
+const AT = 14 * 3_600_000 + 2 * 60_000;
+
+describe('a settled request in the transcript', () => {
+  beforeEach(() => {
+    clock = AT + 1_000;
+  });
+
+  const settle = (requestId: string, response: Record<string, unknown>): void => {
+    ask(requestId);
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId,
+      approve: true,
+      at: AT,
+      ...response,
+    } as never);
+  };
+  const entry = (requestId: string) =>
+    useChatStore.getState().timelines['c1']!.find((e) => e.requestId === requestId)!;
+
+  it('is a Permission record with how it ended and when, with Change for a wider level', () => {
+    settle('r1', { decision: 'approve', level: 'all-agents' });
+    const r = renderRN(<PermissionItem chatId="c1" entry={entry('r1')} />);
+    const record = findHost(r.root, byTestId('decision-record'));
+    expect(hasText(record, 'Permission')).toBe(true);
+    expect(hasText(record, 'Create a hidden job')).toBe(true);
+    expect(hasText(record, 'All agents can control Patch · 14:02')).toBe(true);
+    act(() => findHost(r.root, byTestId('request-record-action')).props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/agent-access');
+  });
+
+  it('says Denied, and the reason', () => {
+    settle('r1', { approve: false, decision: 'deny', reason: 'Use the key in 1Password' });
+    const r = renderRN(<PermissionItem chatId="c1" entry={entry('r1')} />);
+    expect(hasText(findHost(r.root, byTestId('request-record-outcome')), 'Denied')).toBe(true);
+    expect(
+      hasText(findHost(r.root, byTestId('request-record-note')), 'Use the key in 1Password'),
+    ).toBe(true);
+  });
+
+  it('is nothing while the request waits: the dock has it', () => {
+    ask('r1');
+    const r = renderRN(<PermissionItem chatId="c1" entry={entry('r1')} />);
+    expect(queryHost(r.root, byTestId('decision-record'))).toBeNull();
   });
 });

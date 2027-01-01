@@ -1,11 +1,13 @@
 import React from 'react';
 import {
   useChatHistoryView,
+  useChatStore,
   useModelSwitchStore,
   useBrowserHandoffStore,
   type ChatEventEntry,
   type ChatRow,
 } from '@patch/client';
+import { ChatLevelsProvider } from './timeline/PermissionCards';
 import { sendMessage } from '../../lib/outbox';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
@@ -68,6 +70,10 @@ export function Transcript({
 }): React.ReactElement {
   const colors = useTheme();
   const history = useChatHistoryView(chatId);
+  // A level given on a request changes what Undo can take off.
+  const levelsChanged = useChatStore(
+    (s) => (s.timelines[chatId] ?? []).filter((e) => e.permissionLevel !== undefined).length,
+  );
   const {
     listRef,
     settled,
@@ -144,7 +150,7 @@ export function Transcript({
   return (
     // Its own box, so the scroll buttons sit on the transcript and not under the dock below it.
     <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-      <>
+      <ChatLevelsProvider chatId={chatId} changed={levelsChanged}>
         <FlatList
           ref={listRef}
           style={{ flex: 1, opacity: settled ? 1 : 0 }}
@@ -216,7 +222,7 @@ export function Transcript({
             ) : undefined
           }
         />
-      </>
+      </ChatLevelsProvider>
       <ScrollButtons
         showDown={showScrollToBottom}
         showUp={showToBeginning}
