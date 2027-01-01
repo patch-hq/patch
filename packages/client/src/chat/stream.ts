@@ -1,4 +1,5 @@
 import { errorCopy, type ChatHistoryEvent, type WireEvent } from '@patch/wire';
+import { dropHeldAnswer } from '../permissions/answerRequest.js';
 import { permissionEndOf } from '@patch/wire/rows';
 import type { Connection } from '../connection/connection.js';
 import { createSignal } from '../connection/signal.js';
@@ -92,6 +93,7 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface)
     chats().resolvePermission(event.chatId, event.requestId, decision, event.answers, {
       ended: permissionEndOf(event),
     });
+    dropHeldAnswer(event.chatId, event.requestId);
   });
 
   // The host reset a still-outstanding question's deadline because a focus change named, or stopped naming, its chat.

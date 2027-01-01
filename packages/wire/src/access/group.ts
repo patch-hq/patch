@@ -95,3 +95,7 @@ export const PERSON_ONLY_SETTINGS: readonly string[] = [
 
 /** What `agentAccess` replaced. An app that still writes one is refused with a message to update. */
 export const RETIRED_SETTINGS: readonly string[] = ['sensitiveActions', 'agentsControlChats'];
+
+/** `GET /api/permissions/chats/:chatId`: the groups this chat has been given a level for now, which `DELETE /api/permissions/chats/:chatId/:group` undoes. */
+export const ChatLevels = z.object({ groups: z.array(SettingGroup) }).strict();
+export type ChatLevels = z.infer<typeof ChatLevels>;

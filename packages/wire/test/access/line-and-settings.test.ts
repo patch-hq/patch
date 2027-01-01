@@ -35,7 +35,12 @@ const names = {
 };
 
 describe('the Permission line', () => {
-  const allowed = { title: 'Run a command', outcome: 'allowed', ran: 'yes' } as const;
+  const allowed = {
+    requestId: 'r1',
+    title: 'Run a command',
+    outcome: 'allowed',
+    ran: 'yes',
+  } as const;
 
   test('each way it can end picks a prompt of the catalogue and what it is given', () => {
     expect(permissionLinePrompt(allowed, 'done')).toEqual({
@@ -47,9 +52,18 @@ describe('the Permission line', () => {
       [{ ...allowed, ran: 'no', reason: NOT_RUN.aimed }, 'agent.permission-aimed'],
       [{ ...allowed, ran: 'no', reason: 'The folder has moved' }, 'agent.permission-not-run'],
       [{ ...allowed, ran: 'unknown' }, 'agent.permission-unknown'],
-      [{ title: 'Delete a job', outcome: 'denied', ran: 'no' }, 'agent.permission-denied'],
       [
-        { title: 'Delete a job', outcome: 'denied', ran: 'no', reason: 'no thanks' },
+        { requestId: 'r1', title: 'Delete a job', outcome: 'denied', ran: 'no' },
+        'agent.permission-denied',
+      ],
+      [
+        {
+          requestId: 'r1',
+          title: 'Delete a job',
+          outcome: 'denied',
+          ran: 'no',
+          reason: 'no thanks',
+        },
         'agent.permission-denied-reason',
       ],
     ] as const;

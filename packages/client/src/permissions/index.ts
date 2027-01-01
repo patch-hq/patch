@@ -6,3 +6,7 @@ export * from './chooseOption.js';
 export * from './cardArrow.js';
 export * from './askedOf.js';
 export * from './shownText.js';
+export * from './openRequest.js';
+export * from './answerRequest.js';
+export * from './record.js';
+export * from './agentAccess.js';

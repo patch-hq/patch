@@ -14,6 +14,7 @@ export type CheckStop =
   | 'invalidated'
   | 'expired'
   | 'ended'
+  | 'offline'
   | 'update';
 
 /** The server would not take the answer, and why. */
@@ -49,6 +50,8 @@ export function stopWords(stop: CheckStop | CheckRefused, kind?: CheckKind): str
       return 'Unlock this device, then approve again';
     case 'invalidated':
       return "Android reset this phone's check. Revoke this phone in Linked devices on another device, then pair it again.";
+    case 'offline':
+      return 'You are offline. Allowing needs the server to check it, so allow again once you are back';
     case 'update':
       return 'Update Patch on this device, or approve on another one';
   }
@@ -65,7 +68,8 @@ const ROUTE_WHAT: readonly [RegExp, string][] = [
   [/^\/api\/auth\/signin\/[^/]+\/approve$/, 'Approve a sign-in'],
   [/^\/api\/auth\/pair\/start$/, 'Pair a device'],
   [/^\/api\/devices$/, 'Make a device token'],
-  [/^\/api\/settings(\/shared)?$/, 'Change Sensitive actions'],
+  [/^\/api\/settings(\/shared)?$/, 'Change what agents may do'],
+  [/^\/api\/jobs\/[^/]+\/outside-access$/, 'Let this job use my settings'],
   [/^\/api\/check\/requests\/[^/]+\/allow$/, 'Allow a device to approve'],
 ];
 
