@@ -61,26 +61,30 @@ export function MessageBody({
   const editing = queuedDraft !== undefined && entry.localId !== undefined;
   return (
     <MessageLongPress
-      text={copyableText(entry)}
-      messageAt={entry.messageAt}
-      // A side thread forks a settled message: a localId is an optimistic echo with no fork point.
-      {...(logged && branchPoint?.side === true ? { sideThread: { chatId, seq: logged.seq } } : {})}
-      // Retry runs a sent turn again where it is.
-      {...(logged && !entry.queued && retrySource(chatId, logged) !== null
-        ? { retry: () => retryTurn(chatId, logged) }
-        : {})}
-      {...(logged &&
-      !entry.queued &&
-      branchPoint?.edit === true &&
-      editSource(chatId, logged) !== null
-        ? { edit: (next: string) => editTurn(chatId, logged.seq, next) }
-        : {})}
+      target={{
+        text: copyableText(entry),
+        messageAt: entry.messageAt,
+        // A side thread forks a settled message: a localId is an optimistic echo with no fork point.
+        sideThread: logged && branchPoint?.side === true ? { chatId, seq: logged.seq } : undefined,
+        // Retry runs a sent turn again where it is.
+        retry:
+          logged && !entry.queued && retrySource(chatId, logged) !== null
+            ? () => retryTurn(chatId, logged)
+            : undefined,
+        edit:
+          logged &&
+          !entry.queued &&
+          branchPoint?.edit === true &&
+          editSource(chatId, logged) !== null
+            ? (next) => editTurn(chatId, logged.seq, next)
+            : undefined,
+        readKey: !isUser && logged && hasText ? `${chatId}:${logged.seq}` : undefined,
+        queued,
+      }}
       // A tap on a queued message opens it for editing in place.
       {...(entry.queued && entry.localId !== undefined && onQueuedDraft && queuedDraft === undefined
         ? { onPress: () => onQueuedDraft(entry.localId!, entry.content ?? '') }
         : {})}
-      {...(!isUser && logged && hasText ? { readKey: `${chatId}:${logged.seq}` } : {})}
-      {...(queued !== undefined ? { queued } : {})}
       {...(queueLabel !== undefined ? { hint: queueLabel } : {})}
       testID={isUser ? 'message-body-user' : 'message-body-assistant'}
       style={{

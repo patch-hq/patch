@@ -88,7 +88,7 @@ export function ToolResultItem({ entry }: { entry: ChatEventEntry }): React.Reac
       state={entry.toolIsError ? 'failed' : 'done'}
       summary={toolCallSummary(entry.tool, undefined, undefined, true)}
       source={toolSource(entry.tool)}
-      onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
+      onLongPress={() => showMessageActions({ text: copyableText(entry) ?? '' })}
     >
       <ToolCodeText value={entry.toolResult} />
     </ToolBox>

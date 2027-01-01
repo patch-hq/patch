@@ -3,6 +3,7 @@ import { FileText } from 'lucide-react-native';
 import { sentAttachments, useOpenPreview, type ChatEventEntry } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ServedImage } from './ServedImage';
+import { MESSAGE_LONG_PRESS_MS, useMessageMenu } from '../../MessageActions';
 import { openServed } from '../../ArtifactViewer';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
 
@@ -18,6 +19,7 @@ export function MessageAttachments({
 }): React.ReactElement | null {
   const colors = useTheme();
   const openPreview = useOpenPreview();
+  const openMenu = useMessageMenu();
   const files = sentAttachments(chatId, entry);
   if (files.length === 0) return null;
   return (
@@ -29,6 +31,8 @@ export function MessageAttachments({
             <Pressable
               key={itemKey}
               onPress={() => openPreview(preview.url)}
+              onLongPress={openMenu}
+              delayLongPress={MESSAGE_LONG_PRESS_MS}
               accessibilityRole="imagebutton"
               accessibilityLabel={`View ${name}`}
             >
@@ -49,6 +53,8 @@ export function MessageAttachments({
             onPress={() => {
               if (served !== undefined) openServed(served, name);
             }}
+            onLongPress={openMenu}
+            delayLongPress={MESSAGE_LONG_PRESS_MS}
             style={{
               flexDirection: 'row',
               alignItems: 'center',

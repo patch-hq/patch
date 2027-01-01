@@ -47,7 +47,7 @@ describe('Read aloud in the message sheet', () => {
       preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalReadAloud: on },
     });
     const r = renderRN(<MessageActionsHost />);
-    actSync(() => showMessageActions('hello', 1, undefined, undefined, undefined, 'c1:1'));
+    actSync(() => showMessageActions({ text: 'hello', messageAt: 1, readKey: 'c1:1' }));
     return r;
   };
 
@@ -64,9 +64,9 @@ describe('Read aloud in the message sheet', () => {
 });
 
 describe('MessageLongPress', () => {
-  it('a row with nothing to copy is a plain container with no long-press', () => {
+  it('a row with nothing to offer is a plain container with no long-press', () => {
     const r = renderRN(
-      <MessageLongPress text={null} testID="row">
+      <MessageLongPress target={{ text: null }} testID="row">
         <Text>img</Text>
       </MessageLongPress>,
     );
@@ -78,7 +78,7 @@ describe('MessageLongPress', () => {
   it('a row with text opens the sheet on long-press', () => {
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" testID="row">
+        <MessageLongPress target={{ text: 'hello' }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -92,7 +92,7 @@ describe('MessageLongPress', () => {
 describe('MessageActionsHost', () => {
   it('tapping the backdrop closes the sheet without copying', () => {
     const r = renderRN(<MessageActionsHost />);
-    actSync(() => showMessageActions('x'));
+    actSync(() => showMessageActions({ text: 'x' }));
     actSync(() => findHost(r.root, byLabel('Dismiss')).props.onPress());
     expect(findAllHost(r.root, byTestId('message-actions-sheet'))).toHaveLength(0);
     expect(__lastCopied()).toBeNull();
@@ -100,7 +100,7 @@ describe('MessageActionsHost', () => {
 
   it('the select view copies all, toasts in place, and closes', async () => {
     const r = renderRN(<MessageActionsHost />);
-    actSync(() => showMessageActions('select me'));
+    actSync(() => showMessageActions({ text: 'select me' }));
     actSync(() => findHost(r.root, byTestId('message-action-select')).props.onPress());
     await actAsync(async () => {
       findHost(r.root, byTestId('message-select-copy-all')).props.onPress();
@@ -115,7 +115,7 @@ describe('MessageActionsHost', () => {
   it('the Copied toast goes away on its own', async () => {
     vi.useFakeTimers();
     const r = renderRN(<MessageActionsHost />);
-    actSync(() => showMessageActions('x'));
+    actSync(() => showMessageActions({ text: 'x' }));
     await actAsync(async () => {
       findHost(r.root, byTestId('message-action-copy')).props.onPress();
       await Promise.resolve();
@@ -131,7 +131,7 @@ describe('MessageActionsHost', () => {
   it("a second Copied restarts the toast's time instead of inheriting what the first had left", async () => {
     vi.useFakeTimers();
     const r = renderRN(<MessageActionsHost />);
-    actSync(() => showMessageActions('x'));
+    actSync(() => showMessageActions({ text: 'x' }));
     // The select view's Copy all, pressed twice: no reopening of the sheet between.
     const copy = async (): Promise<void> => {
       await actAsync(async () => {
@@ -156,7 +156,7 @@ describe('MessageActionsHost', () => {
 
   it('showMessageActions alone (no messageAt) shows no time toast', () => {
     const r = renderRN(<MessageActionsHost />);
-    actSync(() => showMessageActions('x'));
+    actSync(() => showMessageActions({ text: 'x' }));
     expect(findAllHost(r.root, byTestId('message-copied-toast'))).toHaveLength(0);
   });
 });
@@ -166,7 +166,7 @@ describe('MessageLongPress with messageAt', () => {
     const at = 1_700_000_000_000;
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" messageAt={at} testID="row">
+        <MessageLongPress target={{ text: 'hello', messageAt: at }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -186,7 +186,7 @@ describe('MessageLongPress with messageAt', () => {
   it('a row with no messageAt long-presses straight to the sheet, no toast', () => {
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" testID="row">
+        <MessageLongPress target={{ text: 'hello' }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -200,10 +200,10 @@ describe('MessageLongPress with messageAt', () => {
   it("the time toast from one row doesn't bleed into the next row's sheet", () => {
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" messageAt={1_700_000_000_000} testID="row-a">
+        <MessageLongPress target={{ text: 'hello', messageAt: 1_700_000_000_000 }} testID="row-a">
           <Text>hello</Text>
         </MessageLongPress>
-        <MessageLongPress text="world" testID="row-b">
+        <MessageLongPress target={{ text: 'world' }} testID="row-b">
           <Text>world</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -223,7 +223,7 @@ describe('MessageLongPress with sideThread (spec/15 § Side threads screen)', ()
   it('a row with no sideThread origin has no "Open side thread" item', () => {
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" testID="row">
+        <MessageLongPress target={{ text: 'hello' }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -237,8 +237,7 @@ describe('MessageLongPress with sideThread (spec/15 § Side threads screen)', ()
     const r = renderRN(
       <>
         <MessageLongPress
-          text="the original message"
-          sideThread={{ chatId: 'c1', seq: 4 }}
+          target={{ text: 'the original message', sideThread: { chatId: 'c1', seq: 4 } }}
           testID="row"
         >
           <Text>the original message</Text>
@@ -264,7 +263,7 @@ describe('MessageLongPress with retry', () => {
   it('a row without retry has no Retry item', () => {
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" testID="row">
+        <MessageLongPress target={{ text: 'hello' }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -278,7 +277,7 @@ describe('MessageLongPress with retry', () => {
     const retry = vi.fn();
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" retry={retry} testID="row">
+        <MessageLongPress target={{ text: 'hello', retry }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -295,7 +294,7 @@ describe('MessageLongPress with edit', () => {
   it('a row without edit has no Edit item', () => {
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" testID="row">
+        <MessageLongPress target={{ text: 'hello' }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -309,7 +308,7 @@ describe('MessageLongPress with edit', () => {
     const edit = vi.fn();
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" edit={edit} testID="row">
+        <MessageLongPress target={{ text: 'hello', edit }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />
@@ -329,7 +328,7 @@ describe('MessageLongPress with edit', () => {
     const edit = vi.fn();
     const r = renderRN(
       <>
-        <MessageLongPress text="hello" edit={edit} testID="row">
+        <MessageLongPress target={{ text: 'hello', edit }} testID="row">
           <Text>hello</Text>
         </MessageLongPress>
         <MessageActionsHost />

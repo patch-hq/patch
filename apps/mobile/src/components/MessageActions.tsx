@@ -24,7 +24,7 @@
 // swallows the long-press that opens this sheet. The select view holds the row
 // as a single Text, where selection behaves like any other Android text.
 //
-// Wiring: wrap a row in <MessageLongPress text=… messageAt=…>, and mount
+// Wiring: wrap a row in <MessageLongPress target={…}>, and mount
 // <MessageActionsHost /> once on the screen. A copy that fails is an error
 // toast, never a silent no-op (NO FALLBACK).
 
@@ -76,33 +76,31 @@ export interface QueuedActions {
   remove: () => void;
 }
 
-interface MessageActionState {
-  /** The row's text while the sheet or the select view is open. */
+/** What a long-pressed row offers its sheet. */
+export interface MessageTarget {
+  /** The row's text; null when it has none (only attachments), so nothing to copy, select, read or quote. */
   text: string | null;
-  /** `ChatEventEntry.messageAt` for the row, when the row is a message with one. */
-  messageAt: number | undefined;
-  sideThread: SideThreadOrigin | undefined;
-  /** Present on a settled user row: sends its text again as a new turn. */
-  retry: (() => void) | undefined;
+  /** The row's `ChatEventEntry.messageAt`, when it's a message that has one. */
+  messageAt?: number | undefined;
+  sideThread?: SideThreadOrigin | undefined;
+  /** Present on a settled user row: sends it again as a new turn. */
+  retry?: (() => void) | undefined;
   /** Present on a settled text-only user row: saves an edited text as a fork. */
-  edit: ((text: string) => void) | undefined;
+  edit?: ((text: string) => void) | undefined;
   /** Present on a settled assistant row: the sheet offers Read aloud under this key. */
-  readKey: string | undefined;
-  queued: QueuedActions | undefined;
+  readKey?: string | undefined;
+  queued?: QueuedActions | undefined;
+}
+
+interface MessageActionState {
+  /** The row whose sheet, select view or editor is open. */
+  target: MessageTarget | null;
   view: 'sheet' | 'select' | 'edit';
   /** The brief confirmation line, or null. */
   toast: string | null;
   /** Bumped by every `setToast`, so the same line shown twice restarts its timer. */
   toastId: number;
-  show(
-    text: string,
-    messageAt?: number,
-    sideThread?: SideThreadOrigin,
-    retry?: () => void,
-    edit?: (text: string) => void,
-    readKey?: string,
-    queued?: QueuedActions,
-  ): void;
+  show(target: MessageTarget): void;
   select(): void;
   startEdit(): void;
   close(): void;
@@ -110,31 +108,13 @@ interface MessageActionState {
 }
 
 const useMessageActionStore = createAccountStore<MessageActionState>((set) => ({
-  text: null,
-  messageAt: undefined,
-  sideThread: undefined,
-  retry: undefined,
-  edit: undefined,
-  readKey: undefined,
-  queued: undefined,
+  target: null,
   view: 'sheet',
   toast: null,
   toastId: 0,
-  show(text, messageAt, sideThread, retry, edit, readKey, queued) {
-    // Clear any toast still lingering from a previous row's long-press —
-    // this one hasn't earned a toast yet (MessageLongPress sets it right
-    // after, for a row with a messageAt).
-    set({
-      text,
-      messageAt,
-      sideThread,
-      retry,
-      edit,
-      readKey,
-      queued,
-      view: 'sheet',
-      toast: null,
-    });
+  show(target) {
+    // A toast still up belongs to the previous row.
+    set({ target, view: 'sheet', toast: null });
   },
   select() {
     set({ view: 'select' });
@@ -143,48 +123,21 @@ const useMessageActionStore = createAccountStore<MessageActionState>((set) => ({
     set({ view: 'edit' });
   },
   close() {
-    set({
-      text: null,
-      messageAt: undefined,
-      sideThread: undefined,
-      retry: undefined,
-      edit: undefined,
-      readKey: undefined,
-      queued: undefined,
-      view: 'sheet',
-    });
+    set({ target: null, view: 'sheet' });
   },
   setToast(toast) {
     set((s) => ({ toast, toastId: s.toastId + 1 }));
   },
 }));
 
-/** Open the copy/select sheet for `text`, optionally carrying the row's real
- * message time and/or its side-thread fork point. */
-export function showMessageActions(
-  text: string,
-  messageAt?: number,
-  sideThread?: SideThreadOrigin,
-  retry?: () => void,
-  edit?: (text: string) => void,
-  readKey?: string,
-  queued?: QueuedActions,
-): void {
-  useMessageActionStore.getState().show(text, messageAt, sideThread, retry, edit, readKey, queued);
+/** Open the sheet for a row. */
+export function showMessageActions(target: MessageTarget): void {
+  useMessageActionStore.getState().show(target);
 }
 
 /** Test seam: back to closed, no toast. */
 export function __resetMessageActions(): void {
-  useMessageActionStore.setState({
-    text: null,
-    messageAt: undefined,
-    sideThread: undefined,
-    retry: undefined,
-    edit: undefined,
-    queued: undefined,
-    view: 'sheet',
-    toast: null,
-  });
+  useMessageActionStore.setState({ target: null, view: 'sheet', toast: null });
 }
 
 /**
@@ -222,76 +175,68 @@ export async function copyImageToClipboard(url: string): Promise<void> {
   }
 }
 
+const MessageMenuContext = React.createContext<(() => void) | undefined>(undefined);
+
 /**
- * A transcript row that opens the copy/select sheet on long-press. `text` null
- * (a row with nothing to copy, e.g. an attachment-only message) makes it a
- * plain container with no long-press at all rather than a sheet that copies
- * nothing.
+ * Opens the sheet of the message this sits in, for the `onLongPress` of anything in it with a tap of its
+ * own: the innermost pressable takes the touch, so the row never sees that long-press.
  */
+export function useMessageMenu(): (() => void) | undefined {
+  return React.useContext(MessageMenuContext);
+}
+
+/** How long a press is held before it opens the sheet. */
+export const MESSAGE_LONG_PRESS_MS = 350;
+
+/** A transcript row that opens its sheet on long-press, or a plain container when it has nothing to offer. */
 export function MessageLongPress({
-  text,
-  messageAt,
-  sideThread,
-  retry,
-  edit,
-  readKey,
-  queued,
+  target,
   hint,
   onPress,
   style,
   testID,
   children,
 }: {
-  text: string | null;
+  target: MessageTarget;
   /** A plain tap — a queued message opens its editor on it (spec/04 § Edit). */
   onPress?: () => void;
-  /** The row's `ChatEventEntry.messageAt`, when it's a message that has one. */
-  messageAt?: number;
-  /** spec/15 § Side threads screen TRIGGER — present on a settled message row. */
-  sideThread?: SideThreadOrigin;
-  /** A settled user row: the sheet offers Retry, sending this text again as a new turn. */
-  retry?: () => void;
-  /** A settled text-only user row: the sheet offers Edit, forking with the new text. */
-  edit?: (text: string) => void;
-  /** A settled assistant row: the sheet offers Read aloud / Stop reading. */
-  readKey?: string;
-  /** A queued row: the sheet leads with Send now, Edit and Remove. */
-  queued?: QueuedActions;
   /** What a screen reader says the row is, ahead of the long-press hint (a queued row's chip). */
   hint?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   children: React.ReactNode;
 }): React.ReactElement {
-  if (text === null) {
+  const { text, messageAt, retry, queued } = target;
+  if (text === null && !retry && !queued) {
     return (
       <View style={style} testID={testID}>
         {children}
       </View>
     );
   }
+  const openMenu = (): void => {
+    showMessageActions(target);
+    // The time shows as the long-press fires, with no further tap to find it.
+    if (messageAt !== undefined) {
+      useMessageActionStore.getState().setToast(formatMessageTime(messageAt));
+    }
+  };
   return (
     <Pressable
       testID={testID}
       style={style}
       onPress={onPress}
-      onLongPress={() => {
-        showMessageActions(text, messageAt, sideThread, retry, edit, readKey, queued);
-        // The time toasts the instant the long-press fires, not after a
-        // further tap inside the sheet it just opened (that was the whole
-        // complaint: a message row's time cost a long-press AND a button).
-        if (messageAt !== undefined) {
-          useMessageActionStore.getState().setToast(formatMessageTime(messageAt));
-        }
-      }}
-      delayLongPress={350}
+      onLongPress={openMenu}
+      delayLongPress={MESSAGE_LONG_PRESS_MS}
       accessibilityHint={
         queued !== undefined
           ? `${hint !== undefined ? `${hint}. ` : ''}Long-press to ${queued.promote ? 'send now, ' : ''}edit or remove`
-          : 'Long-press to copy or select the text'
+          : text === null
+            ? 'Long-press for actions'
+            : 'Long-press to copy or select the text'
       }
     >
-      {children}
+      <MessageMenuContext.Provider value={openMenu}>{children}</MessageMenuContext.Provider>
     </Pressable>
   );
 }
@@ -308,17 +253,13 @@ interface MessageAction {
 /** The sheet, the select view and the toast. Mount once per screen. */
 export function MessageActionsHost(): React.ReactElement {
   const router = useRouter();
-  const text = useMessageActionStore((s) => s.text);
-  const sideThread = useMessageActionStore((s) => s.sideThread);
-  const retry = useMessageActionStore((s) => s.retry);
-  const edit = useMessageActionStore((s) => s.edit);
+  const target = useMessageActionStore((s) => s.target);
+  const { text = null, sideThread, retry, edit, readKey, queued } = target ?? {};
   const [draft, setDraft] = React.useState('');
   const view = useMessageActionStore((s) => s.view);
   const toast = useMessageActionStore((s) => s.toast);
   const toastId = useMessageActionStore((s) => s.toastId);
   const close = useMessageActionStore((s) => s.close);
-  const readKey = useMessageActionStore((s) => s.readKey);
-  const queued = useMessageActionStore((s) => s.queued);
   const readAloudOn = useExperimental('experimentalReadAloud');
   const reading = useReadAloud((s) => readKey !== undefined && s.speaking === readKey);
 
@@ -328,7 +269,6 @@ export function MessageActionsHost(): React.ReactElement {
     return () => clearTimeout(t);
   }, [toast, toastId]);
 
-  const t = text;
   const actions: MessageAction[] = [
     ...(queued === undefined
       ? []
@@ -352,20 +292,24 @@ export function MessageActionsHost(): React.ReactElement {
             run: queued.remove,
           },
         ].filter((x) => !!x)),
-    {
-      testID: 'message-action-copy',
-      icon: Copy,
-      label: 'Copy text',
-      run: () => t !== null && void copyMessageText(t),
-    },
-    {
-      testID: 'message-action-select',
-      icon: TextSelect,
-      label: 'Select text',
-      stay: true,
-      run: () => useMessageActionStore.getState().select(),
-    },
-    ...(readKey === undefined || !readAloudOn
+    ...(text === null
+      ? []
+      : [
+          {
+            testID: 'message-action-copy',
+            icon: Copy,
+            label: 'Copy text',
+            run: () => void copyMessageText(text),
+          },
+          {
+            testID: 'message-action-select',
+            icon: TextSelect,
+            label: 'Select text',
+            stay: true,
+            run: () => useMessageActionStore.getState().select(),
+          },
+        ]),
+    ...(text === null || readKey === undefined || !readAloudOn
       ? []
       : [
           {
@@ -375,7 +319,7 @@ export function MessageActionsHost(): React.ReactElement {
             run: () =>
               reading
                 ? useReadAloud.getState().stop()
-                : t !== null && useReadAloud.getState().speak(readKey, t),
+                : useReadAloud.getState().speak(readKey, text),
           },
         ]),
     ...(edit === undefined
@@ -395,7 +339,7 @@ export function MessageActionsHost(): React.ReactElement {
     ...(retry === undefined
       ? []
       : [{ testID: 'message-action-retry', icon: RotateCcw, label: 'Retry', run: retry }]),
-    ...(sideThread === undefined
+    ...(text === null || sideThread === undefined
       ? []
       : [
           {
@@ -403,8 +347,7 @@ export function MessageActionsHost(): React.ReactElement {
             icon: GitFork,
             label: 'Open side thread',
             run: () => {
-              if (t === null) return;
-              openSideThreadDraft(sideThread.chatId, sideThread.seq, t);
+              openSideThreadDraft(sideThread.chatId, sideThread.seq, text);
               router.push(`/chats/${sideThread.chatId}/threads`);
             },
           },
@@ -415,7 +358,7 @@ export function MessageActionsHost(): React.ReactElement {
     <>
       <Sheet
         testID="message-actions-sheet"
-        visible={text !== null && view === 'sheet'}
+        visible={target !== null && view === 'sheet'}
         onClose={close}
         scroll={false}
         floating={
@@ -437,7 +380,7 @@ export function MessageActionsHost(): React.ReactElement {
       </Sheet>
 
       <MessageEditView
-        visible={text !== null && view === 'edit'}
+        visible={target !== null && view === 'edit'}
         draft={draft}
         onDraft={setDraft}
         onSave={() => {
@@ -455,7 +398,7 @@ export function MessageActionsHost(): React.ReactElement {
         onCopyAll={() => text !== null && void copyMessageText(text)}
       />
 
-      {toast !== null && text === null ? <Toast message={toast} /> : null}
+      {toast !== null && target === null ? <Toast message={toast} /> : null}
     </>
   );
 }
