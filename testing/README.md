@@ -16,7 +16,7 @@ Each layer has its own failure modes (stuck WebSockets, native permission dialog
 
 ## Contents
 
-1. [Server + host harness](server-daemon.md) — `docker compose -f docker-compose.test.yml`, fixtures, latency budgets
+1. [Server + host harness](server-daemon.md) — `pnpm test:stack`, fixtures, latency budgets
 2. [Android Emulator Testing](android-emulator.md) — Setup, ADB interaction, screenshots
 3. [macOS Desktop Testing](macos-desktop.md) — Window management, system tray, AppleScript automation, Electron remote debugging
 4. [Electron-specific tests](electron.md) — Tray menus, global hotkey, native notifications, auto-update

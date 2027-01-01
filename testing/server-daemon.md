@@ -10,25 +10,13 @@ The server and host run together in `docker-compose.test.yml`, mirroring product
 ## Bring it up
 
 ```bash
-cd projects/patch
-docker compose -f docker-compose.test.yml up -d --build
-docker compose -f docker-compose.test.yml ps
+pnpm test:stack                  # up until you stop it
+pnpm test:stack -- <command>     # up for one command
 ```
 
-Wait for healthchecks:
-
-```bash
-until curl -sf http://localhost:3000/api/healthz >/dev/null; do sleep 0.5; done
-until curl -sf http://localhost:3000/api/daemon/healthz >/dev/null; do sleep 0.5; done
-```
-
-## Reset between runs
-
-```bash
-docker compose -f docker-compose.test.yml down -v
-```
-
-`-v` wipes the `/data` volume so registry, jobs, pending, and run logs start clean.
+There is one per computer. It waits while another run has it, starts with empty data, prints when
+the host is linked to the server, and removes its containers and images when it ends. Images
+hold git-tracked files only, uncommitted edits included: `git add` a new file to get it in.
 
 ## Vitest
 

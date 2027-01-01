@@ -1,5 +1,5 @@
 // Standalone Playwright smoke for group 17. Runs against the docker-compose
-// test stack (`docker compose -f docker-compose.test.yml up -d`).
+// test stack (`pnpm test:stack`).
 //
 // Usage:  node packages/web/test-smoke/smoke.mjs
 //

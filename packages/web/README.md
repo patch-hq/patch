@@ -51,7 +51,7 @@ stub data.
 
 ```bash
 # 1. Bring up the test stack (server + host + Caddy on :13000):
-docker compose -f docker-compose.test.yml up -d --build
+pnpm test:stack
 
 # 2. Run the SPA dev server (proxies /api and /ws to localhost:3000):
 pnpm --filter @patch/web dev
