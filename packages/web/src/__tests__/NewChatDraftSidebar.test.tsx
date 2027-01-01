@@ -129,6 +129,23 @@ describe('new-chat drafts in the sidebar', () => {
     expect(screen.getByTestId('drafts-section').textContent).toContain(`${'a'.repeat(41)}😀…`);
   });
 
+  it('opening a draft leaves the list in the order it was', () => {
+    const store = useNewChatDraftStore.getState();
+    const older = store.create('/p/older');
+    store.update(older, { text: 'older', hostId: 'd1' });
+    const newer = store.create('/p/newer');
+    store.update(newer, { text: 'newer', hostId: 'd1' });
+
+    renderNewChat(`/chats/new?draft=${older}`);
+
+    expect(screen.getByTestId('composer-input')).toHaveValue('older');
+    const rows = [...screen.getByTestId('drafts-section').querySelectorAll('.draft-row')];
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual([
+      `draft-row-${newer}`,
+      `draft-row-${older}`,
+    ]);
+  });
+
   it('typed then deleted is NOT a draft — the row goes with the text', () => {
     renderNewChat();
     const input = screen.getByTestId('composer-input');
