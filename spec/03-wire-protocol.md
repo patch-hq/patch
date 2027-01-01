@@ -234,7 +234,7 @@ What an agent may do, and who answers, are `10-auth.md` § Agent access. Between
 
 The refusals are `sensitive_off`, `approval_denied`, `approval_not_given` (not this exact request), `approval_used`, `approval_too_long`, `approval_too_many`, `host_too_old` and `never_for_agents`; `approval_expired` and `approval_waiting` are read from an older server and no longer sent. Each one's words are a prompt (`denial.*`). The list is closed: an older host refuses a frame with a value it does not know. A file request to a computer too old to say which file it reaches is answered `file_host_too_old`, which is not in the list and only ever answers a REST request (`patch.api.response`), where a host passes on a code it does not know with its message.
 
-`GET /api/permissions/chats/:chatId` lists the levels a chat has now, and `DELETE /api/permissions/chats/:chatId/:group` undoes one. A level the host holds (files, screen) is undone with `DELETE /api/permissions/chats/:chatId/requests/:requestId`, which asks the chat's host with `chat.level_undo`; only a person's app may.
+`GET /api/permissions/chats/:chatId` lists the levels a chat has now, and `DELETE /api/permissions/chats/:chatId/:group` undoes one. A level the host holds (files, commands, screen) is undone with `?requestId=` on the same route, naming the request whose answer granted it; the server asks the chat's host with `chat.level_undo`, and only a person's app may.
 
 ### Terminal sessions (surface ↔ host)
 

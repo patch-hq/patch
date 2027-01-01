@@ -72,7 +72,7 @@ describe('peers from before agent access, and the levels of a chat', () => {
   });
 
   it('asks the chat’s host to undo a level it holds, for a person’s app only', async () => {
-    const url = '/api/permissions/chats/c1/requests/r1';
+    const url = '/api/permissions/chats/c1/files?requestId=r1';
     const agent = await rig.bridge('host-a', 'DELETE', url, undefined, 'c1');
     expect(agent.body).toMatchObject({ error: 'never_for_agents' });
     expect((await rig.app.inject({ method: 'DELETE', url, headers: host })).statusCode).toBe(403);

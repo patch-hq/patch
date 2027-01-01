@@ -73,40 +73,37 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
     ),
   );
 
-  type One = { Params: { chatId: string; group: string } };
+  /**
+   * Takes back a level. The server's own groups are undone here; with `requestId` the host's (files, commands,
+   * screen) are undone by the host, which knows what that request granted, and ignores one that granted nothing.
+   */
+  type One = { Params: { chatId: string; group: string }; Querystring: { requestId?: string } };
   app.delete<One>(
     '/api/permissions/chats/:chatId/:group',
     authed<One>(registry, async (req, reply, caller) => {
+      const { chatId, group } = req.params;
+      const { requestId } = req.query;
+      if (requestId !== undefined) {
+        if (!isPerson(caller)) {
+          return reply.code(403).send(needsPerson('change what a chat is allowed'));
+        }
+        const hostId = await hostOf(chatId);
+        if (hostId === undefined) {
+          return reply.code(404).send({ error: 'not_found', message: 'no such chat' });
+        }
+        if (!sendToHost(hostId, { type: 'chat.level_undo', chatId, requestId })) {
+          return reply
+            .code(503)
+            .send({ error: 'host_offline', message: "the chat's computer is offline" });
+        }
+        return { ok: true };
+      }
       if (!isPerson(caller) && !isAgents(caller)) {
         return reply.code(403).send(needsPerson('change what a chat is allowed'));
       }
-      const group = SettingGroup.safeParse(req.params.group);
-      if (!group.success || !levels.take(req.params.chatId, group.data)) {
+      const parsed = SettingGroup.safeParse(group);
+      if (!parsed.success || !levels.take(chatId, parsed.data)) {
         return reply.code(404).send({ error: 'not_found', message: 'that chat is not allowed it' });
-      }
-      return { ok: true };
-    }),
-  );
-
-  /**
-   * A level the host holds (files, screen) is undone by the host, which knows what the request granted.
-   * Only a person's app may ask; the host ignores a request that granted nothing.
-   */
-  type Granted = { Params: { chatId: string; requestId: string } };
-  app.delete<Granted>(
-    '/api/permissions/chats/:chatId/requests/:requestId',
-    authed<Granted>(registry, async (req, reply, caller) => {
-      if (!isPerson(caller)) {
-        return reply.code(403).send(needsPerson('change what a chat is allowed'));
-      }
-      const { chatId, requestId } = req.params;
-      const hostId = await hostOf(chatId);
-      if (hostId === undefined)
-        return reply.code(404).send({ error: 'not_found', message: 'no such chat' });
-      if (!sendToHost(hostId, { type: 'chat.level_undo', chatId, requestId })) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: "the chat's computer is offline" });
       }
       return { ok: true };
     }),
