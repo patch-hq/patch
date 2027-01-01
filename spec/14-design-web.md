@@ -155,7 +155,7 @@ The sidebar is the only multi-session navigator. Top to bottom:
 
 - `All` — nothing is filtered.
 - `Unread` — the needs-attention queue (see § Chat lifecycle → Unread below): Pinned + Folders only, filtered to rows that need you and re-ordered FIFO, holding the chat you're looking at until you move on.
-- `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet (`done` or `read` badge), plus every chat that is waiting on the user (a permission or declared question), so a chat shown under `Waiting on you` also appears here. Unlike `Unread` it keeps read rows. Same narrowing as the three below.
+- `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet (`done` or `read` badge), plus every chat that is waiting on the user (a permission or declared question), so a chat shown under `Waiting on you` also appears here. Unlike `Unread` it keeps read rows. Every pinned chat stays in Pinned, whatever its state. Otherwise the same narrowing as the three below.
 - `Working` / `Waiting on you` / `Failed` — narrows Pinned + Folders to rows in that one state (§ Status badges), leaving Channels, Archived and Deleted showing — these ask "what's in this state", not "what needs me", so the rest of the list stays reachable. Driven off the same badge the row's own icon draws (§ Status badges: the Working, Waiting on you and Failed groups), so what you filter for and what you see on the row can never disagree.
 - `Batch` — with no batch running, opens the start picker (see § Batch mode). While a batch runs the dropdown is not drawn at all: the batch view owns the sidebar.
 

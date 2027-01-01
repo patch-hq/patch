@@ -190,6 +190,34 @@ for (const size of SIZES) {
       await clear();
     });
 
+    test('the skill list opens over the dock, folded and open', async ({ page }) => {
+      await page.route('**/api/skills*', (r) =>
+        r.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ skills: ['plant', 'plan-travel', 'deploy', 'buy', 'sync'] }),
+        }),
+      );
+      await seed(page, [SHORT]);
+      for (const opened of [false, true]) {
+        if (opened) await open(page);
+        await page.getByTestId('composer-input').fill('/');
+        const menu = page.getByTestId('composer-skill-menu');
+        await expect(menu).toBeVisible();
+        const m = (await menu.boundingBox())!;
+        const d = (await dock(page).boundingBox())!;
+        const y = (Math.max(m.y, d.y) + Math.min(m.y + m.height, d.y + d.height)) / 2;
+        expect(y).toBeGreaterThan(m.y);
+        expect(y).toBeLessThan(m.y + m.height);
+        const onTop = await menu.evaluate(
+          (n, at) => n.contains(document.elementFromPoint(at.x, at.y)),
+          { x: m.x + m.width / 2, y },
+        );
+        expect(onTop).toBe(true);
+        await page.getByTestId('composer-input').fill('');
+      }
+    });
+
     test('the wheel over a card whose text fits scrolls the chat', async ({ page }) => {
       await seed(page, [SHORT]);
       await open(page);

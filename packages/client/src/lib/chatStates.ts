@@ -76,7 +76,8 @@ export type ChatStateFilter = 'all' | 'failed' | 'working' | 'waiting' | 'done';
  * stops needing to be noticed by accident.
  *
  * Driven off the same `deriveBadge` the row's own icon uses, so what you filter
- * for and what you see on the row can never disagree.
+ * for and what you see on the row can never disagree. Ready also keeps every
+ * pinned chat, whatever its state.
  */
 export function matchesStateFilter(row: ChatRow, filter: ChatStateFilter): boolean {
   if (filter === 'all') return true;
@@ -114,11 +115,12 @@ export function matchesStateFilter(row: ChatRow, filter: ChatStateFilter): boole
       // Waiting-on-you chats are ready too: they have responded and the next
       // move is the user's, so Ready is the whole queue of things to look at.
       return (
-        !pending &&
-        (badge === 'done' ||
-          badge === 'read' ||
-          commandsOnlyBackground(row) ||
-          badge === 'permission')
+        row.pinned ||
+        (!pending &&
+          (badge === 'done' ||
+            badge === 'read' ||
+            commandsOnlyBackground(row) ||
+            badge === 'permission'))
       );
   }
 }
