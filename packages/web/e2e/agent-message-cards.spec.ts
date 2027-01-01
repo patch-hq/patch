@@ -133,6 +133,7 @@ test.describe('messages exchanged with other agents', () => {
         type: 'trigger',
         source: 'finished_chats',
         detail: '2 chats finished in the last 30 min.',
+        body: '2 chats finished in the last 30 min.',
       },
       seq: 9303,
       createdAt: Date.now(),
