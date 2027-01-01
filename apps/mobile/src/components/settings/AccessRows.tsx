@@ -82,7 +82,8 @@ export function AccessFolders(): React.ReactElement {
           title={folderName(path)}
           subtitle={`${host ?? ''} · ${shortHomePath(path)}`}
           right={
-            <SettingsButton variant="quiet"
+            <SettingsButton
+              variant="quiet"
               testID={`access-folder-remove-${hostId}`}
               label="Remove"
               onPress={() =>

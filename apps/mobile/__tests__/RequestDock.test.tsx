@@ -307,7 +307,9 @@ describe('a settled request in the transcript', () => {
 
   it('offers Undo for a chat level on files, by the request that gave it', async () => {
     const undo = vi.spyOn(shared, 'undoChatLevel').mockResolvedValue({} as never);
-    ask('r1', { access: { request: 'files.edit', group: 'files', title: 'Edit a file', details: [] } });
+    ask('r1', {
+      access: { request: 'files.edit', group: 'files', title: 'Edit a file', details: [] },
+    });
     useChatStore.getState().applyEvent({
       type: 'chat.permission_response',
       chatId: 'c1',
