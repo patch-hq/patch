@@ -13,20 +13,19 @@ import type { Logger } from 'pino';
 import {
   DISABLED_TOOLS_PROTOCOL,
   HOST_CALLER_ID,
-  type ApprovalRequired,
   type ChatErrorCode,
   type PatchSendToEvent,
   type PatchSendToResponseEvent,
   type PatchSnoozeEvent,
   type PatchSpawnEvent,
   type PatchStopEvent,
-  type SensitiveRefusal,
   type WireEvent,
 } from '@patch/wire';
+import type { ApprovalRequired, Refusal as AccessRefusal } from '@patch/wire/access';
 import type { ChatState } from './chat-state.js';
 import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from './host-link.js';
 import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
-import { wordsFor } from './permissions/answer.js';
+import { accessFields, wordsFor } from './permissions/answer.js';
 import type { Asker, Permissions, Request, Uses } from './permissions/permit.js';
 import { use } from './permissions/stance.js';
 import type { Registry } from './registry.js';
@@ -66,20 +65,20 @@ interface Route {
 interface Refusal {
   code: ChatErrorCode;
   message: string;
-  sensitive?: ApprovalRequired | SensitiveRefusal;
+  sensitive?: ApprovalRequired | AccessRefusal;
 }
 
 /** A refusal as an answer frame carries it. */
 const refused = ({ sensitive, ...error }: Refusal) => ({
   ok: false as const,
   error,
-  ...(sensitive === undefined ? {} : { sensitive }),
+  ...(sensitive === undefined ? {} : accessFields(sensitive)),
 });
 
 type Asking = PatchSendToEvent | PatchStopEvent | PatchSnoozeEvent | PatchSpawnEvent;
 
-const startElsewhere = (event: PatchSpawnEvent): Uses => {
-  const start = {
+const startElsewhere = (event: PatchSpawnEvent): Uses => [
+  use('chat.start', {
     kind: 'chat',
     name: event.name,
     computer: event.hostId,
@@ -89,12 +88,9 @@ const startElsewhere = (event: PatchSpawnEvent): Uses => {
     goal: event.goal,
     model: event.model,
     account: event.preferredAccountId,
-  };
-  return [
-    use('start.other-computer', start),
-    ...(event.hidden ? [use('start.hidden', start)] : []),
-  ];
-};
+    ...(event.hidden ? { hidden: true } : {}),
+  }),
+];
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   const {
@@ -134,7 +130,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     message: `no such chat: ${chatId}`,
   });
 
-  const notAllowed = (sensitive: ApprovalRequired | SensitiveRefusal): Refusal => ({
+  const notAllowed = (sensitive: ApprovalRequired | AccessRefusal): Refusal => ({
     code: 'forbidden',
     message: wordsFor(sensitive),
     sensitive,
@@ -357,7 +353,12 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     const until = snoozedUntil === null ? 'Not snoozed' : new Date(snoozedUntil).toISOString();
     const refusal =
       reach(ownerId, `the computer chat ${chat} is on`) ??
-      (await denied(event, fromHostId, [use('chat.snooze', { chat, until })], { snoozedUntil }));
+      (await denied(
+        event,
+        fromHostId,
+        [use('chat.change', { chat, change: 'Snooze it', value: until })],
+        { snoozedUntil },
+      ));
     if (refusal) return deny(refusal);
     forward(event, fromHostId, ownerId);
   };

@@ -27,6 +27,11 @@
       "import": "./dist/jobs.js",
       "default": "./dist/jobs.js"
     },
+    "./access": {
+      "types": "./dist/access/index.d.ts",
+      "import": "./dist/access/index.js",
+      "default": "./dist/access/index.js"
+    },
     "./rows": {
       "types": "./dist/rows/index.d.ts",
       "import": "./dist/rows/index.js",

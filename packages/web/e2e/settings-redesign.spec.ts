@@ -259,9 +259,11 @@ test.describe('Settings — behaviour', () => {
       await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', id);
       await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
     }
-    await page.getByTestId('settings-nav-agent').click();
-    await page.getByTestId('permission-default').selectOption('plan');
-    await expect.poll(() => server.patches).toContainEqual({ permissionModeDefault: 'plan' });
+    await page.getByTestId('settings-nav-agent-access').click();
+    await page.getByTestId('access-patch').selectOption('off');
+    await expect
+      .poll(() => server.patches)
+      .toContainEqual({ agentAccess: expect.objectContaining({ patch: 'off' }) });
     expect(await wsSent(page)).toEqual([]);
   });
 

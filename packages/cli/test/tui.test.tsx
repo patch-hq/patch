@@ -391,13 +391,13 @@ test('ChatView: a long request is approved only once all of it has been shown', 
     assert.equal(sent.length, 0);
   }
   seen += frame();
-  for (const text of [...words, '"dryRun": false', 'Tool says:', 'Runs a plan'])
+  for (const text of [...words, '"Dry run": false', 'Tool says:', 'Runs a plan'])
     assert.ok(seen.includes(text), text);
   await type(stdin, ['a']);
   assert.equal(sent.length, 1);
 });
 
-test('ChatView: a request says whose words are whose, and marks a hidden character', async () => {
+test('ChatView: a request leaves out the agent’s words, and marks a hidden character', async () => {
   const why = 'Only lists files';
   const { frame } = await asking({
     tool: 'Bash',
@@ -406,7 +406,7 @@ test('ChatView: a request says whose words are whose, and marks a hidden charact
     agentWords: true,
   });
   assert.match(frame(), /ls ‹U\+001B›\[2K‹U\+202E›/);
-  assert.match(frame(), /Agent says:\n +Only lists files/);
+  assert.doesNotMatch(frame(), /Agent says|Only lists files/);
 });
 
 test('ChatView: neither an argument’s name nor its value passes for one of Patch’s words', () => {

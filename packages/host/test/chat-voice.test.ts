@@ -737,7 +737,7 @@ describe('chat voice glue', () => {
       {
         chatId: chatA,
         uses: [
-          { action: 'chat.call', subject: { fromChat: chatA, toChat: chatB, text: 'a note' } },
+          { request: 'call.move', subject: { fromChat: chatA, toChat: chatB, text: 'a note' } },
         ],
       },
     ]);

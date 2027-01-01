@@ -2,17 +2,11 @@
 // a subject builds from the real request.
 
 import type { FastifyRequest } from 'fastify';
-import type {
-  ActionId,
-  ChatSummary,
-  HostFileOp,
-  PermissionMode,
-  SensitiveUse,
-  SharedSettings,
-} from '@patch/wire';
+import type { ChatSummary, HostFileOp, PermissionMode, SharedSettings } from '@patch/wire';
+import type { RequestId, Use } from '@patch/wire/access';
 import type { Template } from '../artifact-library.js';
 import type { Refused } from '../caller/caller.js';
-import type { Asker, Request, Uses } from './permit.js';
+import type { Asker, Request } from './permit.js';
 
 /** The parts of a request a subject reads: the same parsed values its handler is given. */
 export interface AgentRequest {
@@ -62,17 +56,8 @@ export interface Lookups {
 }
 
 export type Need = Pick<Request, 'lineage'> & {
-  /** What a person is asked about. Empty: nothing, unless the body holds something `shows` does not account for. */
-  uses: readonly SensitiveUse[];
-  /**
-   * It says something a chat will read. A turn outside content started is asked, however small it is: its host's
-   * own tools mark what they send as that content's, and this way loses the mark.
-   */
-  tells?: true;
-  /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
-  shows?: readonly string[] | 'all';
-  /** The same for the query. */
-  showsQuery?: readonly string[] | 'all';
+  /** What a person is asked about. Empty: nothing. */
+  uses: readonly Use[];
   /** The handler shows an agent only what it is shown unasked, which is what one on a host too old to ask gets. */
   narrows?: true;
   /** Only a turn outside content started is asked. */
@@ -96,14 +81,23 @@ export const agentRequest = (req: FastifyRequest, { chatId, hostId }: Asker): Ag
   body: req.body ?? undefined,
 });
 
-export const use = (action: ActionId, subject: unknown): SensitiveUse => ({ action, subject });
-/** The subject, for a route by which a chat is told something. */
+export const use = (request: RequestId, subject: unknown): Use => ({ request, subject });
+/**
+ * The subject, for a route by which a chat is told something. What it does unasked, a turn outside content
+ * started is asked about as putting something in front of a person: its host's own tools mark what they send
+ * as that content's, and this way loses the mark.
+ */
 export const tells =
   (subject: Subject): Subject =>
   async (req, look) => {
     const wants = await subject(req, look);
-    if (wants === 'open') return { uses: [], shows: 'all', showsQuery: 'all', tells: true };
-    return wants === 'never' || 'refusal' in wants ? wants : { ...wants, tells: true };
+    return wants === 'open'
+      ? need(
+          'device.show',
+          { screen: 'Patch', shows: wordsOf(req.body) ?? req.url },
+          { freeInOrdinary: true },
+        )
+      : wants;
   };
 /** The subject, for what is the parent's to do: a subagent is held to the setting for it, however near the chat is to it. */
 export const parents =
@@ -116,10 +110,10 @@ export const parents =
       : { ...wants, lineage: 'not-enough' };
   };
 export const need = (
-  action: ActionId,
+  request: RequestId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'showsQuery' | 'lineage' | 'tells' | 'narrows' | 'freeInOrdinary'> = {},
-): Need => ({ uses: [use(action, subject)], ...how });
+  how: Pick<Need, 'lineage' | 'narrows' | 'freeInOrdinary' | 'body' | 'query'> = {},
+): Need => ({ uses: [use(request, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */
 export const field = (body: unknown, name: string): unknown =>
@@ -148,51 +142,13 @@ export function wordsOf(body: unknown): string | undefined {
     : `${name}: ${orEmpty(String(value))}`;
 }
 
-/** What only ties a request to its answer or to a repeat of it, and changes nothing about what it does. */
-const PLUMBING = ['localId', 'requestId'];
-
-const omit = (body: unknown, names: readonly string[]): unknown =>
+/** What decides what a body does: all of it but what only ties a request to its answer or to a repeat of it. */
+export const meaningOf = (body: unknown): unknown =>
   isRecord(body)
-    ? Object.fromEntries(Object.entries(body).filter(([name]) => !names.includes(name)))
+    ? Object.fromEntries(
+        Object.entries(body).filter(([name]) => name !== 'localId' && name !== 'requestId'),
+      )
     : body;
-
-/** What decides what a body does. */
-export const meaningOf = (body: unknown): unknown => omit(body, PLUMBING);
-
-/** What a body holds that the card does not already show. */
-const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
-  shows === 'all' ? undefined : wordsOf(omit(meaningOf(body), shows));
-
-/** What a query holds that the card does not already show. */
-const unshownQuery = (query: unknown, shows: Need['showsQuery'] = []): string | undefined =>
-  shows === 'all' ? undefined : wordsOf(omit(query, shows));
-
-/**
- * What to ask, with whatever was sent that `need` does not declare put on the card. A read is of what its uses
- * name, and its query only picks a part of that. Anything else may do more by it, so it is one more use.
- * Undefined: nothing to ask.
- */
-export function askingAll(
-  { uses, shows, showsQuery, freeInOrdinary }: Need,
-  sent: { reads: boolean; method: string; path: string; body?: unknown; query?: unknown },
-  hideSecrets: (text: string) => string,
-): Pick<Request, 'uses' | 'part' | 'freeInOrdinary'> | undefined {
-  const { reads, method, path } = sent;
-  const rest = unshown(sent.body, shows);
-  const part = unshownQuery(sent.query, showsQuery);
-  const declared = rest === undefined && (reads || part === undefined);
-  const [first, ...more] = [
-    ...uses,
-    ...(declared ? [] : [use('account.interface', { method, path, body: rest })]),
-  ];
-  if (first === undefined) return undefined;
-  const all: Uses = [first, ...more];
-  return {
-    uses: all,
-    ...(freeInOrdinary && declared ? { freeInOrdinary } : {}),
-    ...(reads && part !== undefined ? { part: hideSecrets(part) } : {}),
-  };
-}
 
 /** The body with the values of these fields left out of sight, wherever they are: a secret is hashed, never shown or kept. */
 export function without(body: unknown, secrets: readonly string[]): unknown {
@@ -217,13 +173,17 @@ export const timeOf = (ms: unknown): string | undefined => {
 export const named = (name: string | undefined, id: string): string =>
   name === undefined || name === id ? id : `${name} (${id})`;
 
-/** A read of Patch itself that any chat's ordinary turn makes unasked. */
-export const ordinaryRead: Subject = ({ method, url }) =>
-  need(
-    'account.interface',
-    { method, path: url },
-    { shows: 'all', showsQuery: 'all', freeInOrdinary: true },
-  );
+/** A look at Patch's computers, models, accounts or settings, which any chat's ordinary turn makes unasked. */
+export const seesFree =
+  (what: string): Subject =>
+  () =>
+    need('computers.see', { what }, { freeInOrdinary: true });
+
+/** The same look, asked about in every turn. */
+export const sees =
+  (what: string): Subject =>
+  () =>
+    need('computers.see', { what });
 
 /** A request that says which chat it is for: the caller's own, since nothing lets an agent act as another. */
 export const asItself: Subject = ({ body, chatId }) =>

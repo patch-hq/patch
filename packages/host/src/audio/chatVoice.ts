@@ -14,7 +14,7 @@
 
 import type { VoiceBridge } from '../chat/voiceBridge.js';
 import type { StateEventBuilder } from '../chat/stateEvent.js';
-import type { ChatPermissions } from '../chat/permissions.js';
+import type { ChatPermissions } from '../permission/open.js';
 import type { Intake } from '../chat/intake.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
@@ -856,7 +856,7 @@ export function createChatVoice(deps: {
       uses: restricted
         ? [
             {
-              action: 'chat.call',
+              request: 'call.move',
               subject: {
                 fromChat: fromChatId,
                 toChat: target.chatId,

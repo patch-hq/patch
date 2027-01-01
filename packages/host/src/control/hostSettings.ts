@@ -131,8 +131,8 @@ export function registerHostSettings(
       return {
         uses: [
           {
-            action: 'computer.folders',
-            subject: { computer: daemon.hostId, folder: folder.path, op: 'add' },
+            request: 'computer.change',
+            subject: { computer: daemon.hostId, change: 'Add a folder', folder: folder.path },
           },
         ],
         value: { op: 'add', folder },
@@ -157,8 +157,8 @@ export function registerHostSettings(
       return {
         uses: [
           {
-            action: 'computer.folders',
-            subject: { computer: daemon.hostId, folder, op: 'remove' },
+            request: 'computer.change',
+            subject: { computer: daemon.hostId, change: 'Remove a folder', folder },
           },
         ],
         value: { op: 'remove', folder },
@@ -179,11 +179,10 @@ export function registerHostSettings(
     asks(({ body: { name, origin, server } }) => ({
       uses: [
         {
-          action: 'computer.mcp',
+          request: 'tool.add',
           subject: {
             computer: daemon.hostId,
             server: name,
-            op: 'save',
             ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
             file: refusing('claude_mcp_failed', () => host.claudeMcp.file(origin)),
             ...mcpServerWords(server),
@@ -204,13 +203,12 @@ export function registerHostSettings(
     asks(({ body: { name, origin } }) => ({
       uses: [
         {
-          action: 'computer.mcp',
+          request: 'computer.change',
           subject: {
             computer: daemon.hostId,
-            server: name,
-            op: 'remove',
+            // Said in the card as the file it is taken out of: one that cannot be found refuses here.
+            change: `Remove the connected tool ${name} from ${refusing('claude_mcp_failed', () => host.claudeMcp.file(origin))}`,
             ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
-            file: refusing('claude_mcp_failed', () => host.claudeMcp.file(origin)),
           },
         },
       ],
@@ -246,8 +244,11 @@ export function registerHostSettings(
       asks(({ body: { componentId } }) => ({
         uses: [
           {
-            action: 'computer.components',
-            subject: { computer: daemon.hostId, component: componentId, op },
+            request: 'computer.change',
+            subject: {
+              computer: daemon.hostId,
+              change: `${op === 'install' ? 'Install' : 'Remove'} the component ${componentId}`,
+            },
           },
         ],
         value: { op, componentId },
@@ -269,7 +270,7 @@ export function registerHostSettings(
       return {
         uses: isAllowed
           ? []
-          : [{ action: 'computer.update', subject: { computer: daemon.hostId } }],
+          : [{ request: 'computer.update', subject: { computer: daemon.hostId } }],
         value: 'update',
         run: async () => {
           const result = await host.update(chatId);
@@ -289,7 +290,7 @@ export function registerHostSettings(
     app,
     hostStop,
     asks(({ req }) => ({
-      uses: [{ action: 'computer.stop', subject: { computer: daemon.hostId } }],
+      uses: [{ request: 'computer.stop', subject: { computer: daemon.hostId } }],
       value: 'stop',
       run: () => {
         // Reply first so the client gets a clean 200 before the process tears down.

@@ -24,11 +24,9 @@ import {
   isVoiceOnly,
   stillIn,
   type Caller,
-  type Scope,
 } from './caller.js';
 import { proofOf } from './device-proof.js';
-import { askInterface } from '../permissions/subjects/chats.js';
-import { ROUTES, STATED, type AgentRoute, type RouteAccess } from './routes.js';
+import { ROUTES, type AgentRoute, type RouteAccess } from './routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -100,11 +98,9 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   return reply.code(403).send({ error: 'forbidden' });
 }
 
-/** An entry as its two halves. A plain list is a part of Patch made for a person, and an agent asks for it as that. */
-const withStance = (access: Exclude<RouteAccess, 'public'>): AgentRoute => {
-  if (access === 'local') return { scopes: [], agent: 'never' };
-  return 'agent' in access ? access : { scopes: access, agent: askInterface };
-};
+/** An entry as its two halves. */
+const withStance = (access: Exclude<RouteAccess, 'public'>): AgentRoute =>
+  access === 'local' ? { scopes: [], agent: 'never' } : access;
 
 const LOCAL_ONLY = {
   error: 'local_secret_required',
@@ -158,18 +154,6 @@ export function registerCallerAuthority(
       throw new Error(
         `packages/server/src/caller/routes.ts opens ${open.join(', ')} to agents, whose handler acts for the ` +
           'surface that calls: write it as `asItsOwnSurface([...])`, or its handler with `authed`.',
-      );
-    }
-    const unstated = Object.entries<RouteAccess>(ROUTES).filter(
-      ([, access]) =>
-        typeof access !== 'string' &&
-        !('agent' in access) &&
-        STATED.some((scope) => (access as readonly Scope[]).includes(scope)),
-    );
-    if (unstated.length > 0) {
-      throw new Error(
-        `packages/server/src/caller/routes.ts admits a host or a person to ${unstated.map(([key]) => key).join(', ')} ` +
-          "without saying what an agent may do there: write it as `agent([...], 'never')` or with a subject.",
       );
     }
     const unlisted = [...seen].filter((key) => {

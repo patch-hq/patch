@@ -25,7 +25,6 @@ import { CallButton } from './composer/CallControls.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { ReachSwitch } from './ReachSwitch.js';
 import { ChatChips } from './chips/ChatChips.js';
-import { FolderTrustChip } from './chips/FolderTrustChip.js';
 
 const ICON = 18;
 
@@ -78,7 +77,6 @@ export function ChatBar({
   const { items, dialogs, editGoal } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
-      <FolderTrustChip row={row} />
       <ChatChips row={row} status={status} onArchiveItem={onArchiveItem} onEditGoal={editGoal} />
       {chatId === SPECIAL_THREAD_IDS.manager ? (
         <>

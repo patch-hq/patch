@@ -55,13 +55,13 @@ it('is approved once, installed, and reported to the chat by the host it brings'
       (e) =>
         e.type === 'chat.message' &&
         e.chatId === agent &&
-        e.role === 'user' &&
-        JSON.stringify(e).includes('update of Patch you asked for'),
+        (e as { line?: { type: string } }).line?.type === 'permission' &&
+        JSON.stringify(e).includes('Update'),
     ).length;
 
   const asked = update();
   const card = await w.app.answers('approve');
-  expect(card.request.sensitive).toMatchObject({ actionId: 'computer.update', area: 'computers' });
+  expect(card.request.access).toMatchObject({ request: 'computer.update' });
   expect(await asked).toMatchObject({ status: 200, body: { ok: true } });
   expect(told()).toBe(0);
 
@@ -71,7 +71,8 @@ it('is approved once, installed, and reported to the chat by the host it brings'
 
   // Another restart has nothing left to say, and another update is another question.
   await w.restartHost();
-  expect((await update()).body['error']).toBe('approval_waiting');
+  const again = update();
   await w.app.answers('deny');
+  expect((await again).status).toBe(403);
   expect(told()).toBe(1);
 }, 60_000);

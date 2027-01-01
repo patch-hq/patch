@@ -1,7 +1,9 @@
 // What every route in the table answers a chat's agent, asked for real through its host's link.
 
+import { accessAll, accessBody } from '../helpers/access-body.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ACTIONS, ApprovalRequired, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { AGENT_ACCESS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { ApprovalRequired, REQUESTS } from '@patch/wire/access';
 import { ROUTES, type RouteAccess } from '../../src/caller/routes.js';
 import { Bodies } from '../../src/jobs/webhook/rpc-bridge.js';
 import { callerRig } from '../helpers/caller-rig.js';
@@ -16,8 +18,9 @@ describe('every route, asked for by an agent', () => {
   let web: { authorization: string };
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10 });
-    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
     hostKey = await rig.host('host-a');
+    rig.hostLink.realPath = (path) => path;
     rig.hostLink.addOnlineHost('host-a');
     web = await rig.surface('web');
     for (const chatId of [AGENT, OTHER]) {
@@ -35,7 +38,7 @@ describe('every route, asked for by an agent', () => {
       method: 'PATCH',
       url: '/api/settings',
       headers: web,
-      payload: { sensitiveActions },
+      payload: accessAll(sensitiveActions),
     });
     expect(res.statusCode).toBe(200);
   };
@@ -126,8 +129,8 @@ describe('every route, asked for by an agent', () => {
       cards++;
       await cancel(approvalId);
     }
-    // One approval of these is good for every search and page, and their cards say so.
-    expect(unnamed).toEqual(['GET /api/chats', 'GET /api/activity', 'GET /api/jobs']);
+    // A query shows on the card, whatever it picks.
+    expect(unnamed).toEqual([]);
     expect(cards).toBeGreaterThan(asked.length / 2);
   }, 120_000);
 
@@ -136,9 +139,10 @@ describe('every route, asked for by an agent', () => {
     const read = (chatId: string) =>
       rig.bridge('host-a', 'GET', `/api/chats/${chatId}/history?limit=5`, undefined, AGENT);
     expect((await read(AGENT)).status).toBe(200);
-    const { approvalId, card } = ApprovalRequired.parse((await read(OTHER)).body);
-    expect(card).toMatchObject({ area: 'other-chats', canAlways: true });
-    expect(card.details).toContainEqual({ label: 'Which part', value: 'limit: 5', kind: 'quote' });
+    const { approvalId, card, levels } = ApprovalRequired.parse((await read(OTHER)).body);
+    expect(card).toMatchObject({ request: 'chat.read', group: 'patch' });
+    expect(levels.map((l) => l.level)).toContain('chat');
+    expect(card.details).toContainEqual({ label: 'limit', value: '5', kind: 'text' });
     await cancel(approvalId);
   });
 
@@ -221,7 +225,7 @@ describe('every route, asked for by an agent', () => {
       // A secret is never shown, showing one is the card's title, and a subscription is named by what it is on.
       const SAID: Record<string, string> = {
         secret: '(not shown)',
-        showSecret: "Show a webhook's secret",
+        showSecret: 'See a webhook’s secret',
         subscription: 'Phone',
       };
       const asks: string[] = [];
@@ -229,9 +233,9 @@ describe('every route, asked for by an agent', () => {
         const sent = new Set(bodies.flatMap((body) => Object.keys(body)));
         expect([...sent].sort(), op).toEqual(Object.keys(Bodies[op].shape).sort());
         for (const body of bodies) {
-          const { sensitive } = await answer(op, body);
-          if (sensitive === undefined) continue;
-          const { approvalId, card } = ApprovalRequired.parse(sensitive);
+          const { access } = await answer(op, body);
+          if (access === undefined) continue;
+          const { approvalId, card } = ApprovalRequired.parse(access);
           const says = [card.title, ...card.details.map((d) => d.value)].join('\n');
           for (const [field, value] of Object.entries(body)) {
             for (const word of SAID[field] ? [SAID[field]] : words(value)) {
@@ -259,7 +263,7 @@ describe('every route, asked for by an agent', () => {
         // The card, which only the host is sent, says which webhook it is.
         expect([outside.ok, outside.result], op).toEqual([false, undefined]);
         expect(outside.error?.message, op).not.toContain(webhook);
-        await cancel(ApprovalRequired.parse(outside.sensitive).approvalId);
+        await cancel(ApprovalRequired.parse(outside.access).approvalId);
       }
       const own = await answer('subscriptions', {}, { restricted: true });
       expect(own.result).toMatchObject({
@@ -291,9 +295,9 @@ describe('every route, asked for by an agent', () => {
       const route = `/api/addresses/${webhook}/requests?${new URLSearchParams({ filter, last: '5' }).toString()}`;
       const wake = { webhook: 'Phone', filter, description: 'any' };
       for (const asked of [
-        (await answer('requests', { webhook: 'Phone', filter })).sensitive,
-        (await answer('requests', { webhook: 'Phone', filter, last: 5 })).sensitive,
-        (await answer('subscribe', wake)).sensitive,
+        (await answer('requests', { webhook: 'Phone', filter })).access,
+        (await answer('requests', { webhook: 'Phone', filter, last: 5 })).access,
+        (await answer('subscribe', wake)).access,
         (await rig.bridge('host-a', 'GET', route, undefined, AGENT)).body,
       ]) {
         const { approvalId, card } = ApprovalRequired.parse(asked);
@@ -350,32 +354,36 @@ describe('every route, asked for by an agent', () => {
     expect((await person(false)).statusCode).toBe(200);
   });
 
-  it('asks every time, under any setting, to change what agents may do, and to answer for a person', async () => {
+  it('asks every time, under any setting, to change what agents may do, and is never the one to answer for a person', async () => {
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);
       for (const [method, path, body] of [
-        ['PATCH', '/api/settings', { sensitiveActions: 'always' }],
-        ['PATCH', '/api/settings/shared', { sensitiveActions: 'always', addressWord: 'w' }],
+        ['PATCH', '/api/settings', accessBody('always')],
+        ['PATCH', '/api/settings/shared', { ...accessBody('always'), addressWord: 'w' }],
         ['PATCH', '/api/settings', { outsideContent: 'settings' }],
+      ] as const) {
+        const res = await rig.bridge('host-a', method, path, body, AGENT);
+        const { approvalId, levels } = ApprovalRequired.parse(res.body);
+        expect(levels, `${mode} ${path}`).toEqual([]);
+        await cancel(approvalId);
+      }
+      for (const [method, path, body] of [
         ['POST', '/api/chats/chat-b/decisions/d1', { action: 'approve' }],
         ['PUT', '/api/tv/pin', { pin: '7291' }],
       ] as const) {
         const res = await rig.bridge('host-a', method, path, body, AGENT);
-        const { approvalId, card } = ApprovalRequired.parse(res.body);
-        expect(card.canAlways, `${mode} ${path}`).toBe(false);
-        expect(JSON.stringify(card), path).not.toContain('7291');
-        await cancel(approvalId);
+        expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
       }
     }
     await setMode('ask');
     const { body } = await rig.bridge(
       'host-a',
       'DELETE',
-      `/api/permissions/allowances/${AGENT}/chats`,
+      `/api/permissions/chats/${AGENT}/patch`,
       undefined,
       AGENT,
     );
-    await cancel(ApprovalRequired.parse(body).approvalId);
+    expect(body).toMatchObject({ error: 'never_for_agents' });
   });
 
   it('refuses what is no action of an agent: a host taking over, and what its own host does for it', async () => {
@@ -399,8 +407,8 @@ describe('every route, asked for by an agent', () => {
     }
   });
 
-  it('asks every time, under any setting, for a route only a caller that may mint can use', async () => {
-    await setMode('always');
+  it('asks for a route only a caller that may mint can use', async () => {
+    await setMode('ask');
     const minting = asked.filter(
       ([, access]) =>
         typeof access === 'object' && 'scopes' in access && String(access.scopes) === 'mint',
@@ -409,18 +417,17 @@ describe('every route, asked for by an agent', () => {
     for (const [key] of minting) {
       const { body } = await ask(key, { hostId: 'host-a', to: 'host-a', message: 'm' });
       if ((body as { error?: string }).error === 'never_for_agents') continue;
-      const { approvalId, card } = ApprovalRequired.parse(body);
-      expect(card.canAlways, key).toBe(false);
+      const { approvalId } = ApprovalRequired.parse(body);
       await cancel(approvalId);
     }
   });
 
-  it('asks every time to move the TV’s bedtime, naming both ends of it', async () => {
-    await setMode('always');
+  it('asks to move the TV’s bedtime, naming both ends of it', async () => {
+    await setMode('ask');
     const { body } = await ask('PUT /api/tv/bedtime', { start: '23:00', end: null });
     const { approvalId, card } = ApprovalRequired.parse(body);
-    expect(card).toMatchObject({ actionId: 'account.tv-bedtime', canAlways: false });
-    expect(card.details.map((d) => d.value)).toEqual(['23:00', '07:00']);
+    expect(card).toMatchObject({ request: 'device.show' });
+    expect(card.details.map((d) => d.value)).toContain('Bedtime from 23:00 to 07:00');
     await cancel(approvalId);
   });
 
@@ -432,7 +439,7 @@ describe('every route, asked for by an agent', () => {
     };
     const { approvalId, card } = ApprovalRequired.parse((await ask('POST /api/jobs', body)).body);
     // The second title: hearing what that webhook receives is asked for as itself.
-    expect(JSON.stringify(card)).toContain(ACTIONS['webhook.subscribe'].title);
+    expect(JSON.stringify(card)).toContain(REQUESTS['webhook.wake'].title);
     await cancel(approvalId);
   });
 
@@ -504,7 +511,7 @@ describe('every route, asked for by an agent', () => {
     const patch = (payload: object) =>
       rig.app.inject({ method: 'PATCH', url: '/api/settings', headers: web, payload });
     const env = JSON.stringify({ env: { TOKEN: 'secret-in-env' } });
-    expect((await patch({ sensitiveActions: 'always', claudeSettingsJson: env })).statusCode).toBe(
+    expect((await patch({ ...accessBody('always'), claudeSettingsJson: env })).statusCode).toBe(
       200,
     );
     for (const path of ['/api/settings', '/api/settings/shared']) {

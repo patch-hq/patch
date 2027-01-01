@@ -1,4 +1,5 @@
 import { DEFAULT_BEDTIME_END, addressWords, type SharedSettings } from '@patch/wire';
+import { PERSON_ONLY_SETTINGS, type Use } from '@patch/wire/access';
 import { newlyRunEverywhere } from '../runs-everywhere.js';
 import {
   field,
@@ -16,38 +17,31 @@ import {
 
 /** An `end` of null is the default end. */
 export const changeTvBedtime: Subject = ({ body }) => {
+  const start = textField(body, 'start');
   const end = field(body, 'end');
-  return need(
-    'account.tv-bedtime',
-    { start: field(body, 'start'), end: end === null ? DEFAULT_BEDTIME_END : end },
-    { shows: ['start', 'end'] },
-  );
+  const to = end === null ? DEFAULT_BEDTIME_END : end;
+  return need('device.show', {
+    screen: 'TV',
+    shows: start === undefined ? 'Move its bedtime' : `Bedtime from ${start} to ${to}`,
+  });
 };
 
-export const pairDevice: Subject = () => need('account.pair-device', {});
+export const pairDevice: Subject = () => need('device.add', {});
 export const approveSignIn: Subject = ({ params }, look) =>
-  need('account.pair-device', { device: look.signIn(params['id']!) ?? params['id'] });
-export const seeSignIns: Subject = () => need('account.waiting-sign-ins', {});
-/** Two that wait may share a label. */
-export const refuseSignIn: Subject = ({ params }, look) =>
-  need('account.refuse-sign-in', { device: named(look.signIn(params['id']!), params['id']!) });
-export const switchBugReports: Subject = ({ body }) =>
-  need('account.bug-reporting', { on: field(body, 'enabled') }, { shows: ['enabled'] });
+  need('device.add', { device: look.signIn(params['id']!) ?? params['id'] });
 export const reportBug: Subject = ({ body }) => {
   const { title, description, ...also } = isRecord(body) ? body : {};
-  return need(
-    'account.bug-report',
-    { title, report: description, also: Object.keys(also).length > 0 ? wordsOf(also) : undefined },
-    { shows: 'all' },
-  );
+  return need('bug.report', {
+    title,
+    report: description,
+    also: Object.keys(also).length > 0 ? wordsOf(also) : undefined,
+  });
 };
-export const joinCode: Subject = () => need('account.join-code', {});
+export const joinCode: Subject = () => need('computer.add', {});
 export const deviceToken: Subject = ({ body }) =>
-  need(
-    'account.device-token',
-    { label: [textField(body, 'label'), textField(body, 'kind')].filter(Boolean).join(', ') },
-    { shows: ['label', 'kind'] },
-  );
+  need('device.add', {
+    device: [textField(body, 'label'), textField(body, 'kind')].filter(Boolean).join(', '),
+  });
 
 /** Unnamed, it is the device of that id when there is one, else the computer: as the route reads it. */
 export const revoke: Subject = ({ body }, look) => {
@@ -55,10 +49,9 @@ export const revoke: Subject = ({ body }, look) => {
   const kind = field(body, 'kind');
   const device = id === undefined ? undefined : look.device(id);
   const isDevice = kind === undefined ? device !== undefined : kind === 'surface';
-  const shows = ['id', 'kind'];
   return isDevice || id === undefined
-    ? need('account.remove-device', { device: id && named(device, id) }, { shows })
-    : need('computer.remove', { computer: id }, { shows });
+    ? need('device.remove', { device: id && named(device, id) })
+    : need('computer.remove', { computer: id });
 };
 
 /** What may be shown of a body that can hold a credential. Anything else it says is named, not shown. */
@@ -91,16 +84,11 @@ export const changeAccounts =
   (change: string, backend?: string): Subject =>
   ({ params, body }, look) => {
     const id = params['accountId'];
-    return need(
-      'account.accounts',
-      {
-        backend: backend ?? params['backendId'] ?? params['agentId'],
-        change: [change, id && named(look.account(id), id), openly(body, look)]
-          .filter(Boolean)
-          .join(': '),
-      },
-      { shows: 'all' },
-    );
+    return need('ai-account.change', {
+      backend: backend ?? params['backendId'] ?? params['agentId'],
+      account: id && named(look.account(id), id),
+      change: [change, openly(body, look)].filter(Boolean).join(': '),
+    });
   };
 
 const keyOf = ({ params, query }: AgentRequest): string | undefined =>
@@ -115,78 +103,76 @@ export const changeKey =
     const { url, ...rest } = (req.body ?? {}) as Record<string, unknown>;
     const says = openly(known === undefined ? rest : req.body, look);
     const of = known ?? url;
-    return need(
-      'account.keys',
-      {
-        key: typeof of === 'string' ? addressWords(of) : of,
-        change: [change, says].filter(Boolean).join(': '),
-      },
-      { shows: 'all', showsQuery: known === req.query['url'] ? ['url'] : [] },
-    );
+    return need('key.change', {
+      key: typeof of === 'string' ? addressWords(of) : of,
+      change: [change, says].filter(Boolean).join(': '),
+    });
   };
 
 /** An agent's call opens a phone's microphone with nobody pressing anything. */
 const answersItself = (s: Pick<SharedSettings, 'agentsCanCall' | 'agentCallAutoAnswer'>): boolean =>
   s.agentsCanCall && s.agentCallAutoAnswer;
 
+const shown = (value: unknown): string =>
+  typeof value === 'string' ? orEmpty(value) : JSON.stringify(value, null, 2);
+
+/** Agent access itself, whether the write is to it or ends the device check: each is asked about alone, every time. */
+const widens = (path: string, value: unknown, now: SharedSettings): boolean =>
+  PERSON_ONLY_SETTINGS.includes(path) ||
+  (path === 'experimentalComputerUse' && value === false && now.experimentalComputerUse);
+
+/** The person's own to decide, as the table says: who a call's microphone opens for, and where Patch Voice connects. */
 export const changeSettings: Subject = ({ body }, look) => {
   const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
   const now = look.settings();
-  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), now.claudeSettingsJson);
-  const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
   const address = field(body, 'voiceAppAddress') ?? '';
-  return {
-    uses: [
-      use('account.settings', {
-        changes: changes.map(([path, value]) => ({
-          path,
-          value: typeof value === 'string' ? orEmpty(value) : JSON.stringify(value, null, 2),
-        })),
-      }),
-      ...(runs.length > 0 ? [use('account.commands', { runs })] : []),
-      ...(answers ? [use('account.auto-answer', {})] : []),
-      ...(address !== '' && address !== now.voiceAppAddress
-        ? [use('account.voice-address', {})]
-        : []),
-    ],
-    shows: 'all',
-  };
+  const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
+  if (answers || (address !== '' && address !== now.voiceAppAddress)) return 'never';
+  const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), now.claudeSettingsJson);
+  const access = changes.filter(([path, value]) => widens(path, value, now));
+  const rest = changes.filter((change) => !access.includes(change));
+  const uses: Use[] = [
+    ...(rest.length > 0
+      ? [
+          use('setting.change', {
+            changes: rest.map(([path, value]) => ({ path, value: shown(value) })),
+          }),
+        ]
+      : []),
+    ...access.map(([path, value]) => use('access.change', { setting: path, to: shown(value) })),
+    ...(runs.length > 0
+      ? [use('command.add', { runs: runs.join(', '), change: 'Claude Code settings' })]
+      : []),
+  ];
+  return { uses };
 };
 
 export const changeHook =
   (change: string): Subject =>
   ({ params, body }, look) => {
     const id = params['id'];
-    return need(
-      'account.hooks',
-      {
-        hook: id === undefined ? textField(body, 'name') : named(look.hook(id), id),
-        change,
-        command: wordsOf(body),
-      },
-      { shows: 'all' },
-    );
+    return need('command.add', {
+      runs: `A hook that runs on every message${id === undefined ? '' : `: ${named(look.hook(id), id)}`}`,
+      change,
+      command: wordsOf(body),
+    });
   };
 
 export const changeMemory =
   (change: string): Subject =>
   ({ params, body }, look) => {
     const id = params['id']!;
-    return need(
-      'account.memory',
-      {
-        memory: named(look.memory(id), id),
-        change: [change, wordsOf(body)].filter(Boolean).join(': '),
-      },
-      { shows: 'all' },
-    );
+    return need('memory.change', {
+      memory: named(look.memory(id), id),
+      change: [change, wordsOf(body)].filter(Boolean).join(': '),
+    });
   };
 
 export const changeServer =
   (change: string): Subject =>
   ({ body }) =>
-    need(
-      'account.server',
-      { change: [change, wordsOf(body)].filter(Boolean).join(': ') },
-      { shows: 'all' },
-    );
+    need('server.move', { change: [change, wordsOf(body)].filter(Boolean).join(': ') });
+
+/** A timer rings on a phone, a speaker or a TV, as set. */
+export const setTimer: Subject = ({ body }) =>
+  need('device.phone', { does: ['Set a timer', wordsOf(body)].filter(Boolean).join(': ') });

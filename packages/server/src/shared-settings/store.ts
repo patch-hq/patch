@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  agentsControlChatsFor,
   DEFAULT_SHARED_SETTINGS,
   EMPTY_SHARED_SECRETS,
   migrateDeepInfraSettings,
@@ -10,7 +9,10 @@ import {
   SharedSecrets,
   SharedSettings,
   ProviderKeyId,
+  PROVIDERS,
+  permissionModeForProviders,
 } from '@patch/wire';
+import { agentAccessFromSensitiveActions, sensitiveActionsOf } from '@patch/wire/access';
 import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-auth';
 import { AccountStateTracker } from '../account-states.js';
 import { decrypt, encrypt, KeyMissing, obtainKey } from '../secrets-key/index.js';
@@ -44,11 +46,40 @@ function dropUnknownKeys(raw: unknown, issues: z.ZodIssue[]): string[] {
   });
 }
 
-/** `agentsControlChats` as peers that know only it should read it: nothing else sets it. */
-const withRetiredSwitch = (settings: SharedSettings): SharedSettings => ({
+/** The settings older apps and hosts read, worked out from `agentAccess` and `permissionModes`: nothing else sets them. */
+const withDerived = (settings: SharedSettings): SharedSettings => ({
   ...settings,
-  agentsControlChats: agentsControlChatsFor(settings.sensitiveActions),
+  sensitiveActions: sensitiveActionsOf(settings.agentAccess),
+  agentsControlChats: settings.agentAccess.patch === 'allow',
+  permissionModeDefault:
+    settings.permissionModes['claude'] ?? DEFAULT_SHARED_SETTINGS.permissionModeDefault,
 });
+
+/**
+ * A file from before `agentAccess` holds `sensitiveActions` and one `permissionModeDefault` for every
+ * provider. Each becomes its successor, and the per-chat allowances file, which the new levels replace, goes.
+ */
+function upgraded(
+  had: (key: string) => boolean,
+  read: Partial<SharedSettings>,
+): Partial<SharedSettings> {
+  return {
+    ...read,
+    ...(had('agentAccess')
+      ? {}
+      : { agentAccess: agentAccessFromSensitiveActions(read.sensitiveActions ?? 'ask') }),
+    ...(had('permissionModes') || read.permissionModeDefault === undefined
+      ? {}
+      : {
+          permissionModes: Object.fromEntries(
+            PROVIDERS.map(({ id }) => [
+              id,
+              permissionModeForProviders(read.permissionModeDefault!, [id]),
+            ]),
+          ),
+        }),
+  };
+}
 
 export class SettingsStore {
   settings: SharedSettings;
@@ -206,7 +237,17 @@ export class SettingsStore {
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
     }
-    return withRetiredSwitch({ ...structuredClone(DEFAULT_SHARED_SETTINGS), ...parsed.data });
+    const had = (key: string) => key in (raw as object);
+    const settings = withDerived({
+      ...structuredClone(DEFAULT_SHARED_SETTINGS),
+      ...upgraded(had, parsed.data),
+    });
+    if (!had('agentAccess') || !had('permissionModes')) {
+      // The new file is the only record that this ran: a stop before it runs it again, and one after does not.
+      writeAtomic(this.settingsPath, JSON.stringify(settings, null, 2));
+      rmSync(join(dirname(this.settingsPath), 'always-allowed.json'), { force: true });
+    }
+    return settings;
   }
 
   persist(opts: { secrets: boolean }): void {
@@ -240,7 +281,7 @@ export class SettingsStore {
   }
 
   commit(opts: { secrets: boolean }): void {
-    this.settings = withRetiredSwitch(this.settings);
+    this.settings = withDerived(this.settings);
     this.version += 1;
     this.persist(opts);
     this.hooks.pushed();

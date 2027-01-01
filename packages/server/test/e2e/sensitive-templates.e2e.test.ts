@@ -1,6 +1,7 @@
 // A template one chat saved, replaced or deleted by another: the agent's own tool, a person's answer, and
 // what is kept afterwards.
 
+import { accessAll } from '../helpers/access-body.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
@@ -21,7 +22,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  await w.app.settings({ sensitiveActions: 'ask' });
+  await w.app.settings(accessAll('ask'));
   owner = await w.app.chat('Owner');
   other = await w.app.chat('Other');
   const made = await save(owner, OLD).answer;
@@ -44,7 +45,7 @@ const kept = async () => (await w.app.rest('GET', `${AT}/${templateId}`)).body;
 const byPerson = (html: string) =>
   w.app.rest('POST', AT, { chatId: owner, name: 'Report', html, data: null, templateId });
 const says = (card: Card) =>
-  Object.fromEntries(card.request.sensitive.details.map((d) => [d.label, d.value]));
+  Object.fromEntries(card.request.access.details.map((d) => [d.label, d.value]));
 
 it('is replaced once a person has seen the whole new page, and once only', async () => {
   const asked = save(other, NEW, templateId).answer;
@@ -125,9 +126,13 @@ it('is asked about when outside content set the chat that saved it to work', asy
     'the delivery reached the chat',
   );
   const change = () => save(owner, NEW, templateId).answer;
-  expect((await change()).body['error']).toBe('approval_waiting');
-  expect((await kept()).html).not.toBe(NEW);
-  expect((await w.app.answers('approve')).request.sensitive).toMatchObject({ canAlways: false });
-  await until(async () => (await change()).status === 200, 5000, 'the change is made once allowed');
+  const changing = change();
+  await w.app.answers('approve');
+  expect((await changing).status).toBe(200);
   expect(await kept()).toMatchObject({ html: NEW, owner });
+  // What outside content started asks again for the next change.
+  const again = save(owner, OLD, templateId).answer;
+  await w.app.answers('deny');
+  expect((await again).body['error']).toBe('approval_denied');
+  expect(await kept()).toMatchObject({ html: NEW });
 });

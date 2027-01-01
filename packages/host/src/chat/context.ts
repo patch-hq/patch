@@ -34,7 +34,7 @@ import type { GoalRunner } from './goalRunner.js';
 import type { HostFacts } from './hostFacts.js';
 import type { ChatLifecycle } from './lifecycle.js';
 import type { PendingWork } from './pendingWork.js';
-import type { ChatPermissions } from './permissions.js';
+import type { ChatPermissions } from '../permission/open.js';
 import type { ChatSnooze } from './snooze.js';
 import type { ChatSpawner } from './spawner.js';
 import type { SpecialThread } from './specialThread.js';
@@ -71,6 +71,7 @@ export interface ChatContext {
   readonly logger: Logger;
   readonly opts: ChatOpts;
   readonly folderTrust: FolderTrust;
+  readonly mcpIdentity: (chatId: string, server: string) => string | undefined;
   now(): number;
   emitState(chatId: string): void;
 

@@ -85,27 +85,6 @@ describe('the route table', () => {
     await expect(start('post', '/api/voice/token')).resolves.toBeUndefined();
   });
 
-  it.each([
-    ['GET /api/hosts', ['account', 'host']],
-    ['POST /api/issue-reports', ['person']],
-  ])(
-    'refuses to start a server whose table opens %s without saying what an agent may do',
-    async (route, scopes) => {
-      const table = ROUTES as Record<string, unknown>;
-      const stated = table[route];
-      table[route] = scopes;
-      try {
-        const app = Fastify();
-        registerCallerAuthority(app, rig.registry);
-        await expect(app.ready()).rejects.toThrow(
-          `${route} without saying what an agent may do there`,
-        );
-      } finally {
-        table[route] = stated;
-      }
-    },
-  );
-
   it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
     expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
     expect(accessOf('GET', '/api/padx/:id/:link/f/deep/file.png')).toBe('public');

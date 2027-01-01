@@ -81,11 +81,11 @@ describe('answering a sensitive card while the check is required', () => {
     expect(r.devices.setUp).toBe(true);
   });
 
-  it('refuses a proof made for another decision', async () => {
+  it('refuses a proof made for another level', async () => {
     const r = rig();
     const id = await r.ask();
     const p = r.proof(id, 'approve');
-    expect(await r.answer(id, 'approve_with_session_allow', undefined, p)).toHaveProperty(
+    expect(await r.answer(id, 'approve', undefined, p, undefined, 'chat')).toHaveProperty(
       'refused',
     );
     expect(r.approvals.waiting(id)).toBeDefined();

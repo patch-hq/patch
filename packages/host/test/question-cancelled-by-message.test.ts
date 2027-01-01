@@ -130,7 +130,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     // and the chat is idle rather than parked.
     expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote(null)}${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
   });
 
   it('cancels a question raised AFTER the message was already queued', async () => {
@@ -216,7 +216,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
         .map((r) => r.requestId)
         .sort(),
     ).toEqual([a, b].sort());
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
   });
 
   it('leaves a chat with no question outstanding completely alone', async () => {
@@ -268,7 +268,7 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     // turn paused ON PURPOSE — auto-denying it on a keystroke would be the
     // destructive surprise the expiry window deliberately declines to inflict.
     expect(permissionResponses(events)).toHaveLength(0);
-    expect(daemon.permissions.pendingFor(chatId)).toBe(req.requestId);
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(req.requestId);
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
     expect(assistantText(events)).not.toContain(`[mock] echo: ${whileWorkingNote(null)}${TYPED}`);
 
@@ -300,7 +300,7 @@ describe("only a person's message answers a question (spec/02)", () => {
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(0);
-    expect(daemon.permissions.pendingFor(chatId)).toBe(req.requestId);
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(req.requestId);
 
     daemon.permissions.respond({
       requestId: req.requestId,

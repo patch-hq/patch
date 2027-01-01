@@ -44,26 +44,13 @@ it('asks the person without holding the chat up, and its item is active while it
       filter: 'true',
       description: 'A reply from Sam',
     }).answer;
-  const asked = await subscribe();
-  expect(asked).toMatchObject({ status: 409, body: { error: 'approval_waiting' } });
+  const asking = subscribe();
   const card = await w.app.card();
   expect(card).toMatchObject({ chatId });
-  expect(card.expiry).toBeUndefined();
   await reads('pending');
 
   w.app.answer(card, 'approve');
-  await until(
-    () =>
-      w.app.seen.some(
-        (e) =>
-          e.type === 'chat.message' &&
-          e.chatId === chatId &&
-          JSON.stringify(e).includes(`The person approved \\"${card.request.sensitive.title}`),
-      ),
-    5000,
-    'the chat is told',
-  );
-  const { status, body } = await subscribe();
+  const { status, body } = await asking;
   expect(status).toBe(200);
   await reads('active');
   expect(w.app.cards()).toHaveLength(1);

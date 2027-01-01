@@ -1,24 +1,11 @@
-// A card nobody answers in time: it runs out, the agent goes away first, or the host restarts under it.
+// A request nobody answers for a while, or whose agent has gone: it waits with no time limit, an answer always
+// takes effect once, and the chat is told in a Permission line. A restart, of the host or the server, loses neither.
 
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { PROMPT_CATALOGUE, type WireEvent } from '@patch/wire';
-import type * as Policy from '../../../host/src/chat/permissionPolicy.js';
+import type { WireEvent } from '@patch/wire';
+import { accessAll } from '../helpers/access-body.js';
 import { record, until } from './harness.js';
 import { HOST, startWhole, type Whole } from './whole-host.js';
-
-const HOUR = 3_600_000;
-/** How long a card lives, in place of its hour. */
-const life = vi.hoisted(() => ({ ms: 3_600_000 }));
-vi.mock('../../../host/src/chat/permissionPolicy.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof Policy>();
-  return {
-    ...actual,
-    answerWindow: (...args: Parameters<typeof Policy.answerWindow>) => {
-      const window = actual.answerWindow(...args);
-      return window && { ...window, timeoutMs: life.ms };
-    },
-  };
-});
 
 let w: Whole;
 let agent: string;
@@ -27,72 +14,51 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => w.close());
 beforeEach(async () => {
-  life.ms = HOUR;
+  await w.app.settings(accessAll('ask'));
   agent = await w.app.chat('Agent');
 });
 
 const rename = (hostName: string) =>
   w.server(agent, 'POST', '/api/hosts/rename', { hostId: HOST, hostName });
 const nameNow = () => w.registry.hostName(HOST);
-/** How every open app is told the card ended. */
-const endOf = async (requestId: string) => {
-  const found = () =>
-    w.app.seen.find((e) => e.type === 'chat.permission_response' && e.requestId === requestId);
-  await until(() => found() !== undefined, 5000, 'the card is ended');
-  return found();
-};
 
-it('runs nothing once the card has run out, says how to carry on, and takes no answer after', async () => {
-  life.ms = 200;
-  const asked = rename('Too late');
-  const card = await w.app.card();
-  expect(await asked.answer).toMatchObject({
-    status: 403,
-    body: {
-      error: 'approval_expired',
-      message: PROMPT_CATALOGUE.get('denial.approval-expired').default,
-    },
-  });
+/** What the chat was sent by Patch itself about `title`: one Permission line, never a message of the person's. */
+const told = (title: string) =>
+  w.app.seen.filter(
+    (e) =>
+      e.type === 'chat.message' &&
+      e.chatId === agent &&
+      (e as { line?: { type: string; title?: string } }).line?.type === 'permission' &&
+      (e as { line?: { title?: string } }).line?.title === title,
+  );
 
-  expect(await endOf(card.requestId)).toMatchObject({
-    approve: false,
-    by: 'expiry',
-  });
-
-  life.ms = HOUR;
-  w.app.answer(card, 'approve');
-  const again = rename('Too late');
-  expect((await w.app.answers('deny')).requestId).not.toBe(card.requestId);
-  expect((await again.answer).status).toBe(403);
-  expect(nameNow()).not.toBe('Too late');
-});
-
-it('runs nothing for an agent that has gone, tells the chat, and lets it repeat the request once', async () => {
+it('runs a yes for an agent that has gone once, and tells the chat', async () => {
   const asked = rename('Approved late');
   const card = await w.app.card();
   await asked.leave();
   w.app.answer(card, 'approve');
-  await until(
-    () =>
-      w.app.seen.some(
-        (e) =>
-          e.type === 'chat.message' &&
-          e.chatId === agent &&
-          JSON.stringify(e).includes(card.request.sensitive.title),
-      ),
-    5000,
-    'the chat is told',
-  );
-  expect(nameNow()).not.toBe('Approved late');
+  await until(() => nameNow() === 'Approved late', 5000, 'the kept request runs');
+  await until(() => told(card.request.access.title).length === 1, 5000, 'the chat is told');
+  expect(told(card.request.access.title)[0]).toMatchObject({
+    line: { outcome: 'allowed', ran: 'yes' },
+  });
 
-  const shown = w.app.cards().length;
-  expect((await rename('Approved late').answer).status).toBe(200);
-  expect(nameNow()).toBe('Approved late');
-  expect(w.app.cards()).toHaveLength(shown);
+  // The same request again is a new one: it asks.
+  const again = rename('Approved late');
+  expect((await w.app.answers('deny')).requestId).not.toBe(card.requestId);
+  expect((await again.answer).status).toBe(403);
+});
 
-  // Patch started the turn that was told, so nobody is taken to be there and the call does not wait.
-  expect((await rename('Approved late').answer).body).toMatchObject({ error: 'approval_waiting' });
-  await w.app.answers('deny');
+it('tells the chat of a no when the agent has gone, and runs nothing', async () => {
+  const asked = rename('Refused late');
+  const card = await w.app.card();
+  await asked.leave();
+  w.app.answer(card, 'deny', { reason: 'wrong computer' });
+  await until(() => told(card.request.access.title).length === 1, 5000, 'the chat is told');
+  expect(told(card.request.access.title)[0]).toMatchObject({
+    line: { outcome: 'denied', ran: 'no', reason: expect.stringContaining('wrong computer') },
+  });
+  expect(nameNow()).not.toBe('Refused late');
 });
 
 it('a page of the chat says which cards are open, one a restart put back included', async () => {
@@ -109,38 +75,27 @@ it('a page of the chat says which cards are open, one a restart put back include
     vi.waitFor(async () => expect(await openNow()).toEqual(ids), { timeout: 10_000 });
 
   const asked = rename('On a page').answer.catch(() => undefined);
-  const { requestId } = await w.app.card();
+  const card = await w.app.card();
+  const { requestId } = card;
   await says([requestId]);
   await w.restartHost();
   await asked;
   await says([requestId]);
+  w.app.answer(card, 'deny');
 }, 30_000);
 
-/** What the chat was sent by Patch itself about `title`. */
-const told = (title: string) =>
-  w.app.seen.filter(
-    (e) =>
-      e.type === 'chat.message' &&
-      e.chatId === agent &&
-      e.role === 'user' &&
-      JSON.stringify(e).includes(title),
-  );
-
-it('a restart leaves the card as it was: the request sent again waits on it, and runs on a yes', async () => {
+it('a host restart leaves the card as it was, and a yes runs the kept request once', async () => {
   const asked = rename('Around a restart').answer.catch(() => undefined);
   const card = await w.app.card();
   await w.restartHost();
   await asked;
   const shown = w.app.cards().length;
 
-  const again = rename('Around a restart');
-  await new Promise((r) => setTimeout(r, 200));
   expect(nameNow()).not.toBe('Around a restart');
   w.app.answer(card, 'approve');
-  expect((await again.answer).status).toBe(200);
-  expect(nameNow()).toBe('Around a restart');
+  await until(() => nameNow() === 'Around a restart', 5000, 'the kept request runs');
+  await until(() => told(card.request.access.title).length === 1, 5000, 'the chat is told');
   expect(w.app.cards()).toHaveLength(shown);
-  expect(told(card.request.sensitive.title)).toEqual([]);
 }, 30_000);
 
 it.each(['approve', 'deny'] as const)(
@@ -151,8 +106,12 @@ it.each(['approve', 'deny'] as const)(
     await w.restartHost();
     await asked;
     w.app.answer(card, decision);
-    await until(() => told(card.request.sensitive.title).length === 1, 5000, 'the chat is told');
-    expect(nameNow()).not.toBe(`Told ${decision}`);
+    await until(() => told(card.request.access.title).length === 1, 5000, 'the chat is told');
+    await until(
+      () => (nameNow() === `Told ${decision}`) === (decision === 'approve'),
+      5000,
+      'it ran only on a yes',
+    );
   },
   30_000,
 );

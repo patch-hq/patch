@@ -57,8 +57,10 @@ import {
 import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
+import { AccessCard } from './access/card.js';
+import { AgentAccess, DEFAULT_AGENT_ACCESS, Level, LevelOffer } from './access/group.js';
 import { SensitiveCard } from './sensitive/card.js';
-import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
+import { askingFields, listAskingFields, sensitiveAnswerField } from './access/check.js';
 import { OutsideContentMode, SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
@@ -1618,6 +1620,10 @@ export const ChatPermissionRequestEvent = z
         proposedDiff: z.string().nullable().optional(),
         /** A sensitive action (spec/10 § Callers): the card to show, in place of the tool's own arguments. `tool` carries its title. */
         sensitive: SensitiveCard.optional(),
+        /** A request for agent access (spec/10 § Asking a person): the card to show. An app below protocol 36 is sent `sensitive` instead, made from it. */
+        access: AccessCard.optional(),
+        /** The wider levels it can be allowed at. Whoever decides the request lists them; a surface offers what it is given. */
+        levels: z.array(LevelOffer).optional(),
       })
       .strict(),
     seq: z.number().int().nonnegative(),
@@ -3111,6 +3117,10 @@ export const SharedSettings = z
     // ---- server-acted preferences ----
     /** What an agent may do that needs a person's say (spec/10 § Callers): refused, asked about, or always allowed. Only a person on an app changes it. */
     sensitiveActions: SensitiveActionsMode.default('ask'),
+    /** What agents may do, group by group (spec/10 § Agent access). `sensitiveActions` is worked out from `patch`, and refused when written. Only a person on an app changes it. */
+    agentAccess: AgentAccess.default(DEFAULT_AGENT_ACCESS),
+    /** The mode new chats start in, for each provider by its id. A provider with none starts in `auto`, or Ask first where it has no `auto`. `permissionModeDefault` is worked out from it for apps and hosts that predate it. */
+    permissionModes: z.record(z.string().min(1), PermissionMode).default({}),
     /** Whether work a webhook starts always asks, or follows the account's settings (spec/08 § Outside content). Only a person on an app changes it. */
     outsideContent: OutsideContentMode.default('ask'),
     /** Derived from `sensitiveActions` (true only under Always allow) for hosts and apps that predate it; never written. */
@@ -3657,6 +3667,8 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     contact: '',
   },
   sensitiveActions: 'ask',
+  agentAccess: DEFAULT_AGENT_ACCESS,
+  permissionModes: {},
   outsideContent: 'ask',
   agentsControlChats: false,
   managerWake: 'off',
@@ -4586,6 +4598,8 @@ export const HostInfoEvent = z
      */
     gitSha: z.string().min(1).optional(),
     builtAt: z.string().min(1).optional(),
+    /** The folders whose own settings, hooks, skills and instructions load here, as the host lists them (spec/04 § Folder trust). Absent from a host that does not report them. */
+    trustedFolders: z.array(z.string().min(1)).optional(),
     /** A newer host build is published for this host's os/arch. */
     updateAvailable: z.boolean(),
     /** A newer build is published but this host's artifact is still being built; it applies on its own when it lands. */
@@ -5383,6 +5397,12 @@ export const ChatPermissionResponseEvent = z
     withdrawn: z.literal(true).optional(),
     /** Surface → server ONLY: the device's check, which the server takes off before the host is told (spec/10 § Device check). */
     check: CheckProof.optional(),
+    /** With `decision: 'approve'`: allow more than this once, at a level the request offered (`request.levels`). The host's echo carries the level it was settled at. */
+    level: Level.optional(),
+    /** Host→surface echo ONLY: when it was settled, ms epoch. */
+    at: z.number().int().positive().optional(),
+    /** Host→surface echo ONLY, with `withdrawn`: the turn was stopped, or the process that asked ended. */
+    cause: z.enum(['stopped', 'ended']).optional(),
   })
   .strict();
 export type ChatPermissionResponseEvent = z.infer<typeof ChatPermissionResponseEvent>;
@@ -6732,6 +6752,20 @@ export const ChatTrustFolderRequestEvent = z
 export type ChatTrustFolderRequestEvent = z.infer<typeof ChatTrustFolderRequestEvent>;
 
 /**
+ * Server → host: a person took back what they allowed a chat with one answer (spec/10 § Asking a person), for a
+ * request the host decides (the files group). `requestId` is the request whose answer granted it. Sent only when
+ * a person's app asks the server to; never accepted from a surface, an agent or a host.
+ */
+export const ChatLevelUndoEvent = z
+  .object({
+    type: z.literal('chat.level_undo'),
+    chatId: z.string().min(1),
+    requestId: z.string().min(1),
+  })
+  .strict();
+export type ChatLevelUndoEvent = z.infer<typeof ChatLevelUndoEvent>;
+
+/**
  * Surface → host: a person untrusts the chat's folder, under the same rules as
  * `chat.trust_folder_request`. The host answers with `chat.state`, or
  * `chat.error` `folder_untrust_failed`.
@@ -7588,6 +7622,29 @@ export const HostFolderRemoveEvent = z
   })
   .strict();
 export type HostFolderRemoveEvent = z.infer<typeof HostFolderRemoveEvent>;
+
+/**
+ * Surface → host: trust a folder on that host, so its own settings, hooks, skills and instructions load in every
+ * chat there (spec/04 § Folder trust). Only a person on an app sends it; an agent cannot.
+ */
+export const HostTrustedFolderAddEvent = z
+  .object({
+    type: z.literal('host.trusted_folder_add'),
+    ...hostIdField,
+    path: z.string().min(1),
+  })
+  .strict();
+export type HostTrustedFolderAddEvent = z.infer<typeof HostTrustedFolderAddEvent>;
+
+/** Surface → host: take a folder off that host's trusted list. */
+export const HostTrustedFolderRemoveEvent = z
+  .object({
+    type: z.literal('host.trusted_folder_remove'),
+    ...hostIdField,
+    path: z.string().min(1),
+  })
+  .strict();
+export type HostTrustedFolderRemoveEvent = z.infer<typeof HostTrustedFolderRemoveEvent>;
 
 /**
  * Surface → host: read every stored account's usage from Anthropic now,
@@ -12108,6 +12165,8 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'host.update',
   'host.folder_add',
   'host.folder_remove',
+  'host.trusted_folder_add',
+  'host.trusted_folder_remove',
   'host.claude_mcp_save',
   'host.claude_mcp_remove',
   'host.backend_add_account',
@@ -12238,6 +12297,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostClaudeMcpSaveEvent,
   HostClaudeMcpRemoveEvent,
   HostFolderRemoveEvent,
+  HostTrustedFolderAddEvent,
+  HostTrustedFolderRemoveEvent,
   ServerMoveProgressEvent,
   ServerMoveStartEvent,
   ServerEndpointEvent,
@@ -12306,6 +12367,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatDecisionRequestEvent,
   ChatRenameRequestEvent,
   ChatTrustFolderRequestEvent,
+  ChatLevelUndoEvent,
   ChatUntrustFolderRequestEvent,
   ChatReminderRequestEvent,
   ChatLoopRequestEvent,
@@ -12620,6 +12682,8 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
+  'host.trusted_folder_add': HostTrustedFolderAddEvent,
+  'host.trusted_folder_remove': HostTrustedFolderRemoveEvent,
   'host.claude_mcp_save': HostClaudeMcpSaveEvent,
   'host.claude_mcp_remove': HostClaudeMcpRemoveEvent,
   'server.move.progress': ServerMoveProgressEvent,
@@ -12690,6 +12754,7 @@ export const EVENT_SCHEMAS = {
   'chat.rename_request': ChatRenameRequestEvent,
   'chat.reminder_request': ChatReminderRequestEvent,
   'chat.trust_folder_request': ChatTrustFolderRequestEvent,
+  'chat.level_undo': ChatLevelUndoEvent,
   'chat.untrust_folder_request': ChatUntrustFolderRequestEvent,
   'chat.loop_request': ChatLoopRequestEvent,
   'chat.model_request': ChatModelRequestEvent,
@@ -13026,6 +13091,8 @@ export const EVENT_DIRECTIONS = {
   'host.claude_mcp_remove': SURFACE_TO_HOST,
   'host.claude_mcp_save': SURFACE_TO_HOST,
   'host.folder_remove': SURFACE_TO_HOST,
+  'host.trusted_folder_add': SURFACE_TO_HOST,
+  'host.trusted_folder_remove': SURFACE_TO_HOST,
   'server.move.progress': SERVER_TO_SURFACES,
   'server.move.start': SERVER_TO_HOST,
   'server.endpoint': SERVER_TO_HOST,
@@ -13097,6 +13164,7 @@ export const EVENT_DIRECTIONS = {
   'chat.decision_request': SERVER_TO_HOST,
   'chat.rename_request': SERVER_TO_HOST,
   'chat.trust_folder_request': SERVER_TO_HOST,
+  'chat.level_undo': SERVER_TO_HOST,
   'chat.untrust_folder_request': SERVER_TO_HOST,
   'chat.reminder_request': SERVER_TO_HOST,
   'chat.loop_request': SERVER_TO_HOST,

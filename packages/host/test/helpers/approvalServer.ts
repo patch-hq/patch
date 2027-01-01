@@ -1,4 +1,4 @@
-import type { SensitiveUse } from '@patch/wire';
+import { cardOf, levelsOf, type Use } from '@patch/wire/access';
 import type { ServerApiAnswer, ServerApiCall } from '../../src/accountsClient.js';
 
 interface Held {
@@ -34,7 +34,7 @@ export class ApprovalServer {
     }
     const { approvalId, ...request } = call.body as {
       chatId: string;
-      uses: SensitiveUse[];
+      uses: Use[];
       approvalId?: string;
     };
     const key = JSON.stringify(request);
@@ -61,15 +61,12 @@ export class ApprovalServer {
   };
 }
 
-export const needs = (approvalId: string, use: SensitiveUse) => ({
+const NONE = { chat: () => undefined, computer: () => undefined, account: () => undefined };
+
+/** What the server answers a request that needs a person. */
+export const needs = (approvalId: string, use: Use) => ({
   error: 'approval_required',
   approvalId,
-  expiresAt: Date.now() + 3_600_000,
-  card: {
-    actionId: use.action,
-    area: 'computers',
-    title: 'Restart Patch',
-    details: [],
-    canAlways: true,
-  },
+  card: cardOf([use], NONE),
+  levels: levelsOf([use], { restricted: false, job: false }),
 });

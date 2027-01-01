@@ -11,7 +11,7 @@ import { isValidTimeZone } from './cron-tz.js';
 import { PermissionMode } from './events.js';
 import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
-import type { SensitiveUse } from './sensitive/use.js';
+import type { Use } from './access/requests/index.js';
 import { armsHandshake, WebhookCheck, WebhookHandshake } from './webhook.js';
 import { zoneFormatter } from './zoneFormatter.js';
 
@@ -137,7 +137,7 @@ export type WebhookTriggerInput = z.infer<typeof WebhookTriggerInput>;
 export function webhookTriggerUses(
   job: { trigger?: unknown; name?: unknown; filter?: unknown },
   nameOf: (id: string) => string = (id) => id,
-): SensitiveUse[] {
+): Use[] {
   const { name, filter } = job;
   const { address, group, addressName, handshake, secret } = (job.trigger ?? {}) as {
     address?: string;
@@ -152,7 +152,7 @@ export function webhookTriggerUses(
       ? []
       : [
           {
-            action: 'webhook.subscribe' as const,
+            request: 'webhook.wake' as const,
             subject: {
               target: nameOf(target),
               filter: typeof filter === 'string' ? filter : undefined,
@@ -161,7 +161,12 @@ export function webhookTriggerUses(
           },
         ]),
     ...(armsHandshake({ handshake, secret })
-      ? [{ action: 'webhook.handshake' as const, subject: { webhook: addressName ?? name } }]
+      ? [
+          {
+            request: 'webhook.change' as const,
+            subject: { webhook: addressName ?? name, change: 'Arm its handshake' },
+          },
+        ]
       : []),
   ];
 }

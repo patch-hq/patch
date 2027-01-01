@@ -112,13 +112,13 @@ describe('a list its host can wait for a person about', () => {
       expect(await ask(may)).toMatchObject({
         requestId: 'r1',
         ...nothing,
-        sensitive: { error: 'approval_required', card: { title: 'See all your chats' } },
+        access: { error: 'approval_required', card: { title: 'See your chats' } },
       });
       expect(await ask(may, 'off')).toMatchObject({
         ...nothing,
-        sensitive: { error: 'sensitive_off' },
+        access: { error: 'sensitive_off' },
       });
-      expect(await ask(may, 'always')).not.toHaveProperty('sensitive');
+      expect(await ask(may, 'always')).not.toHaveProperty('access');
     }
     const list = { type: 'patch.list_chats.request' };
     expect(await ask({ ...list, mayAsk: true }, 'always')).toMatchObject({ chatCount: 3 });

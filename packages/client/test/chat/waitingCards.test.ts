@@ -9,6 +9,7 @@ const card = (seq: number, answered = false): ChatEventEntry =>
     key: `p${seq}`,
     seq,
     kind: 'permission',
+    tool: 'AskUserQuestion',
     requestId: `r${seq}`,
     ...(answered ? { permissionResolved: 'approve' } : {}),
   }) as ChatEventEntry;
@@ -25,6 +26,18 @@ describe('waitingCards', () => {
 
   it('says when the end of the transcript shows it', () => {
     expect(waitingCards(waiting, [card(1, true), card(2)])).toEqual({ seqs: [2], last: true });
+  });
+
+  it('leaves a request to the dock: only a question is a card in the transcript', () => {
+    const request = {
+      key: 'p9',
+      seq: 9,
+      kind: 'permission',
+      tool: 'Bash',
+      requestId: 'r9',
+    } as ChatEventEntry;
+    expect(waitingCards(waiting, [request])).toBeNull();
+    expect(waitingCards(waiting, [card(1), request])).toEqual({ seqs: [1], last: false });
   });
 
   it('is nothing when all are answered, or the chat waits on nobody', () => {

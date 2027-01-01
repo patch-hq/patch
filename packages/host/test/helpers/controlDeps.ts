@@ -1,3 +1,4 @@
+import { Replays } from '../../src/control/caller.js';
 import { chatToken } from '../../src/control/caller.js';
 import type { ControlDeps } from '../../src/control/deps.js';
 import { testGate } from './gate.js';
@@ -31,8 +32,10 @@ export const chatAuth = (chatId: string) => ({
 const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   localKey: 'test-local-key',
   chatTokenFor: (chatId, restricted) => testChatToken(chatId, 0, restricted),
+  replays: new Replays(),
   daemon: obj('daemon'),
-  gate: testGate(),
+  // The devices and the signed-in browser start on Allow, so a call to them goes through here as it does there.
+  gate: testGate('deny', [], { devices: 'allow', browser: 'allow' }),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.
   emitWire: () => undefined,
   spawnViaServer: fn('spawnViaServer'),

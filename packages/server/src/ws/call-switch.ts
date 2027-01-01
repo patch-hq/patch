@@ -10,16 +10,15 @@
 import type { Logger } from 'pino';
 import {
   folderName,
-  type ApprovalRequired,
   type CallRecord,
   type CallTakeResponseEvent,
   type PatchCallActionEvent,
   type PatchCallActionResponseEvent,
   type PatchCallSwitchEvent,
-  type SensitiveRefusal,
   type WireEvent,
 } from '@patch/wire';
-import { wordsFor } from '../permissions/answer.js';
+import type { ApprovalRequired, Refusal } from '@patch/wire/access';
+import { accessFields, wordsFor } from '../permissions/answer.js';
 import type { Permissions } from '../permissions/permit.js';
 import { use } from '../permissions/stance.js';
 import type { RefuseAway } from '../host-away-refusal.js';
@@ -64,7 +63,7 @@ export interface CallSwitcherDeps {
   takeTimeoutMs?: number;
 }
 
-type Sensitive = ApprovalRequired | SensitiveRefusal;
+type Sensitive = ApprovalRequired | Refusal;
 
 export type SwitchResult =
   | { moved: true; callId: string }
@@ -116,7 +115,7 @@ export class CallSwitcher {
           : {
               ok: false,
               error: { code: result.code, message: result.message },
-              ...(result.sensitive ? { sensitive: result.sensitive } : {}),
+              ...(result.sensitive ? accessFields(result.sensitive) : {}),
             }),
     });
   }
@@ -145,7 +144,7 @@ export class CallSwitcher {
     if (!spoken || message !== undefined) {
       const permission = await d.permissions.permit({
         asker,
-        uses: [use('chat.call', { fromChat: fromChatId, toChat: targetChatId, text: message })],
+        uses: [use('call.move', { fromChat: fromChatId, toChat: targetChatId, text: message })],
         runs: { op: event.type },
       });
       if (!permission.ok) return { moved: false, ...notAllowed(permission.refusal) };
@@ -346,12 +345,12 @@ export class CallSwitcher {
     const permission = await d.permissions.permit({
       asker: { hostId: fromHostId, chatId: sourceChatId, approvalId, restricted: event.restricted },
       // The chat named, which for a line to say need not be the one on the call.
-      uses: [use('chat.voice', { chat: event.targetChatId, what: doing(action) })],
+      uses: [use('call.change', { chat: event.targetChatId, change: doing(action) })],
       runs: { action },
     });
     if (!permission.ok) {
       const { sensitive, ...error } = notAllowed(permission.refusal);
-      return answer({ ok: false, error, sensitive });
+      return answer({ ok: false, error, ...accessFields(sensitive) });
     }
     const chatId = action.kind === 'say' ? this.liveVoiceChat() : event.targetChatId;
     const on = chatId === null ? null : d.calls.find({ chatId });

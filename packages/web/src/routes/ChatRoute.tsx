@@ -24,6 +24,10 @@ import {
   useChatStore,
   useReadEverything,
   waitingCards,
+  DENY_PLACEHOLDER,
+  useAnswering,
+  useDenying,
+  type Answerer,
 } from '@patch/client';
 import { LoadState } from '../components/LoadState.js';
 import { useChatStatus } from '../chat/useChatStatus.js';
@@ -61,7 +65,6 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { DecisionDock } from '../components/decisions/DecisionDock.js';
-import { useAnswering, type Answerer } from '../components/decisions/deckView.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
@@ -75,7 +78,7 @@ import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
 import { rowsOf, rowsStateOf, type AttemptSelection } from '@patch/wire/rows';
 import { LoadEarlier, WakeHoldBubble } from '../chat/timeline/TurnStatus.js';
 import { ProviderContextPanel } from '../chat/timeline/messageParts.js';
-import { EMPTY_TIMELINE, ApprovalSweepContext } from '../chat/timeline/timelineShared.js';
+import { EMPTY_TIMELINE } from '../chat/timeline/timelineShared.js';
 import { ChatPreviews } from '../chat/ChatPreviews.js';
 import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 
@@ -149,7 +152,7 @@ function ChatPane({
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row.model, editedToBranchRef);
-  const { promoteHover, approvalSweep } = actions;
+  const { promoteHover } = actions;
   const { turnEdit, handleFork, endTurnEdit } = turns;
 
   // spec/14 § Attempt pager — which attempt each re-sent turn's pager is parked
@@ -161,6 +164,7 @@ function ChatPane({
   const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
     useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
   const answering = useAnswering(chatId);
+  const denying = useDenying(chatId);
   const answerRef = useRef<Answerer | null>(null);
 
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
@@ -258,64 +262,60 @@ function ChatPane({
       <MeetingLayout chatId={chatId}>
         <ChatPreviews chatId={chatId}>
           <BlobChatIdContext.Provider value={chatId}>
-            <ApprovalSweepContext.Provider value={approvalSweep}>
-              <section
-                className="chat-stream contained"
-                data-testid="chat-stream"
-                ref={streamRef}
-                {...scroll.streamProps}
-              >
-                <div className="chat-stream-content" ref={contentRef}>
-                  {timeline.length === 0 && !showThinking ? (
-                    history.view === 'shown' ? (
-                      <EmptyChat
-                        line={
-                          chatId === SPECIAL_THREAD_IDS.manager ? MANAGER_EMPTY_LINE : undefined
-                        }
-                      />
-                    ) : (
-                      <LoadState
-                        view={history.view}
-                        failed={{ text: history.error ?? '' }}
-                        onRetry={() => ws?.requestHistory(chatId, { force: true })}
-                      />
-                    )
+            <section
+              className="chat-stream contained"
+              data-testid="chat-stream"
+              ref={streamRef}
+              {...scroll.streamProps}
+            >
+              <div className="chat-stream-content" ref={contentRef}>
+                {timeline.length === 0 && !showThinking ? (
+                  history.view === 'shown' ? (
+                    <EmptyChat
+                      line={chatId === SPECIAL_THREAD_IDS.manager ? MANAGER_EMPTY_LINE : undefined}
+                    />
                   ) : (
-                    <>
-                      <ContinuationDivider row={row} edge="start" />
-                      <LoadEarlier chatId={chatId} />
-                      {renderRows(shown, view)}
-                    </>
-                  )}
-                  <SignInCard chatId={chatId} />
-                  {showThinking ? (
-                    <div
-                      className="msg msg-assistant thinking"
-                      data-testid="thinking-indicator"
-                      aria-live="polite"
-                    >
-                      <div className="content thinking-dots" aria-label="assistant is thinking">
-                        <span />
-                        <span />
-                        <span />
-                      </div>
+                    <LoadState
+                      view={history.view}
+                      failed={{ text: history.error ?? '' }}
+                      onRetry={() => ws?.requestHistory(chatId, { force: true })}
+                    />
+                  )
+                ) : (
+                  <>
+                    <ContinuationDivider row={row} edge="start" />
+                    <LoadEarlier chatId={chatId} />
+                    {renderRows(shown, view)}
+                  </>
+                )}
+                <SignInCard chatId={chatId} />
+                {showThinking ? (
+                  <div
+                    className="msg msg-assistant thinking"
+                    data-testid="thinking-indicator"
+                    aria-live="polite"
+                  >
+                    <div className="content thinking-dots" aria-label="assistant is thinking">
+                      <span />
+                      <span />
+                      <span />
                     </div>
-                  ) : null}
-                  {renderRows(model.queued, view)}
-                  <ModelSwitchRule chatId={chatId} />
-                  <ContinuationDivider row={row} edge="end" />
-                  {/* The limit notice belongs HERE, under the last message, not
+                  </div>
+                ) : null}
+                {renderRows(model.queued, view)}
+                <ModelSwitchRule chatId={chatId} />
+                <ContinuationDivider row={row} edge="end" />
+                {/* The limit notice belongs HERE, under the last message, not
                     in the banner stack above the transcript. It is about the
                     turn you just sent — the reply that is not coming yet — so
                     it reads as the next thing in the conversation. Up in the
                     chrome it was one more permanent-looking strip among six. */}
-                  <RateLimitCard row={row} />
-                  <WakeHoldBubble row={row} />
-                  <DecisionDock chatId={chatId} answerer={answerRef} />
-                </div>
-                <ScrollControls scroll={scroll} request={needsYouWords(row)} />
-              </section>
-            </ApprovalSweepContext.Provider>
+                <RateLimitCard row={row} />
+                <WakeHoldBubble row={row} />
+                <DecisionDock chatId={chatId} answerer={answerRef} />
+              </div>
+              <ScrollControls scroll={scroll} request={needsYouWords(row)} />
+            </section>
           </BlobChatIdContext.Provider>
         </ChatPreviews>
         <div className="chat-foot">
@@ -356,12 +356,15 @@ function ChatPane({
                 autoFocus
                 onSend={handleSend}
                 answering={answering}
+                denying={denying}
                 answerRef={answerRef}
-                {...(answering
-                  ? { placeholder: answerPlaceholder(answering.card.kind) }
-                  : meetingShown
-                    ? { placeholder: 'Ask about the meeting…' }
-                    : {})}
+                {...(denying
+                  ? { placeholder: DENY_PLACEHOLDER }
+                  : answering
+                    ? { placeholder: answerPlaceholder(answering.card.kind) }
+                    : meetingShown
+                      ? { placeholder: 'Ask about the meeting…' }
+                      : {})}
                 {...(modelHasCapability(row.model, 'interrupt')
                   ? { onStop: () => void handleStop() }
                   : {})}

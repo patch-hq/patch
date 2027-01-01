@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEVICE_LOG_SINCE } from '@patch/wire/control';
 import type { ServerApiRpc } from './accountsClient.js';
-import { sensitiveIn, throwIfSensitive, type Asking } from './permission/asking.js';
+import { accessIn, throwIfNotAllowed, type Asking } from './permission/asking.js';
 
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
@@ -44,7 +44,7 @@ export function createDeviceLogPuller(deps: {
         body: { device, sinceMs },
         ...asker,
       });
-      throwIfSensitive(sensitiveIn(answer));
+      throwIfNotAllowed(accessIn(answer));
       const body = answer.body as
         | { device?: string; content?: string; message?: string }
         | undefined;

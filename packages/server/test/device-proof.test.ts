@@ -192,16 +192,15 @@ it('a sensitive card is not answered from a connection that has not proved its k
       waiting: () => ({ uses: [], chatId: 'c1' }),
       answer: (...said: unknown[]) => answered.push(said),
     },
-    allowances: {},
     personsApp: () => app,
     gate: { required: () => false },
     log: { info: () => {} },
   } as never);
   const deny = { type: 'chat.permission_response', requestId: 'r1', approve: false } as never;
-  expect(answers(deny, { ...app, protocol: 31, unproved: true })).toMatchObject({
+  expect(answers(deny, { ...app, unproved: true })).toMatchObject({
     refused: expect.any(String),
   });
   expect(answered).toEqual([]);
-  expect(answers(deny, { ...app, protocol: 31 })).toBe('pass');
+  expect(answers(deny, app)).toBe('pass');
   expect(answered).toHaveLength(1);
 });

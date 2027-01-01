@@ -1,4 +1,7 @@
 import type { ChatSend } from '../chat-send.js';
+import type { AccessCard } from '../access/card.js';
+import type { Level, LevelOffer } from '../access/group.js';
+import type { PermissionLine } from '../access/line.js';
 import type { DecisionAnswer } from '../decisions.js';
 import type { Panel } from '../line.js';
 import type { SensitiveCard } from '../sensitive/card.js';
@@ -66,7 +69,20 @@ export interface Entry {
   permissionFileChanges?: true;
   /** A sensitive action's card, drawn in place of the tool's arguments. */
   permissionSensitive?: SensitiveCard;
+  /** A request for agent access: its card, and the wider levels it offered. */
+  permissionAccess?: AccessCard;
+  permissionLevels?: LevelOffer[];
   permissionResolved?: 'approve' | 'deny';
+  /** The wider level it was allowed at, when it was. */
+  permissionLevel?: Level;
+  /** When it was settled, ms epoch. */
+  permissionAt?: number;
+  /** The person's own words on a deny. */
+  permissionReason?: string;
+  /** With `permissionEnded: 'withdrawn'`: the turn was stopped, or the process that asked ended. */
+  permissionCause?: 'stopped' | 'ended';
+  /** What the agent was sent when the request was answered after its call had gone or the host ran it. */
+  permissionLine?: PermissionLine & { body: string };
   /** Approved by the user, then resolved as a deny by an interrupt before it landed. */
   permissionCancelled?: boolean;
   /** Nobody answered: its time ran out, or it went away with what asked. Absent from a record too old to say. */

@@ -66,6 +66,8 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
         'host.update',
         'host.folder_add',
         'host.folder_remove',
+        'host.trusted_folder_add',
+        'host.trusted_folder_remove',
         'host.claude_mcp_save',
         'host.claude_mcp_remove',
         'host.backend_add_account',

@@ -8,6 +8,7 @@
 // reads them through `lineOf` (rows/lineOf.ts) and nothing else does.
 
 import { z } from 'zod';
+import { PermissionLine } from './access/line.js';
 import { openEnum } from './openEnum.js';
 import { parseCallReply } from './chat-send.js';
 import { GoalLineFields, GoalTriggerKind } from './goals.js';
@@ -93,6 +94,8 @@ export const SystemLine = z.discriminatedUnion('type', [
       body: z.string(),
     })
     .strict(),
+  /** A request for agent access that was answered after its call had gone, or run by the host; only a host writes one (`permissionLineText`). `body` is what the agent was sent. */
+  PermissionLine.extend({ type: z.literal('permission'), body: z.string() }),
   /** A goal starting, being checked, met or ruled impossible (spec/04 § Goals). */
   GoalLineFields.extend({ type: z.literal('goal') }).strict(),
   /** Old records only: nothing writes an appeal row any more. */

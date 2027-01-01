@@ -534,19 +534,6 @@ export class WebhookService {
     this.deps.jobs.unsubscribe(this.subscriptionOf(chatId, id).id);
   }
 
-  /** Ends the subscriptions of chats the user had not allowed, which were waiting on a card that is gone. */
-  endPending(allowed: (chatId: string) => boolean): void {
-    for (const sub of this.deps.jobs.subscriptions.list()) {
-      if (allowed(sub.chatId)) continue;
-      const target = this.targetWords(sub);
-      this.deps.jobs.unsubscribe(sub.id);
-      this.deps.notifyChat(
-        sub.chatId,
-        `Your subscription "${sub.line}" to ${target} was removed before it began: the user had not allowed it. Subscribe again if you still need it, and they will be asked.`,
-      );
-    }
-  }
-
   /** What a subscription listens to, in words: `the webhook "Phone"` or `the group "Personal"`. */
   private targetWords(sub: Subscription): string {
     const t = this.targetOf(sub);

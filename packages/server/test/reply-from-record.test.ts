@@ -2,6 +2,7 @@
 // (`patch.reply.request`, spec/03 § Cross-chat tools). The Manager call waits on
 // it for a chat on any host: the asking host and the chat's host differ here.
 
+import { accessAll } from './helpers/access-body.js';
 import { goalSet } from './support/goal-set.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
@@ -205,7 +206,7 @@ async function world(mode: SensitiveActionsMode = 'always') {
     sent.length = 0;
   };
   const setMode = (next: SensitiveActionsMode) => {
-    rig.state.mode = next;
+    rig.state.access = accessAll(next).agentAccess;
   };
   return { sent, fromHostB, ask, send, setMode, tick, offline: onHostStatus! };
 }
@@ -305,7 +306,7 @@ describe('a reply an agent asks for', () => {
     return w.sent[0]!.event;
   };
   const text = { ok: true, result: { text: 'All 212 pass.' } };
-  const card = { ok: false, sensitive: { error: 'approval_required' } };
+  const card = { ok: false, access: { error: 'approval_required' } };
 
   it('to a message it sent, still waiting behind a turn: no card, answered when it comes', async () => {
     const w = await world();
@@ -359,7 +360,7 @@ describe('a reply an agent asks for', () => {
     w.ask('r1', 'L1', 'c-laptop', 'manager', 'host-z');
     expect(await answerOf(w)).toMatchObject({
       ok: false,
-      sensitive: { error: 'never_for_agents' },
+      access: { error: 'never_for_agents' },
     });
   });
 

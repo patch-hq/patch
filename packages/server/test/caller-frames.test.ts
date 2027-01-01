@@ -73,9 +73,9 @@ describe('what each kind of surface may put on the socket', () => {
   it("only a person's app has calls, a host's shell, browser and screen and its MCP commands, and it has every frame", () => {
     for (const kind of ['web', 'desktop', 'mobile'] as const) expect(putBy(kind)).toEqual(all);
     const hands = all.filter((type) =>
-      /^(patch\.(terminal|browser_|screen_control)|host\.claude_mcp_)/.test(type),
+      /^(patch\.(terminal|browser_|screen_control)|host\.(claude_mcp_|trusted_folder_))/.test(type),
     );
-    expect(hands).toHaveLength(15);
+    expect(hands).toHaveLength(17);
     const rest = all.filter((type) => !hands.includes(type) && type !== 'call.command');
     expect(putBy('terminal')).toEqual(rest);
     expect(putBy('web', 'local-checks')).toEqual(rest);

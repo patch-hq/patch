@@ -21,14 +21,7 @@ import type { AppItemStore } from './app-items/store.js';
 import type { LostChats } from './lost-chats.js';
 import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
-import {
-  HOST_CALLER_ID,
-  type ApprovalRequired,
-  type ChatErrorCode,
-  type ChatSummary,
-  type SensitiveRefusal,
-  type WireEvent,
-} from '@patch/wire';
+import { HOST_CALLER_ID, type ChatErrorCode, type ChatSummary, type WireEvent } from '@patch/wire';
 import { CANNOT_SAY_WHO_ASKS, saysWhichChat, type HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
@@ -40,7 +33,8 @@ import type { Store } from './store.js';
 import { chatHistory, peekChat } from './agent-reads.js';
 import type { ChatSubscriptions } from './pending-work.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
-import { wordsFor } from './permissions/answer.js';
+import type { ApprovalRequired, Refusal } from '@patch/wire/access';
+import { accessFields, wordsFor } from './permissions/answer.js';
 import type { Asker, Permissions, Uses } from './permissions/permit.js';
 import { use } from './permissions/stance.js';
 import { askedAt, replyAfter } from './reply-from-record.js';
@@ -130,7 +124,11 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (permission.ok) return undefined;
     const { refusal: sensitive } = permission;
     const code: ChatErrorCode = 'forbidden';
-    return { ok: false as const, error: { code, message: wordsFor(sensitive) }, sensitive };
+    return {
+      ok: false as const,
+      error: { code, message: wordsFor(sensitive) },
+      ...accessFields(sensitive),
+    };
   };
 
   /** Which chats a list shows its asker, or why it is given none. Only a host that says it can wait is asked about. */
@@ -140,12 +138,12 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     what: 'chats' | 'search' | 'activity',
   ): Promise<
     | { shown: (row: ChatSummary) => boolean; sensitive?: undefined }
-    | { sensitive: ApprovalRequired | SensitiveRefusal }
+    | { sensitive: ApprovalRequired | Refusal }
   > => {
     const { sourceChatId: chatId, approvalId, restricted } = event;
     const asker: Asker = { hostId, chatId, approvalId, restricted };
     if (!event.mayAsk || chatId === HOST_CALLER_ID) return { shown: await permissions.sees(asker) };
-    const uses: Uses = [use('chat.list', { what })];
+    const uses: Uses = [use('chats.see', { what })];
     const permission = await permissions.permit({ asker, uses, runs: null });
     return permission.ok ? { shown: () => true } : { sensitive: permission.refusal };
   };
@@ -225,11 +223,11 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     event: Extract<WireEvent, { type: 'patch.reply.request' }>,
     fromHostId: string,
   ): Promise<void> => {
-    const refuse = (why: {
-      ok: false;
-      error: { code: ChatErrorCode; message: string };
-      sensitive?: ApprovalRequired | SensitiveRefusal;
-    }): void => {
+    const refuse = (
+      why: { ok: false; error: { code: ChatErrorCode; message: string } } & Partial<
+        ReturnType<typeof accessFields>
+      >,
+    ): void => {
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'patch.reply.response',
         requestId: event.requestId,
@@ -290,7 +288,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           type: 'patch.list_chats.response',
           ...echoed(event),
           ...(list.sensitive
-            ? { sensitive: list.sensitive, chatCount: 0, chats: [] }
+            ? { ...accessFields(list.sensitive), chatCount: 0, chats: [] }
             : await listChatsPage(deps, event, list.shown)),
         })),
       );
@@ -367,7 +365,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           ...echoed(event),
           query: event.query,
           ...(list.sensitive
-            ? { sensitive: list.sensitive, results: [], truncated: false, chatsWithoutLog: 0 }
+            ? { ...accessFields(list.sensitive), results: [], truncated: false, chatsWithoutLog: 0 }
             : await searchChats(deps, event.query, event.limit, list.shown)),
         })),
       );
@@ -385,7 +383,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           type: 'patch.activity.response',
           ...echoed(event),
           ...(list.sensitive
-            ? { sensitive: list.sensitive, messages: [], messagesTruncated: false }
+            ? { ...accessFields(list.sensitive), messages: [], messagesTruncated: false }
             : await activity.query({
                 since,
                 until,

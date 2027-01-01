@@ -449,6 +449,16 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'host.stage': { type: 'host.stage', hostId: 'host-a', version: '0.1.5' },
   'host.folder_add': { type: 'host.folder_add', hostId: 'host-a', path: '/work/new' },
   'host.folder_remove': { type: 'host.folder_remove', hostId: 'host-a', path: '/work/old' },
+  'host.trusted_folder_add': {
+    type: 'host.trusted_folder_add',
+    hostId: 'host-a',
+    path: '/work/app',
+  },
+  'host.trusted_folder_remove': {
+    type: 'host.trusted_folder_remove',
+    hostId: 'host-a',
+    path: '/work/app',
+  },
   'host.claude_mcp_save': {
     type: 'host.claude_mcp_save',
     hostId: 'host-a',
@@ -994,6 +1004,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'chat.rename_request': { type: 'chat.rename_request', chatId: 'c1', name: 'Bed Planner Rework' },
   'chat.trust_folder_request': { type: 'chat.trust_folder_request', chatId: 'c1' },
+  'chat.level_undo': { type: 'chat.level_undo', chatId: 'c1', requestId: 'r1' },
   'chat.untrust_folder_request': { type: 'chat.untrust_folder_request', chatId: 'c1' },
   'chat.reminder_request': {
     type: 'chat.reminder_request',

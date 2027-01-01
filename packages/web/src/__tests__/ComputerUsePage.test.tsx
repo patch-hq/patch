@@ -118,10 +118,10 @@ describe('Settings → Computer use', () => {
     expect(screen.getByText('Mac · macOS')).toBeInTheDocument();
     expect(select.value).toBe('ask');
     expect([...select.options].map((o) => o.text)).toEqual([
-      'Fully enabled',
+      'Off',
+      'Ask',
       'Ask when in use',
-      'Always ask',
-      'Disabled',
+      'Allow',
     ]);
     fireEvent.change(select, { target: { value: 'enabled' } });
     await waitFor(() =>

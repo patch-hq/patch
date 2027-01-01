@@ -1,5 +1,5 @@
 // A Patch tool's approval open when the host goes down: the call that asked ends with the host, so the card is
-// put back and its answer is told to the chat and kept for the tool's next call.
+// put back and its answer is kept for the tool's next call.
 
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,8 +8,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import type { PermissionResult, Unheard } from '../src/chat/permissions.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -26,6 +24,7 @@ async function askedThenRestarted() {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-open-folder-')));
   let now = 1_700_000_000_000;
   const events: WireEvent[] = [];
+  const meta = createMetaStore(home);
   const host = (): Daemon => {
     const d = new Daemon({
       hostId: 'd1',
@@ -49,52 +48,40 @@ async function askedThenRestarted() {
   const after = (ms: number) => {
     now += ms;
     const d = host();
-    const unheard: Array<[Unheard, PermissionResult]> = [];
-    d.permissions.onUnheard((request, answer) => void unheard.push([request, answer]));
     d.startup.hydrate();
-    return { daemon: d, unheard };
+    return { daemon: d };
   };
-  return { chatId, card: card!, ask, after, events };
+  return { chatId, card: card!, ask, after, events, meta };
 }
 
-it('keeps the card, tells the chat of the answer, and gives it to the next call once', async () => {
+it('keeps the card, keeps the answer, and gives it to the next call once', async () => {
   const t = await askedThenRestarted();
-  const { daemon, unheard } = t.after(1000);
+  const { daemon } = t.after(1000);
   expect(daemon.permissions.snapshot()).toEqual([t.card]);
 
   const { requestId } = t.card;
   daemon.permissions.respond({ requestId, decision: 'approve' });
-  expect(unheard).toMatchObject([
-    [
-      { chatId: t.chatId, requestId, action: 'Use the browser', sensitive: false },
-      { approve: true },
-    ],
-  ]);
+  expect(daemon.permissions.snapshot()).toEqual([]);
   expect(await t.ask(daemon)).toMatchObject({ approve: true });
 
   void t.ask(daemon);
   expect(daemon.permissions.requestsFor(t.chatId)).toHaveLength(1);
 });
 
-it('gives the card back to a call that asks again first, and tells the chat nothing', async () => {
+it('gives the card back to a call that asks again first', async () => {
   const t = await askedThenRestarted();
-  const { daemon, unheard } = t.after(1000);
+  const { daemon } = t.after(1000);
   const again = t.ask(daemon);
   expect(daemon.permissions.snapshot()).toEqual([t.card]);
   daemon.permissions.respond({ requestId: t.card.requestId, decision: 'deny' });
   expect(await again).toMatchObject({ approve: false, by: 'user' });
-  expect(unheard).toEqual([]);
 });
 
-it('expires at the hour it was given, and that is no approval', async () => {
+it('is still open two hours later: nothing expires it', async () => {
   const t = await askedThenRestarted();
-  const { daemon } = t.after(APPROVAL_ANSWER_TIMEOUT_MS);
-  await vi.waitFor(() =>
-    expect(t.events.filter((e) => e.type === 'chat.permission_response')).toMatchObject([
-      { requestId: t.card.requestId, approve: false, by: 'expiry' },
-    ]),
-  );
+  const { daemon } = t.after(2 * 60 * 60 * 1000);
+  expect(t.events.filter((e) => e.type === 'chat.permission_response')).toEqual([]);
+  expect(daemon.permissions.snapshot()).toEqual([t.card]);
   void t.ask(daemon);
   expect(daemon.permissions.requestsFor(t.chatId)).toHaveLength(1);
-  expect(daemon.permissions.pendingFor(t.chatId)).not.toBe(t.card.requestId);
 });

@@ -23,7 +23,7 @@ import { getDesktopBridge } from './desktopBridge.js';
 import { getActiveWs } from '../api/ws.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { sendMessage } from './outbox.js';
-import { answerPermission, changeNow } from '@patch/client';
+import { answerAway, changeNow } from '@patch/client';
 
 function isConnected(): boolean {
   return usePresenceStore.getState().connection === 'connected' && getActiveWs() !== null;
@@ -40,12 +40,12 @@ function handleSend(payload: NotificationSendPayload): boolean {
   }
 
   // 'permission' | 'question_answer' — both travel as chat.permission_response,
-  // mirroring ChatRoute.tsx's `handlePermission` exactly.
+  // mirroring the question card's answer.
   const ws = getActiveWs();
   if (!ws) return false;
   if (intent.kind === 'permission') {
-    void answerPermission({ chatId, requestId: intent.requestId }, intent.decision);
-    return true;
+    // Refused (and reported to the desktop as not sent) for anything but the host's own tools.
+    return answerAway(chatId, intent.requestId, intent.decision === 'approve');
   }
   const answers = { [intent.questionText]: intent.answer };
   changeNow('chat.answer', {

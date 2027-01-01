@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { enabledMcpServers, mcpAppServers } from '../src/mcpServers.js';
 import { codexDisabledMcpTools, codexMcpServers } from '../src/codexBackend.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
+import { MCP_TOOL_TIMEOUT_MS } from '../src/providers/claude/env.js';
 import { buildSdkEnv } from '../src/providers/claude/env.js';
 
 /** What Codex is told of the `patch` server beside how to start it. */
@@ -75,10 +75,12 @@ describe('codexMcpServers', () => {
 });
 
 describe('how long Codex waits on a patch tool', () => {
-  it('outlasts an approval, which holds the call open until it is answered or expires', () => {
+  it('is the limit Patch gives every tool call of its own, in whole seconds', () => {
     const servers = codexMcpServers({ mcpServer: { command: 'node', args: [], env: {} } });
     const seconds = servers!['patch']!['tool_timeout_sec'] as number;
-    expect(seconds * 1000).toBeGreaterThan(APPROVAL_ANSWER_TIMEOUT_MS);
+    expect(seconds).toBe(Math.floor(MCP_TOOL_TIMEOUT_MS / 1000));
+    // `setTimeout` fires at once past 2^31-1 ms.
+    expect(seconds * 1000).toBeLessThanOrEqual(2 ** 31 - 1);
   });
 });
 

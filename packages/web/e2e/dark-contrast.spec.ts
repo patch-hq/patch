@@ -121,7 +121,6 @@ const PENDING_QUESTION =
   '[data-testid="question-card"]:not([data-resolved]):not(.question-card-broken)';
 const ANSWERED_QUESTION = '[data-testid="question-card"][data-resolved]';
 const BROKEN_QUESTION = '.question-card-broken';
-const PENDING_APPROVAL = '[data-testid="permission"]:not([data-resolved])';
 
 /**
  * A palette token, normalised into the same `rgb(r, g, b)` form
@@ -160,13 +159,6 @@ async function borderOf(page: Page, sel: string): Promise<{ color: string; width
 async function assertOutlinedNotFilled(page: Page): Promise<void> {
   const waitingTint = await token(page, '--waiting-tint');
   const waiting = await token(page, '--waiting');
-
-  // 1. The approval card still IS the amber fill. This is the guard on the
-  //    fix's scope: `.permission` is shared, and washing the orange out of it
-  //    would have taken the approval card's deliberate colour with it.
-  await expect(page.locator(PENDING_APPROVAL).first()).toBeVisible();
-  // The approval card keeps the waiting hue as its border.
-  expect((await borderOf(page, PENDING_APPROVAL)).color).toBe(waiting);
 
   // 2. The question card is NOT.
   await expect(page.locator(PENDING_QUESTION).first()).toBeVisible();
@@ -230,47 +222,7 @@ async function assertOutlinedNotFilled(page: Page): Promise<void> {
   expect(await bg(page, BROKEN_QUESTION)).not.toBe(waitingTint);
 }
 
-const CARD = '[data-testid="permission"]:not([data-resolved])';
-
-async function assertApprovalCard(page: Page): Promise<void> {
-  const card = page.locator(CARD).first();
-  await expect(card).toBeVisible();
-  const waitingTint = await token(page, '--waiting-tint');
-  const waiting = await token(page, '--waiting');
-  const voice = await token(page, '--voice');
-  const accent = await token(page, '--accent');
-
-  const s = await card.evaluate((el) => {
-    const c = getComputedStyle(el);
-    return { bg: c.backgroundColor, border: c.borderTopColor, width: c.borderTopWidth };
-  });
-  expect(s.bg).not.toBe(waitingTint);
-  expect(s.width).not.toBe('0px');
-  expect(s.border).toBe(waiting);
-
-  const btn = (name: string) =>
-    card
-      .locator('.permission-buttons button')
-      .filter({ hasText: name })
-      .first()
-      .evaluate((el) => {
-        const c = getComputedStyle(el);
-        return { bg: c.backgroundColor, border: c.borderTopWidth };
-      });
-  const approve = await btn('Approve');
-  const deny = await btn('Deny');
-  expect(approve.bg).toBe(accent);
-  expect(deny.bg).not.toBe(voice);
-  expect(deny.bg).not.toBe(accent);
-  expect(deny.border).not.toBe('0px');
-}
-
 const QUESTION_CARDS = '/app/dev-harness.html?chat=chat_question_styles';
-
-test('the approval card is an outlined panel with one filled button', async ({ page }) => {
-  await page.goto(QUESTION_CARDS);
-  await assertApprovalCard(page);
-});
 
 test('the question card is outlined, not filled with the waiting amber, and its Other box is not a white slab', async ({
   page,

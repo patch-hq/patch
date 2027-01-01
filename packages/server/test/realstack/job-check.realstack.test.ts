@@ -1,5 +1,6 @@
 // A job's check (`gate`) on the real stack: the host really runs the command, and what it
 // printed reaches the prompt of the chat the job starts; and a check that holds starts nothing.
+import { accessBody } from '../helpers/access-body.js';
 import { expect } from 'vitest';
 import { check, type Ctx } from './checklist.js';
 import { until } from './harness.js';
@@ -106,7 +107,9 @@ check(
     const run = () => st.hostControl<{ fireId: string }>(chat, 'POST', `/internal/jobs/${id}/run`);
     // Not this chat's own job: whether it may is the person's setting.
     const agentsMay = async (sensitiveActions: 'off' | 'always') =>
-      expect((await st.api('PATCH', '/api/settings', { sensitiveActions })).status).toBe(200);
+      expect((await st.api('PATCH', '/api/settings', accessBody(sensitiveActions))).status).toBe(
+        200,
+      );
     await agentsMay('off');
     expect((await run()).status).toBe(403);
     await agentsMay('always');

@@ -1,7 +1,7 @@
 // A chat's job, held to what that chat may itself do: start a chat, run a command unasked, message a chat.
 // Whatever is beyond that is what the job needs a person to allow.
 
-import type { SensitiveUse } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import { startUnder, type StartRequest } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
 import { webhookTriggerUses, type SpawnAction } from '@patch/wire/jobs';
@@ -18,15 +18,15 @@ type Body = Omit<JobPatchBody, 'archived'> & Pick<JobCreateBody, 'ownerChatId'>;
 export interface HeldJob<B> {
   /** The body with its folders and modes resolved: what is written. */
   body: B;
-  needs: SensitiveUse[];
+  needs: Use[];
   pins: PinnedFolder[];
 }
 
 export const jobLabel = (job: Pick<Job, 'id' | 'name'>): string => `${job.name} (${job.id})`;
 
 /** What a restricted turn asks before it is given a webhook: whoever knows the address can start its chat again. */
-export const wakingWebhook = (webhook: string, asked: unknown): SensitiveUse => ({
-  action: 'webhook.change',
+export const wakingWebhook = (webhook: string, asked: unknown): Use => ({
+  request: 'webhook.change',
   subject: {
     webhook,
     change: 'Create a webhook that wakes this chat, and give the agent its address and secret',
@@ -82,7 +82,7 @@ export function heldJob<B extends Body>(
 ): HeldJob<B> {
   const parent = daemon.chatState.require(chatId);
   const { action, gate, trigger } = body;
-  const needs: SensitiveUse[] = [];
+  const needs: Use[] = [];
   const pins: PinnedFolder[] = [];
   const job = shownWhole ? undefined : restOf(body);
   const about = (folder: string) => ({
@@ -115,8 +115,8 @@ export function heldJob<B extends Body>(
     const { folder } = start(asked, { kind: 'job', folder: asked.folder, prompt: asked.command });
     if (daemon.permissionMode.restrictedNow(chatId)) {
       needs.push({
-        action: 'job.restricted-command',
-        subject: { ...about(folder), kind, command: asked.command },
+        request: 'job.create',
+        subject: { ...about(folder), command: { kind, command: asked.command } },
       });
     }
     return { ...asked, folder };
@@ -127,7 +127,7 @@ export function heldJob<B extends Body>(
       // Sent for a related chat too: the server decides about those.
       if (asked.chatId !== chatId) {
         needs.push({
-          action: 'chat.send',
+          request: 'chat.send',
           subject: { chat: asked.chatId, text: told(asked), ...(job !== undefined ? { job } : {}) },
         });
       }
@@ -144,13 +144,13 @@ export function heldJob<B extends Body>(
     });
     if (asked.startHidden) {
       needs.push({
-        action: 'job.create-hidden',
-        subject: { ...about(folder), does: saidWords(asked) },
+        request: 'job.create',
+        subject: { ...about(folder), hidden: true, does: saidWords(asked) },
       });
     }
     if (asked.type === 'continue' && asked.shareKey) {
       needs.push({
-        action: 'job.join-chats',
+        request: 'job.create',
         subject: { ...about(folder), key: asked.key ?? '(none)', does: saidWords(asked) },
       });
     }
@@ -186,8 +186,8 @@ export function heldNewJob(
     ...held,
     needs: [
       {
-        action: 'job.create-lasting',
-        subject: { name, trigger: saidWords(trigger), does: saidWords(rest) },
+        request: 'job.create',
+        subject: { name, trigger: saidWords(trigger), lasting: true, does: saidWords(rest) },
       },
       ...held.needs,
     ],

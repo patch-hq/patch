@@ -306,6 +306,12 @@ export class ChatSession {
     await gone;
   }
 
+  /** The process's credential has run out, or will within what a settled turn is given: a turn that carried on would meet a 401. */
+  credentialLapsed(): boolean {
+    const until = this.current?.credentialExpiresAt;
+    return until !== undefined && until - this.deps.now() < TOKEN_EXPIRY_MARGIN_MS;
+  }
+
   /** The provider named the session the process is on: a later message resumes that one, not another. */
   continuesSession(sessionId: string): void {
     if (this.current !== undefined)
@@ -665,7 +671,7 @@ export class ChatSession {
     detail?: string;
   }): MaybeAsync<void> {
     const { ledger } = this.deps;
-    const stopped = this.closing === 'stop';
+    const stopped = this.closing === 'stop' || this.closing === 'token';
     const requested =
       (this.closing !== undefined && this.closing !== 'failed') || this.failureHandled;
     this.current = undefined;

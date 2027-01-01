@@ -2,6 +2,7 @@
 // tool was given, one way for every tool, and all of it. It is text an agent or a tool chose, so an app draws it as
 // plain text, with every hidden character marked.
 
+import type { AccessCard } from './access/card.js';
 import { ASK_USER_QUESTION, parseAskUserQuestion } from './ask-user-question.js';
 import { unifiedLines, type DiffLine } from './diff-lines.js';
 import { SCREEN_CONTROL_TOOL } from './screen-control.js';
@@ -24,6 +25,8 @@ export interface AskedRequest {
   agentWords?: boolean | undefined;
   /** `args.changes` is the change to files the agent's program reported, and not an argument that looks like one. */
   fileChanges?: boolean | undefined;
+  /** A request for agent access: its card. For Patch's own, the card holds all there is to show; for an agent's own tool it names the request and the arguments hold the rest. */
+  access?: AccessCard | undefined;
 }
 
 export interface RequestView {
@@ -72,11 +75,55 @@ function valueOf(label: string, value: unknown): CardDetail {
   return shown(label, text, boxed(text) ? 'quote' : 'text');
 }
 
-/** An argument by its own name. One that is not a plain word is as JSON writes it, so it is seen where it ends. */
-const argument = (name: string, value: unknown): CardDetail => ({
-  ...valueOf(markHidden(/^[^\s"]+$/.test(name) ? name : JSON.stringify(name)), value),
-  given: true,
-});
+/** A tool an MCP server offers, as `mcp__<server>__<tool>` names it, in the words a person knows it by. */
+export function connectedToolOf(
+  tool: string,
+): { server: string; action: string; name: string } | undefined {
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool);
+  if (!m) return undefined;
+  const words = (name: string) => name.replace(/[_-]+/g, ' ').trim();
+  const server = words(m[1]!);
+  return {
+    server: server.charAt(0).toUpperCase() + server.slice(1),
+    action: words(m[2]!),
+    name: m[1]!,
+  };
+}
+
+/** Patch's own labels on a card, which an argument must not be read as. */
+const OWN_LABELS = new Set([
+  'Tool',
+  'File',
+  'New file',
+  'Deleted file',
+  'Moved to',
+  'Page',
+  'Input',
+  'Command',
+  'Change',
+]);
+
+/**
+ * An argument by its own name, in words: `issue_id` is "Issue id". A name that is not a plain word, or that would
+ * read as one of Patch's own labels, or as another argument, is as JSON writes it, so it is seen where it ends.
+ */
+const argument = (
+  name: string,
+  value: unknown,
+  taken: ReadonlySet<string> = new Set(),
+): CardDetail => {
+  const plain = /^[A-Za-z][A-Za-z0-9]*([_-][A-Za-z0-9]+)*$/.test(name);
+  const words = plain
+    ? name
+        .replace(/[_-]+/g, ' ')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+    : '';
+  const readable = words.charAt(0).toUpperCase() + words.slice(1);
+  const reads = plain && !OWN_LABELS.has(readable) && !taken.has(readable);
+  const label = reads ? readable : /^[^\s"]+$/.test(name) ? name : JSON.stringify(name);
+  return { ...valueOf(markHidden(label), value), given: true };
+};
 
 /** What of a record is not drawn some other way. */
 const others = (record: Args, drawn: readonly string[]): CardDetail[] =>
@@ -96,8 +143,7 @@ const diffText = (before: string, after: string): string =>
     .map((l) => SIGN[l.kind] + l.text)
     .join('\n');
 
-const changeRow = (text: string): CardDetail[] =>
-  text === '' ? [] : [shown('Change', text, 'diff')];
+const changeRow = (text: string): CardDetail[] => (text === '' ? [] : [shown('', text, 'diff')]);
 
 const UNIFIED = /^(--- .*\n\+\+\+ .*\n)?@@ -\d/;
 
@@ -230,12 +276,25 @@ export function requestCard(request: AskedRequest): 'screen' | 'question' | 'req
 }
 
 /**
- * What a request card says. `diffDrawn`: the app shows the change itself, on the file as it is now. `answered`: only
+ * What a request card says, the one function every app draws it from: a request of Patch's own is its card's
+ * details, and an agent's own tool is what it was given. `diffDrawn`: the app shows the change itself, on the file as it is now. `answered`: only
  * what ran is kept, and why the agent asked; the call's own row holds the rest.
  */
 export function requestView(
   request: AskedRequest,
   { diffDrawn = false, answered = false } = {},
+): RequestView {
+  const { access } = request;
+  if (access !== undefined && access.group !== 'files') {
+    return { tool: access.title, details: answered ? [] : access.details };
+  }
+  const view = toolView(request, { diffDrawn, answered });
+  return access === undefined ? view : { ...view, tool: access.title };
+}
+
+function toolView(
+  request: AskedRequest,
+  { diffDrawn, answered }: { diffDrawn: boolean; answered: boolean },
 ): RequestView {
   const tool = request.tool ?? 'Tool';
   const given = request.args;
@@ -248,34 +307,34 @@ export function requestView(
   // To an MCP server's tool a command is whatever that tool makes of it.
   const command = tool.startsWith('mcp__') ? undefined : left['command'];
   if (typeof command === 'string' && command !== '') {
-    rows.push(shown('Command', command, 'command'));
+    rows.push(shown('', command, 'command'));
     delete left['command'];
   }
 
   const says: CardDetail[] = [];
-  const agentSaid = (words: string): void => {
-    if (words !== '') says.push(shown(AGENT_SAYS, words, 'quote'));
-  };
   const about = request.description?.trim() ?? '';
-  // A computer from before `agentWords` sends the agent's words as the description too.
+  // What the agent worded is not on the card: the call's own row in the chat shows it. A computer from before
+  // `agentWords` sends the agent's words as the description too.
   const said =
     request.agentWords === true ||
     (tool === 'Bash' && about === String(args['description'] ?? '').trim()) ||
     (typeof args['itemId'] === 'string' && about === String(args['reason'] ?? '').trim());
-  if (said && about !== '') {
-    for (const name of ['reason', 'title']) {
-      if (typeof left[name] === 'string' && left[name].trim() === about) delete left[name];
-    }
-  }
-  const own = tool === 'Bash' ? left['description'] : undefined;
-  if (typeof own === 'string' && own !== '') {
-    agentSaid(own);
-    delete left['description'];
-  }
-  if (said && !(typeof own === 'string' && own.trim() === about)) agentSaid(about);
+  if (tool === 'Bash' && typeof left['description'] === 'string') delete left['description'];
+  if (said && typeof args['itemId'] === 'string' && typeof left['reason'] === 'string')
+    delete left['reason'];
+
+  const connected = connectedToolOf(tool);
+  if (connected) rows.unshift(shown('Tool', `${connected.server}: ${connected.action}`, 'text'));
 
   const names = Object.keys(left).filter((name) => left[name] !== undefined);
-  rows.push(...names.slice(0, MAX_ARGUMENTS).map((name) => argument(name, left[name])));
+  const taken = new Set(rows.map((r) => r.label));
+  rows.push(
+    ...names.slice(0, MAX_ARGUMENTS).map((name) => {
+      const row = argument(name, left[name], taken);
+      taken.add(row.label);
+      return row;
+    }),
+  );
   if (names.length > MAX_ARGUMENTS) {
     const more = names.slice(MAX_ARGUMENTS);
     rows.push(

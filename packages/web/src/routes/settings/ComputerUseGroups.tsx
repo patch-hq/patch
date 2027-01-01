@@ -18,11 +18,42 @@ import { Select } from '../../components/Select.js';
 const POLL_MS = 2_000;
 
 export const SCREEN_MODE_LABEL: Record<ScreenMode, string> = {
-  enabled: 'Fully enabled',
+  disabled: 'Off',
+  ask: 'Ask',
   'ask-when-in-use': 'Ask when in use',
-  ask: 'Always ask',
-  disabled: 'Disabled',
+  enabled: 'Allow',
 };
+
+/** A computer's screen setting. One control for Computer use and for Agent access, since it is one setting. */
+export function ScreenModeSelect({ host }: { host: ComputerUseHost }): JSX.Element {
+  const qc = useQueryClient();
+  const pushError = useUiStore((s) => s.pushError);
+  const name = host.name ?? host.hostId;
+  const change = useMutation({
+    mutationFn: (mode: ScreenMode) => api.setScreenMode(host.hostId, mode),
+    onSuccess: (r) => {
+      if (r.error)
+        pushError(errorCopy.failed('change screen control'), { detail: new Error(r.error) });
+      void qc.invalidateQueries({ queryKey: ['computer-use'] });
+    },
+    onError: (e) => pushError(errorCopy.failed('change screen control'), { detail: e as Error }),
+  });
+  return (
+    <Select
+      aria-label={`Screen control on ${name}`}
+      data-testid="screen-control-mode"
+      value={host.screen?.mode}
+      disabled={change.isPending}
+      onChange={(e) => change.mutate(e.target.value as ScreenMode)}
+    >
+      {(Object.keys(SCREEN_MODE_LABEL) as ScreenMode[]).map((m) => (
+        <option key={m} value={m}>
+          {SCREEN_MODE_LABEL[m]}
+        </option>
+      ))}
+    </Select>
+  );
+}
 
 function windows(n: number): string {
   return n === 1 ? '1 browser window' : `${n} browser windows`;
@@ -32,13 +63,11 @@ function HostCard({
   host,
   busy,
   onStop,
-  onMode,
   onOpenPermission,
 }: {
   host: ComputerUseHost;
   busy: boolean;
   onStop: () => void;
-  onMode: (mode: ScreenMode) => void;
   onOpenPermission: () => void;
 }): JSX.Element {
   const name = host.name ?? host.hostId;
@@ -90,19 +119,7 @@ function HostCard({
           <Row title="Screen control" sub={reach} testid="screen-control-row" />
         ) : (
           <Row title="Screen control" sub={reach} testid="screen-control-row">
-            <Select
-              aria-label={`Screen control on ${name}`}
-              data-testid="screen-control-mode"
-              value={screen.mode}
-              disabled={busy}
-              onChange={(e) => onMode(e.target.value as ScreenMode)}
-            >
-              {(Object.keys(SCREEN_MODE_LABEL) as ScreenMode[]).map((m) => (
-                <option key={m} value={m}>
-                  {SCREEN_MODE_LABEL[m]}
-                </option>
-              ))}
-            </Select>
+            <ScreenModeSelect host={host} />
           </Row>
         )
       ) : null}
@@ -175,16 +192,6 @@ export function ComputerUseGroups(): JSX.Element {
     },
     onError: (e) => pushError(errorCopy.failed('stop'), { detail: e as Error }),
   });
-  const mode = useMutation({
-    mutationFn: ({ hostId, mode }: { hostId: string; mode: ScreenMode }) =>
-      api.setScreenMode(hostId, mode),
-    onSuccess: (r) => {
-      if (r.error)
-        pushError(errorCopy.failed('change screen control'), { detail: new Error(r.error) });
-      void done();
-    },
-    onError: (e) => pushError(errorCopy.failed('change screen control'), { detail: e as Error }),
-  });
   const permission = useMutation({
     mutationFn: (hostId: string) => api.openScreenPermission(hostId),
     onSuccess: (r) => {
@@ -196,7 +203,6 @@ export function ComputerUseGroups(): JSX.Element {
   });
   const busyFor = (hostId: string) =>
     (stop.isPending && stop.variables === hostId) ||
-    (mode.isPending && mode.variables?.hostId === hostId) ||
     (permission.isPending && permission.variables === hostId);
 
   return (
@@ -219,7 +225,6 @@ export function ComputerUseGroups(): JSX.Element {
             host={h}
             busy={busyFor(h.hostId)}
             onStop={() => stop.mutate(h.hostId)}
-            onMode={(m) => mode.mutate({ hostId: h.hostId, mode: m })}
             onOpenPermission={() => permission.mutate(h.hostId)}
           />
         ))

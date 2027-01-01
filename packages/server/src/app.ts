@@ -305,11 +305,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     notifications,
     jobs,
     hooks: scheduling.hooks,
-    allowances: permissions.allowances,
+    levels: permissions.levels,
     downloadsDir: downloads.dir,
     rehome,
   });
   openToAgents(core, permissions, {
+    checkRequired: () => check.gate.required(),
     settings,
     jobs,
     hooks: scheduling.hooks,

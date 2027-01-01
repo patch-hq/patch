@@ -5,7 +5,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import type { ProviderBackendId } from '@patch/wire';
-import { throwIfSensitive, type Asking } from './permission/asking.js';
+import { throwIfNotAllowed, type Asking } from './permission/asking.js';
 import type { ServerAsks } from './server-asks.js';
 
 export type AccountsRequest =
@@ -60,7 +60,7 @@ export class AccountsClient {
       },
     });
     if (answer.ok) return answer.result;
-    throwIfSensitive(answer.sensitive);
+    throwIfNotAllowed(answer.access);
     throw new AccountsRpcError(
       answer.error?.code ?? 'internal',
       answer.error?.message ?? 'the accounts request failed on the server',

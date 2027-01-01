@@ -10,7 +10,12 @@ import { Job, type JobTriggerInput } from '@patch/wire/jobs';
 import { wireFor, withWebhookMark } from '../src/jobs/build.js';
 import type { LiveFire } from '../src/jobs/fire.js';
 import { defaultPromptText } from '../src/prompt-text.js';
-import { needsRestrictingHost, startsRestricted, withGrant } from '../src/jobs/outside-access.js';
+import {
+  alwaysAsksFor,
+  needsRestrictingHost,
+  startsRestricted,
+  withGrant,
+} from '../src/jobs/outside-access.js';
 import { grantedWork } from '../src/jobs/grants.js';
 import { JobStore } from '../src/jobs/store.js';
 import { EPOCH, newLink } from './host-link-fixture.js';
@@ -76,9 +81,12 @@ describe('what leaves for a host', () => {
     const got: WireEvent[] = [];
     const inbox = new HostInbox({ logger: pino({ level: 'silent' }) });
     const link = newLink({ inbox });
-    link.setOutsideGrants(
-      () => granted,
-      () => everywhere,
+    link.setAlwaysAsks(
+      alwaysAsksFor(
+        () => (everywhere ? 'settings' : 'ask'),
+        { get: () => (granted ? { outsideAccess: 'granted' } : undefined) },
+        { get: () => undefined },
+      ),
     );
     const socket = {
       OPEN: 1,
@@ -116,6 +124,18 @@ describe('what leaves for a host', () => {
     expect(sent).not.toHaveProperty('restricted');
     expect(sent).not.toHaveProperty('source.restricted');
     expect(startsRestricted(got[0]!)).toBe(false);
+    link.close();
+  });
+
+  it('keeps the mark a granted job was stored with: the grant is not a yes to what a restricted turn wrote', () => {
+    const { link, got } = linked(21, true);
+    const marked = {
+      ...fire,
+      source: { ...(fire as ChatInputEvent).source, restricted: true },
+    } as WireEvent;
+    link.sendTo('d1', '_server', marked);
+    expect(got[0]).toHaveProperty('source.restricted', true);
+    expect(startsRestricted(got[0]!)).toBe(true);
     link.close();
   });
 

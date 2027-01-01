@@ -48,34 +48,12 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-
-.permission-what {
-  margin: var(--space-xs) 0 0;
-  overflow-wrap: anywhere;
-}
 .permission-buttons,
 .permission-reason {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
   margin-top: var(--space-md);
-}
-.permission-reason input {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
-  color: var(--ink);
-  border: 1px solid var(--line);
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-}
-.permission-reason button {
-  background: transparent;
-  color: var(--ink);
-  border: 1px solid var(--line);
-  padding: 6px var(--space-md);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 .permission-buttons button {
   display: inline-flex;
@@ -117,17 +95,6 @@
   color: var(--ink);
   border: 1px solid var(--line);
 }
-.permission-buttons button[data-testid='sensitive-deny']:first-child .kbd-hint {
-  color: inherit;
-  border-color: currentColor;
-}
-/* spec/02 § Permission mode — the Plan Mode escape hatch sits apart from the
-   ordinary Approve/Deny/Approve-all cluster, on the right, since it isn't
-   answering THIS request the way the others do — it's also changing what
-   happens after. */
-.permission-buttons button.permission-bypass-escape {
-  margin-left: auto;
-}
 .permission-outcome {
   margin: 6px 0 0;
   font-size: var(--text-sm);
@@ -146,9 +113,6 @@
     width: 100%;
     min-height: 44px;
     text-align: left;
-  }
-  .permission-buttons button.permission-bypass-escape {
-    margin-left: 0;
   }
 }
 /* spec/14 § Main chat panel — Question prompts. The agent's question, not an
@@ -326,14 +290,6 @@
   border: 1px solid var(--ink-3);
   background: transparent;
 }
-/* The whole distinction, in one pair of rules: round for one-of, square for
-   many-of. */
-.question-indicator-radio {
-  border-radius: 50%;
-}
-.question-indicator-check {
-  border-radius: calc(var(--radius-sm) / 2);
-}
 /* Picked takes the accent the row's own ring already wears — but each mode
    keeps the form its control has everywhere else, because that form is the
    whole message. A radio is a hollow circle with a FILLED dot; a checkbox is a
@@ -343,32 +299,6 @@
    with it. */
 .question-option.selected .question-indicator {
   border-color: var(--accent);
-}
-.question-option.selected .question-indicator-radio::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.question-option.selected .question-indicator-check {
-  background: var(--accent);
-}
-/* A tick, drawn as two borders of an empty box rotated onto their corner. It is
-   painted in `--bg-elevated` — the option row's own surface — so it is
-   white-on-green in light and dark-on-green in dark, inverting with the theme
-   rather than being a hardcoded white that disappears one way round (spec/14
-   § Theming: no component hardcodes a colour). */
-.question-option.selected .question-indicator-check::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 1px;
-  width: 4px;
-  height: 8px;
-  border: solid var(--bg-elevated);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
 }
 .question-option-label {
   font-weight: 600;
@@ -445,30 +375,7 @@
   align-items: center;
   gap: var(--space-sm);
 }
-
-/* In-app zoomable image viewer (spec/14 § Composer). Full-screen overlay; the
-   image zooms/pans in place — the app is never navigated away from. */
-.kbd-hint {
-  display: inline-block;
-  box-sizing: border-box;
-  min-width: 22px;
-  height: 22px;
-  line-height: 20px;
-  padding: 0 5px;
-  margin-left: 10px;
-  flex: none;
-  text-align: center;
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: inherit;
-  opacity: 0.8;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-xs);
-}
 @media (max-width: 760px), (hover: none) {
-  .kbd-hint {
-    display: none;
-  }
 }
 /* Group 20 fix #4: design lifted from design/web-hi-fi-editor.html. */
 
@@ -619,46 +526,10 @@
 .agent-msg-text > :last-child {
   margin-bottom: 0;
 }
-
-/* Screen control's card (design/screen-first-use): one line naming the computer and what it
-   still needs, a short note, then the buttons. */
-.sc-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px var(--space-sm);
-}
-.sc-head p {
-  margin: 0;
-}
-.sc-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  margin-right: 5px;
-  vertical-align: 1px;
-  animation: sc-pulse 1.4s ease-in-out infinite;
-}
 @keyframes sc-pulse {
   50% {
     opacity: 0.3;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sc-dot {
-    animation: none;
-  }
-}
-.sc-note {
-  margin: var(--space-xs) 0 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-/* Approved but waiting on someone at the computer: still a card waiting on you, so not dimmed. */
-.permission.resolved:has(.sc-waiting) {
-  opacity: 1;
-  background: var(--bg-elevated);
-  border-color: var(--waiting);
 }

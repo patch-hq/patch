@@ -8,6 +8,7 @@ import type { HooksInterface } from '../hooks/types.js';
 import { attachJobsRpcBridge } from '../jobs/rpc-bridge.js';
 import { describeFailure, JobAlerts } from '../jobs/alerts.js';
 import { CronScheduler } from '../jobs/cron.js';
+import { alwaysAsksFor } from '../jobs/outside-access.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
 import { withSubscriptionJobs } from '../jobs/legacy-subscription-jobs.js';
 import { hostOutageNotices } from '../jobs/host-outage.js';
@@ -30,7 +31,6 @@ import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
-import { moveWebhookAccess } from '../permissions/migrate.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { AppItemsArea } from './app-items.js';
@@ -197,9 +197,8 @@ export function buildJobsArea(
     (await chatState.open(chatId))?.hostId ?? null;
   // Installed hosts and apps still see a chat's subscriptions as jobs.
   const legacyJobs = withSubscriptionJobs(jobs);
-  hostLink.setOutsideGrants?.(
-    (id) => (jobs.subscriptions.get(id) ?? jobs.get(id))?.outsideAccess !== undefined,
-    () => settings.current().outsideContent === 'settings',
+  hostLink.setAlwaysAsks?.(
+    alwaysAsksFor(() => settings.current().outsideContent, jobs, jobs.subscriptions),
   );
   // The host's RemoteJobsStore RPC.
   const detachJobsBridge = attachJobsRpcBridge({
@@ -273,12 +272,6 @@ export function buildJobsArea(
       });
     },
   });
-  moveWebhookAccess(
-    accountDir,
-    permissions.allowances,
-    (running) => webhookService.endPending(running),
-    log,
-  );
   importWebhookOutbox(accountDir, log, (hostId, event) =>
     hostLink.sendTo(hostId, 'webhook-delivery', event),
   );

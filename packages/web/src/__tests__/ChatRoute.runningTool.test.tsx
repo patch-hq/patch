@@ -127,7 +127,7 @@ describe('running tool call', () => {
   // Reported 7 Oct 2026: a Bash call waiting for Approve/Deny showed a running
   // timer although nothing was running. The call has not started until it is
   // approved, and the card must show the command being approved.
-  it('shows no timer while the call waits for approval, and the approval card names the command', () => {
+  it('shows no timer while the call waits for approval, and the dock names the tool', () => {
     seed();
     useChatStore.getState().applyEvent(call);
     useChatStore.getState().applyEvent({
@@ -139,7 +139,7 @@ describe('running tool call', () => {
     });
     renderChat();
     expect(screen.queryByTestId('tool-running')).toBeNull();
-    expect(screen.getByTestId('permission-command').textContent).toBe('grep -r token ~');
+    expect(screen.getByTestId('decision-dock')).toHaveTextContent('Bash');
   });
 
   it('starts the timer once the approval is resolved', () => {

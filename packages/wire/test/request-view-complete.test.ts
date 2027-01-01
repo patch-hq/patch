@@ -3,6 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { labelText, markCode, requestView, type AskedRequest } from '../src/index.js';
 
+/** A name as a card may have put it in words: `issue_id` is "Issue id", `issueId` too. */
+const squashed = (text: string): string => text.toLowerCase().replace(/[\s_-]+/g, '');
+
 /** The same numbers every run, so a failure can be run again. */
 function randomFrom(seed: number): () => number {
   let state = seed;
@@ -120,6 +123,18 @@ function make(seed: number): Made {
   };
 }
 
+/** What the agent worded about its own call, which the card leaves to the call's row in the chat. */
+const agentsOwn = ({ tool, args, description }: AskedRequest): string => {
+  const given = (args ?? {}) as Record<string, unknown>;
+  return [
+    description ?? '',
+    tool === 'Bash' && typeof given['description'] === 'string' ? given['description'] : '',
+    typeof given['itemId'] === 'string' && typeof given['reason'] === 'string'
+      ? given['reason']
+      : '',
+  ].join('\n');
+};
+
 describe('a request card', () => {
   it('has every name and every value a request was given somewhere', () => {
     for (let seed = 1; seed <= 300; seed++) {
@@ -129,10 +144,21 @@ describe('a request card', () => {
         '\n',
       );
       const missing = [
-        ...values.filter((v) => !all.includes(v)),
+        // A name on a card is in words, so a value that is part of a name is found in any case.
+        ...values.filter(
+          (v) =>
+            !all.includes(v) &&
+            !all.toLowerCase().includes(v.toLowerCase()) &&
+            !agentsOwn(request).includes(v),
+        ),
         ...names
           .filter((n) => !RELABELLED.has(n))
-          .filter((n) => !all.includes(markCode(n)) && !all.includes(markCode(JSON.stringify(n)))),
+          .filter(
+            (n) =>
+              !all.includes(markCode(n)) &&
+              !all.includes(markCode(JSON.stringify(n))) &&
+              !squashed(all).includes(squashed(markCode(n))),
+          ),
       ];
       expect(missing, `seed ${seed}: ${JSON.stringify(request)}`).toEqual([]);
     }
@@ -144,17 +170,17 @@ describe('a request card', () => {
     ];
     for (const tool of ['mcp__fs__move', 'Bash', 'Edit']) {
       const { details } = requestView({ tool, args: { changes } });
-      expect(details).toEqual([
-        { label: 'changes', given: true, value: JSON.stringify(changes, null, 2), kind: 'quote' },
+      expect(details.filter((d) => d.label !== 'Tool')).toEqual([
+        { label: 'Changes', given: true, value: JSON.stringify(changes, null, 2), kind: 'quote' },
       ]);
     }
     const { details } = requestView({ tool: 'Edit', args: { changes }, fileChanges: true });
     expect(details.map((d) => `${labelText(d)}: ${d.value}`)).toEqual([
       'File: /safe.ts',
-      'Change: +x',
-      '"after": y',
-      '"destination": /etc/hosts',
-      '"mode": 0777',
+      ': +x',
+      '"After": y',
+      '"Destination": /etc/hosts',
+      '"Mode": 0777',
     ]);
   });
 
@@ -168,16 +194,16 @@ describe('a request card', () => {
         args: { changes: [{ path: 'a', diff: 'x', kind }] },
         fileChanges: true,
       }),
-    ).toEqual(['File: a', 'Change: x', `"kind": ${JSON.stringify(kind, null, 2)}`]);
+    ).toEqual(['File: a', ': x', `"Kind": ${JSON.stringify(kind, null, 2)}`]);
     const edits = [{ old_string: 'a', new_string: 'b', replace_all: true }];
     expect(said({ tool: 'MultiEdit', args: { file_path: '/f', edits } })).toEqual([
       'File: /f',
-      'Change: -a\n+b',
-      '"replace_all": true',
+      ': -a\n+b',
+      '"Replace all": true',
     ]);
     expect(said({ tool: 'Write', args: { file_path: '/f', content: '' } })).toEqual([
-      '"file_path": /f',
-      '"content": ""',
+      '"File path": /f',
+      '"Content": ""',
     ]);
   });
 
@@ -194,7 +220,7 @@ describe('a request card', () => {
     for (const diff of ['x\ny\n', '+x\n+y\n', '+x\n+y']) {
       const changes = [{ path: 'new.ts', kind: { type: 'add' }, diff }];
       const { details } = requestView({ tool: 'Edit', args: { changes }, fileChanges: true });
-      expect(details[1]).toEqual({ label: 'Change', value: '+x\n+y', kind: 'diff' });
+      expect(details[1]).toEqual({ label: '', value: '+x\n+y', kind: 'diff' });
     }
     const diff = '--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1 @@\n+x';
     const changes = [{ path: 'new.ts', kind: { type: 'add' }, diff }];
@@ -213,6 +239,7 @@ describe('a request card', () => {
     };
     const { details } = requestView({ tool: 'mcp__x__y', args, description: 'Real words' });
     expect(details.map((d) => [d.given, labelText(d)])).toEqual([
+      [undefined, 'Tool'],
       [true, '"Command"'],
       [true, '"Agent says"'],
       [true, '"Tool says"'],
@@ -227,6 +254,9 @@ describe('a request card', () => {
 
   it('does not call an MCP tool’s argument a command', () => {
     const { details } = requestView({ tool: 'mcp__x__y', args: { command: 'ls' } });
-    expect(details).toEqual([{ label: 'command', given: true, value: 'ls', kind: 'text' }]);
+    expect(details).toEqual([
+      { label: 'Tool', value: 'X: y', kind: 'text' },
+      { label: 'command', given: true, value: 'ls', kind: 'text' },
+    ]);
   });
 });
