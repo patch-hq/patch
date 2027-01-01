@@ -438,7 +438,8 @@ describe('answering a card', () => {
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ approve: false });
     expect(outbox.list().map((e) => e.localId)).toEqual(['r1/deny']);
-    expect(useCheckStore.getState().answering['r1']).toBeUndefined();
+    // The deny is on its way; the host's echo settles it.
+    expect(useCheckStore.getState().answering['r1']).toBe('sent');
   });
 
   it('lets the card be pressed again when the device could not keep the answer', async () => {
