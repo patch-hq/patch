@@ -85,3 +85,13 @@ export function agentAccessFromSensitiveActions(old: 'off' | 'ask' | 'always'): 
     accounts: old === 'off' ? 'off' : 'ask',
   };
 }
+
+/** Settings only a person on an app may change. A write that names one is refused for every other caller, inside a larger write too. */
+export const PERSON_ONLY_SETTINGS: readonly string[] = [
+  'agentAccess',
+  'permissionModes',
+  'permissionModeDefault',
+];
+
+/** What `agentAccess` replaced. An app that still writes one is refused with a message to update. */
+export const RETIRED_SETTINGS: readonly string[] = ['sensitiveActions', 'agentsControlChats'];

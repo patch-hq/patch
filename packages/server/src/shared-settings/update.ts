@@ -3,8 +3,8 @@ import { mergePromptOverrides, promptOverrideProblems } from '../prompt-override
 import { posix } from 'node:path';
 import {
   needsPerson,
-  PROTECTED_SETTING_PATHS,
-  RETIRED_SETTING_PATHS,
+  PROVIDERS,
+  permissionModeForProviders,
   SharedSettings,
   SharedSettingsPatch,
   ownSettingsGroups,
@@ -12,6 +12,7 @@ import {
   BACKGROUND_ACCOUNT_AUTO,
   isJsonObjectText,
 } from '@patch/wire';
+import { PERSON_ONLY_SETTINGS, RETIRED_SETTINGS } from '@patch/wire/access';
 import { withHeldBack } from './held.js';
 import { SettingsError } from './types.js';
 import { type SettingsStore } from './store.js';
@@ -29,16 +30,16 @@ export function update(
   patch: z.input<typeof SharedSettingsPatch>,
   by: { person: boolean; asked?: boolean } = { person: false },
 ): SharedSettings {
-  if (RETIRED_SETTING_PATHS.some((path) => path in patch)) {
+  if (RETIRED_SETTINGS.some((path) => path in patch)) {
     throw new SettingsError(
       400,
       'app_too_old',
-      'This app is too old to change what agents may do. Update it, then use Settings → Agents → Sensitive actions.',
+      'This app is too old to change what agents may do. Update it, then use Settings → Agent access.',
     );
   }
   const endsCheck =
     store.settings.experimentalComputerUse && patch.experimentalComputerUse === false && !by.asked;
-  const saysWho = PROTECTED_SETTING_PATHS.some((path) => path in patch) && !by.asked;
+  const saysWho = PERSON_ONLY_SETTINGS.some((path) => path in patch) && !by.asked;
   if (!by.person && (endsCheck || saysWho)) {
     const { error, message } = needsPerson('change what agents may do');
     throw new SettingsError(403, error, message);
@@ -107,6 +108,14 @@ export function update(
   if (keptKeys !== undefined) store.requireSecrets();
   // Merged by id, so two surfaces editing different prompts cannot lose each other's edit.
   const { promptOverrides: promptPatch = {}, ...rest } = parsed.data;
+  // An app from before per-provider modes writes one mode for every provider.
+  if (rest.permissionModeDefault !== undefined && rest.permissionModes === undefined) {
+    const one = rest.permissionModeDefault;
+    rest.permissionModes = Object.fromEntries(
+      PROVIDERS.map(({ id }) => [id, permissionModeForProviders(one, [id])]),
+    );
+  }
+  delete rest.permissionModeDefault;
   const problems = promptOverrideProblems(promptPatch, catalogue(store));
   if (problems.length > 0)
     throw new SettingsError(
