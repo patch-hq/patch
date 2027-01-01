@@ -300,7 +300,7 @@ describe('a settled request in the transcript', () => {
     expect(hasText(record, 'Permission')).toBe(true);
     expect(hasText(record, 'Create a hidden job')).toBe(true);
     expect(hasText(record, 'All agents can control Patch · 14:02')).toBe(true);
-    act(() => findHost(r.root, byTestId('request-record-action')).props.onPress());
+    act(() => findHost(r.root, byTestId('request-record-change')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/settings/agent-access');
   });
 

@@ -10,7 +10,7 @@ import { SettingsPageView } from '../src/components/settings/PageView';
 import { __clearLastAlert, __getLastAlert } from './stubs/react-native';
 import { actAsync, byTestId, findHost, flush, hasText, queryHost, renderRN } from './testUtils/render';
 import { mockClientApi } from './testUtils/mockClientApi';
-import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { seedSettings, settingsFixture, signedInShared } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 mockClientApi({
@@ -44,6 +44,7 @@ beforeEach(() => {
   __clearLastAlert();
   usePresenceStore.setState({ serverProtocol: AGENT_ACCESS_PROTOCOL });
   const fixture = settingsFixture({
+    shared: signedInShared(),
     preferences: {
       ...settingsFixture().preferences,
       agentAccess: DEFAULT_AGENT_ACCESS,
