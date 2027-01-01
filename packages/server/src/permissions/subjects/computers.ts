@@ -151,10 +151,14 @@ export const readReportLog: Subject = ({ body, hostId }, look) => {
 };
 
 export const readDeviceLog: Subject = ({ body }) => {
-  const device = textField(body, 'device');
   const since = timeOf(field(body, 'sinceMs'));
   return need('computers.see', {
-    what: `Reads the log of the device ${device}${since ? ` since ${since}` : ''}`,
+    what: [
+      `Reads the log of the device ${textField(body, 'device') ?? 'it names'}`,
+      since && `since ${since}`,
+    ]
+      .filter(Boolean)
+      .join(' '),
   });
 };
 

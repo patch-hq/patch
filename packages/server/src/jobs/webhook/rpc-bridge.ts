@@ -21,7 +21,7 @@ import {
 import type { HostLink } from '../../host-link.js';
 import type { Permissions } from '../../permissions/permit.js';
 import { accessFields, wordsFor } from '../../permissions/answer.js';
-import { named, need, use, without, wordsOf, type Need } from '../../permissions/stance.js';
+import { named, need, without, wordsOf, type Need } from '../../permissions/stance.js';
 import { askedByHost } from '../outside-access.js';
 import type { AddressBook } from './addresses.js';
 import { hideSecrets } from './redact.js';
