@@ -145,6 +145,7 @@ describe('an ACP session', () => {
         args: { command: 'ls' },
         description: 'List files',
         agentWords: true,
+        callId: 'tool-1',
       },
     ]);
     expect(said(envs)).toEqual(['Hello there', 'done:yes:fake-flash:default']);
