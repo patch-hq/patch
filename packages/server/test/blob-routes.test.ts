@@ -229,6 +229,28 @@ describe('blob routes', () => {
     expect(full.rawPayload.equals(bomb)).toBe(true);
   });
 
+  it('?w= on a truncated jpeg answers 422, not a server error; the original is still served', async () => {
+    const whole = await sharp({
+      create: { width: 600, height: 600, channels: 3, background: '#39c' },
+    })
+      .jpeg()
+      .toBuffer();
+    const torn = whole.subarray(0, 300);
+    const built = await boot(
+      new FakeBlobHost(() => ({ ok: true, mime: 'image/jpeg', data: torn.toString('base64') })),
+    );
+    const url = `/api/chats/c1/blob/${SHA}`;
+    const thumb = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `${url}?w=480`,
+    });
+    expect(thumb.statusCode).toBe(422);
+    expect(thumb.json()).toMatchObject({ error: 'unreadable_image' });
+    const full = await built.app.inject({ method: 'GET', headers: built.auth, url });
+    expect(full.statusCode).toBe(200);
+  });
+
   it('rejects a sha that is not a content hash before touching anything', async () => {
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }));
     const built = await boot(link);
