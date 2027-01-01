@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test';
-import { userTurnLine } from '@patch/wire/rows';
 
 // Real-browser e2e (dev harness, real ChatRoute + real CSS, no backend) for
 // spec/14 § Manager view: the Manager is an ordinary chat with one extra
@@ -72,7 +71,11 @@ test.describe('Manager view', () => {
       role: 'user',
       origin: 'machine',
       content: '2 chats finished in the last 30 min.',
-      line: userTurnLine({ content: '2 chats finished in the last 30 min.', origin: 'machine' }),
+      line: {
+        type: 'trigger',
+        source: 'finished_chats',
+        detail: '2 chats finished in the last 30 min.',
+      },
       seq: base + 2,
       createdAt: Date.now(),
     });
