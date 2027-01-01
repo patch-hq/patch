@@ -161,6 +161,18 @@ describe('Composer', () => {
       expect(onStop).toHaveBeenCalledTimes(1);
     });
 
+    it('Esc in zen is left for zen to take, and the turn goes on', () => {
+      const { onStop, input } = renderRunning();
+      useUiStore.setState({ zenMode: true });
+      try {
+        // fireEvent answers false when the key was used up.
+        expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
+      } finally {
+        useUiStore.setState({ zenMode: false });
+      }
+      expect(onStop).not.toHaveBeenCalled();
+    });
+
     it('⌘↵ with text is a plain send — no promote rides along', () => {
       const { onSend, onStop, input } = renderRunning();
       fireEvent.change(input, { target: { value: 'jump the queue' } });
