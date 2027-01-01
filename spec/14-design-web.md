@@ -806,9 +806,9 @@ script, which is how it reads what has been ticked.
 
 Kept loaded. Leaving an artifact does not unload it: the last eight used in a window stay as they
 were left behind other tabs, chats and groups, and the phone keeps the last three behind its viewer.
-Closing the tab unloads it, and so does the system taking a phone page's memory back. A page out of
-view holds no event stream; as it is seen again it is given the data that changed, and it loads again
-if it was republished meanwhile. Safari cannot move a frame without loading it, so there it loads each
+Closing the tab unloads it, and so does the system taking a phone page's memory back. A page is told
+over its event stream when it is republished, and loads again; one whose stream was closed while it
+was out of view is told as it is seen again, with the data that changed. Safari cannot move a frame without loading it, so there it loads each
 time.
 
 Sharing. An artifact needs sign-in by default. A surface shows a picture, video,
