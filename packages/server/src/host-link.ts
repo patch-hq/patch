@@ -26,6 +26,7 @@ import {
   needsRestrictingHost,
   RESTRICTING_PROTOCOL,
   withoutRestriction,
+  jobOfEvent,
   withGrant,
 } from './jobs/outside-access.js';
 
@@ -141,7 +142,7 @@ export interface HostLink {
    */
   setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
   /** Which jobs and subscriptions a person has given full access. Until it is set, none have it. */
-  setOutsideGrants?(granted: (jobId: string) => boolean, everywhere: () => boolean): void;
+  setAlwaysAsks?(asks: (jobId: string | undefined, marked: boolean) => boolean): void;
   /** Told every frame put on a host's socket, as the host is given it. */
   watchSent?(seen: (event: WireEvent) => void): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
@@ -508,14 +509,11 @@ export class InboundHostLink implements HostLink {
     this.sent = seen;
   }
 
-  private outsideGranted: (jobId: string) => boolean = () => false;
+  private alwaysAsks: (jobId: string | undefined, marked: boolean) => boolean = () => true;
 
-  private outsideUnrestricted: () => boolean = () => false;
-
-  /** `granted`: this job or subscription follows the account's settings. `everywhere`: all of them do. */
-  setOutsideGrants(granted: (jobId: string) => boolean, everywhere: () => boolean): void {
-    this.outsideGranted = granted;
-    this.outsideUnrestricted = everywhere;
+  /** Whether a run from this job or subscription, or from none, always asks. */
+  setAlwaysAsks(asks: (jobId: string | undefined, marked: boolean) => boolean): void {
+    this.alwaysAsks = asks;
   }
 
   /**
@@ -524,7 +522,9 @@ export class InboundHostLink implements HostLink {
    * Nor a chat to start with tools switched off to a host that would start it with them on.
    */
   private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
-    const event = this.outsideUnrestricted() ? withoutRestriction(entry.event) : entry.event;
+    const event = this.alwaysAsks(jobOfEvent(entry.event), carriesRestriction(entry.event))
+      ? entry.event
+      : withoutRestriction(entry.event);
     if (link.protocol < DECISION_ANSWERS_PROTOCOL && answersCard(event)) {
       return this.withhold(hostId, entry, event);
     }
@@ -543,10 +543,7 @@ export class InboundHostLink implements HostLink {
       event.source?.kind !== 'job'
     )
       return event;
-    const stamped = withGrant(
-      event,
-      this.outsideUnrestricted() || this.outsideGranted(event.source.jobId),
-    );
+    const stamped = withGrant(event, !this.alwaysAsks(event.source.jobId, false));
     if (link.protocol >= RESTRICTING_PROTOCOL) return stamped;
     if (needsRestrictingHost(stamped)) return this.withhold(hostId, entry, event);
     // `access` is not a field an older host reads, and its schema refuses one it does not know.
