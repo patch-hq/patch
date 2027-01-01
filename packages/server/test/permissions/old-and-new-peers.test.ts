@@ -13,6 +13,10 @@ describe('peers from before agent access, and the levels of a chat', () => {
     host = await rig.host('host-a');
     rig.hostLink.addOnlineHost('host-a');
     web = await rig.surface('web');
+    await rig.hostLink.emit(
+      { type: 'chat.spawned', hostId: 'host-a', chatId: 'c1', folder: '/work' } as never,
+      'host-a',
+    );
   });
   afterAll(() => rig.close());
 
