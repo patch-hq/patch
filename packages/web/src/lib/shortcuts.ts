@@ -79,8 +79,12 @@ export interface ShortcutHandlers {
   onQuickOpen(): void;
   /** ⌘⇧K — send what is on screen to the server for agents to read. */
   onCaptureScreen(): void;
+  /** ⌘T — a new chat as a tab of the focused group (spec/14 § Panes and tabs). */
+  onNewTab(): void;
   /** ⌘W — close the active pane's active tab (spec/14 § Panes and tabs). */
   onCloseTab(): void;
+  /** ⌘⇧T — put back what was closed last. */
+  onReopenTab(): void;
   /** ⌘⌥←/→ — switch tabs within the active pane. */
   onPrevTab(): void;
   onNextTab(): void;
@@ -275,7 +279,9 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     action: 'Capture this screen for agents',
     scope: ANYWHERE,
   },
+  { keys: '⌘ T', ids: ['newTab'], action: 'New tab', scope: ANYWHERE },
   { keys: '⌘ W', ids: ['closeTab'], action: 'Close tab', scope: ANYWHERE },
+  { keys: '⌘ ⇧ T', ids: ['reopenTab'], action: 'Reopen closed tab', scope: ANYWHERE },
   {
     keys: '⌘ ⌥ ← / ⌘ ⌥ →',
     ids: ['prevTab', 'nextTab'],
@@ -547,6 +553,16 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
       if (is('nextTab')) {
         e.preventDefault();
         handlers.onNextTab();
+        return;
+      }
+      if (is('newTab')) {
+        e.preventDefault();
+        handlers.onNewTab();
+        return;
+      }
+      if (is('reopenTab')) {
+        e.preventDefault();
+        handlers.onReopenTab();
         return;
       }
       // ⌘W is claimed unconditionally — not even gated on `isChatView` — like

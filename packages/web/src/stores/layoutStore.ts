@@ -13,6 +13,7 @@ import {
   moveToNewGroup,
   type MoveTarget,
 } from '../model/close.js';
+import { reopen } from '../model/closed.js';
 import { commit, go, target } from '../model/commit.js';
 import { retarget } from '../model/history.js';
 import { place, type Intent } from '../model/place.js';
@@ -34,6 +35,7 @@ import {
   newDraft,
   put,
   remap,
+  remapClosed,
 } from '../model/workspace.js';
 import { useUiStore } from './uiStore.js';
 
@@ -64,7 +66,9 @@ export interface LayoutState extends Layout {
   closeGroup(groupId: string): Promise<void>;
   /** Close every tab but this one and the subject tab. */
   closeOthers(tabId: string): Promise<void>;
-  /** Close tabs and workspaces whose ref matches and forget matching history. */
+  /** Put back what was closed last; nothing when nothing is left to. */
+  reopen(): void;
+  /** Close tabs and workspaces whose ref matches, for good: Back and reopening forget them too. */
   closeWhere(gone: (ref: Ref) => boolean): Promise<void>;
   /** A file or folder was renamed: the tabs on it, or on files inside it, show the new path. A tab left on something that used to have that path closes. */
   moveFiles(hostId: string, from: string, to: string): Promise<void>;
@@ -85,11 +89,12 @@ export interface LayoutState extends Layout {
   clearSeq(tabId: string): void;
 }
 
-const layoutOf = ({ root, focusedGroupId, workspaces, history }: LayoutState): Layout => ({
+const layoutOf = ({ root, focusedGroupId, workspaces, history, closed }: LayoutState): Layout => ({
   root,
   focusedGroupId,
   workspaces,
   history,
+  closed,
 });
 
 export const useLayoutStore = create<LayoutState>((set, get) => {
@@ -148,7 +153,11 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
         tabs: workspace.tabs.map((t) => (t === tab ? aim(t, ref) : t)),
       };
       const layout = put(snapshot(), promoted);
-      write({ ...layout, history: retarget(layout.history, tabId, tab.ref, ref) }, false);
+      const history = retarget(layout.history, tabId, tab.ref, ref);
+      const closed = remapClosed(layout.closed, (r) =>
+        sameRef(r, workspace.subject) ? promoted.subject : r,
+      );
+      write({ ...layout, history, closed }, false);
     },
     go: (delta) => {
       const entry = target(get(), delta);
@@ -173,6 +182,7 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     closeTab: (tabId) => get().closeTabs([tabId]),
     closeGroup: (groupId) => unlessDirty((l) => closeGroup(l, groupId)),
     closeOthers: (tabId) => unlessDirty((l) => closeOthers(l, tabId)),
+    reopen: () => write(reopen(snapshot())),
     closeWhere: (gone) => unlessDirty((l) => closeWhere(l, gone)),
     moveFiles: (hostId, from, to) => {
       const after = pathAfter(hostId, from, to);

@@ -6,7 +6,7 @@ import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
 import { newWorkspace, shownTabs, withTab, withoutTab } from './splits.js';
 import { findGroup, groupsOf, newGroup, updateGroup } from './tree.js';
 import { refKey, sameRef } from './tab.js';
-import type { Group, Layout, Node, Ref, RefOf, Tab, Workspace } from './types.js';
+import type { Closed, Group, Layout, Node, Ref, RefOf, Tab, Workspace } from './types.js';
 
 export const newDraft = (): RefOf<'newChat'> => ({ kind: 'newChat', draft: newDraftId() });
 
@@ -115,7 +115,14 @@ export function navigateTab(layout: Layout, tabId: string, ref: Ref, seq?: numbe
   }));
 }
 
-/** Every ref replaced by what `to` makes of it, in Back too: the pages themselves moved. */
+export const remapClosed = (closed: Closed[], to: (ref: Ref) => Ref): Closed[] =>
+  closed.map((entry) => ({
+    ...entry,
+    subject: to(entry.subject),
+    tabs: entry.tabs.map((t) => ({ ...t, tab: { ...t.tab, ref: to(t.tab.ref) } })),
+  }));
+
+/** Every ref replaced by what `to` makes of it, in Back and the closed tabs too: the pages themselves moved. */
 export function remap(layout: Layout, to: (ref: Ref) => Ref): Layout {
   return {
     ...layout,
@@ -129,6 +136,7 @@ export function remap(layout: Layout, to: (ref: Ref) => Ref): Layout {
       ...layout.history,
       entries: layout.history.entries.map((e) => ({ ...e, ref: to(e.ref) })),
     },
+    closed: remapClosed(layout.closed, to),
   };
 }
 

@@ -12,9 +12,11 @@ export const selectionOf = (scene: Scene): Selection => ({
   ref: activeTab(focusedWorkspace(scene)).ref,
 });
 
+/** A layout whose history starts here, with nothing closed yet. */
 export const withHistory = (scene: Scene): Layout => ({
   ...scene,
   history: { entries: [selectionOf(scene)], at: 0 },
+  closed: [],
 });
 
 const same = (a: Selection, b: Selection): boolean =>

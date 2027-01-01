@@ -31,10 +31,7 @@ describe('web tabs in the layout', () => {
     openRef(ref(2000), 'add');
     const tab = findTab(store(), ref(2000))!;
     store().setPage(tab.id, { title: 'Page' });
-    const { root, focusedGroupId, workspaces, history } = store();
-    const restored = decodeLayout(
-      JSON.parse(encodeLayout({ root, focusedGroupId, workspaces, history })),
-    );
+    const restored = decodeLayout(JSON.parse(encodeLayout(store())));
     const again = findTab(restored, ref(2000))!;
     expect(again.page).toBeUndefined();
   });
