@@ -1,0 +1,3 @@
+Not run: Claude Code could not tell that this command is safe, and this chat is set never to ask the person. Its reason: Dangerous rm operation
+
+Rewrite the command so that it can be checked, then run it: delete by a full, literal path, one plain command at a time, with no variable or wildcard in what is removed. Do not hide the removal in a script or another program to get past this.

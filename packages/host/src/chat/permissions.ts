@@ -255,7 +255,7 @@ export class ChatPermissions {
       ...(decisionReason !== undefined ? { decisionReason } : {}),
     });
     if (refused) {
-      this.host.logger.warn({ chatId, tool }, refused.log);
+      this.host.logger.warn({ chatId, tool, decisionReason }, refused.log);
       return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
     }
     if (tool === 'Bash') {
