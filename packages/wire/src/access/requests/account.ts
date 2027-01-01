@@ -5,7 +5,7 @@ const patch = { group: 'patch', ...WHO.patch } as const;
 const accounts = { group: 'accounts', ...WHO.accounts } as const;
 
 /** Every change is on the card, so a write of more than a person would read is refused. */
-export const MAX_SETTING_CHANGES = 12;
+const MAX_SETTING_CHANGES = 12;
 
 export const ACCOUNT_REQUESTS = {
   'setting.change': request({

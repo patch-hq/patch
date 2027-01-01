@@ -70,7 +70,7 @@ export const LevelOffer = z
 export type LevelOffer = z.infer<typeof LevelOffer>;
 
 /** Derived for apps and hosts that know only `sensitiveActions`. */
-export const SENSITIVE_ACTIONS_OF: Record<AccessSetting, 'off' | 'ask' | 'always'> = {
+const SENSITIVE_ACTIONS_OF: Record<AccessSetting, 'off' | 'ask' | 'always'> = {
   off: 'off',
   ask: 'ask',
   allow: 'always',
