@@ -10,7 +10,6 @@
 
 import { DEFAULT_ADDRESS_WORD } from '@patch/wire/audio';
 import {
-  AGENT_SAYS,
   labelText,
   markCode,
   requestView,
@@ -118,12 +117,11 @@ function readable(text: string): string {
     : `${line.slice(0, MAX_DETAIL_CHARS)}, and more that is on the chat's card`;
 }
 
-/** Whose words a request's description is, as its card labels them. */
-function saidBy(request: ChatPermissionRequestEvent['request']): string {
-  const words = requestView(request).details.find(
-    (d) => !d.given && (d.label === AGENT_SAYS || d.label === TOOL_SAYS),
-  );
-  return words === undefined ? '' : `${words.label}: `;
+/** What the app or the tool says about a request, as its card says it: never the agent's own words, which the card leaves out. */
+function saidAbout(request: ChatPermissionRequestEvent['request']): string {
+  const { about, details } = requestView(request);
+  const tool = details.find((d) => !d.given && d.label === TOOL_SAYS);
+  return about !== undefined ? about : tool !== undefined ? `${tool.label}: ${tool.value}` : '';
 }
 
 /** A waiting request as a voice agent is told of it when a call starts, in its card's words. */
@@ -131,7 +129,9 @@ export function waitingQuestion(request: ChatPermissionRequestEvent['request']):
   const { tool, about, details } = requestView(request);
   const says = [
     ...(about === undefined ? [] : [readable(about)]),
-    ...details.filter((d) => d.kind !== 'diff').map((d) => `${labelText(d)}: ${readable(d.value)}`),
+    ...details
+      .filter((d) => d.kind !== 'diff')
+      .map((d) => (d.label === '' ? readable(d.value) : `${labelText(d)}: ${readable(d.value)}`)),
   ];
   return [`May it run ${tool}?`, says.join('. ')].filter((part) => part !== '').join(' ');
 }
@@ -162,13 +162,14 @@ const NEED_NOT_BE_TOLD: Record<
  */
 export function approvalInWords(ev: ChatPermissionRequestEvent, folder?: string): WaitingApproval {
   const { tool, args, description } = ev.request;
+  const about = saidAbout(ev.request);
   const given = args !== null && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   const named = ['command', 'file_path', 'notebook_path', 'path', 'url'].find((k) => {
     const value = given[k];
     return typeof value === 'string' && value.trim() !== '';
   });
   const target = named === undefined ? undefined : (given[named] as string);
-  const parts = [target, description].filter((p): p is string => p !== undefined && p !== '');
+  const parts = [target, about].filter((p): p is string => p !== undefined && p !== '');
   const needTelling = Object.entries(given).filter(
     ([name, value]) =>
       value !== undefined &&
@@ -181,7 +182,7 @@ export function approvalInWords(ev: ChatPermissionRequestEvent, folder?: string)
     request: [
       `use ${tool}`,
       ...(target === undefined ? [] : [readable(target)]),
-      ...(description ? [`${saidBy(ev.request)}${readable(description)}`] : []),
+      ...(about !== '' ? [readable(about)] : []),
     ].join('. '),
     ...spokenQuestion(ev.request),
     agentToldAll:

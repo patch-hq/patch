@@ -27,7 +27,8 @@ export type PermissionsHost = ChatPart<
   | 'snooze'
   | 'sessionTurns'
   | 'liveChats'
-  | 'folderTrust',
+  | 'folderTrust'
+  | 'mcpIdentity',
   'hostId'
 >;
 

@@ -11,6 +11,7 @@
 // on every start (slow under load, and a new npx cache folder per release).
 //
 
+import { createHash } from 'node:crypto';
 import type { McpServerConfig } from '@patch/wire';
 
 /** What a chat actually gets: the enabled entries, in list order. */
@@ -37,4 +38,13 @@ export function mcpAppServers(
     merged.set(s.name, s);
   }
   return [...merged.values()];
+}
+
+/** What a server is, apart from its name: what it runs or where it is, so that another with the same name is not it. */
+export function mcpServerIdentity(server: McpServerConfig): string {
+  const what =
+    'url' in server
+      ? { url: server.url }
+      : { command: server.command, args: server.args, env: server.env };
+  return createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 24);
 }

@@ -8,7 +8,7 @@ const SUBJECTS: Record<string, unknown> = {
   'command.run': { tool: 'Bash' },
   'edit.file': { tool: 'Edit' },
   'web.open': { tool: 'WebFetch' },
-  'tool.use': { tool: 'Linear: create issue' },
+  'tool.use': { tool: 'Linear: create issue', server: 'Linear' },
   'plan.start': {},
   'folder.trust': {},
   'screen.use': { computer: 'h1', change: 'Click' },

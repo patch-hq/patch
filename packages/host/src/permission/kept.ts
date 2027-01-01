@@ -57,6 +57,8 @@ const OpenRequest = z
     run: Run.optional(),
     /** Allowed by this person, and the run is under way. A restart that finds this does not run it again. */
     running: z.literal(true).optional(),
+    /** What a level for this chat would grant (`levelKeyOf`): set when one is offered. */
+    grants: z.string().min(1).optional(),
     /** The chat level the person chose with the answer. */
     level: Level.optional(),
   })

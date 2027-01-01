@@ -5,7 +5,7 @@ import type { ChatPermissionRequestEvent } from '@patch/wire';
 import type { AccessCard, LevelOffer } from '@patch/wire/access';
 import { computeEditInfo } from '../chat/permissionEdits.js';
 import { ASK_USER_QUESTION, answerWindow } from '../chat/permissionPolicy.js';
-import { accessOf } from './access.js';
+import { accessOf, type Family } from './access.js';
 import type { PermissionResult, Run } from './kept.js';
 import { ChatLevels } from './levels.js';
 import { asArgs, Requests, type PermissionsHost, type Request } from './requests.js';
@@ -26,6 +26,10 @@ export interface Raise {
   /** What a Patch request is asked as, for a surface that draws requests by group and level. */
   levels?: LevelOffer[];
   callId?: string;
+  /** What a level for this chat grants, when the tool has one. */
+  grants?: string;
+  /** What a provider says the agent's tool is, where its names are the agent's own. */
+  family?: Family;
   run?: Run;
   /** The card to draw, when it is not one of an agent's tools. */
   access?: AccessCard;
@@ -140,6 +144,8 @@ export abstract class Announcing extends Requests {
         ? accessOf(tool, {
             restricted: this.host.permissionMode.restrictedNow(chatId),
             hostId: this.host.opts.hostId,
+            grantable: perm.grants !== undefined,
+            ...(perm.family ? { family: perm.family } : {}),
           })
         : undefined;
     if (access) Object.assign(ev.request, access);
@@ -151,6 +157,7 @@ export abstract class Announcing extends Requests {
       heldBy,
       ...(perm.own ? { own: true as const } : {}),
       ...(perm.callId !== undefined ? { callId: perm.callId } : {}),
+      ...(perm.grants !== undefined ? { grants: perm.grants } : {}),
       ...(perm.run !== undefined ? { run: perm.run } : {}),
       ...(window ? { expiredMessage: window.denyMessage } : {}),
     });

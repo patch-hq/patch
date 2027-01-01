@@ -4,20 +4,27 @@
 
 import { request, str, strict } from '../define.js';
 
-/** `tool`: the name the host's session allow is keyed by, so that "Let this chat use X" is exactly what it grants. */
-const byTool = { tool: str };
-const only = {
-  group: 'files',
-  allows: (s: { tool: string }) => `use ${s.tool}`,
-  reach: 'chat',
-  subject: strict(byTool),
-} as const;
+/**
+ * What a chat's level for one of these is, in a person's words, and exactly as wide: every tool that runs a command,
+ * every tool that writes a file, every way of opening a web page, and the whole of one connected server. `tool` is
+ * the tool that asked, for an app that draws it; the host keys the level by the request, and by the server's own
+ * identity for a connected tool, never by a name.
+ */
+const asked = { tool: str };
+const family = { group: 'files', reach: 'chat', subject: strict(asked) } as const;
 
 export const FILE_REQUESTS = {
-  'command.run': request({ ...only, title: 'Run a command' }),
-  'edit.file': request({ ...only, title: 'Change a file' }),
-  'web.open': request({ ...only, title: 'Open a web page' }),
-  'tool.use': request({ ...only, title: 'Use a connected tool' }),
+  'command.run': request({ ...family, allows: 'run commands', title: 'Run a command' }),
+  'edit.file': request({ ...family, allows: 'change files', title: 'Change a file' }),
+  'web.open': request({ ...family, allows: 'open web pages', title: 'Open a web page' }),
+  'tool.use': request({
+    group: 'files',
+    reach: 'chat',
+    /** `server` is the connected tool as a person knows it ("Linear"), `tool` what it was asked to do ("Linear: create issue"). */
+    subject: strict({ tool: str, server: str }),
+    allows: (s) => `use ${s.server}`,
+    title: 'Use a connected tool',
+  }),
   'plan.start': request({
     group: 'files',
     allows: '',

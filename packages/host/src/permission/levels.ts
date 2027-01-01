@@ -1,4 +1,4 @@
-// What a person let a chat do beyond one request ("Let this chat use Bash"): the tools, kept in the chat's own
+// What a person let a chat do beyond one request ("Let this chat run commands"): the families, kept in the chat's own
 // directory so that a host restart does not take it back. It is the host's alone, whichever provider asks, because
 // each provider's own session allow is lost with its process. Undoing it (from the request's record) is `undo`.
 
@@ -9,8 +9,9 @@ import { writeFileAtomicSync } from '../atomicWrite.js';
 import { chatDirOf } from '../meta.js';
 import type { PermissionsHost } from './requests.js';
 
-const Granted = z.object({ tool: z.string().min(1), requestId: z.string().min(1) }).strict();
-const File = z.object({ version: z.literal(1), granted: z.array(Granted) }).strict();
+/** `key` is what `levelKeyOf` says: a request, or a connected server by its identity. */
+const Granted = z.object({ key: z.string().min(1), requestId: z.string().min(1) }).strict();
+const File = z.object({ version: z.literal(2), granted: z.array(Granted) }).strict();
 type Granted = z.infer<typeof Granted>;
 
 export class ChatLevels {
@@ -33,7 +34,7 @@ export class ChatLevels {
         // Asking again is the safe way to be wrong: what was allowed is lost, nothing more is.
         this.host.logger.error(
           { chatId, err },
-          'the tools a chat was allowed could not be read; it will ask again',
+          'what a chat was allowed could not be read; it will ask again',
         );
       }
     }
@@ -44,22 +45,17 @@ export class ChatLevels {
   private save(chatId: string, list: Granted[]): void {
     this.granted.set(chatId, list);
     if (list.length > 0) {
-      writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 1, granted: list }));
+      writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 2, granted: list }));
     } else if (existsSync(this.path(chatId))) unlinkSync(this.path(chatId));
   }
 
-  /** The tools `chatId` may use without asking, oldest first. */
-  allowed(chatId: string): string[] {
-    return this.of(chatId).map((g) => g.tool);
-  }
-
-  has(chatId: string, tool: string): boolean {
-    return this.of(chatId).some((g) => g.tool === tool);
+  has(chatId: string, key: string): boolean {
+    return this.of(chatId).some((g) => g.key === key);
   }
 
   /** `requestId` is the request whose answer granted it, which is what a person's Undo names. */
-  grant(chatId: string, tool: string, requestId: string): void {
-    if (!this.has(chatId, tool)) this.save(chatId, [...this.of(chatId), { tool, requestId }]);
+  grant(chatId: string, key: string, requestId: string): void {
+    if (!this.has(chatId, key)) this.save(chatId, [...this.of(chatId), { key, requestId }]);
   }
 
   /** Takes back what `requestId` granted. */

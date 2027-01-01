@@ -38,19 +38,31 @@ describe('levelsOf', () => {
     expect(levelsOf(use('screen.use', { computer: 'h', patch: true }), ask)).toEqual([]);
   });
 
-  test('a host tool offers this chat alone, in the words of what its session allow covers', () => {
-    const levels = levelsOf(use('tool.use', { tool: 'Linear: create issue' }), ask);
+  test("an agent's own tool offers this chat alone, in the words of the whole family it covers", () => {
+    const levels = levelsOf(
+      use('tool.use', { tool: 'Linear: create issue', server: 'Linear' }),
+      ask,
+    );
     expect(levels.map((l) => l.level)).toEqual(['chat']);
-    expect(levels[0]?.label).toBe('Let this chat use Linear: create issue');
-    expect(levelsOf(use('command.run', { tool: 'Bash' }), ask)[0]?.done).toBe(
-      'This chat can use Bash',
+    expect(levels[0]?.label).toBe('Let this chat use Linear');
+    const words = (request: 'command.run' | 'edit.file' | 'web.open', tool: string) =>
+      levelsOf(use(request, { tool }), ask)[0];
+    expect(words('command.run', 'Bash')?.label).toBe('Let this chat run commands');
+    expect(words('command.run', 'Bash')?.done).toBe('This chat can run commands');
+    expect(words('edit.file', 'NotebookEdit')?.done).toBe('This chat can change files');
+    expect(words('web.open', 'WebSearch')?.done).toBe('This chat can open web pages');
+  });
+
+  test('the words do not name the tool that asked, so one request is the same level whatever asked', () => {
+    expect(levelsOf(use('command.run', { tool: 'Bash' }), ask)).toEqual(
+      levelsOf(use('command.run', { tool: 'shell' }), ask),
     );
   });
 
   test('two requests that grant different things offer nothing', () => {
     const two = [
       { request: 'command.run', subject: { tool: 'Bash' } },
-      { request: 'command.run', subject: { tool: 'Shell' } },
+      { request: 'edit.file', subject: { tool: 'Edit' } },
     ] as [Use, Use];
     expect(levelsOf(two, ask)).toEqual([]);
   });

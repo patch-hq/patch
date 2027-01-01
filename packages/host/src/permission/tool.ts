@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { refusal } from '../chat/permissionPolicy.js';
 import type { PermissionResult } from './kept.js';
 import type { Announcing } from './announce.js';
+import { levelKeyOf, type Family } from './access.js';
 import type { PermissionsHost } from './requests.js';
 
 export interface ToolAsk {
@@ -14,6 +15,8 @@ export interface ToolAsk {
   fileChanges?: true;
   /** The agent process's own id for the call, which it asks with again after a restart. */
   callId?: string;
+  /** What the provider says the tool is, where its names are the agent's own. */
+  family?: Family;
 }
 
 export function askTool(
@@ -25,7 +28,7 @@ export function askTool(
   description: string | undefined,
   branchId: string | undefined,
   decisionReason: string | undefined,
-  { agentWords, fileChanges, callId }: ToolAsk = {},
+  { agentWords, fileChanges, callId, family }: ToolAsk = {},
 ): Promise<PermissionResult> {
   const again = open.reAsk(chatId, tool, callId, args, branchId);
   if (again) return again;
@@ -42,7 +45,12 @@ export function askTool(
     return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
   }
   // Let through what the person let this chat do, unless outside content is behind the turn.
-  if (open.levels.has(chatId, tool) && !host.permissionMode.restrictedNow(chatId)) {
+  const grants = levelKeyOf(tool, chatId, host, family);
+  if (
+    grants !== undefined &&
+    open.levels.has(chatId, grants) &&
+    !host.permissionMode.restrictedNow(chatId)
+  ) {
     return Promise.resolve({ approve: true, by: 'user' });
   }
   if (tool === 'Bash') {
@@ -62,6 +70,8 @@ export function askTool(
       ...(agentWords ? { agentWords } : {}),
       ...(fileChanges ? { fileChanges } : {}),
       ...(callId !== undefined ? { callId } : {}),
+      ...(grants !== undefined ? { grants } : {}),
+      ...(family ? { family } : {}),
     },
     branchId,
   );

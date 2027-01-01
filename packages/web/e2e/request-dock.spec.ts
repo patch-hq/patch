@@ -389,7 +389,9 @@ const HOST_CARDS = {
     args: { command: 'pnpm test --filter=web', description: 'Run the web tests' },
     description: 'Run the web tests',
     access: { request: 'command.run', group: 'files', title: 'Run a command', details: [] },
-    levels: [{ level: 'chat', label: 'Let this chat use Bash', done: 'This chat can use Bash' }],
+    levels: [
+      { level: 'chat', label: 'Let this chat run commands', done: 'This chat can run commands' },
+    ],
   },
   edit: {
     tool: 'Edit',
@@ -399,7 +401,9 @@ const HOST_CARDS = {
       new_string: 'TAX = 0.2',
     },
     access: { request: 'edit.file', group: 'files', title: 'Change a file', details: [] },
-    levels: [{ level: 'chat', label: 'Let this chat use Edit', done: 'This chat can use Edit' }],
+    levels: [
+      { level: 'chat', label: 'Let this chat change files', done: 'This chat can change files' },
+    ],
   },
   connected: {
     tool: 'mcp__linear__create_issue',
@@ -408,8 +412,8 @@ const HOST_CARDS = {
     levels: [
       {
         level: 'chat',
-        label: 'Let this chat use mcp__linear__create_issue',
-        done: 'This chat can use mcp__linear__create_issue',
+        label: 'Let this chat use Linear',
+        done: 'This chat can use Linear',
       },
     ],
   },

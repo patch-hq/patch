@@ -40,7 +40,10 @@ export function requestLines(request: AskedRequest, columns: number): string[] {
     ...details.flatMap((d) =>
       d.kind === 'text' || d.kind === 'path'
         ? [`${labelText(d)}: ${d.value}`]
-        : [`${labelText(d)}:`, ...wrapped(d.value, columns - 4).map((line) => `  ${line}`)],
+        : [
+            ...(d.label === '' ? [] : [`${labelText(d)}:`]),
+            ...wrapped(d.value, columns - 4).map((line) => `  ${line}`),
+          ],
     ),
     // Set in, so that no value can start a line as if it were a label.
   ].flatMap((line) => wrapped(line, columns - 2).map((part, i) => (i === 0 ? part : `  ${part}`)));

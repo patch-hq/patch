@@ -65,7 +65,7 @@ import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
-import { mcpAppServers } from './mcpServers.js';
+import { mcpAppServers, mcpServerIdentity } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { CredentialBroker } from './credentialBroker.js';
@@ -595,6 +595,15 @@ async function startHost(
     meetings: () => meetings,
     ...port,
   });
+  daemon.mcpIdentity = (chatId, server) => {
+    const chat = daemon.chatState.get(chatId);
+    const spec =
+      chat &&
+      mcpAppServers(harness.claudeMcp.activeFor(chat.folder), settings.harnessMcpServers).find(
+        (s) => s.name === server,
+      );
+    return spec ? mcpServerIdentity(spec) : undefined;
+  };
   claudeAccounts.attach({
     hostId: selfHostId,
     outbox: hostOutbox,

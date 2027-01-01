@@ -10,6 +10,7 @@ import { reaches } from '../../keyGuard.js';
 import { escapesFolder } from '../../pathEscape.js';
 import { real } from '../../realPlace.js';
 import type { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
+import type { Family } from '../../permission/access.js';
 import { reachOf, type Reach } from '../../toolReach.js';
 
 export type AcpPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
@@ -19,6 +20,16 @@ type Answer = (r: RequestPermissionResponse) => void;
 export const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
 
 const EDITS: ReadonlySet<unknown> = new Set(['edit', 'delete', 'move']);
+
+/** What a call of this kind is, as a chat can be let do all of it: the agent's own name for it says nothing. */
+const familyOf = (kind: unknown): Family | undefined =>
+  EDITS.has(kind)
+    ? 'edit.file'
+    : kind === 'execute'
+      ? 'command.run'
+      : kind === 'fetch'
+        ? 'web.open'
+        : undefined;
 const CHANGES_NOTHING: ReadonlySet<unknown> = new Set([
   'read',
   'search',
@@ -123,6 +134,7 @@ export async function answerPermission(o: {
     args: tool.args,
     callId: req.toolCall.toolCallId,
     ...(tool.fileChanges ? { fileChanges: true as const } : {}),
+    ...(familyOf(req.toolCall.kind) ? { family: familyOf(req.toolCall.kind)! } : {}),
     ...(req.toolCall.title ? { description: req.toolCall.title, agentWords: true as const } : {}),
   });
   let release: Answer = () => undefined;
