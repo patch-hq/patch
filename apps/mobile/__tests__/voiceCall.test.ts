@@ -764,6 +764,23 @@ describe('audio WS message dispatch', () => {
 });
 
 describe('endVoiceCall', () => {
+  it.each([['the app'], ['the notification']])(
+    'hangs up a call still being placed, from %s: nothing is pending and Android lets go of it',
+    async (from) => {
+      const { startVoiceCall, endVoiceCall } = await import('../src/lib/voiceCall');
+      // The link is down: the start is asked for and nothing answers it.
+      vi.mocked(callCommands.request).mockImplementationOnce(() => undefined);
+      startVoiceCall('c1');
+      await flush();
+      expect(useVoiceStore.getState()).toMatchObject({ callPlacing: true, activeSession: null });
+      stopVoiceAudioServiceMock.mockClear();
+      if (from === 'the app') endVoiceCall();
+      else onVoiceServiceActionMock.mock.calls.at(-1)![0]('stop');
+      expect(useVoiceStore.getState().callPlacing).toBe(false);
+      expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+    },
+  );
+
   it('ends through the server (not a frame on the audio socket), closes the session and the audio service, clears the store', async () => {
     const { startVoiceCall, endVoiceCall } = await import('../src/lib/voiceCall');
     startVoiceCall('c1');

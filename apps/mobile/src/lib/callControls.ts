@@ -15,6 +15,12 @@ import { useVoiceStore, type PauseReason } from '../stores/voiceStore';
 /** Hang up: asked of the host, and gone from the strip at once. */
 export function endVoiceCall(): void {
   const st = useVoiceStore.getState();
+  // Still being placed: there is no call to end yet, so the asking stops.
+  if (st.activeSession === null && st.callPlacing) {
+    callSurface.giveUpStart();
+    void playCallSound('ended');
+    return;
+  }
   const hangUp = st.activeSession !== null && st.callError === null;
   // The line closes first, so no more of the reply queued on the phone is heard.
   callSurface.endHeld();

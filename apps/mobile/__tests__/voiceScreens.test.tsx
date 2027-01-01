@@ -366,7 +366,17 @@ describe('the call panel on the call screen', () => {
     expect(startCall).toHaveBeenCalledWith('a');
   });
 
-  it('keeps another chat’s problem off this chat, and shows nothing while a call is being placed or is on another chat', () => {
+  it('can be hung up while the call is still being placed', () => {
+    useVoiceStore.setState({ activeSession: null, callPlacing: true, callProblem: null });
+    panel.endVoiceCall.mockClear();
+    const r = renderRN(<VoiceCall />);
+    expect(hasText(r.root, 'Connecting')).toBe(true);
+    press(r, 'call-end');
+    expect(panel.endVoiceCall).toHaveBeenCalledTimes(1);
+    useVoiceStore.setState({ callPlacing: false });
+  });
+
+  it('keeps another chat’s problem off this chat, and offers no Call while a call is being placed or is on another chat', () => {
     useVoiceStore.setState({
       activeSession: null,
       callPlacing: false,

@@ -58,6 +58,10 @@ interface Kind<B> {
   background?: true;
 }
 
+/** How long a call being started or answered may take to reach its host: as long as a dial may (spec/07 § Fixed timings). */
+export const CALL_REACH_MS = 15_000;
+const CALL_RETRY_MS = 250;
+
 /** A call this surface asked to start or answer will not begin: the command was refused. */
 export const callStartRefused = createSignal<void>();
 
@@ -169,18 +173,47 @@ export const changeKinds = {
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'meeting.audio_retry_request', ...b }, signal),
   }),
-  /** A command for a call: done when the server has handed it to the call's host. Now or never, so an away host refuses it. */
-  'call.command': kind<CallCommandEvent>({
+  /**
+   * A command for a call: done when the server has handed it to the call's host. Now or never, so an away host
+   * refuses it. Starting or answering is given CALL_REACH_MS from the press, whatever the link does and across a
+   * restart of the app: past that the person has stopped waiting, and a call must not open by itself.
+   */
+  'call.command': kind<CallCommandEvent & { askedAt?: number }>({
     lane: (b) => `call/${b.callId ?? b.chatId ?? b.requestId}`,
     idOf: (b) => b.requestId,
-    send: async (b, signal, id) => {
+    send: async ({ askedAt, ...b }, signal, id) => {
+      const opens = b.op === 'start' || b.op === 'accept';
+      const late = new AbortController();
+      // A start kept by a version that did not say when it was asked is from an earlier run: its time has passed.
+      const timer = opens
+        ? setTimeout(
+            () => late.abort(new Error(`Patch could not be reached in ${CALL_REACH_MS / 1000}s`)),
+            Math.max(0, (askedAt ?? 0) + CALL_REACH_MS - Date.now()),
+          )
+        : undefined;
       try {
-        await frame(id, b, signal, { live: true });
+        for (;;) {
+          try {
+            await frame(id, b, AbortSignal.any([signal, late.signal]), { live: true });
+            return;
+          } catch (e) {
+            if (!opens || !(e instanceof TryLater) || signal.aborted || late.signal.aborted) {
+              throw late.signal.aborted && e instanceof TryLater ? late.signal.reason : e;
+            }
+            // The link dropped under it: once more under the same id, a beat later, while there is time.
+            await new Promise((again) => setTimeout(again, CALL_RETRY_MS));
+          }
+        }
       } catch (e) {
         if (e instanceof TryLater || signal.aborted) throw e;
         // A call cannot wait for the host, so it is not kept to send again: the person is told now.
-        platform().toast.error(errorCopy.failed('send'), { detail: e as Error });
-        if (b.op === 'start' || b.op === 'accept') callStartRefused.emit();
+        platform().toast.error(
+          opens ? errorCopy.title('callNotStarted') : errorCopy.failed('send'),
+          { detail: e as Error },
+        );
+        if (opens) callStartRefused.emit();
+      } finally {
+        clearTimeout(timer);
       }
     },
   }),
