@@ -16,7 +16,7 @@ import {
   pauseVoiceCall,
 } from '../lib/voiceCall';
 import { formatElapsed } from '../lib/callStatus';
-import { fonts, useTheme } from '../lib/theme';
+import { fonts, typography, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
 import { placeCall } from './placeCall';
 import { Waveform } from '../components/CallParts';
@@ -141,10 +141,7 @@ function IdlePanel({ chatId }: { chatId: string }): React.ReactElement | null {
     return (
       <PanelFrame testID="call-panel" label="connecting">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text
-            testID="call-word"
-            style={{ fontFamily: fonts.body, fontSize: 14, color: colors.waiting }}
-          >
+          <Text testID="call-word" style={{ ...typography.secondary, color: colors.waiting }}>
             Connecting
           </Text>
           <Pressable
