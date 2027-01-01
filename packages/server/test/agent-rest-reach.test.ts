@@ -367,6 +367,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
       before = rig.hostLink.sent.length;
       const old = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
+      console.log('OLD', JSON.stringify(old));
       rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
       expect(old).toMatchObject({
         status: 403,
