@@ -7,8 +7,6 @@
    (which sets `margin:auto`) centres vertically as well as horizontally. */
 .chat-stream {
   flex: 1;
-  /* Layers inside the transcript stay under the composer's menus. */
-  isolation: isolate;
   overflow-y: auto;
   /* Edge gutters (spec/14 § Main chat panel — Breathing room): the first message
      never touches the header rule and the last never presses on the composer,
