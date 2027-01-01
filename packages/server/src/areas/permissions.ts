@@ -27,7 +27,10 @@ export interface PermissionsArea {
   /** What a person answered on a card, taken before it goes to the host. */
   answers: SensitiveAnswers;
   /** How a job is set to use the account's settings, and whether its runs always ask, once jobs are open. */
-  bindJobs: (grant: (jobId: string) => void, alwaysAsks: (jobId?: string) => boolean) => void;
+  bindJobs: (
+    grant: (jobId: string) => void,
+    alwaysAsks: (jobId: string | undefined, marked: boolean) => boolean,
+  ) => void;
   /** What the device check signs when this waiting card is approved. */
   answerSubject: (
     requestId: string,
@@ -54,7 +57,7 @@ export function buildPermissionsArea(
     if (event.type === 'chat.turn_ended') approvals.endLasting(event.chatId, { keepOpen: true });
   });
   let grantJob: ((jobId: string) => void) | undefined;
-  let asks: ((jobId?: string) => boolean) | undefined;
+  let asks: ((jobId: string | undefined, marked: boolean) => boolean) | undefined;
   const effects: LevelEffects = {
     allAgents: (group) =>
       settings.update(
@@ -69,9 +72,9 @@ export function buildPermissionsArea(
   const appOf = (surfaceId: string) => personsApp(registry, surfaceId);
   const permissions = new Permissions({
     setting: (group) => settings.current().agentAccess[group],
-    alwaysAsks: (jobId) => {
+    alwaysAsks: (jobId, marked) => {
       if (!asks) throw new Error('a run was asked about before jobs were open');
-      return asks(jobId);
+      return asks(jobId, marked);
     },
     chats: chatState,
     protocolOf: (hostId) => hostLink.protocolOf(hostId),

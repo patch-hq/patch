@@ -14,16 +14,20 @@ export const jobOfEvent = (event: WireEvent): string | undefined =>
     ? event.source.jobId
     : undefined;
 
-/** Whether a run from this job or subscription, or from none, always asks: the account does not let such work follow its settings, and the job was not given full access. */
+/**
+ * Whether work from this job or subscription, or from none, always asks. Only the account's own setting lets a
+ * stored mark go: a job's grant is a person's yes to the job, and a restricted turn may have written what it runs.
+ */
 export const alwaysAsksFor =
   (
     mode: () => OutsideContentMode,
     jobs: { get(id: string): { outsideAccess?: unknown } | null | undefined },
     subscriptions: { get(id: string): { outsideAccess?: unknown } | null | undefined },
   ) =>
-  (jobId?: string): boolean =>
+  (jobId: string | undefined, marked: boolean): boolean =>
     mode() !== 'settings' &&
-    (jobId === undefined ||
+    (marked ||
+      jobId === undefined ||
       (subscriptions.get(jobId) ?? jobs.get(jobId))?.outsideAccess === undefined);
 
 /** Whether a restricted chat or turn sent or scheduled this. */

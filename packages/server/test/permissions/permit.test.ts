@@ -119,6 +119,21 @@ describe('who may ask, and what is asked about', () => {
     expect(why(await asked())).toBe('approval_required');
   });
 
+  it('a restricted turn that runs or messages through a granted job stays restricted, unless the account lets it follow its settings', async () => {
+    const r = rig('always');
+    r.state.granted.add('job-1');
+    outsideContentStartedTurn(r, 'me', 'job-1');
+    expect(r.permissions.isRestricted({ hostId: 'h', chatId: 'me' })).toBe(true);
+    expect(
+      why(await r.permissions.permit(send('other', 'x', as('me', { restricted: true })))),
+    ).toBe('approval_required');
+    r.state.outsideContent = 'settings';
+    expect(r.permissions.isRestricted({ hostId: 'h', chatId: 'me' })).toBe(false);
+    expect(
+      why(await r.permissions.permit(send('other', 'x', as('me', { restricted: true })))),
+    ).toBe('ok');
+  });
+
   it('refuses everything that is not its own work when Control Patch is Off, a level included', async () => {
     const r = rig('off');
     r.levels.give('me', 'patch');

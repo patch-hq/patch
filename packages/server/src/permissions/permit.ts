@@ -76,8 +76,8 @@ export type Permission =
 export interface PermissionDeps {
   setting: (group: SettingGroup) => AccessSetting;
   /** Whether a turn outside content started asks about everything, or as any other does. */
-  /** Whether a run from this job or subscription, or from none, always asks. */
-  alwaysAsks: (jobId?: string) => boolean;
+  /** Whether work from this job or subscription, or from none, always asks; `marked` when it carries a restricted mark. */
+  alwaysAsks: (jobId: string | undefined, marked: boolean) => boolean;
   chats: Pick<ChatState, 'open'>;
   protocolOf: (hostId: string) => number | undefined;
   computerName: (hostId: string) => string | undefined;
@@ -116,7 +116,7 @@ export class Permissions {
   /** Whether the asking turn is held to asking: outside content started it, as the host says or the server knows. */
   isRestricted({ chatId, restricted }: Asker): boolean {
     const marked = restricted === true || this.deps.restrictedTurns.has(chatId);
-    return marked && this.deps.alwaysAsks(this.deps.restrictedTurns.jobOf(chatId));
+    return marked && this.deps.alwaysAsks(this.deps.restrictedTurns.jobOf(chatId), true);
   }
 
   /** What a turn outside content started still does in its lineage unasked. Anything not named here asks. */
