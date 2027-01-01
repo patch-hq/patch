@@ -11,7 +11,7 @@ import type { PermissionsHost } from './requests.js';
 
 /** `key` is what `levelKeyOf` says: a request, or a connected server by its identity. */
 const Granted = z.object({ key: z.string().min(1), requestId: z.string().min(1) }).strict();
-const File = z.object({ version: z.literal(2), granted: z.array(Granted) }).strict();
+const File = z.object({ version: z.literal(1), granted: z.array(Granted) }).strict();
 type Granted = z.infer<typeof Granted>;
 
 export class ChatLevels {
@@ -45,7 +45,7 @@ export class ChatLevels {
   private save(chatId: string, list: Granted[]): void {
     this.granted.set(chatId, list);
     if (list.length > 0) {
-      writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 2, granted: list }));
+      writeFileAtomicSync(this.path(chatId), JSON.stringify({ version: 1, granted: list }));
     } else if (existsSync(this.path(chatId))) unlinkSync(this.path(chatId));
   }
 
