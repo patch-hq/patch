@@ -42,7 +42,10 @@ describe('initPush — happy path', () => {
       );
       vi.resetModules();
       await import('../src/clientPlatform');
-      vi.doMock('../src/lib/appVariant', () => ({ isVoiceApp: () => true }));
+      vi.doMock('../src/lib/appProfile', async (importActual) => {
+        const actual = await importActual<typeof import('../src/lib/appProfile')>();
+        return { ...actual, appProfile: () => ({ ...actual.PHONE_PROFILE, ringsNatively: false }) };
+      });
       const voice = await import('../src/api/rest');
       const { initPush: initVoice } = await import('../src/lib/push');
       await initVoice();
@@ -53,7 +56,7 @@ describe('initPush — happy path', () => {
         false,
       );
     } finally {
-      vi.doUnmock('../src/lib/appVariant');
+      vi.doUnmock('../src/lib/appProfile');
       rn.Platform.OS = 'test';
       vi.clearAllMocks();
     }

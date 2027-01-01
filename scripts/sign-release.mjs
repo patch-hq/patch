@@ -275,7 +275,7 @@ export async function signRelease({
 
 /** The apps' files in a release: what installs and updates each, and what says which it is. */
 const APPS =
-  /^(?:Patch-[\d.]+-(?:arm64-mac\.zip(?:\.blockmap)?|arm64\.dmg|x86_64\.AppImage|amd64\.deb)|patch-(?:voice-|tv-)?[\d.]+\.apk|latest-(?:mac|linux)\.yml|(?:desktop|desktop-linux|android|android-voice|tv)-latest\.json)$/;
+  /^(?:Patch-[\d.]+-(?:arm64-mac\.zip(?:\.blockmap)?|arm64\.dmg|x86_64\.AppImage|amd64\.deb)|patch-(?:tv-)?[\d.]+\.apk|latest-(?:mac|linux)\.yml|(?:desktop|desktop-linux|android|tv)-latest\.json)$/;
 
 /**
  * Swap the apps in a signed release for the ones in `appDir` and sign its manifest
@@ -295,7 +295,7 @@ export async function replaceApps({ dir, appDir, releaseKeyPath, repoRoot = REPO
   const whole = [file, `${file}.blockmap`, dmg, 'latest-mac.yml'];
   whole.push(linux.file, linux.deb, 'latest-linux.yml', about('tv-latest.json').file);
   // Installed phones look for the release's own version (scripts/name-phone-apps.sh).
-  whole.push(`patch-${manifest.version}.apk`, `patch-voice-${manifest.version}.apk`);
+  whole.push(`patch-${manifest.version}.apk`);
   for (const name of whole) {
     if (!app.includes(name)) throw new Error(`the apps have no ${name}`);
   }

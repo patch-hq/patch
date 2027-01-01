@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The pairing code the phone app hands to Patch Voice (spec/07 § Setting it up). Whoever holds the
- * code can pair with the account, so it goes to [VoiceHandoverActivity] by name, never as a link,
+ * code can pair with the account, so it goes to Patch Voice's VoiceHandoverActivity by name, never as a link,
  * and only when that app is signed with this one's key.
  */
 class PatchVoiceHandoverModule(private val ctx: ReactApplicationContext) :
@@ -34,7 +34,7 @@ class PatchVoiceHandoverModule(private val ctx: ReactApplicationContext) :
       val activity = ctx.currentActivity ?: throw IllegalStateException("Patch is not on screen")
       activity.startActivity(
         Intent()
-          .setClassName(VOICE_APP, VoiceHandoverActivity::class.java.name)
+          .setClassName(VOICE_APP, VOICE_HANDOVER_ACTIVITY)
           .putExtra(EXTRA_CODE, code),
       )
       promise.resolve(null)
@@ -54,6 +54,8 @@ class PatchVoiceHandoverModule(private val ctx: ReactApplicationContext) :
   companion object {
     const val EVENT = "PatchVoiceHandover"
     const val EXTRA_CODE = "code"
+    /** Patch Voice declares it, in its own repository; the class is named here, not linked. */
+    private const val VOICE_HANDOVER_ACTIVITY = "dev.patchhq.app.VoiceHandoverActivity"
     private const val VOICE_APP = "dev.patchhq.voice"
     private const val MISSING = "voice_app_missing"
 

@@ -21,7 +21,7 @@ import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
 import { describeStuckUpdate, type VersionReport } from '@patch/wire';
 import { api } from '../../api/rest';
-import { appName, isVoiceApp } from '../../lib/appVariant';
+import { appProfile } from '../../lib/appProfile';
 import { mobileBuildInfo } from '../../lib/buildInfo';
 import { getLastCheckedAt, runUpdateCheck, type UpdateCheckResult } from '../../lib/updateCheck';
 import { installApk, useApkInstallStore } from '../../lib/apkInstall';
@@ -344,7 +344,7 @@ export function PhoneRow(): React.ReactElement {
     <Row
       title="This phone"
       subtitle={[
-        apk ? `${isVoiceApp() ? appName() : 'App'} ${apk}` : null,
+        apk ? `${appProfile().apkLabel} ${apk}` : null,
         since !== null ? `Updated ${formatWhen(new Date(since).toISOString())}` : null,
       ]
         .filter((s) => s !== null)

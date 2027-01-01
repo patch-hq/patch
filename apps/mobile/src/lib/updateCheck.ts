@@ -23,7 +23,7 @@ import * as Updates from 'expo-updates';
 import { noAnswer } from '@patch/client';
 import { RELEASE_REPO } from '@patch/wire';
 import { apiUrl, getRoute } from '../config';
-import { PATCH_VOICE, thisApp, type PublishedApp } from './appVariant';
+import { PATCH_VOICE, thisApp, type PublishedApp } from './appProfile';
 import { mobileBuildInfo } from './buildInfo';
 import { store } from './credential';
 import { updateSource, updateSourceProblem } from './updateSource';

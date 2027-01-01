@@ -84,27 +84,21 @@ describe('the phone app', () => {
   });
 });
 
-describe('Patch Voice', () => {
-  it('neither pairs from nor asks about a pairing link another app or a web page sends', () => {
-    setId('dev.patchhq.voice');
-    fromSystem(voiceLink(encodePairingUri({ nonce: 'n0nce', server: 'https://attacker.test' })));
-    expect(__getLastAlert()).toBeNull();
-    expect(pairWithCode).not.toHaveBeenCalled();
-    expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('n0nce');
-  });
-
-  it('is open to a pairing code only from an app signed with its key', () => {
-    const manifest = (set: string): string =>
-      readFileSync(resolve(__dirname, `../android/app/src/${set}/AndroidManifest.xml`), 'utf8');
-    const main = manifest('main');
-    const voice = manifest('voice');
-    expect(main + voice).not.toContain('android:scheme="patch-voice"');
-    const [activity] = voice.match(/<activity [^>]*VoiceHandoverActivity"[^>]*>/)!;
-    const [, permission] = activity.match(/android:permission="([^"]+)"/)!;
-    expect(main).toContain(
-      `<permission android:name="${permission}" android:protectionLevel="signature"/>`,
+describe('the handover to Patch Voice', () => {
+  it('is open to a pairing code only from an app signed with the phone app’s key', () => {
+    const main = readFileSync(
+      resolve(__dirname, '../android/app/src/main/AndroidManifest.xml'),
+      'utf8',
     );
-    expect(main).toContain(`<uses-permission android:name="${permission}"/>`);
+    expect(main).not.toContain('android:scheme="patch-voice"');
+    // The phone app declares the signature permission Patch Voice’s receiving activity
+    // (declared in its own repository) is behind, and holds it to hand the code over.
+    expect(main).toContain(
+      '<permission android:name="dev.patchhq.app.permission.PAIR_VOICE" android:protectionLevel="signature"/>',
+    );
+    expect(main).toContain(
+      '<uses-permission android:name="dev.patchhq.app.permission.PAIR_VOICE"/>',
+    );
     expect(main).not.toContain('VoiceHandoverActivity');
   });
 });

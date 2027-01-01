@@ -829,7 +829,7 @@ stable code.
   server cannot hand such a phone the file either, so `android-latest.json` also
   names the release tag, and the phone downloads from that release over https:
   in the repository its own build names, and only the file named as its own APK
-  (`patch-<version>.apk`, `patch-voice-<version>.apk`).
+  (`patch-<version>.apk`; Patch Voice's, `patch-voice-<version>.apk`, from its own release).
 - Checking. The app checks at launch, every 30 minutes and on every return to
   the foreground, and only downloads. NO automatic reload: expo-updates
   launches a downloaded bundle at the next cold start. The one reload is the user's: Settings →
@@ -863,11 +863,12 @@ stable code.
   <version> is ready to install". Tapping it, or Install, installs the staged
   file with no further download. A failed background download is shown as an
   error and retried on the next read.
-- Patch Voice (`07-voice-app.md` § Voice-only app) is the same Android project's
-  `voice` flavour. The release builds its APK beside the phone app's
-  (`patch-voice-<version>.apk`, with `android-voice-latest.json`), signed with
-  the same key; the over-the-air update is the phone app's own, since both run
-  one bundle on one runtime. Patch Voice registers no push token, so it learns
+- Patch Voice (`07-voice-app.md` § Voice-only app) is built and released from its
+  own repository on a pinned Patch, not by this release: its APK
+  (`patch-voice-<version>.apk`, with `android-voice-latest.json`) is signed with
+  the same key, and its runtime version is its own, so the phone app's
+  over-the-air bundle, which has no voice screens, is never offered to it. Patch
+  Voice registers no push token, so it learns
   of a new APK only by reading `android-voice-latest.json` (on launch, every half
   hour, on return to the foreground) and shows the same install row,
   banner and notification, naming Patch Voice.

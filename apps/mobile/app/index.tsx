@@ -4,7 +4,7 @@
 import React from 'react';
 import { Redirect } from 'expo-router';
 import { getRoute } from '../src/config';
-import { homeRoute, unpairedRoute } from '../src/lib/appVariant';
+import { homeRoute, unpairedRoute } from '../src/lib/appProfile';
 import { loadCredential } from '../src/lib/credential';
 import { getScreenToken } from '../src/lib/screenMode';
 

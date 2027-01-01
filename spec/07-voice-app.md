@@ -361,7 +361,7 @@ The standalone voice device (`16-voice-device.md`) runs the same two tiers and t
 
 Patch Voice is a second Android app for calls and nothing else. It exists for people who block Patch at certain hours, with an app blocker on the phone or a site filter on the network, and still want to talk to their chats. Blockers work by app and by address, so Patch Voice is a separate app (`dev.patchhq.voice`, named Patch Voice, with its own icon) and can reach the server at a separate address. Unblocking it is the person's own choice; Patch does not loosen any blocker.
 
-It is built from the phone app's code and calls exactly as the phone app does: the account's call mode, engines, voice agent, hands-free, call lines, cost guards, background playback and the call notification all behave the same. What it leaves out is everything else.
+It is built on the phone app's code and calls exactly as the phone app does: the account's call mode, engines, voice agent, hands-free, call lines, cost guards, background playback and the call notification all behave the same. What it leaves out is everything else.
 
 ### What it shows
 
@@ -408,7 +408,13 @@ Four rules keep it to its own calls, which the allowlist alone would not:
 
 ### Building and updating it
 
-The phone app's Android project builds both apps as two product flavours, `main` (`dev.patchhq.app`) and `voice` (`dev.patchhq.voice`), from one JavaScript bundle: the bundle reads which app it is running in from the application id and shows the voice-only screens in Patch Voice. Both share a runtime version, so one OTA update reaches both. The release builds both APKs (`patch-<version>.apk`, `patch-voice-<version>.apk`) and its own sidecar `android-voice-latest.json`, and Patch Voice updates itself the way the phone app does (`11-deployment.md` § Mobile updates). Tapping its ready-to-install notification opens Settings, whose Updates gets the build from the server; a notification never supplies a download.
+Patch Voice has its own repository (`patch-hq/patch-voice`), as the voice-device firmware has (`16-voice-device.md` § Firmware updates). It holds only what makes it that app: its screens, root layout, app config, icon, the manifest differences, its tests and its build. Patch is a pinned dependency of it (a git submodule at a release commit), and it imports the call engine, connection, stores, pairing, updates and native modules from there; it copies none of them.
+
+The seam is one `AppProfile` (`apps/mobile/src/lib/appProfile.ts`): the app's published name and files, the `clientType` and device-id prefix it declares, its home and first-run routes, where a call's chat is shown, what it follows on the connection, what it sets up once linked, and whether it rings and reads history. The phone app passes nothing and gets `PHONE_PROFILE`; Patch Voice hands over its own before anything else runs, from its entry file. Patch knows Patch Voice only as a package it installs and hands a pairing code to (`PATCH_VOICE`: its application id and the names of its published files), and knows none of its screens.
+
+It keeps one application id (`dev.patchhq.voice`), signs with the phone app's release key, and declares the same signature-level permission as the phone app (`dev.patchhq.app.permission.PAIR_VOICE`, from Patch's `withVoiceHandover` plugin), which is what lets the phone app hand it a pairing code and check that the app it hands it to is signed with its own key. Its native code is Patch's, built into its APK; its manifest removes the phone app's widgets, share sheet, `patch://` link and incoming-call service and adds the receiving activity.
+
+It is released on its own, and its runtime version is its own, so Patch's over-the-air bundle, which has no voice screens, never reaches it. How it is built, signed, found by the server and kept in step with Patch's releases is `docs/release.md` in its repository.
 
 ## Surfaces covered here
 

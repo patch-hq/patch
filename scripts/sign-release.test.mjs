@@ -405,7 +405,6 @@ function apps(dir, version, release) {
   writeFileSync(join(dir, 'desktop-linux-latest.json'), JSON.stringify(linux));
   for (const [json, file] of [
     ['android-latest.json', `patch-${VERSION}.apk`],
-    ['android-voice-latest.json', `patch-voice-${VERSION}.apk`],
     ['tv-latest.json', `patch-tv-${version}.apk`],
   ]) {
     writeFileSync(join(dir, file), `${json} ${version}`);

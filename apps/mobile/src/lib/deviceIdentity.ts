@@ -7,7 +7,7 @@
 
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';
-import { deviceIdFor } from './appVariant';
+import { deviceIdFor } from './appProfile';
 
 interface DeviceIdentity {
   deviceId: string;

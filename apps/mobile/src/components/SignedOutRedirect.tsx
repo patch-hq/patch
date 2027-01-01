@@ -14,7 +14,7 @@
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { unpairedRoute } from '../lib/appVariant';
+import { unpairedRoute } from '../lib/appProfile';
 
 export function SignedOutRedirect(): null {
   const connection = usePresenceStore((s) => s.connection);

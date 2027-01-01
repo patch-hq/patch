@@ -47,20 +47,6 @@ describe('pairing', () => {
     expect(loadCredential()).toBe(CREDENTIAL);
   });
 
-  it('Patch Voice declares surface-voice-app and a voice: device id, but says surface-mobile in its hello', async () => {
-    setId('dev.patchhq.voice');
-    await pairWithCode(code);
-    expect(pairComplete).toHaveBeenCalledWith(
-      expect.objectContaining({
-        clientType: 'surface-voice-app',
-        deviceId: 'voice:android-app-scoped-id',
-      }),
-    );
-    const hello = helloFrame(CREDENTIAL) as unknown as { clientType: string; deviceId: string };
-    expect(hello.clientType).toBe('surface-mobile');
-    expect(hello.deviceId).toBe('voice:android-app-scoped-id');
-  });
-
   it('says when its connection could not be set up after pairing', async () => {
     const { bootstrap } = await import('../src/lib/bootstrap');
     vi.mocked(bootstrap).mockRejectedValueOnce(new Error('no route'));

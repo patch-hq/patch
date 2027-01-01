@@ -5,7 +5,7 @@
 // We generate this device's Ed25519 keypair locally and POST the nonce and the
 // public key to /api/auth/pair/complete; the server returns the credential we
 // keep. The private key never leaves the device. Patch Voice declares
-// `surface-voice-app` and a `voice:`-prefixed device id (src/lib/appVariant.ts), so
+// `surface-voice-app` and a `voice:`-prefixed device id (src/lib/appProfile.ts), so
 // it is a surface of its own and never merges with the phone app on the same phone.
 //
 // NO FALLBACK: a code that is not one, or a server that refuses it, throws.
@@ -13,7 +13,7 @@
 import { parsePairingUri } from '@patch/wire';
 import { api } from '../api/rest';
 import { routeOf } from '../config';
-import { clientType } from './appVariant';
+import { clientType } from './appProfile';
 import { bootstrap, teardown } from './bootstrap';
 import { pairCredential } from './accountData';
 import { deviceIdentity } from './deviceIdentity';

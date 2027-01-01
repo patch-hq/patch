@@ -25,7 +25,7 @@ import React from 'react';
 import { BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
-import { homeRoute, isVoiceApp, unpairedRoute } from '../src/lib/appVariant';
+import { appProfile, homeRoute, unpairedRoute } from '../src/lib/appProfile';
 import { pairWithCode } from '../src/lib/pairing';
 import { parsePairingUri, signedOutTitle } from '@patch/wire';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
@@ -45,7 +45,7 @@ export default function Pair(): React.ReactElement {
   const router = useRouter();
   // The welcome screen comes first; the camera opens only from Scan code.
   // Patch Voice's first-run screen is the welcome; it arrives here to scan.
-  const [scanner, setScanner] = React.useState(isVoiceApp());
+  const [scanner, setScanner] = React.useState(appProfile().scannerFirst);
   const [pasteOpen, setPasteOpen] = React.useState(false);
   // What went wrong with the last code, shown where the code is asked for.
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -54,7 +54,7 @@ export default function Pair(): React.ReactElement {
     if (!scanner) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // Patch Voice has no welcome screen of its own here: back is its first-run.
-      if (isVoiceApp()) router.replace(unpairedRoute());
+      if (appProfile().scannerFirst) router.replace(unpairedRoute());
       else {
         setScanner(false);
         setPasteOpen(false);

@@ -50,7 +50,7 @@ import {
   setCallMuted,
 } from '../lib/voiceCall';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
-import { callChatHref, onCallScreen } from '../lib/appVariant';
+import { callChatHref, onCallScreen } from '../lib/appProfile';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';

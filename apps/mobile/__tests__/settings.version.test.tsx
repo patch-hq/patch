@@ -30,7 +30,7 @@ import { api } from '../src/api/rest';
 import { __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { getLastCheckedAt, runUpdateCheck } from '../src/lib/updateCheck';
-import { thisApp } from '../src/lib/appVariant';
+import { thisApp } from '../src/lib/appProfile';
 import type { PublishedApk } from '../src/lib/updateCheck';
 import { refreshPublishedApk, usePublishedApkStore } from '../src/lib/publishedApk';
 import { installApk, useApkInstallStore } from '../src/lib/apkInstall';
