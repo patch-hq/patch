@@ -63,6 +63,7 @@ export class ChatSpawner {
               chatId,
               message: req.prompt,
               localId,
+              ...(req.from !== undefined ? { from: req.from } : {}),
               ...(req.origin !== undefined ? { origin: req.origin } : {}),
             }
           : chatInputToSendOptions({

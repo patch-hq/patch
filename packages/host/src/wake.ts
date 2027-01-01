@@ -36,7 +36,6 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { parseDelayMs } from '@patch/wire';
 import { z } from 'zod';
-import { prefixKeepingCommandFirst } from './leadCommand.js';
 
 /** A pending self-wake, persisted at `<chatDir>/wake.json`. */
 export const WakeRecord = z
@@ -75,7 +74,7 @@ export const WakeRecord = z
 export type WakeRecord = z.infer<typeof WakeRecord>;
 
 export interface WakeSchedulerDeps {
-  /** Deliver the (prefixed) wake message into the chat as a new turn. */
+  /** Deliver the wake message into the chat as a new turn. */
   deliver(chatId: string, message: string, restricted?: true): void | Promise<void>;
   /** The chat's on-disk dir (where wake.json lives) — typically the meta dir. */
   dirForChat(chatId: string): string;
@@ -284,8 +283,7 @@ export class WakeScheduler {
       this.deps.logger.info({ chatId }, 'wake: one-shot fired, cleared');
     }
     try {
-      const text = prefixKeepingCommandFirst(`${WAKE_PREFIX} `, rec.message);
-      await this.deps.deliver(chatId, text, rec.restricted);
+      await this.deps.deliver(chatId, rec.message, rec.restricted);
     } catch (err) {
       this.deps.logger.error({ chatId, err }, 'wake: delivery failed');
     }

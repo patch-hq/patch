@@ -99,11 +99,11 @@ describe('peekChat', () => {
     expect(out.result.chat_state.inFlight).toMatchObject({ wake: null, goal: null });
     // The latest messages from the whole track, not just the returned slice.
     expect(out.result.chat_state.lastMessages).toEqual([
-      { role: 'user', content: 'm0', seq: 0, ts: 1000 },
-      { role: 'assistant', content: 'm1', seq: 1, ts: 1001 },
-      { role: 'user', content: 'm2', seq: 2, ts: 1002 },
-      { role: 'assistant', content: 'm3', seq: 3, ts: 1003 },
-      { role: 'user', content: 'm4', seq: 4, ts: 1004 },
+      { role: 'user', sender: { kind: 'person' }, content: 'm0', seq: 0, ts: 1000 },
+      { role: 'assistant', sender: { kind: 'agent' }, content: 'm1', seq: 1, ts: 1001 },
+      { role: 'user', sender: { kind: 'person' }, content: 'm2', seq: 2, ts: 1002 },
+      { role: 'assistant', sender: { kind: 'agent' }, content: 'm3', seq: 3, ts: 1003 },
+      { role: 'user', sender: { kind: 'person' }, content: 'm4', seq: 4, ts: 1004 },
     ]);
     expect('activity' in out.result.chat_state).toBe(false);
     expect(out.result.events.map((e) => (e as { content: string }).content)).toEqual(['m3', 'm4']);
@@ -131,6 +131,32 @@ describe('peekChat', () => {
       ok: false,
       error: { code: 'chat_not_found', message: 'no such chat: nope' },
     });
+  });
+});
+
+describe('who said each message', () => {
+  it('is on every message of a peek and a history page, and on nothing else', async () => {
+    const w = await world(1);
+    const from = { chatId: 'c2', title: 'Release notes' };
+    const line = { type: 'trigger', source: 'watch', detail: 'CI passed', body: 'x' };
+    const user = { type: 'chat.message', chatId: 'c1', role: 'user', origin: 'machine' };
+    await w.records.append([
+      { ...user, seq: 1, content: 'ready', from },
+      { ...user, seq: 2, content: '[watch] CI passed', line },
+      { type: 'chat.note', chatId: 'c1', seq: 3, label: 'Goal set', text: 'x' },
+    ] as WireEvent[]);
+    const senders = [
+      { kind: 'person' },
+      { kind: 'chat', ...from },
+      { kind: 'patch', source: 'watch', detail: 'CI passed' },
+    ];
+    const said = (list: unknown[]) => list.map((e) => (e as { sender?: unknown }).sender);
+    const peek = await peekChat(w.deps, 'c1');
+    const page = await chatHistory(w.deps, 'c1');
+    if (!peek.ok || !page.ok) throw new Error('refused');
+    expect(said(peek.result.chat_state.lastMessages as unknown[])).toEqual(senders);
+    expect(said(peek.result.events)).toEqual([...senders, undefined]);
+    expect(said(page.result.events)).toEqual([...senders, undefined]);
   });
 });
 

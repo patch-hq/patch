@@ -167,6 +167,24 @@ describe('patch_delegate', () => {
     expect(children[0]?.preferredAccountId).toBe('acc-3');
   });
 
+  it('records who wrote each side: the parent in the child’s chat, the child in the parent’s', async () => {
+    const { daemon, sdk, events, folder } = setup();
+    const parentChatId = await daemon.spawner.spawn({ folder, name: 'Garden' });
+    sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
+    const { id } = await daemon.delegates
+      .prepare({ parentChatId, prompt: 'do it', title: 'Digger' })
+      .run();
+    const asked = (chatId: string) => messagesOn(events, chatId).find((m) => m.role === 'user');
+    await flushUntil(() => asked(parentChatId) !== undefined);
+    expect(asked(id)?.from).toEqual({ chatId: parentChatId, title: 'Garden' });
+    expect(asked(parentChatId)?.line).toEqual({
+      type: 'agent_returned',
+      title: 'Digger',
+      id,
+      reply: 'ok',
+    });
+  });
+
   it('tells the child its final reply is delivered automatically, and tells no other chat', async () => {
     const { daemon, sdk, events, folder } = setup();
     editPrompts({ 'agent.tools-guidance': 'TOOLS' });

@@ -14,6 +14,7 @@ import {
   triggerLineOf,
   userTurnLine,
   type Inbound,
+  type PatchStart,
 } from '@patch/wire/rows';
 import { hasOpenDecisions, openCardsText } from './decisions.js';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
@@ -222,6 +223,7 @@ export function inboundOfTurn(req: {
   panel?: PanelSource | undefined;
   hookTrigger?: ChatMessageEvent['hookTrigger'];
   goalTrigger?: ChatMessageEvent['goalTrigger'];
+  started?: PatchStart | undefined;
 }): Inbound | null {
   const machine =
     req.origin === 'machine' ||

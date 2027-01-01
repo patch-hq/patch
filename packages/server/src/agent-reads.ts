@@ -6,6 +6,7 @@
 
 import { pendingWork, type ChatErrorCode, type ChatSummary, type WireEvent } from '@patch/wire';
 import type { AppItemStore } from './app-items/store.js';
+import { senderOf, type MessageSender } from '@patch/wire/rows';
 import type { ChatState } from './chat-state.js';
 import { pendingRequests } from './pending-requests.js';
 import type { RecordStore, TrackAsk } from './record-store.js';
@@ -44,6 +45,7 @@ async function latestMessages(deps: AgentReadDeps, chatId: string, track?: Track
   const messages = await deps.records.lastMessages(chatId, LAST_MESSAGES, track);
   return messages.map((e) => ({
     role: e.role,
+    sender: senderOf(e),
     content: e.content as string,
     seq: e.seq,
     ts: typeof e.createdAt === 'number' ? e.createdAt : null,
@@ -59,6 +61,12 @@ async function waitingOnPerson(deps: AgentReadDeps, row: ChatSummary): Promise<u
     ...deps.appItems.waitingPosts(row).map((post) => ({ type: 'post', ...post })),
   ];
 }
+
+/** Record entries as an agent reads them: each message says who sent it. */
+const withSenders = (entries: WireEvent[]): AgentEntry[] =>
+  entries.map((e) => (e.type === 'chat.message' ? { ...e, sender: senderOf(e) } : e));
+
+type AgentEntry = WireEvent & { sender?: MessageSender };
 
 type Peek = {
   chat_state: Record<string, unknown>;
@@ -110,7 +118,7 @@ export async function peekChat(
     ok: true,
     result: trimForAgent({
       chat_state,
-      events: page.entries,
+      events: withSenders(page.entries),
       truncated: page.more,
       pending,
     }),
@@ -122,7 +130,7 @@ export async function chatHistory(
   chatId: string,
   fromSeq?: number,
   limit?: number,
-): Promise<ReadOutcome<{ events: WireEvent[]; pending: unknown[]; nextFromSeq?: number }>> {
+): Promise<ReadOutcome<{ events: AgentEntry[]; pending: unknown[]; nextFromSeq?: number }>> {
   const row = await deps.chatState.open(chatId);
   if (!row) return notFound(chatId);
   const from = fromSeq ?? 0;
@@ -134,8 +142,8 @@ export async function chatHistory(
     }),
     waitingOnPerson(deps, row),
   ]);
-  const result: { events: WireEvent[]; pending: unknown[]; nextFromSeq?: number } = {
-    events: page.entries,
+  const result: { events: AgentEntry[]; pending: unknown[]; nextFromSeq?: number } = {
+    events: withSenders(page.entries),
     pending,
   };
   if (page.more) {

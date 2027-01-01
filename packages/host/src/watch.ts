@@ -106,7 +106,7 @@ export const WatchRecord = z
 export type WatchRecord = z.infer<typeof WatchRecord>;
 
 export interface WatchSchedulerDeps {
-  /** Deliver the (prefixed) completion message into the chat as a new turn. */
+  /** Deliver the completion message into the chat as a new turn. */
   deliver(chatId: string, message: string, restricted?: true): void | Promise<void>;
   /** The chat's on-disk dir (where `watch/` lives) — mirrors wake.ts's dep. */
   dirForChat(chatId: string): string;
@@ -161,9 +161,6 @@ export const WATCH_PREFIX = '[watch]';
 
 type WatchText = Pick<WatchRecord, 'description' | 'command' | 'taskId'>;
 
-const watchTurn = (id: string, values: Record<string, string>, store: PromptStore): string =>
-  `${WATCH_PREFIX} ${store.render(id, values)}`;
-
 /** The turn text for a watch that was killed (host restart or reboot) and was not re-run. */
 export function watchKilledMessage(
   rec: WatchText,
@@ -171,17 +168,13 @@ export function watchKilledMessage(
   tail: string,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn(
-    'watch.killed',
-    {
-      description: rec.description,
-      cause,
-      command: rec.command,
-      tail: tail === '' ? '(none)' : tail,
-      taskId: rec.taskId,
-    },
-    store,
-  );
+  return store.render('watch.killed', {
+    description: rec.description,
+    cause,
+    command: rec.command,
+    tail: tail === '' ? '(none)' : tail,
+    taskId: rec.taskId,
+  });
 }
 
 /** The turn text for a watch a reboot killed whose automatic re-run failed. */
@@ -190,11 +183,11 @@ export function watchRerunFailedMessage(
   error: string,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn(
-    'watch.rerun-failed',
-    { description: rec.description, error, command: rec.command },
-    store,
-  );
+  return store.render('watch.rerun-failed', {
+    description: rec.description,
+    error,
+    command: rec.command,
+  });
 }
 
 /** The turn text for a watch restarted after a reboot. */
@@ -203,11 +196,11 @@ export function watchRestartedMessage(
   remaining: string,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn(
-    'watch.restarted',
-    { description: rec.description, remaining, taskId: rec.taskId },
-    store,
-  );
+  return store.render('watch.restarted', {
+    description: rec.description,
+    remaining,
+    taskId: rec.taskId,
+  });
 }
 
 /** The turn text for a watch that hit its timeout. */
@@ -216,11 +209,12 @@ export function watchTimedOutMessage(
   after: string,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn(
-    'watch.timed-out',
-    { description: rec.description, after, command: rec.command, taskId: rec.taskId },
-    store,
-  );
+  return store.render('watch.timed-out', {
+    description: rec.description,
+    after,
+    command: rec.command,
+    taskId: rec.taskId,
+  });
 }
 
 /** The turn text for lines a running watch printed that matched its wake pattern. `more` is already rendered. */
@@ -231,18 +225,14 @@ export function watchMatchMessage(
   more: string,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn(
-    'watch.match',
-    {
-      description: rec.description,
-      lines: count === 1 ? 'a line' : `${count} lines`,
-      pattern: rec.wakeOnMatch ?? '',
-      taskId: rec.taskId,
-      shown,
-      more,
-    },
-    store,
-  );
+  return store.render('watch.match', {
+    description: rec.description,
+    lines: count === 1 ? 'a line' : `${count} lines`,
+    pattern: rec.wakeOnMatch ?? '',
+    taskId: rec.taskId,
+    shown,
+    more,
+  });
 }
 
 /** The turn text for a watch that has finished: `summary` says how. */
@@ -251,11 +241,12 @@ export function watchFinishedMessage(
   summary: string,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn(
-    'watch.finished',
-    { description: rec.description, summary, command: rec.command, taskId: rec.taskId },
-    store,
-  );
+  return store.render('watch.finished', {
+    description: rec.description,
+    summary,
+    command: rec.command,
+    taskId: rec.taskId,
+  });
 }
 
 /** The turn text for a periodic check-in on a running watch: the check-in prompt with its {names} filled. */
@@ -263,7 +254,7 @@ export function watchCheckInMessage(
   vars: Record<string, string>,
   store: PromptStore = prompts,
 ): string {
-  return watchTurn('agent.watch-check-in', vars, store);
+  return store.render('agent.watch-check-in', vars);
 }
 const DEFAULT_POLL_MS = 3_000;
 export const DEFAULT_CHECK_IN_MS = 60 * 60 * 1000;

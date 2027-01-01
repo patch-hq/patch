@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { planWake, type WakeRecord, type WakeRequest } from '../wake.js';
+import { prefixKeepingCommandFirst } from '../leadCommand.js';
+import { WAKE_PREFIX, planWake, type WakeRecord, type WakeRequest } from '../wake.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 
@@ -61,7 +62,7 @@ export class ChatWakes {
    * memory; drops silently if the chat was deleted. The `[wake]` prefix rides in the message (data, not
    * directive) so the agent knows the turn came from its own timer, not the user.
    */
-  async deliver(chatId: string, message: string, restricted?: true): Promise<void> {
+  async deliver(chatId: string, text: string, restricted?: true): Promise<void> {
     const { host } = this;
     if (!host.startup.ensureLoaded(chatId)) {
       host.logger.warn({ chatId }, 'wake: chat gone, dropping');
@@ -73,9 +74,10 @@ export class ChatWakes {
     // the doorbell when it ends.
     await host.intake.sendInput({
       chatId,
-      message,
+      message: prefixKeepingCommandFirst(`${WAKE_PREFIX} `, text),
       localId: randomUUID(),
       origin: 'machine',
+      started: { type: 'trigger', source: 'wake', detail: text },
       restricted: restricted === true,
     });
   }

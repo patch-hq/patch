@@ -104,12 +104,21 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
   lastMessages: [
     {
       role: 'user',
+      sender: { kind: 'person' },
       content: '[voice • phone] what should go in the north bed?',
       seq: 4,
       ts: NOW - 9 * 60_000,
     },
     {
+      role: 'user',
+      sender: { kind: 'chat', chatId: 'c9', title: 'Seed orders' },
+      content: 'the peas have arrived',
+      seq: 5,
+      ts: NOW - 9 * 60_000,
+    },
+    {
       role: 'assistant',
+      sender: { kind: 'agent' },
       content: 'Ferns and hostas do well in shade.',
       seq: 5,
       ts: NOW - 26 * 3_600_000,
@@ -480,6 +489,7 @@ describe('chat_status', () => {
     expect(out).toContain('Goal: A plan for spring');
     expect(out).toContain('Still to do: order seeds; measure beds');
     expect(out).toContain('[01:37 UTC, 9 min ago] User: what should go in the north bed?');
+    expect(out).toContain('Chat "Seed orders": the peas have arrived');
     // Not today: the day comes with the time.
     expect(out).toContain('[Friday 7 September 23:46 UTC, 26 h ago]');
   });
@@ -490,6 +500,7 @@ describe('chat_status', () => {
       todos: Array.from({ length: 9 }, (_, i) => ({ text: `todo ${i}`, status: 'pending' })),
       lastMessages: Array.from({ length: 7 }, (_, i) => ({
         role: 'assistant',
+        sender: { kind: 'agent' },
         content: `m${i} ${long}`,
         ts: NOW - 60_000,
       })),

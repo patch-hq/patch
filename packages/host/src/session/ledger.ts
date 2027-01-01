@@ -17,6 +17,7 @@ import {
   type PanelSource,
 } from '@patch/wire';
 import type { SessionMessage } from '../providers/session.js';
+import type { PatchStart } from '@patch/wire/rows';
 import { isRestrictedSource } from '../chat/restriction.js';
 
 export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
@@ -40,6 +41,7 @@ export interface TurnMeta {
   panel?: PanelSource;
   hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
   goalTrigger?: { kind?: string; reason: string };
+  started?: PatchStart;
   /** The bubble in the record this message folds back onto. */
   retryOfSeq?: number;
   /** The message is already in the record at this seq: it is delivered, not drawn again. */

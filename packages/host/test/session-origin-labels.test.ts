@@ -63,12 +63,14 @@ describe('what the agent is told about a message that reaches it while it works'
       message: `${WAKE_PREFIX} check in`,
       localId: 'L2',
       origin: 'machine',
+      started: { type: 'trigger', source: 'wake', detail: 'check in' },
     });
     void daemon.intake.sendInput({
       chatId,
       message: `${WATCH_PREFIX} build finished`,
       localId: 'L3',
       origin: 'machine',
+      started: { type: 'trigger', source: 'watch', detail: 'build finished' },
     });
     void daemon.intake.sendInput({ chatId, message: 'and one more thing', localId: 'L4' });
     await tick();
@@ -94,6 +96,7 @@ describe('what the agent is told about a message that reaches it while it works'
       message: `${WAKE_PREFIX} check in`,
       localId: 'L1',
       origin: 'machine',
+      started: { type: 'trigger', source: 'wake', detail: 'check in' },
     });
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
     release();

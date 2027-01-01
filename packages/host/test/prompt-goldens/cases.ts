@@ -75,6 +75,7 @@ import {
   watchMatchMessage,
   watchRerunFailedMessage,
   watchRestartedMessage,
+  WATCH_PREFIX,
   watchTimedOutMessage,
 } from '../../src/watch.js';
 import { skillCatalogueText } from '../../src/projectSkills.js';
@@ -537,31 +538,36 @@ export function buildPromptGoldens(): Goldens {
   ]) as string;
   g['turn.agent-return'] = formatAgentReturn('Researcher', 'a1', 'Found it.');
   g['turn.continue'] = CONTINUE_TEXT;
+  // As `ChatWatches.deliver` sends them.
+  const tagged = (text: string): string => `${WATCH_PREFIX} ${text}`;
   const watched = { description: 'build', command: 'pnpm build', taskId: 'w1' };
-  g['turn.watch.killed'] = watchKilledMessage(watched, 'the host restarted', 'compiling…');
-  g['turn.watch.killed.no-output'] = watchKilledMessage(watched, 'the machine rebooted', '');
-  g['turn.watch.rerun-failed'] = watchRerunFailedMessage(watched, 'spawn ENOENT');
-  g['turn.watch.restarted'] = watchRestartedMessage(watched, '4m');
-  g['turn.watch.timed-out'] = watchTimedOutMessage(watched, '10m');
-  g['turn.watch.match.one'] = watchMatchMessage(
-    { ...watched, wakeOnMatch: 'ERROR' },
-    1,
-    'ERROR: disk full',
-    '',
+  g['turn.watch.killed'] = tagged(watchKilledMessage(watched, 'the host restarted', 'compiling…'));
+  g['turn.watch.killed.no-output'] = tagged(
+    watchKilledMessage(watched, 'the machine rebooted', ''),
   );
-  g['turn.watch.match.many'] = watchMatchMessage(
-    { ...watched, wakeOnMatch: 'ERROR' },
-    3,
-    'ERROR: a\nERROR: b',
-    '\n(+1 more matching lines)',
+  g['turn.watch.rerun-failed'] = tagged(watchRerunFailedMessage(watched, 'spawn ENOENT'));
+  g['turn.watch.restarted'] = tagged(watchRestartedMessage(watched, '4m'));
+  g['turn.watch.timed-out'] = tagged(watchTimedOutMessage(watched, '10m'));
+  g['turn.watch.match.one'] = tagged(
+    watchMatchMessage({ ...watched, wakeOnMatch: 'ERROR' }, 1, 'ERROR: disk full', ''),
   );
-  g['turn.watch.finished'] = watchFinishedMessage(watched, 'finished (exit 1)');
-  g['turn.watch.check-in'] = watchCheckInMessage({
-    description: 'build',
-    running: '12m',
-    lastOutput: 'ok',
-    taskId: 'w1',
-  });
+  g['turn.watch.match.many'] = tagged(
+    watchMatchMessage(
+      { ...watched, wakeOnMatch: 'ERROR' },
+      3,
+      'ERROR: a\nERROR: b',
+      '\n(+1 more matching lines)',
+    ),
+  );
+  g['turn.watch.finished'] = tagged(watchFinishedMessage(watched, 'finished (exit 1)'));
+  g['turn.watch.check-in'] = tagged(
+    watchCheckInMessage({
+      description: 'build',
+      running: '12m',
+      lastOutput: 'ok',
+      taskId: 'w1',
+    }),
+  );
   g['turn.attachments'] = [
     ATTACHMENT_BLOCK_HEADER,
     attachmentLine('image', '/work/.attachments/a1-shot.png', 'shot.png'),

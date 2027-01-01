@@ -89,6 +89,7 @@ export class ChatTodos {
         localId: randomUUID(),
         ...(decision.attachments ? { attachments: decision.attachments } : {}),
         origin: 'machine',
+        started: { type: 'trigger', source: 'todo', detail: decision.text },
         restricted: state.todosRestricted === true,
       })
       .catch((err: unknown) =>

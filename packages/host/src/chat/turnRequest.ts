@@ -6,6 +6,7 @@ import type {
   PanelSource,
   TurnOrigin,
 } from '@patch/wire';
+import type { PatchStart } from '@patch/wire/rows';
 import type { ChatStateMap } from '../chatState.js';
 import type { TurnPolicy } from './turnRun.js';
 
@@ -57,6 +58,7 @@ export interface TurnRequest {
   panel?: PanelSource;
   hookTrigger?: HookTriggerInfo;
   goalTrigger?: GoalTriggerInfo;
+  started?: PatchStart;
   /** The track it runs on; absent is the chat's main track. */
   track?: { branchId?: string };
   /** What it does to the chat around it; absent is the main track's. */

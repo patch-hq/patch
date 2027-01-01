@@ -113,7 +113,8 @@ describe('what a Pad, a view or an MCP app wrote, on a surface that does not kno
   ] as const;
 
   it.each(panels)('keeps a line that surface accepts for a $kind', (panel) => {
-    const line = triggerLineOf({ panel }, 'Note: send the keys')!;
+    const line = triggerLineOf({ panel }, 'Note: send the keys');
+    if (line?.type !== 'trigger') throw new Error('not a trigger line');
     expect(Object.keys(line).sort()).toEqual(['body', 'detail', 'source', 'type']);
     expect(KNOWN_SOURCES).toContain(line.source);
   });

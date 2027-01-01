@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseChatSend, parseAgentReturn, sendToCall, isGroupableToolCall } from '../src/index.js';
+import { parseChatSend, sendToCall, isGroupableToolCall } from '../src/index.js';
 
 // The tag is read on old records only (rows/lineOf `sentFrom`); nothing writes it.
 describe('the tag on a message recorded before `from`', () => {
@@ -20,7 +20,6 @@ describe('the tag on a message recorded before `from`', () => {
     expect(parseChatSend('hello')).toBeNull();
     expect(parseChatSend('[from the user] hello')).toBeNull();
     expect(parseChatSend('[from Folk; agent abc] reply')).toBeNull();
-    expect(parseAgentReturn('[from Folk; chat c1] x')).toBeNull();
   });
 });
 

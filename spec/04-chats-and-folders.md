@@ -261,7 +261,13 @@ type ChatState = {
   snoozedUntil: number | null;
   model: string | null;
   lastUpdated: number;
-  lastMessages: { role: 'user' | 'assistant'; content: string; seq: number; ts: number | null }[]; // latest 20 messages of the track
+  lastMessages: {
+    role: 'user' | 'assistant';
+    sender: MessageSender;
+    content: string;
+    seq: number;
+    ts: number | null;
+  }[]; // latest 20 messages of the track
   lastMessage?: string; // the latest assistant message
   eventCount: number; // entries in the chat's record
 };
@@ -301,6 +307,8 @@ Parity with the agent's type-ahead: a user can keep sending messages to a chat t
 A chat takes in messages the person did not write: another chat's `patch_send_to`, and the turns Patch starts itself (a job, a self-wake, a watch, a todo advance, a hook's block, a goal step, the Manager's finished chats). Neither the person nor the agent may mistake one for something the person wrote.
 
 - One reading. `inboundOf` in `@patch/wire/rows` decides what such a message is, from the typed record every surface already reads and never from the message's text: a message with `from` (the sending chat, as the server stamped it, `03-wire-protocol.md` § Cross-chat tools) is "From <chat>", a trigger line (`03-wire-protocol.md` § System lines) is "Automatic" with the trigger's own words ("Scheduled wake", "Job fired", "Chats finished"). The host labels the turn for the agent from the same facts, so the agent is told what the person sees. A message whose text begins with something that reads as a sender (`[from <chat>; chat <id>]`) is that text, in whatever row its real origin gives it.
+- Said where it starts. The part of Patch that starts a turn states what it is (`started`: a wake, a watch, a todo, finished chats, an agent's return) and the host records that as the message's line. The `[wake]`, `[watch]` and `[todo]` tags are for the agent to read; nothing reads them back. A subagent's prompt and follow-ups carry `from`, the chat that wrote them. Its opening prompt is not labelled for the agent: its instructions already say another chat started it.
+- An agent reading the chat. `patch_peek` and `patch_history` put a `sender` on every message, from `senderOf` in `@patch/wire/rows`, which reads the same typed fields: `{kind: 'person'}`, `{kind: 'agent'}` (the chat's own), `{kind: 'chat', chatId, title}`, or `{kind: 'patch', source, detail}`. A call's chat status names the sender the same way.
 - Old records. Before `from`, the sending host wrote `[from <chat>; chat <id>] ` in front of the message. That tag is read in one case only: a recorded user message with `origin: 'machine'` and no `line`, which nothing writes any more. Such a record still draws its "From <chat>" row.
 - Older surfaces. A message from another chat also carries the generic `trigger` line with the chat's name as its detail, so a surface that does not know `from` draws it as "Automatic", never as the person's own.
 - A Pad, a view and an MCP app. What one of these writes into the chat is not something the person typed, even when they pressed Send there: a Pad's batch carries its notes and changes (and the agent's own `patch_pad_collect` lands a batch that says the person has not sent it), a view's Send carries its marks, a page's message is in the page's own words and may have gone by itself (`14-design-web.md` § Artifacts, Page actions), and an MCP app's frame chooses its own text, which is sent after the person clicks Send on the surface's own control or has let that app send (`14-design-web.md` § MCP Apps). The server states which it was on `chat.input` (`source` kind `pad`, `view` or `mcp-app`, `03-wire-protocol.md` § Surface → Host) and the host records it on the message as `panel` (`pad`, `view`, `mcp_app`). `inboundOf` reads it as "From" with the name: "Pad <name>", "View <title>", "App <server> · <tool>". Text that merely starts with `[Pad]` names nothing.

@@ -14,13 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { Logger } from 'pino';
-import {
-  WakeScheduler,
-  parseDelayMs,
-  WAKE_PREFIX,
-  LIMITED_RETRY_MS,
-  type WakeRecord,
-} from '../src/wake.js';
+import { WakeScheduler, parseDelayMs, LIMITED_RETRY_MS, type WakeRecord } from '../src/wake.js';
 
 // Mirrors the private `MAX_TIMEOUT_MS` in src/wake.ts (setTimeout's signed
 // 32-bit ms ceiling, ~24.8 days) — not exported, so duplicated here to drive
@@ -182,7 +176,7 @@ describe('WakeScheduler', () => {
     await h.advance(9_000);
     expect(h.delivered).toHaveLength(0); // not yet
     await h.advance(2_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} nag c1` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'nag c1' }]);
     // One-shot: the file is cleared, no second fire.
     await h.advance(60_000);
     expect(h.delivered).toHaveLength(1);
@@ -194,7 +188,7 @@ describe('WakeScheduler', () => {
     h.sched.schedule(rec('c1', h.at(10_000), { message: 'first' }));
     h.sched.schedule(rec('c1', h.at(5_000), { message: 'second' }));
     await h.advance(6_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} second` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'second' }]);
     // The replaced (10s) timer must NOT also fire.
     await h.advance(10_000);
     expect(h.delivered).toHaveLength(1);
@@ -218,7 +212,7 @@ describe('WakeScheduler', () => {
     const fresh = new WakeScheduler(h.deps);
     fresh.loadAll();
     await h.advance(21_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} persisted` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'persisted' }]);
   });
 
   it('fires an OVERDUE wake once on boot (downtime catch-up)', async () => {
@@ -230,7 +224,7 @@ describe('WakeScheduler', () => {
     const fresh = new WakeScheduler(h.deps);
     fresh.loadAll();
     await h.advance(0);
-    expect(h.delivered.some((d) => d.message === `${WAKE_PREFIX} overdue`)).toBe(true);
+    expect(h.delivered.some((d) => d.message === 'overdue')).toBe(true);
   });
 
   it('drops a wake whose notAfter has passed (does not fire)', async () => {
@@ -253,7 +247,7 @@ describe('WakeScheduler', () => {
     expect(h.delivered).toHaveLength(0);
     // The remaining (now sub-ceiling) delay fires normally.
     await h.advance(10_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} far future` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'far future' }]);
   });
 
   it('logs (and swallows) a delivery failure instead of crashing, still one-shot', async () => {
@@ -325,14 +319,14 @@ describe('WakeScheduler', () => {
     // Must not throw when a chatId has nothing to read.
     expect(() => fresh.loadAll()).not.toThrow();
     await h.advance(5_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} still fires` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'still fires' }]);
   });
 
   it('a recurring wake (`every` set) RE-ARMS on fire instead of clearing (the loop)', async () => {
     const h = harness();
     h.sched.schedule(rec('c1', h.at(10_000), { message: 'check the build', every: 10_000 }));
     await h.advance(10_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} check the build` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'check the build' }]);
     // Unlike a one-shot, the record survives the fire — re-persisted with a
     // fresh fireAt — so the file is NOT cleared.
     const onDisk = JSON.parse(readFileSync(join(h.dirForChat('c1'), 'wake.json'), 'utf8'));
@@ -345,7 +339,7 @@ describe('WakeScheduler', () => {
     expect(h.delivered).toHaveLength(2);
     await h.advance(10_000);
     expect(h.delivered).toHaveLength(3);
-    expect(h.delivered.every((d) => d.message === `${WAKE_PREFIX} check the build`)).toBe(true);
+    expect(h.delivered.every((d) => d.message === 'check the build')).toBe(true);
   });
 
   it('a recurring wake keeps looping even when a delivery throws (mechanically guaranteed)', async () => {
@@ -414,7 +408,7 @@ describe('WakeScheduler', () => {
     const fresh = new WakeScheduler(h.deps);
     fresh.loadAll();
     await h.advance(10_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} mid-loop` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'mid-loop' }]);
     // The loop continues past the restart point — a SECOND tick still fires,
     // proving loadAll() re-armed the RECURRING record, not a one-shot copy.
     await h.advance(10_000);
@@ -431,7 +425,7 @@ describe('WakeScheduler', () => {
     const fresh = new WakeScheduler(h.deps);
     fresh.loadAll();
     await h.advance(0);
-    expect(h.delivered.some((d) => d.message === `${WAKE_PREFIX} overdue loop`)).toBe(true);
+    expect(h.delivered.some((d) => d.message === 'overdue loop')).toBe(true);
     expect(h.delivered).toHaveLength(1); // exactly one catch-up fire, not one per missed interval
     await h.advance(10_000);
     expect(h.delivered).toHaveLength(2);
@@ -487,7 +481,7 @@ describe('WakeScheduler', () => {
     // ...and exactly one delivery lands once it does — no catch-up stacking
     // for the tick that was absorbed while busy.
     await h.advance(1_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} check it` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'check it' }]);
   });
 
   it('onTurnEnd is a no-op for a chat with no wake, a one-shot wake, or a loop that is not waiting', () => {
@@ -532,7 +526,7 @@ describe('WakeScheduler', () => {
     expect(onDisk.fireAt).toBe(h.getNow() + 10_000);
 
     await h.advance(10_000);
-    expect(h.delivered).toEqual([{ chatId: 'c1', message: `${WAKE_PREFIX} check it` }]);
+    expect(h.delivered).toEqual([{ chatId: 'c1', message: 'check it' }]);
   });
 
   it('schedule() creates the chat dir itself when it does not already exist', () => {

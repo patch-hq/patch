@@ -4,7 +4,12 @@ import { privateDir } from '@patch/wire/private-dir';
 import type { PermissionMode, RunningItem } from '@patch/wire';
 import { CodexRuntime } from '../codexRuntime.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
-import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
+import {
+  DEFAULT_CHECK_IN_MS,
+  WATCH_PREFIX,
+  type WatchProgress,
+  type WatchRecord,
+} from '../watch.js';
 import { reaches } from '../keyGuard.js';
 import { escapesFolder } from '../pathEscape.js';
 import { pinFolder, unmoved } from '../permission/folder.js';
@@ -214,7 +219,7 @@ export class ChatWatches {
    * Deliver a watch's completion into its chat as a new turn. Lazy-hydrates a chat that's on disk but
    * not in memory; drops silently if the chat was deleted.
    */
-  async deliver(chatId: string, message: string, restricted?: true): Promise<void> {
+  async deliver(chatId: string, text: string, restricted?: true): Promise<void> {
     const { host } = this;
     if (!host.startup.ensureLoaded(chatId)) {
       host.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
@@ -222,9 +227,10 @@ export class ChatWatches {
     }
     await host.intake.sendInput({
       chatId,
-      message,
+      message: `${WATCH_PREFIX} ${text}`,
       localId: randomUUID(),
       origin: 'machine',
+      started: { type: 'trigger', source: 'watch', detail: text },
       restricted: restricted === true,
     });
   }
