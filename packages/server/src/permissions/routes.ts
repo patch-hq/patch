@@ -1,7 +1,7 @@
 // What a host asks and says about agent access, and the levels a person gave chats (spec/10 § Agent access).
 
 import type { FastifyInstance } from 'fastify';
-import { needsPerson } from '@patch/wire';
+import { needsPerson, type WireEvent } from '@patch/wire';
 import { CancelBody, CheckBody, SettingGroup, type ChatLevels } from '@patch/wire/access';
 import { isAgents, isPerson } from '../caller/caller.js';
 import { authed, hostAuthed } from '../http/authed.js';
@@ -15,10 +15,13 @@ export interface PermissionRoutesDeps {
   permissions: Permissions;
   levels: Levels;
   approvals: Approvals;
+  /** The host that holds a chat, and a way to send it a frame. */
+  hostOf: (chatId: string) => Promise<string | undefined>;
+  sendToHost: (hostId: string, event: WireEvent) => boolean;
 }
 
 export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionRoutesDeps): void {
-  const { registry, permissions, levels, approvals } = deps;
+  const { registry, permissions, levels, approvals, hostOf, sendToHost } = deps;
 
   app.post(
     '/api/permissions/check',
@@ -80,6 +83,30 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
       const group = SettingGroup.safeParse(req.params.group);
       if (!group.success || !levels.take(req.params.chatId, group.data)) {
         return reply.code(404).send({ error: 'not_found', message: 'that chat is not allowed it' });
+      }
+      return { ok: true };
+    }),
+  );
+
+  /**
+   * A level the host holds (files, screen) is undone by the host, which knows what the request granted.
+   * Only a person's app may ask; the host ignores a request that granted nothing.
+   */
+  type Granted = { Params: { chatId: string; requestId: string } };
+  app.delete<Granted>(
+    '/api/permissions/chats/:chatId/requests/:requestId',
+    authed<Granted>(registry, async (req, reply, caller) => {
+      if (!isPerson(caller)) {
+        return reply.code(403).send(needsPerson('change what a chat is allowed'));
+      }
+      const { chatId, requestId } = req.params;
+      const hostId = await hostOf(chatId);
+      if (hostId === undefined)
+        return reply.code(404).send({ error: 'not_found', message: 'no such chat' });
+      if (!sendToHost(hostId, { type: 'chat.level_undo', chatId, requestId })) {
+        return reply
+          .code(503)
+          .send({ error: 'host_offline', message: "the chat's computer is offline" });
       }
       return { ok: true };
     }),

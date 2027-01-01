@@ -66,4 +66,20 @@ describe('peers from before agent access, and the levels of a chat', () => {
     });
     expect(none.statusCode).toBe(404);
   });
+
+  it('asks the chat’s host to undo a level it holds, for a person’s app only', async () => {
+    const url = '/api/permissions/chats/c1/requests/r1';
+    const agent = await rig.bridge('host-a', 'DELETE', url, undefined, 'c1');
+    expect(agent.body).toMatchObject({ error: 'never_for_agents' });
+    expect((await rig.app.inject({ method: 'DELETE', url, headers: host })).statusCode).toBe(403);
+    expect(rig.hostLink.sent.some((s) => s.event.type === 'chat.level_undo')).toBe(false);
+    const done = await rig.app.inject({ method: 'DELETE', url, headers: web });
+    expect(done.statusCode).toBe(200);
+    expect(rig.hostLink.sent).toContainEqual(
+      expect.objectContaining({
+        hostId: 'host-a',
+        event: { type: 'chat.level_undo', chatId: 'c1', requestId: 'r1' },
+      }),
+    );
+  });
 });

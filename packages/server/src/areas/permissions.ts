@@ -95,7 +95,14 @@ export function buildPermissionsArea(
     }
   });
   app.addHook('onClose', async () => unwatch());
-  registerPermissionRoutes(app, { registry, permissions, levels, approvals });
+  registerPermissionRoutes(app, {
+    registry,
+    permissions,
+    levels,
+    approvals,
+    hostOf: async (chatId) => (await chatState.open(chatId))?.hostId,
+    sendToHost: (hostId, event) => hostLink.sendTo(hostId, '_server', event),
+  });
   return {
     permissions,
     levels,
