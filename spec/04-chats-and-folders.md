@@ -745,12 +745,11 @@ neither reload its plugins nor reconnect a server of the folder's. Codex reads t
 folder's config only as a session starts. An ACP agent has one session per process; whether
 one reads its settings during it has not been tested.
 
-Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
-a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
+Only a person on a surface trusts a folder, on that card or in Settings:
 
 - The host says `folderUntrusted` on every `chat.state`. A folder that is
   missing is not called untrusted.
-- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open only to an
+- Apps from before the card show a chip on the chat, whose Trust is `POST /api/chats/:id/trust-folder`, open only to an
   app a person drives (no CLI, host or agent). The server sends the chat's host
   `chat.trust_folder_request {chatId}`, and the host takes the folder from the
   chat. The frame is not accepted on a surface or host socket, and the host has
