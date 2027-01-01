@@ -17,7 +17,9 @@ import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import {
+  answerRequest,
   type ChatRow,
+  type OpenRequest,
   hostOutage,
   isRunning,
   markDictatedSend,
@@ -71,7 +73,8 @@ interface HookBlock {
  * the draft that was sent is cleared, and anything typed since is the next message.
  *
  * While a card is open (`answering`) the words go as the answer to it: the same turn, with `answers` naming the card,
- * so quotes, attachments, dictation, the hook check and not-sent handling are the message's own.
+ * so quotes, attachments, dictation, the hook check and not-sent handling are the message's own. While a request is
+ * open (`denying`) they are not a message: they are the reason it is denied with.
  */
 export function useSendPipeline({
   chatId,
@@ -90,6 +93,7 @@ export function useSendPipeline({
   requestDictationSend,
   chooseModel,
   answering,
+  denying,
 }: {
   chatId: string;
   d: ComposerDraft;
@@ -109,6 +113,8 @@ export function useSendPipeline({
   chooseModel(modelId: string): void;
   /** The card the words answer, or null when they are an ordinary message. */
   answering: Answering | null;
+  /** The request the words are the reason for denying, or null. */
+  denying: OpenRequest | null;
 }) {
   const { linkDown, daemon } = link;
   const running = isRunning(row);
@@ -238,6 +244,12 @@ export function useSendPipeline({
       edit.onSave(d.draftRef.current.trim());
       return;
     }
+    if (denying !== null) {
+      const reason = d.draftRef.current.trim();
+      void answerRequest(denying, { allow: false, ...(reason ? { reason } : {}) });
+      d.updateDraft('');
+      return;
+    }
     // The ref, not state: a dictated send lands its words in the same tick.
     const draftAtSend = d.draftRef.current;
     const text = draftAtSend.trim();
@@ -334,7 +346,11 @@ export function useSendPipeline({
   const answerResult = answering ? answerFor(answering, d.draft.trim(), att.all.length > 0) : null;
   // Answering, what Send waits on is an answer the card takes: what was picked can be one with no words.
   const nothingToSend =
-    answerResult !== null ? !answerResult.ok : d.draft.trim().length === 0 && att.all.length === 0;
+    denying !== null
+      ? d.draft.trim().length === 0 || att.all.length > 0
+      : answerResult !== null
+        ? !answerResult.ok
+        : d.draft.trim().length === 0 && att.all.length === 0;
   const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle' && !wordsHeld));
   const busy = resolving || pendingSend.pending;
 
@@ -344,9 +360,11 @@ export function useSendPipeline({
     busy,
     /** Why the words cannot go as the answer to the open card; only once there are words. */
     answerProblem:
-      answerResult !== null && !answerResult.ok && d.draft.trim() !== ''
-        ? answerResult.problem
-        : null,
+      denying !== null && att.all.length > 0
+        ? 'A reason is words only.'
+        : answerResult !== null && !answerResult.ok && d.draft.trim() !== ''
+          ? answerResult.problem
+          : null,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
     sendDisabled,
@@ -390,7 +408,7 @@ export function useSendPipeline({
     },
     /** The long-press menu on Send: only an existing chat has a running turn to wait for or interrupt, and a loop and todo list to add to. */
     menu:
-      !edit && sendTarget === undefined && answering === null
+      !edit && sendTarget === undefined && answering === null && denying === null
         ? {
             empty: nothingToSend,
             canInterrupt: modelHasCapability(row?.model, 'interrupt'),
@@ -434,6 +452,7 @@ export function useSendPipeline({
     showStop:
       !edit &&
       answering === null &&
+      denying === null &&
       modelHasCapability(row?.model, 'interrupt') &&
       (stopOffered(row?.chatStatus) || pendingSend.pending) &&
       !resolving &&

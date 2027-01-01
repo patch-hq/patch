@@ -21,15 +21,12 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { ChevronLeft, GitFork } from 'lucide-react-native';
-import { modelHasCapability, requestView, type ChatBranch } from '@patch/wire';
+import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
   useChatStore,
   DRAFT_TAB_ID,
-  type PendingPermission,
-  type PermissionAnswer,
-  answerPermission,
-  CardTexts,
-  useAllShown,
+  answerRequest,
+  DENY_PLACEHOLDER,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
@@ -48,8 +45,8 @@ import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/side
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { useFollowEnd } from '../lib/followEnd';
-import { CardDetails } from './chat/CardDetails';
-import { SensitiveCard } from './chat/SensitiveCard';
+import { DecisionDock } from './chat/decisions/DecisionDock';
+import { useDenying } from './chat/decisions/answering';
 import { DeliveryLine } from './chat/timeline/MessageFooter';
 import { TurnErrorRow } from './chat/timeline/TurnErrorRow';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -62,78 +59,6 @@ interface BranchHistoryEvent {
   role: 'user' | 'assistant' | 'system';
   content: string;
   localId?: string;
-}
-
-function ThreadPermission({
-  permission,
-  onAnswer,
-}: {
-  permission: PendingPermission;
-  onAnswer: (answer: PermissionAnswer, what?: string) => void;
-}): React.ReactElement {
-  const colors = useTheme();
-  const { allShown, onText } = useAllShown();
-  if (permission.sensitive)
-    return (
-      <SensitiveCard
-        card={permission.sensitive}
-        requestId={permission.requestId}
-        onAnswer={(answer, what) => onAnswer(answer, what)}
-      />
-    );
-  const { tool, about, details } = requestView(permission);
-  return (
-    <View
-      testID="side-threads-permission-card"
-      style={{
-        backgroundColor: colors.waitingTint,
-        borderRadius: radii.radius,
-        padding: space.md,
-        marginBottom: space.sm,
-      }}
-    >
-      <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{tool}</Text>
-      {about === undefined ? null : (
-        <Text style={{ color: colors.ink2, marginTop: 2 }}>{about}</Text>
-      )}
-      {details.length > 0 ? (
-        <View style={{ marginTop: space.sm, marginHorizontal: -space.md }}>
-          <CardTexts value={onText}>
-            <CardDetails details={details} />
-          </CardTexts>
-        </View>
-      ) : null}
-      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
-        <Pressable
-          testID="side-threads-permission-deny"
-          onPress={() => onAnswer('deny')}
-          style={{
-            borderWidth: 1,
-            borderColor: colors.divider,
-            borderRadius: radii.sm,
-            paddingHorizontal: space.md,
-            paddingVertical: space.xs,
-          }}
-        >
-          <Text style={{ color: colors.ink }}>Deny</Text>
-        </Pressable>
-        <Pressable
-          testID="side-threads-permission-approve"
-          disabled={!allShown}
-          onPress={() => onAnswer('approve')}
-          style={{
-            backgroundColor: colors.leaf,
-            opacity: allShown ? 1 : 0.5,
-            borderRadius: radii.sm,
-            paddingHorizontal: space.md,
-            paddingVertical: space.xs,
-          }}
-        >
-          <Text style={{ color: colors.onAccent }}>Approve</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
 }
 
 function useBranchHistory(
@@ -439,9 +364,7 @@ function ThreadPane({
   const mainTimeline = useChatStore((s) => s.timelines[chatId]);
   const branchGraph = useChatStore((s) => s.branchGraphs[chatId]);
   const canInterrupt = useChatStore((s) => modelHasCapability(s.chats[chatId]?.model, 'interrupt'));
-  const permissions = useChatStore(
-    (s) => s.sideThreadPermissions[`${chatId}::${branchId}`] ?? EMPTY_PERMISSIONS,
-  );
+  const denying = useDenying(chatId, branchId);
   const [text, setText] = React.useState('');
 
   // The transcript stays at its newest message unless the reader has dragged away from it. Another thread
@@ -473,9 +396,17 @@ function ThreadPane({
         ? ((mainTimeline ?? []).find((e) => e.seq === branch.forkFromSeq)?.content ?? null)
         : null;
 
+  /** The words are the reason the open request is denied with. */
+  const deny = (): void => {
+    if (denying === null) return;
+    const reason = text.trim();
+    void answerRequest(denying, { allow: false, ...(reason ? { reason } : {}) });
+    setText('');
+  };
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
+    if (denying !== null) return deny();
     setText('');
     void sendToBranch(chatId, branchId, trimmed).then((kept) => {
       if (!kept) setText((now) => (now === '' ? trimmed : `${trimmed}\n${now}`));
@@ -535,16 +466,8 @@ function ThreadPane({
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
-        {permissions.map((p) => (
-          <ThreadPermission
-            key={p.requestId}
-            permission={p}
-            onAnswer={(answer, what) =>
-              void answerPermission({ chatId, branchId, requestId: p.requestId, what }, answer)
-            }
-          />
-        ))}
       </ScrollView>
+      <DecisionDock chatId={chatId} branchId={branchId} submit={deny} />
       <View
         testID={`side-threads-footer-${branchId}`}
         style={{ borderTopWidth: 1, borderColor: colors.divider }}
@@ -595,7 +518,7 @@ function ThreadPane({
             testID={`side-threads-composer-${branchId}`}
             value={text}
             onChangeText={setText}
-            placeholder="Message"
+            placeholder={denying === null ? 'Message' : DENY_PLACEHOLDER}
             placeholderTextColor={colors.inkFaint}
             style={{
               flex: 1,
@@ -625,8 +548,3 @@ function ThreadPane({
     </View>
   );
 }
-
-// A selector returning `x ?? []` hands zustand's `useSyncExternalStore` a
-// FRESH array identity every render even when nothing changed, which never
-// settles and re-renders forever — share one empty array instead.
-const EMPTY_PERMISSIONS: PendingPermission[] = [];

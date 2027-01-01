@@ -1,17 +1,19 @@
-// What the composer is answering while a card is open (spec/14 § Decision cards, spec/15 § Decision cards): the card
-// up, with what the user has picked and edited on it, read from the deck.
+// What the composer answers while the dock is open (spec/14 § Requests, § Decision cards): the decision card up, with
+// what the user has picked and edited on it, or the request it denies.
 
 import React from 'react';
 import { decisionAnswer, type DecisionAnswerResult, type DecisionView } from '@patch/wire';
 import {
-  currentCard,
   deckOpen,
+  dockEntries,
   formOf,
   shownCards,
   useDeckStore,
   useComposerDraftStore,
-  useShownCards,
+  useDock,
   type Deck,
+  type Dock,
+  type OpenRequest,
 } from '@patch/client';
 import {
   NO_ATTACHMENTS,
@@ -42,25 +44,36 @@ export function answeringFor(deck: Deck | undefined, card: DecisionView): Answer
   };
 }
 
-/** The open card as an answer in the making, or null with the dock folded or no card shown. */
-export function answeringOf(
-  deck: Deck | undefined,
-  shown: readonly DecisionView[],
-): Answering | null {
-  const card = currentCard(deck, shown);
-  return !deckOpen(deck, shown) || card === undefined ? null : answeringFor(deck, card);
+/** The open decision card as an answer in the making, or null with the dock folded or another item up. */
+export function answeringOf(dock: Pick<Dock, 'deck' | 'current' | 'open'>): Answering | null {
+  const { deck, current, open } = dock;
+  return open && current?.kind === 'decision' ? answeringFor(deck, current.card) : null;
+}
+
+/** The request the composer's Send denies: the open one, whose reason the composer holds. */
+export function denyingOf(dock: Pick<Dock, 'current' | 'open'>): OpenRequest | null {
+  return dock.open && dock.current?.kind === 'request' ? dock.current.request : null;
 }
 
 /** The answering as it stands now, for a send that must see what was picked a moment ago. */
 export function answeringNow(chatId: string): Answering | null {
-  return answeringOf(useDeckStore.getState().decks[chatId], shownCards(chatId));
+  const deck = useDeckStore.getState().decks[chatId];
+  const entries = dockEntries(chatId);
+  const up = entries.find((e) => e.id === deck?.currentId) ?? entries[0];
+  const card = shownCards(chatId).find((c) => c.id === up?.id);
+  return deckOpen(deck, entries) && card !== undefined ? answeringFor(deck, card) : null;
 }
 
 /** The answering, kept up to date as the deck, the host and the outbox change. */
 export function useAnswering(chatId: string): Answering | null {
-  const deck = useDeckStore((s) => s.decks[chatId]);
-  const shown = useShownCards(chatId);
-  return React.useMemo(() => answeringOf(deck, shown), [deck, shown]);
+  const dock = useDock(chatId);
+  return React.useMemo(() => answeringOf(dock), [dock]);
+}
+
+/** The request the composer denies, kept up to date. */
+export function useDenying(chatId: string, branchId?: string): OpenRequest | null {
+  const dock = useDock(chatId, branchId);
+  return React.useMemo(() => denyingOf(dock), [dock]);
 }
 
 /** Whether the chat's composer holds words or files, which an answer that sends nothing of them would leave behind. */
