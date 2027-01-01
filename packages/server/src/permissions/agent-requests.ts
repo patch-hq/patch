@@ -25,12 +25,16 @@ const sentOf = (
   query: unknown,
   body: unknown,
   hide: (text: string) => string,
+  chatId: string,
 ): Record<string, string> =>
   Object.fromEntries(
     [query, body].flatMap((from) =>
       from !== null && typeof from === 'object'
         ? Object.entries(kept(from) as object)
-            .filter(([, value]) => value !== undefined && value !== null)
+            .filter(
+              ([name, value]) =>
+                value !== undefined && value !== null && !(name === 'chatId' && value === chatId),
+            )
             .map(([name, value]) => [
               name,
               hide(typeof value === 'string' ? value : JSON.stringify(value)),
@@ -81,7 +85,7 @@ export function agentJudge(
         query: wants.query ?? request.query,
         body: meaningOf(body) ?? null,
       },
-      sent: sentOf(wants.query ?? request.query, body, look.hideSecrets),
+      sent: sentOf(wants.query ?? request.query, body, look.hideSecrets, agent.chatId),
       ...(wants.lineage === undefined ? {} : { lineage: wants.lineage }),
       ...(wants.freeInOrdinary ? { freeInOrdinary: true } : {}),
       ...(check === 'always' && checkRequired() ? { every: true } : {}),

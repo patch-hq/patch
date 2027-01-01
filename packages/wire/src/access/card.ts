@@ -57,11 +57,31 @@ const headOf = (use: Use, { details }: { details?: Detail[] }) => {
 
 const LASTS_WORDS = 'Every use until this turn ends';
 
-/** What a request holds that no detail of its entry shows, as sent. */
+/** Each plain value in a JSON text, however deep. */
+const leaves = (json: string): string[] => {
+  const walk = (v: unknown): string[] =>
+    v !== null && typeof v === 'object'
+      ? Object.values(v).flatMap(walk)
+      : v === null
+        ? []
+        : [String(v)];
+  try {
+    return walk(JSON.parse(json));
+  } catch {
+    return [json];
+  }
+};
+
+/** What a request holds that no detail of its entry shows, as sent: a field is shown unless all its values already are. */
 function unnamed(sent: Readonly<Record<string, string>>, shown: readonly Detail[]): Detail[] {
   const said = shown.map((d) => d.value).join('\n');
   return Object.entries(sent).flatMap(([label, words]): Detail[] =>
-    said.includes(words) ? [] : [{ label, value: words, kind: 'text' }],
+    said.includes(words) ||
+    (words.startsWith('{') || words.startsWith('[')
+      ? leaves(words).every((v) => said.includes(v))
+      : false)
+      ? []
+      : [{ label, value: words, kind: 'text' }],
   );
 }
 
