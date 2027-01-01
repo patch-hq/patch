@@ -57,6 +57,8 @@ import {
 import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
+import { AccessCard } from './access/card.js';
+import { AgentAccess, DEFAULT_AGENT_ACCESS, Level, LevelOffer } from './access/group.js';
 import { SensitiveCard } from './sensitive/card.js';
 import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
 import { SensitiveActionsMode } from './sensitive/setting.js';
@@ -1618,6 +1620,10 @@ export const ChatPermissionRequestEvent = z
         proposedDiff: z.string().nullable().optional(),
         /** A sensitive action (spec/10 § Callers): the card to show, in place of the tool's own arguments. `tool` carries its title. */
         sensitive: SensitiveCard.optional(),
+        /** A request for agent access (spec/10 § Asking a person): the card to show. An app below protocol 36 is sent `sensitive` instead, made from it. */
+        access: AccessCard.optional(),
+        /** The wider levels it can be allowed at. Whoever decides the request lists them; a surface offers what it is given. */
+        levels: z.array(LevelOffer).optional(),
       })
       .strict(),
     seq: z.number().int().nonnegative(),
@@ -3111,6 +3117,10 @@ export const SharedSettings = z
     // ---- server-acted preferences ----
     /** What an agent may do that needs a person's say (spec/10 § Callers): refused, asked about, or always allowed. Only a person on an app changes it. */
     sensitiveActions: SensitiveActionsMode.default('ask'),
+    /** What agents may do, group by group (spec/10 § Agent access). `sensitiveActions` is worked out from `patch`, and refused when written. Only a person on an app changes it. */
+    agentAccess: AgentAccess.default(DEFAULT_AGENT_ACCESS),
+    /** The mode new chats start in, for each provider by its id. A provider with none starts in `auto`, or Ask first where it has no `auto`. `permissionModeDefault` is worked out from it for apps and hosts that predate it. */
+    permissionModes: z.record(z.string().min(1), PermissionMode).default({}),
     /** Derived from `sensitiveActions` (true only under Always allow) for hosts and apps that predate it; never written. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
@@ -3655,6 +3665,8 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     contact: '',
   },
   sensitiveActions: 'ask',
+  agentAccess: DEFAULT_AGENT_ACCESS,
+  permissionModes: {},
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
@@ -5380,6 +5392,12 @@ export const ChatPermissionResponseEvent = z
     withdrawn: z.literal(true).optional(),
     /** Surface → server ONLY: the device's check, which the server takes off before the host is told (spec/10 § Device check). */
     check: CheckProof.optional(),
+    /** With `decision: 'approve'`: allow more than this once, at a level the request offered (`request.levels`). The host's echo carries the level it was settled at. */
+    level: Level.optional(),
+    /** Host→surface echo ONLY: when it was settled, ms epoch. */
+    at: z.number().int().positive().optional(),
+    /** Host→surface echo ONLY, with `withdrawn`: the turn was stopped, or the process that asked ended. */
+    cause: z.enum(['stopped', 'ended']).optional(),
   })
   .strict();
 export type ChatPermissionResponseEvent = z.infer<typeof ChatPermissionResponseEvent>;

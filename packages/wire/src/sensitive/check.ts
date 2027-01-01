@@ -2,6 +2,7 @@
 // person's answer; the host draws the card, waits, and runs its own work only after the server says so.
 
 import { z } from 'zod';
+import { accessAnswerField } from '../access/check.js';
 import { Area, SensitiveCard } from './card.js';
 import { SensitiveUse } from './use.js';
 
@@ -81,6 +82,7 @@ export const listAskingFields = {
 /** On every answer to such a request: why `ok` is false, when it is about a sensitive action. */
 export const sensitiveAnswerField = {
   sensitive: z.union([ApprovalRequired, SensitiveRefusal]).optional(),
+  ...accessAnswerField,
 };
 
 /**

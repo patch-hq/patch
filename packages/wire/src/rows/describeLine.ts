@@ -256,6 +256,18 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
       };
     case 'trigger':
       return describeTrigger(line);
+    case 'permission':
+      return withBody(
+        withDetail(
+          {
+            icon: 'shield',
+            label: 'Permission',
+            tone: line.outcome === 'denied' ? 'warn' : 'neutral',
+          },
+          line.title,
+        ),
+        line.body,
+      );
     case 'goal':
       return describeGoal(line);
     case 'goal_appeal':
