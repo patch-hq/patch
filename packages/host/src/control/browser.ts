@@ -167,9 +167,9 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
   };
 
-  /** Where a restricted run's call would use more than the public internet: a site, blank, or undefined when it does not. */
+  /** Where a call would use more than the public internet, the signed-in browser or this computer's network: a site, blank, or undefined when it does not. */
   const usersUse = (req: FastifyRequest, how: Use, body: Target): string | undefined => {
-    if (how === 'nothing' || !isRestricted(req)) return undefined;
+    if (how === 'nothing' || callerOf(req).kind !== 'chat') return undefined;
     const at = body.tabId === undefined ? undefined : manager().usersPlace(body.tabId);
     const reaches = body.tabId === undefined ? body.profile !== 'logged-out' : at !== undefined;
     return reaches && how === 'goes' ? placeTo(body) : at;

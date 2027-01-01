@@ -29,6 +29,7 @@ import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
 import { stopCard } from './helpers/accessCard.js';
+import { REQUESTS, REQUEST_IDS } from '@patch/wire/access';
 import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
@@ -42,9 +43,10 @@ afterEach(async () => {
 interface Setup {
   mode?: ScreenMode;
   person?: 'approve' | 'deny';
+  settings?: Partial<Record<string, 'off' | 'ask' | 'allow'>>;
 }
 
-async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
+async function setup({ mode = 'enabled', person = 'approve', settings }: Setup = {}) {
   const did: string[] = [];
   const typing = { before: (): void => undefined };
   /** Whether input would reach the Patch app: as the call is judged, and as it is sent. */
@@ -123,7 +125,7 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
   }));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-restricted-')));
   const chatId = await d.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
-  const gate = testGate(person);
+  const gate = testGate(person, [], settings);
   const sent: string[] = [];
   const posted: unknown[] = [];
   const heldTo: boolean[] = [];
@@ -469,24 +471,37 @@ describe('the screen, where the Patch app would have the input', () => {
   });
 });
 
+const phonePause = { request: 'device.phone', subject: { does: 'Control the phone: pause' } };
+const patchShows = {
+  request: 'device.show',
+  subject: { screen: 'Patch', shows: expect.any(String) },
+};
+/** What each is asked as in an ordinary turn, and in a restricted one. */
 const TOOLS = [
-  ['/internal/screens', { action: 'list' }, 'screens list'],
-  ['/internal/timers', { action: 'list' }, 'timers list'],
-  ['/internal/phone', { command: { kind: 'media', action: 'pause' } }, 'phone.control'],
+  ['/internal/screens', { action: 'list' }, 'screens list', undefined, patchShows],
+  ['/internal/timers', { action: 'list' }, 'timers list', undefined, patchShows],
+  [
+    '/internal/phone',
+    { command: { kind: 'media', action: 'pause' } },
+    'phone.control',
+    phonePause,
+    phonePause,
+  ],
 ] as const;
 
 describe('screens, timers and the phone', () => {
-  it.each(TOOLS)('%s asks under a restricted turn and not otherwise', async (url, body, ran) => {
-    const t = await setup();
-    expect((await t.call(url, body)).status).toBe(200);
-    expect(t.asked).toEqual([]);
-    t.restrict(true);
-    expect((await t.call(url, body)).status).toBe(200);
-    expect(t.asked.map((a) => a.uses)).toEqual([
-      [{ request: 'device.show', subject: { screen: 'Patch', shows: expect.any(String) } }],
-    ]);
-    expect(t.sent.filter((s) => s === ran)).toHaveLength(2);
-  });
+  it.each(TOOLS)(
+    '%s asks under a restricted turn, and as a use of the devices where it is one',
+    async (url, body, ran, ordinary, restricted) => {
+      const t = await setup();
+      expect((await t.call(url, body)).status).toBe(200);
+      expect(t.asked.splice(0).map((a) => a.uses)).toEqual(ordinary ? [[ordinary]] : []);
+      t.restrict(true);
+      expect((await t.call(url, body)).status).toBe(200);
+      expect(t.asked.map((a) => a.uses)).toEqual([[restricted]]);
+      expect(t.sent.filter((s) => s === ran)).toHaveLength(2);
+    },
+  );
 
   it.each([
     ['patch_list_screens', '/internal/screens', { action: 'list' }],
@@ -525,8 +540,6 @@ describe('what an ordinary turn does unasked and a restricted one asks about', (
     ownerChatId: 'chat-1',
   };
   it.each([
-    ['a notification spoken aloud', '/internal/notify', { ...said, channel: 'speakers' }],
-    ['one with words to say', '/internal/notify', { ...said, priority: 'urgent', spoken: 'done' }],
     ['one that opens a link', '/internal/notify', { ...said, deepLink: 'https://a.example/' }],
     ['an address that wakes the chat', '/internal/webhook-watch', {}],
     ['a job with a webhook of its own', '/internal/jobs', hookJob],
@@ -541,6 +554,19 @@ describe('what an ordinary turn does unasked and a restricted one asks about', (
     expect((await t.call(url, body)).status).toBe(403);
     expect(t.asked).toHaveLength(1);
     expect(t.sent).toHaveLength(sent);
+  });
+
+  it.each([
+    ['a notification spoken aloud', { ...said, channel: 'speakers' }],
+    ['one with words to say', { ...said, priority: 'urgent', spoken: 'done' }],
+  ])('%s asks as a use of the speakers, restricted or not', async (_name, body) => {
+    const t = await setup({ person: 'deny' });
+    for (const restricted of [false, true]) {
+      t.restrict(restricted);
+      expect((await t.call('/internal/notify', body)).status).toBe(403);
+    }
+    expect(t.asked.map((a) => a.uses[0]!.request)).toEqual(['device.speak', 'device.speak']);
+    expect(t.sent).toEqual([]);
   });
 
   it('asks nobody about a plain notification, which opens its own chat', async () => {
@@ -756,5 +782,150 @@ describe('what a restricted turn left running, once the chat is no longer restri
     expect(t.d.folderUntrusted(t.chatId)).toBe(true);
     t.d.trustChatFolder(t.chatId);
     expect((await turn(t, false)).settingSources).toBeUndefined();
+  });
+});
+
+/**
+ * Every way an agent reaches the phone, the speakers, a screen or the TV, and the request it is asked as. What a
+ * person set for the group is what decides: Off refuses, Ask asks, Allow runs. A read asks nothing.
+ */
+const DEVICES: Array<[what: string, url: string, body: object, request: string, ran: string]> = [
+  [
+    'TV bedtime',
+    '/internal/screens',
+    { action: 'tv_limits', bedtimeStart: '21:00' },
+    'device.show',
+    'screens tv_limits',
+  ],
+  [
+    'open an app on the TV',
+    '/internal/screens',
+    { action: 'tv_open', target: 'YouTube' },
+    'device.show',
+    'screens tv_open',
+  ],
+  [
+    'control the TV',
+    '/internal/screens',
+    { action: 'tv_control', command: 'pause' },
+    'device.show',
+    'screens tv_control',
+  ],
+  [
+    'show a note on the TV',
+    '/internal/screens',
+    { action: 'tv_show', note: 'hi' },
+    'device.show',
+    'screens tv_show',
+  ],
+  [
+    'show a page',
+    '/internal/screens',
+    { action: 'show', title: 't', html: '<p>x</p>' },
+    'device.show',
+    'screens show',
+  ],
+  [
+    'change a page',
+    '/internal/screens',
+    { action: 'update', page: 'p', title: 'u' },
+    'device.show',
+    'screens update',
+  ],
+  [
+    'take a page off',
+    '/internal/screens',
+    { action: 'remove', page: 'p' },
+    'device.show',
+    'screens remove',
+  ],
+  [
+    'show a card',
+    '/internal/screens',
+    { action: 'show_card', text: 'x' },
+    'device.show',
+    'screens show_card',
+  ],
+  [
+    'take a card off',
+    '/internal/screens',
+    { action: 'dismiss_card' },
+    'device.show',
+    'screens dismiss_card',
+  ],
+  ['set a timer', '/internal/timers', { action: 'set', seconds: 60 }, 'device.phone', 'timers set'],
+  [
+    'change a timer',
+    '/internal/timers',
+    { action: 'update', timer: 't', addSeconds: 5 },
+    'device.phone',
+    'timers update',
+  ],
+  ['cancel a timer', '/internal/timers', { action: 'cancel' }, 'device.phone', 'timers cancel'],
+  [
+    'control the phone',
+    '/internal/phone',
+    { command: { kind: 'media', action: 'pause' } },
+    'device.phone',
+    'phone.control',
+  ],
+  [
+    'speak on the speakers',
+    '/internal/notify',
+    { message: 'done', channel: 'speakers' },
+    'device.speak',
+    'notify',
+  ],
+  [
+    'speak an urgent notification',
+    '/internal/notify',
+    { message: 'done', priority: 'urgent', spoken: 'done' },
+    'device.speak',
+    'notify',
+  ],
+];
+const DEVICE_READS: Array<[string, string, object]> = [
+  ['list screens', '/internal/screens', { action: 'list' }],
+  ['list cards', '/internal/screens', { action: 'list_cards' }],
+  ['the TV’s state', '/internal/screens', { action: 'tv_status' }],
+  ['the TV’s bedtime', '/internal/screens', { action: 'tv_limits' }],
+  ['list timers', '/internal/timers', { action: 'list' }],
+];
+
+describe('what an agent may do with the devices follows the setting for them', () => {
+  it('has a row for every request of the devices group', () => {
+    const grouped = REQUEST_IDS.filter((id) => REQUESTS[id].group === 'devices').sort();
+    expect([...new Set(DEVICES.map((d) => d[3]))].sort()).toEqual(grouped);
+  });
+
+  describe.each(DEVICES)('%s', (_what, url, body, request, ran) => {
+    it('is refused, and not run, when the setting is Off', async () => {
+      const t = await setup({ settings: { devices: 'off' } });
+      const res = await t.call(url, body);
+      expect([res.status, res.body.error]).toEqual([403, 'sensitive_off']);
+      expect(t.sent).not.toContain(ran);
+    });
+
+    it('is asked as its request when the setting is Ask, and runs only if the person says yes', async () => {
+      const no = await setup({ person: 'deny', settings: { devices: 'ask' } });
+      expect((await no.call(url, body)).status).toBe(403);
+      expect(no.sent).not.toContain(ran);
+      expect(no.asked.map((a) => a.uses.map((u) => u.request))).toEqual([[request]]);
+      const yes = await setup({ person: 'approve', settings: { devices: 'ask' } });
+      expect((await yes.call(url, body)).status).toBe(200);
+      expect(yes.sent).toContain(ran);
+    });
+
+    it('runs when the setting is Allow', async () => {
+      const t = await setup({ person: 'deny', settings: { devices: 'allow' } });
+      expect((await t.call(url, body)).status).toBe(200);
+      expect(t.sent).toContain(ran);
+    });
+  });
+
+  it.each(DEVICE_READS)('%s is never asked, whatever is set', async (_what, url, body) => {
+    const t = await setup({ person: 'deny', settings: { devices: 'off' } });
+    expect((await t.call(url, body)).status).toBe(200);
+    expect(t.asked).toEqual([]);
   });
 });
