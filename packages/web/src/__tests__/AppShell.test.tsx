@@ -15,6 +15,7 @@ import { AppShell } from '../AppShell.js';
 import { resetOutbox } from '../lib/outbox.js';
 import {
   type ChatRow,
+  PAGE_ASKS_READ_MS,
   outbox,
   useChatStore,
   usePresenceStore,
@@ -1183,7 +1184,14 @@ describe('AppShell', () => {
       },
     }));
 
-  it('responding to a voice-permission request resolves the matching inline card', async () => {
+  // A press counts once the card has been shown a moment (spec/14 § Requests).
+  const pressed = async (id: string): Promise<void> => {
+    const button = await screen.findByTestId(id);
+    await new Promise((r) => setTimeout(r, PAGE_ASKS_READ_MS + 50));
+    fireEvent.click(button);
+  };
+
+  it('responding to a voice-permission request sends the answer and waits for the host', async () => {
     await renderShell('/chats/c-vp', [makeRow('c-vp')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-vp'));
     useChatStore.setState((s) => ({
@@ -1198,7 +1206,7 @@ describe('AppShell', () => {
       useVoiceStore.getState().startNote('c-vp', 'toggle');
       ask('c-vp', 'req-vp');
     });
-    fireEvent.click(await screen.findByTestId('voice-permission-approve'));
+    await pressed('request-allow');
     await vi.waitFor(() =>
       expect(wsSend).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1208,15 +1216,14 @@ describe('AppShell', () => {
         }),
       ),
     );
-    await waitFor(() => {
-      expect(
-        useChatStore.getState().timelines['c-vp']?.find((e) => e.requestId === 'req-vp')
-          ?.permissionResolved,
-      ).toBe('approve');
-    });
+    // Not settled by the press: only the host's echo settles it.
+    expect(
+      useChatStore.getState().timelines['c-vp']?.find((e) => e.requestId === 'req-vp')
+        ?.permissionResolved,
+    ).toBeUndefined();
   });
 
-  it('denying a voice-permission request sends approve:false and resolves the card as denied', async () => {
+  it('denying a voice-permission request sends approve:false', async () => {
     await renderShell('/chats/c-vp-deny', [makeRow('c-vp-deny')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-vp-deny'));
     useChatStore.setState((s) => ({
@@ -1231,7 +1238,7 @@ describe('AppShell', () => {
       useVoiceStore.getState().startNote('c-vp-deny', 'toggle');
       ask('c-vp-deny', 'req-vp-deny');
     });
-    fireEvent.click(await screen.findByTestId('voice-permission-deny'));
+    await pressed('request-deny');
     await vi.waitFor(() =>
       expect(wsSend).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1241,12 +1248,6 @@ describe('AppShell', () => {
         }),
       ),
     );
-    await waitFor(() => {
-      expect(
-        useChatStore.getState().timelines['c-vp-deny']?.find((e) => e.requestId === 'req-vp-deny')
-          ?.permissionResolved,
-      ).toBe('deny');
-    });
   });
 
   // patch/todo.md — "shift click is refreshing the window" (spec/14 § Links and
@@ -1271,7 +1272,7 @@ describe('AppShell', () => {
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-b'));
   });
 
-  it('a voice-permission ws.send failure still resolves the card and holds the response for redelivery', async () => {
+  it('a voice-permission ws.send failure holds the response for redelivery', async () => {
     // Todoist: "questions are timing out after I answer them" — a send
     // that fails at the moment of the tap used to block resolution and
     // surface an error the user could do nothing useful with. It now
@@ -1290,7 +1291,7 @@ describe('AppShell', () => {
       useVoiceStore.getState().startNote('c-vp2', 'toggle');
       ask('c-vp2', 'req-vp2');
     });
-    fireEvent.click(await screen.findByTestId('voice-permission-approve'));
+    await pressed('request-allow');
     await waitFor(() => {
       expect(
         outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.answer'),
