@@ -580,7 +580,9 @@
   gap: 1px;
 }
 .dc-verdict .dc-split > button:first-child {
-  flex: 1;
+  /* Never narrower than its words, so a narrow phone gives Deny the squeeze. */
+  flex: 1 0 auto;
+  padding-inline: var(--space-md);
 }
 .dc-verdict .dc-split.has-menu > button:first-child {
   border-top-right-radius: 0;
