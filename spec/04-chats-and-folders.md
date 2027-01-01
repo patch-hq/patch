@@ -682,6 +682,13 @@ A project folder can carry settings, hooks, skills, instructions and MCP servers
 of its own, some of which run commands. A host loads them only from a trusted
 folder, and asks that one question for every provider.
 
+**Asked once.** When a person's message starts a turn in a folder that is not trusted and holds any of that
+config, the host first raises `Trust this folder` (`14-design-web.md` § Requests), with `Trust` and `Not now`,
+and the turn starts once it is answered. Either answer is kept with the list, so the folder is asked about once
+on that host; a message sent instead is `Not now`. A turn that nobody is there for (a job, a wake, another
+agent's message) never asks: it runs without the folder's config. Settings → Agent access → Trusted folders
+adds and removes folders at any time. An agent can do none of this.
+
 Trusted folders are:
 
 - a folder listed in `<patchHome>/trusted-folders.json`, and anything beneath

@@ -1129,10 +1129,11 @@ Everything an agent needs a person to allow has one card (`packages/wire` decide
 - Head: `1 of 3`, which opens the list, when several wait, `Paused until you answer`, a settings icon that opens Settings → Agent access, and the fold.
 - Body: the title; the subagent that asked, when one did; then the values, each a label and a plain value, no markdown and no links. A command, a message and a diff are in a box cut to five lines, with `Show all N lines`. What the agent wrote about the request is under `Agent says`, and an MCP server's description of its tool under `Tool says`. Hidden and direction-changing characters are marked (`‹U+202E›`). A file change also shows on the file in its own tab.
 - Answers: `Allow once` and `Deny`, both usable at once. Where the request has wider levels, `Allow once` is a split button whose arrow opens them as a menu, each in the request's own words (`Let this chat control Patch`, `Let all agents control Patch`). With none there is no arrow. A plan has `Start` and `Keep planning`, a folder `Trust` and `Not now`. Once pressed the buttons are busy until the answer is confirmed; offline, the answer is held as any change is, and the card says so.
-- The composer reads `Deny with a reason`, and Send denies with its text. Folded, it is the chat's ordinary message box.
+- The composer reads `Deny with a reason`, and Send denies with its text. On a folder to trust it stays the chat's message box, and sending is `Not now`. Folded, it is the chat's ordinary message box.
 - The card never takes focus, and a card that takes another's place takes no press for its first half second, which was meant for the one before. Keys answer only a focused card.
 - One request draws one card however many times it arrives, and is settled wherever it was answered. Over a request an app is too old to draw whole, it can only deny.
-- In a call the banner shows the same card.
+- In a call on the web the banner shows the same card; the phone has the dock.
+- Allowing the screen can leave the computer waiting for a permission of its own. The record then says which and where, with `Open again` and `Cancel`, until it is given.
 
 ## Decision cards
 
@@ -1268,7 +1269,6 @@ One dialog, opened by the Files sidebar's button, a tree row's menu, the `+` men
 
 The first row of a chat tab's content, 44px on one vertical centre-line. The chat's name and status badge live on its tab, not here. Left to right:
 
-- Folder trust — only while the chat's folder is untrusted (`04-chats-and-folders.md` § Folder trust): a chip reading `Folder not trusted`, the folder path on hover, with a `Trust` button in it. The button reads `Trusting…` until the host confirms; a failure is a `Trust folder failed` toast.
 - Where — the folder basename, then the host name, separated by `·` (full folder path on hover). A segment is drawn only where its value is known, together with its separator; the line is absent when neither is known and for special threads (Manager / Speakers). No pill says the chat is waiting on the user (§ Decision cards). `working` has no mark here: the sidebar badge and the transcript's "Thinking…" dots already say it. On the Manager, a settings gear (labelled "Manager settings", opens Settings → Manager) and the reach switch follow.
 - Folder button and tool buttons, on the right — the folder button switches the sidebar to Files rooted at the chat's folder (§ Files); Browser and Terminal each toggle that tool's tab (§ Opening things) and are lit while open. They show icon and label, and drop their labels in a group narrower than about 640px.
 - Call, first of the actions: the chat's call control (`07-voice-app.md` § 2. Voice call), a quiet 32px phone icon like the other actions. While a call is on this chat it is lit in the live colour and pressing it ends the call; while a call is live on another chat, or held by another device, it is not lit and pressing it moves that call here (`07-voice-app.md` § A call stays on its chat); otherwise it starts a call. Its right-click menu is Call, Video call, Hands-free and Voice settings, offered only when no call is live. The bar sits under the tab strip, so on the desktop's overlay title bar it never meets the window controls. Disabled while the host is offline, unless a call is on this chat.
