@@ -49,6 +49,7 @@ function host(home: string, inject: () => Promise<{ status: number; body: unknow
         injected.push({ as, r });
         return inject();
       },
+      say: () => undefined,
       record: (_chatId, localId, line) => void lines.push({ localId, text: line.body }),
       render: (id) => id,
       restrictedNow: () => false,

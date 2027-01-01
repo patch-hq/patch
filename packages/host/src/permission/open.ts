@@ -118,11 +118,13 @@ export class ChatPermissions extends Announcing {
   protected settle(req: Request, answer: PermissionResult): void {
     const { requestId, chatId } = req.ev;
     const waiting = this.calls.get(requestId);
-    if (waiting?.length && this.lapsed(req) && req.ev.request.tool !== ASK_USER_QUESTION) {
+    if (waiting?.length && this.lapsed(req)) {
       // The process that asked has a credential that will not see its turn out: its call is taken as gone, the
       // process ended, and what it asked is settled without it. A request of Patch's own is run by the host; a
       // tool's allowance is kept for the call the fresh turn makes, and a denial is told. The line starts that turn.
-      const carried = req.run === undefined && answer.approve ? { carried: this.host.now() } : {};
+      const tool =
+        req.ev.request.tool !== ASK_USER_QUESTION && req.run === undefined && answer.approve;
+      const carried = tool ? { carried: this.host.now() } : {};
       // Its waiters are left unanswered: their process is the one being ended.
       this.calls.delete(requestId);
       const held = { ...req, answer, ...carried };
@@ -144,7 +146,7 @@ export class ChatPermissions extends Announcing {
       this.requests.delete(requestId);
       this.persist(chatId);
       for (const resolve of waiting) resolve(answer);
-    } else if (req.ev.request.sensitive !== undefined) {
+    } else if (req.ev.request.sensitive !== undefined || req.orphan) {
       this.requests.set(requestId, { ...req, answer });
       this.persist(chatId);
       this.settleLate(req, answer);

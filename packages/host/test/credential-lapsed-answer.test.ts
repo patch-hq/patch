@@ -72,9 +72,11 @@ describe('an answer after the credential has lapsed', () => {
     const { daemon, folder } = make();
     const told: string[] = [];
     const lines: Array<Record<string, unknown>> = [];
+    const said: Array<{ localId: string; text: string }> = [];
     const ran: string[] = [];
     daemon.permissions.setLate(
       new LateRuns({
+        say: (_c, localId, text) => void said.push({ localId, text }),
         inject: async () => {
           ran.push('run');
           return { status: 200, body: 'ok' };
@@ -83,7 +85,7 @@ describe('an answer after the credential has lapsed', () => {
           told.push(localId);
           lines.push(line as unknown as Record<string, unknown>);
         },
-        render: (id) => id,
+        render: (id, slots) => `${id} ${JSON.stringify(slots)}`,
         restrictedNow: () => false,
         cancel: () => undefined,
       }),
@@ -93,7 +95,7 @@ describe('an answer after the credential has lapsed', () => {
     await until(() => daemon.chatState.get(chatId)?.activity === 'running', 'the turn to start');
     const left = new AbortController();
     const call = daemon.permissions.ask(chatId, 'ap-1', { card, run }, left.signal);
-    return { daemon, chatId, told, ran, call, lines };
+    return { daemon, chatId, told, ran, call, lines, said };
   }
 
   it('ends the process and runs the request at once, its call gone', async () => {
@@ -207,6 +209,82 @@ describe('an answer after the credential has lapsed', () => {
     expect(daemon.permissions.requestsFor(chatId).some((r) => r.request.tool === 'Edit')).toBe(
       true,
     );
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+
+  const question = {
+    questions: [
+      { question: 'Which date library?', header: 'Lib', options: [], multiSelect: false },
+    ],
+  };
+  const pick = JSON.stringify({ 'Which date library?': 'Luxon' });
+
+  it("tells the fresh turn a question's answers once, as the question's own, with no second question", async () => {
+    const { daemon, chatId, told, said } = await asked(60_000);
+    await until(
+      () => !daemon.sessionTurns.personWaits(chatId, daemon.events.branchIdFor(chatId)),
+      'the agent to begin the message',
+    );
+    void daemon.permissions.request(
+      chatId,
+      'AskUserQuestion',
+      question,
+      'q',
+      undefined,
+      undefined,
+      {
+        callId: 'q1',
+      },
+    );
+    const card = daemon.permissions
+      .requestsFor(chatId)
+      .find((r) => r.request.tool === 'AskUserQuestion')!;
+    clock.now += 3_600_000;
+    daemon.permissions.respond({
+      requestId: card.requestId,
+      decision: 'approve_with_edits',
+      editedNewString: pick,
+      fromApp: true,
+    });
+    await until(() => said.length > 0, 'the fresh turn to be told');
+    expect(said).toHaveLength(1);
+    expect(said[0]!.localId).toBe(`question:${card.requestId}`);
+    expect(said[0]!.text).toContain('agent.question-answered');
+    expect(said[0]!.text).toContain('Which date library?: Luxon');
+    // Not a Permission line, and nothing kept to ask again.
+    expect(told).toEqual([]);
+    await sleep(300);
+    expect(said).toHaveLength(1);
+    expect(
+      daemon.permissions.requestsFor(chatId).filter((r) => r.request.tool === 'AskUserQuestion'),
+    ).toEqual([]);
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+
+  it('tells the fresh turn when a question is declined', async () => {
+    const { daemon, chatId, said } = await asked(60_000);
+    await until(
+      () => !daemon.sessionTurns.personWaits(chatId, daemon.events.branchIdFor(chatId)),
+      'the agent to begin the message',
+    );
+    void daemon.permissions.request(
+      chatId,
+      'AskUserQuestion',
+      question,
+      'q',
+      undefined,
+      undefined,
+      {
+        callId: 'q1',
+      },
+    );
+    const card = daemon.permissions
+      .requestsFor(chatId)
+      .find((r) => r.request.tool === 'AskUserQuestion')!;
+    clock.now += 3_600_000;
+    daemon.permissions.respond({ requestId: card.requestId, decision: 'deny', fromApp: true });
+    await until(() => said.length > 0, 'the fresh turn to be told');
+    expect(said[0]!.text).toContain('agent.question-declined');
     await daemon.sessionTurns.close(chatId, 'archive');
   }, 30_000);
 });

@@ -194,6 +194,7 @@ describe('a request of Patch waits on a person and shows a hidden chat', () => {
       new LateRuns({
         inject: () =>
           new Promise((resolve) => (finish = () => resolve({ status: 200, body: 'ok' }))),
+        say: () => undefined,
         record: (_c, localId) => void told.push(localId),
         render: (id) => id,
         restrictedNow: () => false,

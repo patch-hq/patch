@@ -417,6 +417,28 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
     }),
   ),
   agent({
+    id: 'agent.question-answered',
+    title: 'A question was answered after the call that asked it had ended',
+    readBy:
+      'Sent to the chat when the person answered its question after the call that asked had ended',
+    slots: [
+      {
+        name: 'answers',
+        meaning: 'each question asked, with the answer the person gave',
+        required: true,
+      },
+    ],
+    default: `The person has answered the question you asked. Their answers:\n{answers}\nCarry on with them. Do not ask the question again.`,
+  }),
+  agent({
+    id: 'agent.question-declined',
+    title: 'A question was not answered after the call that asked it had ended',
+    readBy:
+      'Sent to the chat when the person declined its question after the call that asked had ended',
+    slots: [],
+    default: `The person did not answer the question you asked. Carry on without an answer where the work does not depend on it, and say plainly in your report that it was skipped.`,
+  }),
+  agent({
     id: 'agent.sensitive-answered-late',
     title: 'An approval arrived after the request ended',
     readBy:

@@ -50,6 +50,7 @@ async function setup(inject: () => Promise<{ status: number; body: unknown }>) {
         injected.push({ as, r });
         return inject();
       },
+      say: () => undefined,
       record: (_c, _id, line) => void lines.push(line as unknown as PermissionLine),
       render: (id) => id,
       restrictedNow: () => false,

@@ -150,7 +150,12 @@ export abstract class Requests {
       )
         continue;
       if (r.answer) this.collect(r);
-      else
+      else if (r.ev.request.tool === ASK_USER_QUESTION) {
+        // Its answer is still wanted: the host tells the fresh turn, since the call that asked has gone.
+        this.calls.delete(r.ev.requestId);
+        this.requests.set(r.ev.requestId, { ...r, orphan: true });
+        this.persist(chatId);
+      } else
         this.respond({
           requestId: r.ev.requestId,
           decision: 'deny',
