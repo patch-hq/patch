@@ -80,7 +80,8 @@ import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import type { FastifyInstance } from 'fastify';
 import { ApprovalGate } from './permission/gate.js';
-import { LateRuns } from './permission/late.js';
+import { LateRuns, lineText, PERMISSION_ID } from './permission/late.js';
+import { permissionLineOf } from '@patch/wire/access';
 import { Replays } from './control/replay.js';
 import { OwedCancels } from './permission/owedCancels.js';
 import { tellStopAsker } from './runDiag.js';
@@ -303,7 +304,7 @@ async function startHost(
     autoUpdateHosts: () => settings.autoUpdateHosts,
     // A direct call's line runs on its device, so only its record says it is open.
     activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
-    tell: tellChat,
+    tell: tellUpdate,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -641,20 +642,7 @@ async function startHost(
           replays.discard(bearer);
         }
       },
-      record: (chatId, localId, line) => {
-        if (!daemon.startup.ensureLoaded(chatId)) {
-          logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
-          return;
-        }
-        daemon.intake
-          .sendInput({ chatId, message: line.body, localId, origin: 'machine', started: line })
-          .catch((err: Error) =>
-            logger.error(
-              { chatId, err: err.message },
-              'could not tell the chat what came of its request',
-            ),
-          );
-      },
+      record: recordLine,
       render: (id, slots) => prompts.render(id, slots),
       restrictedNow: (chatId) => daemon.permissionMode.restrictedNow(chatId),
       cancel: (approvalId) => owedCancels.cancel(approvalId),
@@ -779,6 +767,42 @@ async function startHost(
     send: port.send,
     publish: () => publishHost(),
   });
+
+  /** A line about a request, recorded as a turn Patch started; the id makes a second copy of it a no-op. */
+  function recordLine(
+    chatId: string,
+    localId: string,
+    line: ReturnType<typeof permissionLineOf>,
+  ): void {
+    if (!daemon.startup.ensureLoaded(chatId)) {
+      logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
+      return;
+    }
+    daemon.intake
+      .sendInput({ chatId, message: line.body, localId, origin: 'machine', started: line })
+      .catch((err: Error) =>
+        logger.error(
+          { chatId, err: err.message },
+          'could not tell the chat what came of its request',
+        ),
+      );
+  }
+
+  /** The update a chat asked for has ended: its chat is told in the Permission line of a request, as a late run tells it. */
+  function tellUpdate(chatId: string, said: string, ran: boolean): void {
+    const requestId = `update-${randomUUID()}`;
+    const line = {
+      requestId,
+      title: 'Update Patch',
+      outcome: 'allowed' as const,
+      ...(ran ? { ran: 'yes' as const } : { ran: 'no' as const, reason: said }),
+    };
+    recordLine(
+      chatId,
+      `${PERMISSION_ID}${requestId}`,
+      permissionLineOf(line, lineText(prompts.render.bind(prompts), line, said)),
+    );
+  }
 
   /** What came of something a chat asked for and is no longer waiting on, told to it as a machine turn like a self-wake. */
   function tellChat(chatId: string, message: string): void {

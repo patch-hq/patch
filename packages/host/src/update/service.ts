@@ -62,7 +62,7 @@ export interface UpdateServiceDeps {
   /** Calls open on this host; an update waits for the last to end. */
   activeCalls: () => number;
   /** A message to a chat that asked for an update, once the update has ended. */
-  tell: (chatId: string, message: string) => void;
+  tell: (chatId: string, message: string, ran: boolean) => void;
   /** Re-announce the host's self-description after something here changed. */
   announce: () => void;
   logger: Logger;
@@ -237,7 +237,11 @@ export class UpdateService {
         ? `is done: ${ended.message}`
         : `did not go through: ${ended.message}`;
     for (const chatId of asked.chatIds) {
-      this.deps.tell(chatId, `[patch] The update of Patch you asked for ${said}`);
+      this.deps.tell(
+        chatId,
+        `[patch] The update of Patch you asked for ${said}`,
+        ended?.result === 'succeeded',
+      );
     }
     this.asked.answered(asked.chatIds);
   }
