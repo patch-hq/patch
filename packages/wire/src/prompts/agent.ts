@@ -269,15 +269,6 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
     default: `Not run: the person was asked to approve "{action}" and said no. Do not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
   }),
   denial({
-    id: 'denial.sensitive-waiting',
-    title: 'Not run yet: the person has been asked',
-    readBy: 'The answer to a call nobody is there to approve, while its request stays open',
-    slots: [
-      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
-    ],
-    default: `Not run yet: the person has been asked to approve "{action}". Nothing is wrong, and there is nothing to retry. The request stays open until they answer, and you will be sent a message when they do. Carry on with what does not depend on it, then end your turn.`,
-  }),
-  denial({
     id: 'denial.sensitive-not-given',
     title: 'Refused: no approval for this exact request',
     slots: [
@@ -437,16 +428,6 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
       'Sent to the chat when the person declined its question after the call that asked had ended',
     slots: [],
     default: `The person did not answer the question you asked. Carry on without an answer where the work does not depend on it, and say plainly in your report that it was skipped.`,
-  }),
-  agent({
-    id: 'agent.sensitive-answered-late',
-    title: 'An approval arrived after the request ended',
-    readBy:
-      'Sent to the chat when the person answered an approval after the call that asked had already ended',
-    slots: [
-      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
-    ],
-    default: `The person approved "{action}", but the call that asked has already ended. Send the same request again, exactly as before, within the hour and it will run once without asking again. Do not change it: a changed request needs a new approval.`,
   }),
   denial({
     id: 'denial.question-superseded',

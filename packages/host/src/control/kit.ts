@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { everyTimeOf, type SensitiveUse } from '@patch/wire';
+import { everyTimeOf, type Use } from '@patch/wire/access';
 import type { RouteDef, RouteParts, RouteResult } from '@patch/wire/control';
 import type { Asking } from '../permission/asking.js';
 import { spentFailure, type ApprovalGate } from '../permission/gate.js';
@@ -37,7 +37,7 @@ type Prepare<D extends RouteDef> = (
 
 interface ToolCall<D extends RouteDef> {
   /** What a restricted turn asks about, and any turn if it asks every time. Absent, the call as it was sent. */
-  use?: SensitiveUse;
+  use?: Use;
   /** This call reaches nothing beyond the calling chat and the items apps tied to it, so a restricted turn makes it unasked too. */
   own?: boolean;
   run: () => Answer<D>;
@@ -121,9 +121,10 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
     const asked = (restricted && !own) || (use !== undefined && everyTimeOf(use));
     if (caller.kind === 'host' || !asked) return freely(run);
     const { method, url: path } = ctx.req;
-    const asSent = { method, path, body: saidWords(ctx.body) };
+    const said = saidWords(ctx.body);
     return {
-      uses: [use ?? { action: 'account.interface', subject: asSent }],
+      // A route with nothing of its own to ask is a way of putting something in front of a person.
+      uses: [use ?? { request: 'device.show', subject: { screen: 'Patch', shows: said || path } }],
       value: { method, path, body: ctx.body },
       run,
     };

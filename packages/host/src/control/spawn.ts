@@ -3,7 +3,8 @@ import type { z } from 'zod';
 import { resolveAccountRef } from '../accountsClient.js';
 import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
-import { chatLink, type SensitiveUse } from '@patch/wire';
+import { chatLink } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import { spawn, type SpawnBody } from '@patch/wire/control';
 import { RemoteRelayError } from '../remote-relay.js';
 import { startUnder } from '../chat/confinement.js';
@@ -32,7 +33,7 @@ export function spawnAccount(
 /** A spawn as the caller may ask for it: the chat it runs as, and what that needs. */
 export interface SpawnStart {
   start: Pick<SpawnChatOptions, 'folder' | 'permissionMode' | 'spawnedByChatId' | 'disabledTools'>;
-  needs: SensitiveUse[];
+  needs: Use[];
   /** Absent from a person's terminal and for a folder on another computer. */
   pinned?: PinnedFolder;
 }

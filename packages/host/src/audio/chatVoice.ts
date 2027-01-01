@@ -856,7 +856,7 @@ export function createChatVoice(deps: {
       uses: restricted
         ? [
             {
-              action: 'chat.call',
+              request: 'call.move',
               subject: {
                 fromChat: fromChatId,
                 toChat: target.chatId,

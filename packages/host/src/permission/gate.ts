@@ -2,18 +2,18 @@
 // this host does. The server decides and holds the answer; this draws the card, waits, and asks again once.
 
 import {
-  SENSITIVE_DENIAL_PROMPTS,
+  REFUSAL_PROMPTS,
   type ApprovalRequired,
-  type PermissionCheckBody,
-  type SensitiveRefusal,
-} from '@patch/wire';
+  type CheckBody,
+  type Refusal as Refused,
+} from '@patch/wire/access';
 import type { ServerApiRpc } from '../accountsClient.js';
 import type { ChatPermissions } from './open.js';
 import type { PermissionResult, Run } from './kept.js';
 import { askServer } from '../control/errors.js';
 import { Refusal, refuse } from '../control/refusal.js';
 import { prompts } from '../promptStore.js';
-import { ApprovalNeeded, SensitiveRefused, serverTooOld, type Asking } from './asking.js';
+import { AccessRefused, ApprovalNeeded, serverTooOld, type Asking } from './asking.js';
 import type { OwedCancels } from './owedCancels.js';
 import { digestOf, type Work } from './work.js';
 
@@ -109,7 +109,7 @@ export class ApprovalGate {
     }
   }
 
-  private async check(body: PermissionCheckBody): Promise<void> {
+  private async check(body: CheckBody): Promise<void> {
     try {
       await askServer(this.d.serverApi, { method: 'POST', path: CHECK_PATH, body });
     } catch (err) {
@@ -121,14 +121,14 @@ export class ApprovalGate {
   /** Resolves when the person approved. */
   private async askPerson(
     chatId: string,
-    { approvalId, card }: ApprovalRequired,
+    { approvalId, card, levels }: ApprovalRequired,
     left: AbortSignal | undefined,
     run: (() => Run) | undefined,
   ): Promise<void> {
     const answer = await this.d.permissions.ask(
       chatId,
       approvalId,
-      { card, ...(run !== undefined ? { run: run() } : {}) },
+      { access: card, levels, ...(run !== undefined ? { run: run() } : {}) },
       left,
     );
     if (answer === undefined) {
@@ -140,10 +140,10 @@ export class ApprovalGate {
   }
 }
 
-export const refused = (error: SensitiveRefusal['error'], action: string): SensitiveRefused =>
-  new SensitiveRefused({
+export const refused = (error: Refused['error'], action: string): AccessRefused =>
+  new AccessRefused({
     error,
-    message: prompts.render(SENSITIVE_DENIAL_PROMPTS[error], { action }),
+    message: prompts.render(REFUSAL_PROMPTS[error], { action }),
   });
 
 function notApproved(answer: PermissionResult, action: string): Refusal {
@@ -151,7 +151,7 @@ function notApproved(answer: PermissionResult, action: string): Refusal {
   const said = refused('approval_denied', action);
   return answer.denyMessage === undefined
     ? said
-    : new SensitiveRefused({
+    : new AccessRefused({
         error: 'approval_denied',
         message: `${said.message}\n\n${answer.denyMessage}`,
       });

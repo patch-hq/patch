@@ -3,7 +3,7 @@ import { ASK_USER_QUESTION } from '../chat/permissionPolicy.js';
 import { prompts } from '../promptStore.js';
 import { Announcing, type Raise } from './announce.js';
 import { decide, type PermissionAnswer } from './answer.js';
-import type { PermissionResult } from './kept.js';
+import { isOwn, type PermissionResult } from './kept.js';
 import type { LateRuns } from './late.js';
 import type { PermissionsHost, Request } from './requests.js';
 
@@ -50,7 +50,7 @@ export class ChatPermissions extends Announcing {
     }
     const { chatId, requestId } = req.ev;
     const tool = req.ev.request.tool;
-    if (req.ev.request.sensitive !== undefined && ans.decision !== 'deny' && !ans.fromApp) {
+    if (isOwn(req) && ans.decision !== 'deny' && !ans.fromApp) {
       throw new Error(`"${tool}" on chat ${chatId} is approved only by the person in an app`);
     }
     this.clock.clear(requestId);
@@ -146,7 +146,7 @@ export class ChatPermissions extends Announcing {
       this.requests.delete(requestId);
       this.persist(chatId);
       for (const resolve of waiting) resolve(answer);
-    } else if (req.ev.request.sensitive !== undefined || req.orphan) {
+    } else if (isOwn(req) || req.orphan) {
       this.requests.set(requestId, { ...req, answer });
       this.persist(chatId);
       this.settleLate(req, answer);

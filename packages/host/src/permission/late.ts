@@ -64,7 +64,7 @@ export class LateRuns {
   ): Promise<void> {
     const { requestId, request } = held.ev;
     const chatId = held.heldBy;
-    const title = request.sensitive?.title ?? request.tool;
+    const title = request.access?.title ?? request.tool;
     const level = held.level;
     const tell = (line: PermissionLine, result?: string): void => {
       this.d.record(

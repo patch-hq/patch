@@ -5,7 +5,8 @@
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { relative, resolve } from 'node:path';
-import { isWiderMode, type ActionId, type SensitiveUse } from '@patch/wire';
+import { isWiderMode } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import type { ChatState, SdkPermissionMode } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { refuse } from '../control/refusal.js';
@@ -59,7 +60,7 @@ export interface Start {
   pinned?: PinnedFolder;
   disallowedTools: string[];
   /** What a person must allow first; empty when `parent` may start it as it is. */
-  needs: SensitiveUse[];
+  needs: Use[];
 }
 
 /** Throws for a chat whose shell tool a person switched off: no approval turns it back on. */
@@ -98,6 +99,7 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     kind,
     ...(request.name !== undefined ? { name: request.name } : {}),
     folder,
+    mode: permissionMode,
     ...(computer !== undefined ? { computer } : {}),
     ...(request.prompt ? { prompt: request.prompt } : {}),
     ...(request.goal ? { goal: request.goal } : {}),
@@ -106,22 +108,33 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     ...(request.preferredAccountId !== undefined ? { account: request.preferredAccountId } : {}),
     ...request.watch,
   };
-  const needs: SensitiveUse[] = [];
-  const need = (action: ActionId, extra: object = {}): void => {
-    needs.push({ action, subject: { ...about, ...extra } });
-  };
   // Only a chat the person is in starts work unasked: what a sub-agent starts is out of their sight.
   const outOfSight = parent.subagent !== undefined && (kind === 'chat' || kind === 'subagent');
   // Outside content does not choose who is sent the work, or whose credit it spends.
-  if (outOfSight || (request.restricted && request.preferredAccountId !== undefined)) {
-    need('start.chat');
-  }
-  if (computer !== undefined) need('start.other-computer');
-  else if (escapesFolder(relative(own.path, folder))) need('start.outside-folder');
-  if (isWiderMode({ mode: permissionMode, model: isCommand ? model : request.model }, held)) {
-    need('start.wider-mode', { ownMode: mode, mode: permissionMode });
-  }
-  if (request.hidden) need('start.hidden');
+  const choosesAccount = request.restricted && request.preferredAccountId !== undefined;
+  const wider = isWiderMode(
+    { mode: permissionMode, model: isCommand ? model : request.model },
+    held,
+  );
+  const asked =
+    outOfSight ||
+    choosesAccount ||
+    computer !== undefined ||
+    (computer === undefined && escapesFolder(relative(own.path, folder))) ||
+    wider ||
+    request.hidden;
+  const needs: Use[] = asked
+    ? [
+        {
+          request: 'chat.start',
+          subject: {
+            ...about,
+            ...(wider ? { ownMode: mode } : {}),
+            ...(request.hidden ? { hidden: true } : {}),
+          },
+        },
+      ]
+    : [];
 
   return {
     permissionMode,
