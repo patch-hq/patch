@@ -2,10 +2,10 @@
 
 import React from 'react';
 import { Text } from 'react-native';
-import { type DockItem } from '@patch/client';
+import type { CardAnswering, DockItem } from '@patch/client';
 import type { DecisionView } from '@patch/wire';
 import { textMin, useTheme } from '../../../lib/theme';
-import { DRAFT_EMPTY, type Answering } from './answering';
+import { DRAFT_EMPTY } from './answering';
 import { DecisionAnswers } from './DecisionAnswers';
 import { DecisionBody } from './DecisionBody';
 import { DecisionMore, DockHead } from './DockHead';
@@ -19,7 +19,7 @@ export function DecisionCardView({
   onAnswer,
 }: {
   chatId: string;
-  answering: Answering;
+  answering: CardAnswering;
   typed: boolean;
   items: readonly DockItem[];
   onAnswer: (card: DecisionView, picks?: string[]) => void;

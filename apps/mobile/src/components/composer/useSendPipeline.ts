@@ -17,7 +17,10 @@ import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import {
-  answerRequest,
+  cardAnswerFor,
+  denyWithWords,
+  sendPlan,
+  type CardAnswering,
   type ChatRow,
   type OpenRequest,
   hostOutage,
@@ -42,7 +45,7 @@ import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
 import { confirmDestructive } from '../../lib/dialogs';
-import { answerFor, answeringNow, type Answering } from '../chat/decisions/answering';
+import { answeringNow } from '../chat/decisions/answering';
 import { settleCard } from '../chat/decisions/settle';
 
 /** How a send differs from a plain one. */
@@ -112,7 +115,7 @@ export function useSendPipeline({
   requestDictationSend(): void;
   chooseModel(modelId: string): void;
   /** The card the words answer, or null when they are an ordinary message. */
-  answering: Answering | null;
+  answering: CardAnswering | null;
   /** The request the words are the reason for denying, or null. */
   denying: OpenRequest | null;
 }) {
@@ -245,9 +248,7 @@ export function useSendPipeline({
       return;
     }
     if (denying !== null) {
-      const reason = d.draftRef.current.trim();
-      void answerRequest(denying, { allow: false, ...(reason ? { reason } : {}) });
-      d.updateDraft('');
+      if (denyWithWords(denying, d.draftRef.current)) d.updateDraft('');
       return;
     }
     // The ref, not state: a dictated send lands its words in the same tick.
@@ -255,7 +256,7 @@ export function useSendPipeline({
     const text = draftAtSend.trim();
     const pending = att.all;
     const live = answering === null ? null : answeringNow(chatId);
-    const answer = live === null ? null : answerFor(live, text, pending.length > 0);
+    const answer = live === null ? null : cardAnswerFor(live, text, pending.length > 0);
     // An answer may be only what was picked.
     if (answer === null && !text && pending.length === 0) return;
     if (sendTarget !== undefined) {
@@ -297,8 +298,8 @@ export function useSendPipeline({
 
   /** The open card answered with what the composer holds; `Got it` with nothing to say settles the card with no message. */
   function sendAnswer(
-    live: Answering,
-    answer: ReturnType<typeof answerFor>,
+    live: CardAnswering,
+    answer: ReturnType<typeof cardAnswerFor>,
     text: string,
     pending: PendingAttachment[],
     draftAtSend: string,
@@ -343,14 +344,14 @@ export function useSendPipeline({
   // Ticks only while out of credit, so Send comes back by itself once the pool refills.
   useNow(outage !== null);
 
-  const answerResult = answering ? answerFor(answering, d.draft.trim(), att.all.length > 0) : null;
-  // Answering, what Send waits on is an answer the card takes: what was picked can be one with no words.
-  const nothingToSend =
-    denying !== null
-      ? d.draft.trim().length === 0 || att.all.length > 0
-      : answerResult !== null
-        ? !answerResult.ok
-        : d.draft.trim().length === 0 && att.all.length === 0;
+  // What Send does now: deny the request up with the words, answer the decision card up (what was picked can be an
+  // answer with no words), or send a message.
+  const plan = sendPlan(
+    { denying: denying ?? undefined, answering: answering ?? undefined },
+    d.draft.trim(),
+    att.all.length > 0,
+  );
+  const nothingToSend = !plan.ok;
   const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle' && !wordsHeld));
   const busy = resolving || pendingSend.pending;
 
@@ -360,11 +361,9 @@ export function useSendPipeline({
     busy,
     /** Why the words cannot go as the answer to the open card; only once there are words. */
     answerProblem:
-      denying !== null && att.all.length > 0
-        ? 'A reason is words only.'
-        : answerResult !== null && !answerResult.ok && d.draft.trim() !== ''
-          ? answerResult.problem
-          : null,
+      !plan.ok && 'problem' in plan && plan.problem !== undefined && d.draft.trim() !== ''
+        ? plan.problem
+        : null,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
     sendDisabled,

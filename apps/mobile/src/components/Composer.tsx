@@ -10,7 +10,6 @@
 import React from 'react';
 import { Text, View, type TextInputInstance } from 'react-native';
 import { answerPlaceholder } from '@patch/wire';
-import { useAnswering, useDenying } from './chat/decisions/answering';
 import { HookBlockSheet } from './HookBlockSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
@@ -37,6 +36,8 @@ import { space, textMin, useTheme } from '../lib/theme';
 import {
   DENY_PLACEHOLDER,
   isRunning,
+  useAnswering,
+  useDenying,
   useChatStore,
   useLinkDown,
   useExperimental,
@@ -115,9 +116,9 @@ export function Composer({
   const hostId = setup ? setup.hostId : (row?.hostId ?? null);
   const link = useHostLink();
   const open = useAnswering(chatId);
-  const answering = answersCards ? open : null;
+  const answering = (answersCards ? open : undefined) ?? null;
   const denyOpen = useDenying(chatId);
-  const denying = answersCards ? denyOpen : null;
+  const denying = (answersCards ? denyOpen : undefined) ?? null;
   const oneRow = minimal || answering !== null || denying !== null;
 
   const d = useComposerDraft({ chatId, isNewChatDraft, edit });

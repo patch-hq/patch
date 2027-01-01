@@ -4,48 +4,131 @@
 import React from 'react';
 import { Text } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { type RequestRecord } from '@patch/client';
-import type { SettingGroup } from '@patch/wire/access';
+import {
+  RECORD_KIND,
+  requestRecord,
+  useChatLevels,
+  useChatStore,
+  useHostName,
+  useScreenWait,
+  type ChatEventEntry,
+} from '@patch/client';
+import { errorCopy } from '@patch/wire';
+import { isSettingGroup } from '@patch/wire/access';
 import { compactTime } from '../../../lib/compactTime';
-import { fonts, space, useTheme } from '../../../lib/theme';
+import { sendScreen } from '../../../lib/screenDrive';
+import { fonts, space, typography, useTheme } from '../../../lib/theme';
+import { useUiStore } from '../../../stores/uiStore';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { AGENT_ACCESS_HREF } from '../decisions/RequestCard';
 import { RecordFrame } from './DecisionRecordCard';
 
-export function RequestRecordCard({
-  record,
-  undo,
+function Action({
+  testID,
+  label,
+  onPress,
 }: {
-  record: RequestRecord;
-  /** Takes the chat's level off the group. */
-  undo: (group: SettingGroup) => void;
+  testID: string;
+  label: string;
+  onPress: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  return (
+    <Text
+      testID={testID}
+      accessibilityRole="link"
+      onPress={onPress}
+      style={{ color: colors.leaf, paddingVertical: space.sm }}
+    >
+      {` · ${label}`}
+    </Text>
+  );
+}
+
+// Only a chat-level record reads the server's levels, so a long chat does not fetch once per record.
+function Undoable({
+  chatId,
+  entry,
+}: {
+  chatId: string;
+  entry: ChatEventEntry;
+}): React.ReactElement | null {
+  const { inForce, undo } = useChatLevels(chatId, entry.permissionLevel);
+  const action = requestRecord(entry, inForce)?.action;
+  if (action?.kind !== 'undo' || !isSettingGroup(action.group)) return null;
+  return <Action testID="request-record-undo" label="Undo" onPress={() => void undo(action.group)} />;
+}
+
+// A screen request that was allowed can still wait on the computer's own permission.
+function ScreenWaitNote({
+  chatId,
+  entry,
+}: {
+  chatId: string;
+  entry: ChatEventEntry;
+}): React.ReactElement | null {
+  const colors = useTheme();
+  const id = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
+  const name = useHostName(id);
+  const wait = useScreenWait(chatId, entry, { id, name }, sendScreen);
+  if (!wait?.note) return null;
+  const { openAgain, cancel } = wait;
+  return (
+    <Text testID="screen-control-note" style={{ ...typography.meta, color: colors.ink2 }}>
+      {wait.note}
+      {openAgain ? (
+        <Action
+          testID="screen-control-open-again"
+          label="Open again"
+          onPress={() =>
+            void openAgain().catch((e: unknown) =>
+              useUiStore
+                .getState()
+                .pushError(errorCopy.failed('permission'), { detail: e as Error }),
+            )
+          }
+        />
+      ) : null}
+      {cancel ? <Action testID="screen-control-cancel" label="Cancel" onPress={cancel} /> : null}
+    </Text>
+  );
+}
+
+export function RequestRecordCard({
+  chatId,
+  entry,
+}: {
+  chatId: string;
+  entry: ChatEventEntry;
+}): React.ReactElement | null {
+  const colors = useTheme();
+  const record = requestRecord(entry);
+  if (!record) return null;
   const { action } = record;
   const body = { color: colors.ink2, fontSize: 15, lineHeight: 22, fontFamily: fonts.body };
   return (
-    <RecordFrame kind={record.kind} title={record.title}>
+    <RecordFrame kind={RECORD_KIND} title={record.title}>
       <Text testID="request-record-outcome" style={{ ...body, color: colors.ink }}>
         {record.at === undefined ? record.outcome : `${record.outcome} · ${compactTime(record.at)}`}
-        {action ? (
-          <Text
-            testID="request-record-action"
-            accessibilityRole="link"
+        {action?.kind === 'change' ? (
+          <Action
+            testID="request-record-change"
+            label="Change"
             onPress={() =>
-              action.kind === 'undo'
-                ? undo(action.group)
-                : router.push(action.level === 'job' ? ('/jobs' as Href) : AGENT_ACCESS_HREF)
+              router.push(action.level === 'job' ? ('/jobs' as Href) : AGENT_ACCESS_HREF)
             }
-            style={{ color: colors.leaf, paddingVertical: space.sm }}
-          >
-            {` · ${action.kind === 'undo' ? 'Undo' : 'Change'}`}
-          </Text>
+          />
+        ) : action === undefined && entry.permissionLevel === 'chat' ? (
+          <Undoable chatId={chatId} entry={entry} />
         ) : null}
       </Text>
       {record.note ? (
         <Text testID="request-record-note" style={body}>
           {record.note}
         </Text>
+      ) : null}
+      {entry.permissionAccess?.group === 'screen' ? (
+        <ScreenWaitNote chatId={chatId} entry={entry} />
       ) : null}
       {record.sent ? (
         <ContextDisclosure
