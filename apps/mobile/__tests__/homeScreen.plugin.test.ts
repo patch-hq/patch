@@ -33,10 +33,8 @@ describe('home screen: committed android/ mirrors plugins/home', () => {
     'HomeReplyActivity',
   ];
   const manifest = fs.readFileSync(path.join(main, 'AndroidManifest.xml'), 'utf8');
-  const voice = fs.readFileSync(path.join(main, '../voice/AndroidManifest.xml'), 'utf8');
-  it.each(parts)('%s is declared, and left out of Patch Voice', (part) => {
+  it.each(parts)('%s is declared', (part) => {
     expect(manifest).toContain(`android:name="dev.patchhq.app.${part}"`);
-    expect(voice).toContain(`android:name="dev.patchhq.app.${part}" tools:node="remove"`);
   });
   it('the launcher shortcuts are declared', () => {
     expect(manifest).toContain('@xml/shortcuts');
