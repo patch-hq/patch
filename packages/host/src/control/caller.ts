@@ -13,6 +13,8 @@ export type ControlCaller =
       chatId: string;
       /** A restricted turn started what calls, whatever the chat is doing now. */
       restricted?: true;
+      /** The host is running what the person allowed (`permission/late.ts`): the approval it holds. */
+      approvalId?: string;
     };
 
 declare module 'fastify' {

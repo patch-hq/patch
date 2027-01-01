@@ -78,7 +78,10 @@ import { CallStore } from './calls/callStore.js';
 import { ringOutcomeTurn } from './calls/ringOutcome.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
+import type { FastifyInstance } from 'fastify';
 import { ApprovalGate } from './permission/gate.js';
+import { LateRuns } from './permission/late.js';
+import { Replays } from './control/replay.js';
 import { OwedCancels } from './permission/owedCancels.js';
 import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
@@ -606,8 +609,54 @@ async function startHost(
     cancels: owedCancels,
     isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
     turnSignal: (chatId) => daemon.turnControl.signalOf(chatId),
-    tell: tellChat,
   });
+  const replays = new Replays();
+  /** Set once the control app is up: the late run is the only thing that calls it, and only after that. */
+  let controlApp: FastifyInstance | undefined;
+  daemon.permissions.setLate(
+    new LateRuns({
+      inject: async ({ chatId, restricted, approvalId }, run) => {
+        const bearer = replays.mint({
+          kind: 'chat',
+          chatId,
+          approvalId,
+          ...(restricted ? { restricted: true as const } : {}),
+        });
+        try {
+          const answer = await controlApp!.inject({
+            method: run.method as 'GET',
+            url: run.path,
+            headers: { authorization: `Bearer ${bearer}` },
+            ...(run.body !== undefined ? { payload: run.body as object } : {}),
+          });
+          const text = answer.body;
+          return {
+            status: answer.statusCode,
+            body: text === '' ? null : (JSON.parse(text) as unknown),
+          };
+        } finally {
+          replays.discard(bearer);
+        }
+      },
+      record: (chatId, localId, line) => {
+        if (!daemon.startup.ensureLoaded(chatId)) {
+          logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
+          return;
+        }
+        daemon.intake
+          .sendInput({ chatId, message: line.body, localId, origin: 'machine', started: line })
+          .catch((err: Error) =>
+            logger.error(
+              { chatId, err: err.message },
+              'could not tell the chat what came of its request',
+            ),
+          );
+      },
+      render: (id, slots) => prompts.render(id, slots),
+      restrictedNow: (chatId) => daemon.permissionMode.restrictedNow(chatId),
+      cancel: (approvalId) => owedCancels.cancel(approvalId),
+    }),
+  );
   voiceWiring.attach(daemon, gate);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
@@ -822,6 +871,7 @@ async function startHost(
   claude.start();
 
   const app = await assembleControl({
+    replays,
     socketPath: config.socketPath,
     patchHome: config.patchHome,
     logger,
@@ -850,6 +900,7 @@ async function startHost(
     chatVoice,
     onShutdown: (askedBy) => shutdownHook?.(askedBy),
   });
+  controlApp = app;
 
   // The speech stack, then the audio WSS.
   const speech = await voice.start();

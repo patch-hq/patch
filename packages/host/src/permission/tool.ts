@@ -46,21 +46,18 @@ export function askTool(
       'Bash escalated to a human permission ask',
     );
   }
-  return new Promise<PermissionResult>((gate) => {
-    open.raise(
-      chatId,
-      {
-        requestId: randomUUID(),
-        tool,
-        args,
-        // The SDK's own reason is the only explanation for a card nobody expected.
-        description: description ?? decisionReason,
-        ...(agentWords ? { agentWords } : {}),
-        ...(fileChanges ? { fileChanges } : {}),
-        ...(callId !== undefined ? { callId } : {}),
-      },
-      branchId,
-      gate,
-    );
-  });
+  return open.raise(
+    chatId,
+    {
+      requestId: randomUUID(),
+      tool,
+      args,
+      // The SDK's own reason is the only explanation for a card nobody expected.
+      description: description ?? decisionReason,
+      ...(agentWords ? { agentWords } : {}),
+      ...(fileChanges ? { fileChanges } : {}),
+      ...(callId !== undefined ? { callId } : {}),
+    },
+    branchId,
+  );
 }

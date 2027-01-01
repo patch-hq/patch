@@ -15,6 +15,7 @@ import { registerBackground } from './background.js';
 import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
 import { callerFromBearer } from './caller.js';
+import { isReplayBearer } from './replay.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
 import type { ControlDeps } from './deps.js';
@@ -84,7 +85,11 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
       ? header.slice('Bearer '.length).trim()
       : undefined;
     const caller =
-      deps.localKey && bearer !== undefined ? callerFromBearer(bearer, deps) : undefined;
+      bearer !== undefined && isReplayBearer(bearer)
+        ? deps.replays.take(bearer, req)
+        : deps.localKey && bearer !== undefined
+          ? callerFromBearer(bearer, deps)
+          : undefined;
     if (!caller) {
       const reason = !deps.localKey
         ? 'local-key not configured'

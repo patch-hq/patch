@@ -7,6 +7,8 @@ import { freely, type Work } from '../permission/work.js';
 import { saidWords } from '../permission/words.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
 import type { RateLimiter } from '../rate-limit.js';
+import type { Run } from '../permission/kept.js';
+import { AIMED } from './aimed.js';
 import { callerOf } from './caller.js';
 import { Refusal, parse, parseCli } from './errors.js';
 
@@ -121,25 +123,50 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
     };
   };
 
+  /** The request as sent, kept with its card so the host can run it if the call that sent it goes. */
+  const runOf = <D extends RouteDef>(entry: D, { req }: Ctx<D>, restricted: boolean): Run => ({
+    method: req.method,
+    path: req.url,
+    body: req.body,
+    restricted,
+    ...(AIMED.has(entry) ? { aimed: true as const } : {}),
+  });
+
   const answer = async <D extends RouteDef>(
+    entry: D,
     stance: Stance<D>,
     ctx: Ctx<D>,
   ): Promise<RouteResult<D>> => {
     if (stance.kind === 'open') return stance.handle(ctx);
     const caller = callerOf(ctx.req);
     const left = goneSignal(ctx.reply);
-    let approved = false;
+    // The host running what was allowed holds the approval from the start, and spends it or fails.
+    const approvalId = caller.kind === 'chat' ? caller.approvalId : undefined;
+    let approved = approvalId !== undefined;
+    const run =
+      caller.kind === 'chat'
+        ? () =>
+            runOf(
+              entry,
+              ctx,
+              caller.restricted === true || restriction().restrictedNow(caller.chatId),
+            )
+        : undefined;
+    const options = { left, run, approvalId };
     const attempt: Attempt = (send) =>
       caller.kind === 'host'
         ? send({})
-        : gate.withApproval(caller.chatId, send, { left, onApproved: () => (approved = true) });
+        : gate.withApproval(caller.chatId, send, {
+            ...options,
+            onApproved: () => (approved = true),
+          });
     try {
       if (stance.kind === 'server') return await stance.handle({ ...ctx, attempt });
       const work =
         stance.kind === 'asks'
           ? await stance.prepare({ ...ctx, attempt })
           : await toolWork(stance.prepare, ctx);
-      return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, { left }));
+      return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, options));
     } catch (err) {
       // Offline, the request never left and the approval still stands for the repeat.
       const offline = err instanceof Refusal && err.code === 'link_offline';
@@ -167,8 +194,8 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
         } as Ctx<D>;
         const caller = req.controlCaller;
         return caller?.kind === 'chat' && caller.restricted
-          ? restriction().forRestrictedCaller(caller.chatId, () => answer(stance, ctx))
-          : answer(stance, ctx);
+          ? restriction().forRestrictedCaller(caller.chatId, () => answer(entry, stance, ctx))
+          : answer(entry, stance, ctx);
       },
     });
   };

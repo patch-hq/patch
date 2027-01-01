@@ -1,69 +1,50 @@
-import type { ChatPermissionRequestEvent, SensitiveCard, WireEvent } from '@patch/wire';
+import type { ChatPermissionRequestEvent, SensitiveCard } from '@patch/wire';
+import type { LevelOffer } from '@patch/wire/access';
 import { chatDirOf } from '../meta.js';
 import type { ReleaseCause } from '../turnControl.js';
-import type { ChatPart } from '../chat/context.js';
 import { prompts } from '../promptStore.js';
-import { computeEditInfo, resolveAbsForChat } from '../chat/permissionEdits.js';
+import { computeEditInfo } from '../chat/permissionEdits.js';
 import { ASK_USER_QUESTION, answerWindow } from '../chat/permissionPolicy.js';
 import { decide, type PermissionAnswer } from './answer.js';
-import {
-  readOpenRequests,
-  writeOpenRequests,
-  type OpenRequest,
-  type PermissionResult,
-} from './kept.js';
+import { readOpenRequests, type PermissionResult, type Run } from './kept.js';
+import type { LateRuns } from './late.js';
 import { QuestionClock } from './question.js';
+import { asArgs, Requests, type PermissionsHost, type Request } from './requests.js';
 import { askTool, type ToolAsk } from './tool.js';
 
-/** How many settled answers are remembered, to repeat the outcome to a surface that redelivers one. */
-const SETTLED_ECHO_CAP = 200;
+export type { PermissionAnswer, PermissionResult, PermissionsHost, Request };
 
-export type PermissionsHost = ChatPart<
-  | 'turnControl'
-  | 'permissionMode'
-  | 'turnOrigins'
-  | 'lifecycle'
-  | 'snooze'
-  | 'sessionTurns'
-  | 'liveChats'
->;
-
-export type { PermissionAnswer, PermissionResult };
-
-export interface Request extends OpenRequest {
-  /** Absolute path of the file an edit request would change, for the file browser's dirty marker. */
-  editPath?: string;
-  /** Everything waiting on the answer. None on a request a restart put back, until its call asks again. */
-  gates: Array<(result: PermissionResult) => void>;
-  /** An agent's call asked it, so its answer is owed to somebody. Not so for one injected or mocked. */
-  asked: boolean;
-}
-
-/** A request settled with no call left to have the answer, and the chat that asked. */
-export interface Unheard {
-  chatId: string;
+/** What raises a request: who asked and what the person is shown. */
+export interface Raise {
   requestId: string;
-  /** What was asked, in the words the person saw. */
-  action: string;
-  sensitive: boolean;
+  tool: string;
+  args: unknown;
+  description?: string | undefined;
+  /** `description` is the agent's own words. */
+  agentWords?: true;
+  /** `args.changes` is the change to files the agent's program reported. */
+  fileChanges?: true;
+  sensitive?: SensitiveCard;
+  /** What a Patch request is asked as, for a surface that draws requests by group and level. */
+  levels?: LevelOffer[];
+  callId?: string;
+  run?: Run;
 }
 
 /**
- * Every approval and question a chat has put to the user and not had answered:
- * one record per request, the gate that holds the SDK on it, and the clock that
- * expires it. A request is announced only after its gate and durable record
- * exist, so a responder that answers at once always finds something to resolve.
+ * Every approval and question a chat has put to the user and not had answered: one record per request, what
+ * waits on it, and the clock of a question. An agent's tool waits in its call; a request of Patch's own waits
+ * in the call that made it, or is run by the host once it is allowed, so it is never lost with the call.
  * A restart puts the same requests back (spec/02 § Host restarts).
  */
-export class ChatPermissions {
-  /** Every request kept, by id. One with an `answer` is settled and only waits for its call to ask again and collect it. */
-  private readonly requests = new Map<string, Request>();
-  private readonly echoes = new Map<string, WireEvent>();
+export class ChatPermissions extends Requests {
+  /** What waits on each request: the call that asked, and any identical ones the server gave the same id. */
+  private readonly calls = new Map<string, Array<(result: PermissionResult) => void>>();
   private readonly clock: QuestionClock;
+  private late: LateRuns | undefined;
 
-  private unheard: ((request: Unheard, answer: PermissionResult) => void) | undefined;
-
-  constructor(private readonly host: PermissionsHost) {
+  constructor(host: PermissionsHost) {
+    super(host);
     this.clock = new QuestionClock({
       host,
       requests: () => this.requests.values(),
@@ -71,18 +52,20 @@ export class ChatPermissions {
     });
   }
 
-  /** Who is told of an answer no call is left to have. */
-  onUnheard(listener: (request: Unheard, answer: PermissionResult) => void): void {
-    this.unheard = listener;
+  /** What runs an allowed request its call has left. */
+  setLate(late: LateRuns): void {
+    this.late = late;
   }
 
   /** Put back what the last host had open on a chat being loaded, before anyone is told what the chat waits on. */
   restore(chatId: string): void {
     for (const held of readOpenRequests(chatDirOf(this.host.metaStore, chatId))) {
-      const request = { ...held, ...this.editOf(held.ev), gates: [], asked: true };
+      const request: Request = { ...held, ...this.editOf(held.ev) };
       // Only a question has a window. A request kept by a host that gave every request one does not.
       if (held.ev.request.tool !== ASK_USER_QUESTION) delete request.ev.expiry;
-      if (held.answer) this.requests.set(held.ev.requestId, request);
+      this.requests.set(held.ev.requestId, request);
+      if (held.running) this.ended(request);
+      else if (held.answer) this.settle(request, held.answer);
       else this.hold(request);
     }
   }
@@ -95,13 +78,19 @@ export class ChatPermissions {
 
   /**
    * The agent process of a branch is gone, in a crash or because the last host did not outlive it: its calls
-   * will not ask again. What only it could run is over. A request of Patch's own waits on, for the host runs it.
+   * will not ask again, so what only it could run is over. A request of Patch's own waits on, for the host runs it.
    */
   processGone(chatId: string, branchId: string): void {
     for (const r of [...this.requests.values()]) {
       if (r.ev.chatId !== chatId || r.ev.branchId !== branchId || r.callId === undefined) continue;
       if (r.answer) this.collect(r);
-      else this.respond({ requestId: r.ev.requestId, decision: 'deny', by: 'cancelled' });
+      else
+        this.respond({
+          requestId: r.ev.requestId,
+          decision: 'deny',
+          by: 'cancelled',
+          cause: 'ended',
+        });
     }
   }
 
@@ -118,65 +107,6 @@ export class ChatPermissions {
     return this.clock.current();
   }
 
-  /** The requests outstanding on `chatId`, oldest first. */
-  requestsFor(chatId: string): ChatPermissionRequestEvent[] {
-    return this.openOn(chatId).map((r) => r.ev);
-  }
-
-  /** Every request outstanding on this host, for a server that holds approvals only while it runs. */
-  snapshot(): ChatPermissionRequestEvent[] {
-    return this.unanswered().map((r) => r.ev);
-  }
-
-  private unanswered(): Request[] {
-    return [...this.requests.values()].filter((r) => r.answer === undefined);
-  }
-
-  private openOn(chatId: string): Request[] {
-    return this.unanswered().filter((r) => r.ev.chatId === chatId);
-  }
-
-  hasPending(chatId: string): boolean {
-    return this.requestsFor(chatId).length > 0;
-  }
-
-  /** When each request outstanding on `chatId` was asked. */
-  pendingSince(chatId: string): number[] {
-    return this.openOn(chatId).map((r) => r.since);
-  }
-
-  /**
-   * Whether a card waits, in any chat, that input to this computer's screen could answer in the person's
-   * place: a sensitive action's, or any at all when outside content is behind the input.
-   */
-  heldFromScreen(restricted: boolean): boolean {
-    return this.unanswered().some(({ ev }) => restricted || ev.request.sensitive !== undefined);
-  }
-
-  /**
-   * The approvals outstanding on `chatId` that a spoken yes or no may answer, oldest first: not a question,
-   * which neither answers, nor a sensitive action, which only the person in an app does.
-   */
-  approvalsFor(chatId: string): ChatPermissionRequestEvent[] {
-    return this.requestsFor(chatId).filter(
-      ({ request }) => request.tool !== ASK_USER_QUESTION && request.sensitive === undefined,
-    );
-  }
-
-  /** The most recent request outstanding on `chatId`. */
-  pendingFor(chatId: string): string | undefined {
-    return this.requestsFor(chatId).at(-1)?.requestId;
-  }
-
-  /** Files the agent has proposed to edit and the user has not yet approved. */
-  dirtyFilePaths(chatId: string): Set<string> {
-    const out = new Set<string>();
-    for (const r of this.unanswered()) {
-      if (r.ev.chatId === chatId && r.editPath) out.add(r.editPath);
-    }
-    return out;
-  }
-
   /** The SDK's `canUseTool`: resolves when the user (or a clock, or the turn ending) answers. */
   request(
     chatId: string,
@@ -190,125 +120,110 @@ export class ChatPermissions {
     return askTool(this, this.host, chatId, tool, args, description, branchId, decisionReason, ask);
   }
 
-  /** A call asking again for the request the last host kept for it: its answer if it has one, else a gate on it. */
+  /**
+   * A call asking again for the request the last host kept for it: its answer if it has one, else it waits on
+   * it. An agent's process repeats its own id for the call; a call of a Patch tool has none, and is the same
+   * when it is for the same tool.
+   */
   reAsk(
     chatId: string,
     tool: string,
     callId: string | undefined,
-    branchId?: string,
-  ): Promise<PermissionResult> | undefined {
-    const again = this.askedBefore(chatId, tool, callId, branchId);
-    if (!again) return undefined;
-    if (again.answer) {
-      this.collect(again);
-      return Promise.resolve(again.answer);
-    }
-    return new Promise((gate) => again.gates.push(gate));
-  }
-
-  /**
-   * The request this call made of the last host, which no call waits on yet. An agent's process repeats its own
-   * id for the call; a call of a Patch tool has none, and is the same when it is for the same tool.
-   */
-  private askedBefore(
-    chatId: string,
-    tool: string,
-    callId: string | undefined,
     branchId: string = this.host.events.branchIdFor(chatId),
-  ): Request | undefined {
-    return [...this.requests.values()].find(
+  ): Promise<PermissionResult> | undefined {
+    const again = [...this.requests.values()].find(
       (r) =>
-        r.asked &&
-        r.gates.length === 0 &&
+        !this.calls.has(r.ev.requestId) &&
         r.ev.chatId === chatId &&
         r.ev.branchId === branchId &&
         r.ev.request.tool === tool &&
         r.ev.request.sensitive === undefined &&
         r.callId === callId,
     );
+    if (!again) return undefined;
+    if (again.answer) {
+      this.collect(again);
+      return Promise.resolve(again.answer);
+    }
+    return this.wait(again.ev.requestId);
   }
 
-  /** An answer kept for a call has been had, or never will be. */
+  /** The answer to a request an agent's call asked of the last host has been had, or never will be. */
   private collect({ ev }: Request): void {
     this.requests.delete(ev.requestId);
     this.persist(ev.chatId);
   }
 
-  private persist(chatId: string): void {
-    const kept = [...this.requests.values()]
-      .filter((r) => r.asked && r.ev.chatId === chatId)
-      .map(({ editPath: _path, gates: _gates, asked: _asked, ...open }): OpenRequest => open);
-    if (kept.length > 0) this.host.liveChats.add(chatId);
-    writeOpenRequests(chatDirOf(this.host.metaStore, chatId), kept);
+  private join(requestId: string, resolve: (result: PermissionResult) => void): void {
+    this.calls.set(requestId, [...(this.calls.get(requestId) ?? []), resolve]);
+  }
+
+  private drop(requestId: string, resolve: (result: PermissionResult) => void): void {
+    const rest = (this.calls.get(requestId) ?? []).filter((r) => r !== resolve);
+    if (rest.length > 0) this.calls.set(requestId, rest);
+    else this.calls.delete(requestId);
+  }
+
+  private wait(requestId: string): Promise<PermissionResult> {
+    return new Promise((resolve) => this.join(requestId, resolve));
   }
 
   /**
-   * Put a sensitive action the server asks about to the person, whatever the chat's mode. The server gives
-   * identical requests one id, so they share a card and each has its answer. A subagent's is shown on the
-   * chat above it that the person has open, however many subagents are between. Undefined once the caller has
-   * `left`: the card stays for the person to answer.
+   * Put a request of Patch's own the server asks about to the person, whatever the chat's mode. The server
+   * gives identical requests one id, so they share a card. A subagent's is shown on the chat above it that the
+   * person has open, however many subagents are between. Undefined once the caller has `left`: the card stays
+   * for the person to answer, and the host runs the request then if it has the means (`run`).
    */
   ask(
     chatId: string,
     approvalId: string,
-    card: SensitiveCard,
+    raise: Omit<Raise, 'requestId' | 'args' | 'tool'> & { card: SensitiveCard },
     left?: AbortSignal,
   ): Promise<PermissionResult | undefined> {
-    return new Promise((gate) => {
-      const open = this.requests.get(approvalId);
-      if (open) open.gates.push(gate);
-      else {
-        let shownOn = chatId;
-        let above: string | undefined;
-        while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
-        this.raise(
-          shownOn,
-          {
-            requestId: approvalId,
-            tool: card.title,
-            args: {},
-            sensitive: card,
-          },
-          undefined,
-          gate,
-          chatId,
-        );
-      }
+    if (!this.requests.has(approvalId)) {
+      let shownOn = chatId;
+      let above: string | undefined;
+      while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
+      const { card, ...rest } = raise;
+      this.raise(
+        shownOn,
+        { ...rest, requestId: approvalId, tool: card.title, args: {}, sensitive: card },
+        undefined,
+        chatId,
+      );
+    }
+    return new Promise((resolve) => {
+      this.join(approvalId, resolve);
       const leave = (): void => {
-        const held = this.requests.get(approvalId);
-        if (held) held.gates = held.gates.filter((g) => g !== gate);
-        gate(undefined);
+        this.drop(approvalId, resolve);
+        // With nothing to run it by and nothing else waiting, nothing is left to allow.
+        if (this.requests.get(approvalId)?.run === undefined && !this.calls.has(approvalId)) {
+          this.respond({
+            requestId: approvalId,
+            decision: 'deny',
+            by: 'cancelled',
+            cause: 'ended',
+          });
+        }
+        resolve(undefined);
       };
       if (left?.aborted) leave();
-      else left?.addEventListener('abort', leave);
+      else left?.addEventListener('abort', leave, { once: true });
     });
   }
 
   /** Announce a request on `chatId` and hold it until it is answered. */
   raise(
     chatId: string,
-    perm: {
-      requestId: string;
-      tool: string;
-      args: unknown;
-      description?: string | undefined;
-      /** `description` is the agent's own words. */
-      agentWords?: true;
-      /** `args.changes` is the change to files the agent's program reported. */
-      fileChanges?: true;
-      sensitive?: SensitiveCard;
-      callId?: string;
-    },
+    perm: Raise,
     branchId?: string,
-    gate?: (result: PermissionResult) => void,
     heldBy: string = chatId,
-  ): void {
+  ): Promise<PermissionResult> {
     const { requestId, tool } = perm;
     const since = this.host.now();
     const edit = computeEditInfo(tool, asArgs(perm.args));
     const window = answerWindow(tool, this.clock.current());
-    const activeBranchId = this.host.events.branchIdFor(chatId);
-    const resolvedBranch = branchId ?? activeBranchId;
+    const resolvedBranch = branchId ?? this.host.events.branchIdFor(chatId);
     const ev: ChatPermissionRequestEvent = {
       type: 'chat.permission_request',
       chatId,
@@ -321,6 +236,7 @@ export class ChatPermissions {
         ...(perm.fileChanges ? { fileChanges: true as const } : {}),
         ...(edit ? { proposedDiff: edit.proposedDiff } : {}),
         ...(perm.sensitive !== undefined ? { sensitive: perm.sensitive } : {}),
+        ...(perm.levels !== undefined ? { levels: perm.levels } : {}),
       },
       seq: this.host.events.nextSeq(chatId),
       ...(window
@@ -328,14 +244,14 @@ export class ChatPermissions {
         : {}),
       branchId: resolvedBranch,
     };
+    const waiting = perm.sensitive === undefined ? this.wait(requestId) : undefined;
     this.hold({
       ev,
       since,
       ...this.editOf(ev),
-      gates: gate ? [gate] : [],
-      asked: gate !== undefined,
       heldBy,
       ...(perm.callId !== undefined ? { callId: perm.callId } : {}),
+      ...(perm.run !== undefined ? { run: perm.run } : {}),
       ...(window ? { expiredMessage: window.denyMessage } : {}),
     });
     this.persist(chatId);
@@ -346,12 +262,11 @@ export class ChatPermissions {
     const question = tool === ASK_USER_QUESTION;
     if (question && this.host.sessionTurns.personWaits(chatId, resolvedBranch)) {
       this.host.turnControl.releaseForMessage(chatId);
-      return;
-    }
-    if (window) {
+    } else if (window) {
       this.clock.arm(requestId, window.timeoutMs, false);
       if (question && this.clock.isFocused(chatId)) this.clock.refresh(chatId);
     }
+    return waiting ?? Promise.resolve({ approve: false, by: 'cancelled' });
   }
 
   /** Take a request as open: the chat waits on it, and its turn is parked on it. */
@@ -375,21 +290,14 @@ export class ChatPermissions {
     if (isActive) this.host.chatState.setActivity(chatId, 'awaiting-permission');
   }
 
-  private editOf({ chatId, request }: ChatPermissionRequestEvent): Pick<Request, 'editPath'> {
-    const edit = computeEditInfo(request.tool, asArgs(request.args));
-    if (!edit) return {};
-    const folder = this.host.chatState.get(chatId)?.folder ?? '';
-    return { editPath: resolveAbsForChat(folder, edit.filePath) };
-  }
-
-  /** Dev/test seam: raise a request exactly as a real one is, with no gate behind it. */
+  /** Dev/test seam: raise a request exactly as a real one is, with nothing waiting on it. */
   inject(chatId: string, tool: string, description: string): string | undefined {
     if (!this.host.chatState.has(chatId)) {
       this.host.logger.warn({ chatId }, 'injected permission request: unknown chatId');
       return undefined;
     }
     const requestId = `diag-perm-${this.host.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    this.raise(chatId, { requestId, tool, args: {}, description });
+    void this.raise(chatId, { requestId, tool, args: {}, description });
     return requestId;
   }
 
@@ -398,18 +306,23 @@ export class ChatPermissions {
     const held = this.requests.get(ans.requestId);
     const req = held?.answer === undefined ? held : undefined;
     this.host.logger.info(
-      {
-        requestId: ans.requestId,
-        chatId: ans.chatId,
-        decision: ans.decision,
-        by: ans.by ?? 'user',
-        held: req !== undefined,
-        settledAs: (this.echoes.get(ans.requestId) as { decision?: string } | undefined)?.decision,
-      },
+      { requestId: ans.requestId, decision: ans.decision, by: ans.by ?? 'user', held: !!req },
       'permission answer received',
     );
     if (!req) {
-      this.redeliver(ans);
+      // Nothing is held for it (a restart, or it was settled some other way): say so, so the card stops waiting.
+      if (!held && ans.chatId) {
+        this.host.events.emit({
+          type: 'chat.permission_response',
+          chatId: ans.chatId,
+          requestId: ans.requestId,
+          approve: false,
+          decision: 'deny',
+          at: this.host.now(),
+          withdrawn: true,
+          cause: 'ended',
+        });
+      }
       return;
     }
     const { chatId, requestId } = req.ev;
@@ -417,12 +330,10 @@ export class ChatPermissions {
     if (req.ev.request.sensitive !== undefined && ans.decision !== 'deny' && !ans.fromApp) {
       throw new Error(`"${tool}" on chat ${chatId} is approved only by the person in an app`);
     }
-    this.requests.delete(requestId);
     this.clock.clear(requestId);
     this.host.turnControl.unregister(req.heldBy, requestId);
 
     const { decision, result, updatedInput, editError } = decide(req.ev, ans);
-    const approve = result.approve;
     this.host.events.record(
       chatId,
       {
@@ -434,7 +345,8 @@ export class ChatPermissions {
       },
       { sync: true },
     );
-    this.deliver(req, result);
+    if (ans.level !== undefined && result.approve) req.level = ans.level;
+    this.settle(req, result);
     if (editError) {
       this.host.logger.error(
         { chatId, requestId, tool },
@@ -454,41 +366,74 @@ export class ChatPermissions {
       type: 'chat.permission_response',
       chatId,
       requestId,
-      approve,
+      approve: result.approve,
       decision,
+      at: this.host.now(),
       ...(answers !== undefined ? { answers: answers as Record<string, string> } : {}),
+      ...(ans.level !== undefined && result.approve ? { level: ans.level } : {}),
       ...(ans.by === 'expiry' ? { by: 'expiry' as const } : {}),
-      ...(ans.by === 'cancelled' ? { withdrawn: true as const } : {}),
+      ...(ans.by === 'cancelled'
+        ? { withdrawn: true as const, ...(ans.cause ? { cause: ans.cause } : {}) }
+        : {}),
     });
     // Running is read off the live session, never stored.
     this.host.chatState.setActivity(chatId, 'idle');
     this.host.emitState(chatId);
   }
 
-  /** Hand the answer to every call waiting on it, or keep it for the call that will ask again and say it came. */
-  private deliver(req: Request, answer: PermissionResult): void {
-    const { chatId, requestId, request } = req.ev;
-    const unheard = req.asked && req.gates.length === 0;
-    const sensitive = request.sensitive !== undefined;
-    // The server keeps a sensitive action's answer itself.
-    if (unheard && !sensitive && answer.by !== 'cancelled') {
+  /**
+   * Hand the answer to what waits on it. With nothing waiting, a request of Patch's own is run by the host
+   * (or its denial told) and an agent's tool keeps the answer for the call that asks again.
+   */
+  private settle(req: Request, answer: PermissionResult): void {
+    const { requestId, chatId } = req.ev;
+    const waiting = this.calls.get(requestId);
+    this.calls.delete(requestId);
+    if (waiting?.length) {
+      this.requests.delete(requestId);
+      this.persist(chatId);
+      for (const resolve of waiting) resolve(answer);
+    } else if (req.ev.request.sensitive !== undefined) {
       this.requests.set(requestId, { ...req, answer });
+      this.persist(chatId);
+      this.settleLate(req, answer);
+    } else if (answer.by === 'cancelled') {
+      this.requests.delete(requestId);
+      this.persist(chatId);
+    } else {
+      this.requests.set(requestId, { ...req, answer });
+      this.persist(chatId);
     }
-    this.persist(chatId);
-    for (const gate of req.gates) gate(answer);
-    if (!unheard || req.callId !== undefined) return;
-    const action = (sensitive ? undefined : request.description) ?? request.tool;
-    this.unheard?.({ chatId: req.heldBy, requestId, action, sensitive }, answer);
   }
 
-  /** Remember a settled answer so a redelivery of it is told the same outcome. */
-  noteEcho(event: WireEvent): void {
-    if (event.type !== 'chat.permission_response' || !event.chatId) return;
-    this.echoes.delete(event.requestId);
-    this.echoes.set(event.requestId, event);
-    if (this.echoes.size > SETTLED_ECHO_CAP) {
-      this.echoes.delete(this.echoes.keys().next().value!);
-    }
+  /** The host runs what its call left, once. A crash between the marks is found by `restore`. */
+  private settleLate(req: Request, answer: PermissionResult): void {
+    const { chatId, requestId } = req.ev;
+    const done = (): void => {
+      this.requests.delete(requestId);
+      this.persist(chatId);
+    };
+    void this.late!.settle(req, answer, {
+      started: () => {
+        this.requests.set(requestId, { ...req, answer, running: true });
+        this.persist(chatId);
+      },
+      finished: done,
+    }).catch((err: unknown) => {
+      this.host.logger.error(
+        { chatId, requestId, err },
+        'the request the call left could not be settled',
+      );
+      done();
+    });
+  }
+
+  /** A restart found this request under way: it may have run, and is not run again. */
+  private ended(req: Request): void {
+    this.late!.ended(req, () => {
+      this.requests.delete(req.ev.requestId);
+      this.persist(req.ev.chatId);
+    });
   }
 
   noteQuestionActivity(chatId: string): void {
@@ -499,7 +444,7 @@ export class ChatPermissions {
     this.clock.noteFocus(surfaceId, chatId);
   }
 
-  /** A question's window ran out, or an approval's hour. */
+  /** A question's window ran out. */
   private expire(requestId: string): void {
     const req = this.requests.get(requestId);
     if (!req) return;
@@ -519,9 +464,7 @@ export class ChatPermissions {
   private release(chatId: string, requestId: string, cause: ReleaseCause): void {
     this.host.logger.info(
       { chatId, requestId, cause },
-      cause === 'message'
-        ? 'cancelling a pending question: the user sent a message instead'
-        : 'cancelling an outstanding permission request: the turn ended',
+      'releasing a request the turn was parked on',
     );
     this.respond({
       requestId,
@@ -531,29 +474,7 @@ export class ChatPermissions {
           ? prompts.text('denial.question-superseded')
           : prompts.text('denial.permission-stopped'),
       by: 'cancelled',
+      ...(cause === 'message' ? {} : { cause: 'stopped' as const }),
     });
   }
-
-  /** The surface resolved its card on tap and waits for an echo: repeat the outcome, or say nothing took the answer. */
-  private redeliver(ans: PermissionAnswer): void {
-    const settled = this.echoes.get(ans.requestId);
-    this.host.logger.warn(
-      { requestId: ans.requestId, decision: ans.decision },
-      'permission answer arrived after the request was already settled',
-    );
-    if (settled) {
-      this.host.events.emit(settled);
-    } else if (ans.chatId) {
-      this.host.events.emit({
-        type: 'chat.permission_response',
-        chatId: ans.chatId,
-        requestId: ans.requestId,
-        approve: false,
-        decision: 'deny',
-      });
-    }
-  }
 }
-
-const asArgs = (args: unknown): Record<string, unknown> =>
-  args && typeof args === 'object' ? (args as Record<string, unknown>) : {};

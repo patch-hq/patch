@@ -11,6 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { Refusal } from '../src/control/refusal.js';
 import { createMetaStore } from '../src/meta.js';
 import { ApprovalGate } from '../src/permission/gate.js';
+import { LateRuns } from '../src/permission/late.js';
 import { OwedCancels } from '../src/permission/owedCancels.js';
 import type { Work } from '../src/permission/work.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -40,18 +41,27 @@ async function setup() {
   const chatId = await d.spawner.spawn({ folder });
   const server = new ApprovalServer();
   const told: string[] = [];
+  const cancels = new OwedCancels({
+    file: join(folder, 'owed.json'),
+    serverApi: server.request,
+    logger: pino({ level: 'silent' }),
+  });
   const gate = new ApprovalGate({
     permissions: d.permissions,
     serverApi: server.request,
-    cancels: new OwedCancels({
-      file: join(folder, 'owed.json'),
-      serverApi: server.request,
-      logger: pino({ level: 'silent' }),
-    }),
+    cancels,
     isRestricted: () => false,
     turnSignal: (c) => d.turnControl.signalOf(c),
-    tell: (c, message) => void told.push(`${c}: ${message}`),
   });
+  d.permissions.setLate(
+    new LateRuns({
+      inject: () => Promise.reject(new Error('nothing here is run')),
+      record: (c, localId, line) => void told.push(`${c}: ${localId}: ${line.body}`),
+      render: (id) => id,
+      restrictedNow: () => false,
+      cancel: (approvalId) => cancels.cancel(approvalId),
+    }),
+  );
   const ran: string[] = [];
   const work: Work<string> = {
     uses: [{ action: 'computer.stop', subject: { computer: 'd1' } }],
@@ -77,7 +87,8 @@ async function setup() {
     },
     gone: () => {
       const left = new AbortController();
-      const asked = gate.run(chatId, work, { left: left.signal }).then(
+      const run = { method: 'POST', path: '/x', body: {}, restricted: false };
+      const asked = gate.run(chatId, work, { left: left.signal, run: () => run }).then(
         () => undefined,
         (e: unknown) => e as Refusal,
       );

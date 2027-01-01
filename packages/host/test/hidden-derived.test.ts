@@ -167,7 +167,7 @@ describe('a request of Patch waits on a person and shows a hidden chat', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     expect(shown(events, chatId)).toBe(false);
-    void daemon.permissions.ask(chatId, 'ap-1', card);
+    void daemon.permissions.ask(chatId, 'ap-1', { card });
     await tick();
     expect(shown(events, chatId)).toBe(true);
 
@@ -192,7 +192,7 @@ describe('a request of Patch waits on a person and shows a hidden chat', () => {
       hidden: true,
       subagent: { parentChatId: parent, label: 'helper' },
     });
-    void daemon.permissions.ask(helper, 'ap-2', card);
+    void daemon.permissions.ask(helper, 'ap-2', { card });
     await tick();
     expect(daemon.permissions.requestsFor(parent).map((r) => r.requestId)).toEqual(['ap-2']);
     expect(shown(events, parent)).toBe(true);

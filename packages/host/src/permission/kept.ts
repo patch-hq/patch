@@ -4,6 +4,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { ChatPermissionRequestEvent, PermissionDecisionBy } from '@patch/wire';
+import { Level } from '@patch/wire/access';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 
 const PermissionResult = z
@@ -19,6 +20,20 @@ const PermissionResult = z
   .strict();
 export type PermissionResult = z.infer<typeof PermissionResult>;
 
+/** A request of Patch's own, whole: what the host runs itself, as that chat, if the call that made it has gone. */
+const Run = z
+  .object({
+    method: z.string().min(1),
+    path: z.string().min(1),
+    body: z.unknown(),
+    /** Outside content started the turn that asked. The host adds to this when it runs, never takes from it. */
+    restricted: z.boolean(),
+    /** Input aimed at a picture of a screen or page: allowed late, it is not run. */
+    aimed: z.literal(true).optional(),
+  })
+  .strict();
+export type Run = z.infer<typeof Run>;
+
 const OpenRequest = z
   .object({
     ev: ChatPermissionRequestEvent,
@@ -30,8 +45,14 @@ const OpenRequest = z
     callId: z.string().min(1).optional(),
     /** What the agent is told if the request runs out, fixed when it was asked. */
     expiredMessage: z.string().optional(),
-    /** Answered while nothing waited on it: kept for the call to collect. */
+    /** An agent's tool answered while nothing waited on it: kept for the call that asks again. */
     answer: PermissionResult.optional(),
+    /** A request of Patch's own: set while the call waits, so that the host can run it if the call goes. */
+    run: Run.optional(),
+    /** Allowed by this person, and the run is under way. A restart that finds this does not run it again. */
+    running: z.literal(true).optional(),
+    /** The chat level the person chose with the answer. */
+    level: Level.optional(),
   })
   .strict();
 export type OpenRequest = z.infer<typeof OpenRequest>;

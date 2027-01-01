@@ -1,3 +1,4 @@
+import type { Replays } from './replay.js';
 import type { RateLimiter } from '../rate-limit.js';
 import type { ApprovalGate } from '../permission/gate.js';
 import type { AccountDeps } from './account.js';
@@ -28,6 +29,8 @@ export interface AppDeps {
    */
   localKey: string;
   chatTokenFor: ChatTokenFor;
+  /** The bearers of requests the host runs itself once they are allowed. */
+  replays: Replays;
   /** Why this host is not dialling its server, when it refuses the address it has (serverAddress.ts). */
   serverRefusal?: () => string | undefined;
   /** Asks a person before an agent does something sensitive. */

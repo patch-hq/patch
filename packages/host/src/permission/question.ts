@@ -9,7 +9,7 @@ import {
 import type { ChatPart } from '../chat/context.js';
 import { KeyedTimers } from '../chat/keyedTimers.js';
 import { ASK_USER_QUESTION, type QuestionExpirySetting } from '../chat/permissionPolicy.js';
-import type { Request } from './open.js';
+import type { Request } from './requests.js';
 
 interface ClockDeps {
   host: ChatPart<never>;

@@ -2,6 +2,7 @@
 // question's picks become.
 
 import type { ChatPermissionRequestEvent, PermissionDecisionBy } from '@patch/wire';
+import type { Level } from '@patch/wire/access';
 import {
   PermissionEditInvalidError,
   updatedInputForPermissionEdit,
@@ -23,6 +24,10 @@ export interface PermissionAnswer {
   by?: PermissionDecisionBy;
   /** It came from the person in an app, the only thing that approves a sensitive action. */
   fromApp?: true;
+  /** The wider level the person chose with Allow. */
+  level?: Level;
+  /** Off the wire: why a withdrawn request ended. Absent when a message took its place. */
+  cause?: 'stopped' | 'ended';
 }
 
 export interface Decided {
