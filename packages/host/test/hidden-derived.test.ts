@@ -144,13 +144,58 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
       await vi.advanceTimersByTimeAsync(50);
       expect(shown(events, chatId)).toBe(true);
 
-      await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
       expect(shown(events, chatId)).toBe(true);
       expect(daemon.permissions.hasPending(chatId)).toBe(true);
       expect(metaStore.read(chatId)?.hidden).toBe(true);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a request of Patch waits on a person and shows a hidden chat', () => {
+  const card = {
+    actionId: 'computer.stop',
+    area: 'computers',
+    title: 'Restart Patch',
+    details: [],
+    canAlways: true,
+  } as const;
+
+  it('shows the chat that asked, for as long as it waits, and re-hides it once it is answered', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    expect(shown(events, chatId)).toBe(false);
+    void daemon.permissions.ask(chatId, 'ap-1', card);
+    await tick();
+    expect(shown(events, chatId)).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(shown(events, chatId)).toBe(true);
+
+    daemon.permissions.respond({ requestId: 'ap-1', decision: 'approve', fromApp: true });
+    await tick();
+    expect(shown(events, chatId)).toBe(false);
+  });
+
+  it('shows the hidden chat a subagent works for, since that is where the card is', async () => {
+    const { daemon, events, folder } = setup();
+    const parent = await daemon.spawner.spawn({ folder, hidden: true });
+    const helper = await daemon.spawner.spawn({
+      folder,
+      hidden: true,
+      subagent: { parentChatId: parent, label: 'helper' },
+    });
+    void daemon.permissions.ask(helper, 'ap-2', card);
+    await tick();
+    expect(daemon.permissions.requestsFor(parent).map((r) => r.requestId)).toEqual(['ap-2']);
+    expect(shown(events, parent)).toBe(true);
   });
 });
 

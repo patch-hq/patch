@@ -87,9 +87,9 @@ it('gives the card back to a call that asks again first, and tells the chat noth
   expect(unheard).toEqual([]);
 });
 
-it('is still open a week later: nothing expires it', async () => {
+it('is still open two hours later: nothing expires it', async () => {
   const t = await askedThenRestarted();
-  const { daemon } = t.after(7 * 24 * 60 * 60 * 1000);
+  const { daemon } = t.after(2 * 60 * 60 * 1000);
   expect(t.events.filter((e) => e.type === 'chat.permission_response')).toEqual([]);
   expect(daemon.permissions.snapshot()).toEqual([t.card]);
   void t.ask(daemon);

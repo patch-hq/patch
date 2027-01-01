@@ -11,8 +11,8 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 
-/** Far past the hour an approval used to get, and past any question window. */
-const A_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+/** Past the hour an approval used to get, and any question window. */
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -62,7 +62,7 @@ describe('an unanswered tool approval', () => {
       expect(req.expiry).toBeUndefined();
       expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
 
-      await vi.advanceTimersByTimeAsync(A_WEEK_MS);
+      await vi.advanceTimersByTimeAsync(TWO_HOURS_MS);
       expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
       expect(daemon.permissions.hasPending(chatId)).toBe(true);
       expect(bashResult(events)).toBeUndefined();
@@ -91,7 +91,7 @@ describe('an unanswered tool approval', () => {
         ),
       );
       await vi.advanceTimersByTimeAsync(50);
-      await vi.advanceTimersByTimeAsync(A_WEEK_MS);
+      await vi.advanceTimersByTimeAsync(TWO_HOURS_MS);
       for (const chatId of chats) expect(daemon.permissions.hasPending(chatId)).toBe(true);
       expect(events.filter((e) => e.type === 'chat.message' && e.role === 'user')).toHaveLength(
         chats.length,

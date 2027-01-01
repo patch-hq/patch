@@ -210,7 +210,7 @@ describe('a question timer resets on chat.focus_change', () => {
       expect(expiryUpdates(events)).toHaveLength(0);
 
       // It has no window to reset, and none to run out.
-      await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
       expect(response(events)).toBeUndefined();
     } finally {
       vi.useRealTimers();

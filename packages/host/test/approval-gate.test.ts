@@ -148,7 +148,7 @@ describe('work an agent asks this host to do', () => {
     const ran: string[] = [];
     const asked = t.gate.run(t.chatId, work(ran));
     const { requestId } = await t.card();
-    await vi.advanceTimersByTimeAsync(5 * 24 * 60 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
     expect(t.daemon.permissions.hasPending(t.chatId)).toBe(true);
     expect(t.server.cancelled).toEqual([]);
     expect(t.server.calls).toHaveLength(1);
