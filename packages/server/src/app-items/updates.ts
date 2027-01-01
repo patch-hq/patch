@@ -113,7 +113,6 @@ export class AppUpdates {
         const items = this.o.store.itemsOfChat(row.chatId);
         if (items.length === 0) continue;
         const facts = {
-          alone: items.length === 1,
           now: this.o.now(),
           subscriptions: this.o.subscriptions.ofChat(row.chatId),
         };

@@ -26,14 +26,9 @@ interface Words {
   byUser?: boolean | undefined;
 }
 
-/** What the agent reads around the app's words: what they are about, and how to answer. */
-function itemMessage(app: StoredApp, item: StoredItem, message: string): string {
-  return (
-    `About "${item.title}" in ${app.name} (item ${item.ref}):\n\n${message}\n\n` +
-    `[${app.name} shows the user only what you post with patch_post, with item "${item.ref}". ` +
-    'Post when you need something from them, when you have a result, and when the work is finished.]'
-  );
-}
+/** The app's words, under what they are about. */
+const itemMessage = (app: StoredApp, item: StoredItem, message: string): string =>
+  `About "${item.title}" in ${app.name} (item ${item.ref}):\n\n${message}`;
 
 /** Every answer to a post, each under its question. */
 const answersText = (decisions: readonly PostDecision[]): string =>

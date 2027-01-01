@@ -1,6 +1,5 @@
-// The state of an app's item, worked out from its chat and its last post.
-// Pending comes first: a question stands even while the agent works on, or
-// sleeps until a timer.
+// The state of an app's item, worked out from its chat. Pending comes first: a
+// decision card stands even while the agent works on, or sleeps until a timer.
 
 import { pendingWork, type AppItemEnded, type AppItemState, type ChatSummary } from '@patch/wire';
 import type { Subscription } from '../jobs/webhook/subscriptions.js';
@@ -13,22 +12,7 @@ const WORKING: ReadonlySet<string> = new Set(['running', 'queued_offline']);
 /** The chat itself is stopped on the person: a permission, a question, a sign-in. */
 const ASKING: ReadonlySet<string> = new Set(['waiting_for_user', 'waiting_for_sign_in']);
 
-/** Whether the last post still asks for something. `alone`: the chat has no other item. */
-export function asks(
-  item: StoredItem,
-  row: Pick<ChatSummary, 'lastUserActivity'>,
-  alone: boolean,
-): boolean {
-  const last = item.posts.at(-1);
-  if (!last || last.needs === null) return false;
-  if ((item.answeredAt ?? 0) >= last.at) return false;
-  // What the person types in the chat answers its one item; with several it does not say which.
-  return !(alone && row.lastUserActivity > last.at);
-}
-
 export interface StateFacts {
-  /** The chat has no other item. */
-  alone: boolean;
   now: number;
   /** What the chat is subscribed to. */
   subscriptions: readonly Subscription[];
@@ -63,7 +47,7 @@ export function stateOf(
   const state = row.chatStatus?.state;
   if (state !== undefined && ASKING.has(state)) return 'pending';
   // A row written before decision cards has no list of them.
-  if ((row.decisions ?? []).length > 0 || asks(item, row, facts.alone)) return 'pending';
+  if ((row.decisions ?? []).length > 0) return 'pending';
   // A computer that is away says nothing about the work: what had ended has, and the rest waits for it.
   if (state === 'host_restarting') return item.was === 'done' ? 'done' : 'active';
   if (state === 'host_offline') return item.was === 'done' ? 'done' : 'offline';

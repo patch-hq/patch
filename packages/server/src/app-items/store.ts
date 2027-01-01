@@ -15,7 +15,6 @@ import {
   type ChatSummary,
   type ConnectedAppCreate,
 } from '@patch/wire';
-import { asks } from './state.js';
 
 export const APP_ITEMS_FILE = 'app-items.json';
 /** The posts kept on an item; the oldest go first. */
@@ -71,6 +70,19 @@ export class AppItemError extends Error {
   ) {
     super(message);
   }
+}
+
+/** Whether the last post still asks for something. `alone`: the chat has no other item. */
+function asks(
+  item: StoredItem,
+  row: Pick<ChatSummary, 'lastUserActivity'>,
+  alone: boolean,
+): boolean {
+  const last = item.posts.at(-1);
+  if (!last || last.needs === null) return false;
+  if ((item.answeredAt ?? 0) >= last.at) return false;
+  // What the person types in the chat answers its one item; with several it does not say which.
+  return !(alone && row.lastUserActivity > last.at);
 }
 
 const hashOf = (key: string): string => createHash('sha256').update(key).digest('hex');
