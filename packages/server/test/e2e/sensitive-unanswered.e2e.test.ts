@@ -119,7 +119,11 @@ it('a page of the chat says which cards are open, one a restart put back include
 /** What the chat was sent by Patch itself about `title`. */
 const told = (title: string) =>
   w.app.seen.filter(
-    (e) => e.type === 'chat.message' && e.chatId === agent && JSON.stringify(e).includes(title),
+    (e) =>
+      e.type === 'chat.message' &&
+      e.chatId === agent &&
+      e.role === 'user' &&
+      JSON.stringify(e).includes(title),
   );
 
 it('a restart leaves the card as it was: the request sent again waits on it, and runs on a yes', async () => {
@@ -127,7 +131,7 @@ it('a restart leaves the card as it was: the request sent again waits on it, and
   const card = await w.app.card();
   await w.restartHost();
   await asked;
-  const shown = new Set(w.app.cards().map((c) => c.requestId)).size;
+  const shown = w.app.cards().length;
 
   const again = rename('Around a restart');
   await new Promise((r) => setTimeout(r, 200));
@@ -135,7 +139,7 @@ it('a restart leaves the card as it was: the request sent again waits on it, and
   w.app.answer(card, 'approve');
   expect((await again.answer).status).toBe(200);
   expect(nameNow()).toBe('Around a restart');
-  expect(new Set(w.app.cards().map((c) => c.requestId)).size).toBe(shown);
+  expect(w.app.cards()).toHaveLength(shown);
   expect(told(card.request.sensitive.title)).toEqual([]);
 }, 30_000);
 

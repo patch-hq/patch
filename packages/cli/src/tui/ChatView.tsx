@@ -110,7 +110,9 @@ export function ChatView(props: ChatViewProps): React.JSX.Element {
       const { requestId, request } = e;
       const elsewhere = answeredElsewhere(request);
       if (elsewhere !== null) {
-        add({ key: `p-${e.seq}`, text: elsewhere });
+        // A host sends what it has open each time it connects.
+        const line = { key: `p-${requestId}`, text: markHidden(elsewhere) };
+        setLines((ls) => (ls.some((l) => l.key === line.key) ? ls : [...ls, line]));
         return;
       }
       setPending((ps) => [...ps.filter((p) => p.requestId !== requestId), { requestId, request }]);

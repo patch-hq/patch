@@ -181,7 +181,10 @@ export async function startWhole(opts: WholeOptions = {}) {
   };
   const web = await signIn('web', 'web-1');
 
-  const cards = (): Card[] => web.seen.filter(isCard);
+  /** A host sends the cards it has open each time it connects: one id is one card. */
+  const cards = (): Card[] => [
+    ...new Map(web.seen.filter(isCard).map((c) => [c.requestId, c])).values(),
+  ];
   let taken = 0;
   const card = async (): Promise<Card> => {
     const mine = taken++;
