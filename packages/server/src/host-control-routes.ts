@@ -20,8 +20,6 @@ import {
   HostComponentInstallEvent,
   HostComponentRemoveEvent,
   HostFolderAddEvent,
-  HostTrustedFolderAddEvent,
-  HostTrustedFolderRemoveEvent,
   HostFolderRemoveEvent,
   type WireEvent,
 } from '@patch/wire';
@@ -54,11 +52,6 @@ const HOST_CONTROLS: HostControl[] = [
     path: '/api/folders/trust',
     type: 'host.trusted_folder_add',
     schema: HostTrustedFolderAddEvent,
-  },
-  {
-    path: '/api/folders/untrust',
-    type: 'host.trusted_folder_remove',
-    schema: HostTrustedFolderRemoveEvent,
   },
 ];
 

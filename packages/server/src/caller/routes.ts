@@ -407,8 +407,6 @@ export const ROUTES = {
   'POST /api/hosts/components/remove': agent(['account', 'host'], changeComponents('remove')),
   'POST /api/folders/add': agent(['account', 'host'], changeFolders('add')),
   'POST /api/folders/remove': agent(['account', 'host'], changeFolders('remove')),
-  'POST /api/folders/trust': saidByThePerson,
-  'POST /api/folders/untrust': saidByThePerson,
   'POST /api/hosts/update': agent(['account', 'host'], updateComputer),
   'POST /api/hosts/rename': agent(['account'], renameComputer),
   'GET /api/hosts/:hostId/session-history': agent(
