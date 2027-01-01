@@ -9,6 +9,12 @@ export function worksFor(chatId: string, { chatState }: Pick<Daemon, 'chatState'
   return chain;
 }
 
+/** Whether someone is there to answer what a chat's agent asks: in its own turn, or that of a chat it works for. */
+export const isAttended = (
+  chatId: string,
+  daemon: Pick<Daemon, 'chatState' | 'turnOrigins'>,
+): boolean => worksFor(chatId, daemon).some((id) => daemon.turnOrigins.isAttended(id));
+
 /**
  * The turn a chat works for now, which ends an approval that lasts: the outermost chat above it with a turn
  * running, since that is the chat its card is on, or its own. With none running, what is asked is asked alone.

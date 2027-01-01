@@ -48,6 +48,7 @@ const granted = (s: Subscription): string =>
 export class SubscriptionStore {
   private readonly files: FireDir<Subscription>;
   private readonly cache = new Map<string, Subscription>();
+  private readonly listeners = new Set<(chatId: string) => void>();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(private readonly o: SubscriptionStoreOptions) {
@@ -89,19 +90,34 @@ export class SubscriptionStore {
     return this.list().filter((s) => s.group === groupId);
   }
 
+  /** Hear each chat that gains or loses one. */
+  onMoved(listener: (chatId: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private moved(chatId: string): void {
+    for (const listener of this.listeners) listener(chatId);
+  }
+
   put(sub: Subscription): void {
     const { grantedFor: _was, ...rest } = sub;
     const next: Subscription =
       rest.outsideAccess !== undefined ? { ...rest, grantedFor: granted(rest) } : rest;
     this.files.put(`${next.id}.json`, next);
+    const isNew = !this.cache.has(next.id);
     this.cache.set(next.id, next);
     this.arm();
+    if (isNew) this.moved(next.chatId);
   }
 
   remove(id: string): boolean {
-    if (!this.cache.delete(id)) return false;
+    const sub = this.cache.get(id);
+    if (!sub) return false;
+    this.cache.delete(id);
     this.files.remove(`${id}.json`);
     this.arm();
+    this.moved(sub.chatId);
     return true;
   }
 

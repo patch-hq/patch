@@ -22,6 +22,7 @@ import type { HostAsks } from '../host-asks.js';
 import { registerSpawnRoutes } from './spawn.js';
 import { registerDetailRoutes } from './detail.js';
 import type { ArtifactLive } from '../artifact-live.js';
+import type { ChatSubscriptions } from '../pending-work.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerRunningRoutes } from './running.js';
 import { registerCatalogRoutes } from './catalog.js';
@@ -36,6 +37,7 @@ export interface ChatRoutesDeps {
   roster: Roster;
   chatState: ChatState;
   records: RecordStore;
+  subscriptions: ChatSubscriptions;
   /** Continue a failed chat: the one gate every surface's Continue goes through (`WsHub.forwardContinue`). */
   continueChat: (chatId: string, surfaceId: string) => Promise<boolean>;
   /** A deleted chat's composer draft and its still-draft attachments go with it. */

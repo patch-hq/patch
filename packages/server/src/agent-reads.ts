@@ -4,11 +4,12 @@
 // (`chat-status.ts`), never a host, so a chat whose host is offline reads the
 // same as any other.
 
-import { pendingWork, type ChatErrorCode, type ChatSummary, type WireEvent } from '@patch/wire';
+import type { ChatErrorCode, ChatSummary, WireEvent } from '@patch/wire';
 import type { AppItemStore } from './app-items/store.js';
 import { senderOf, type MessageSender } from '@patch/wire/rows';
 import type { ChatState } from './chat-state.js';
 import { pendingRequests } from './pending-requests.js';
+import { inFlightOf, type ChatSubscriptions } from './pending-work.js';
 import type { RecordStore, TrackAsk } from './record-store.js';
 
 export const PEEK_DEFAULT_LIMIT = 50;
@@ -19,6 +20,7 @@ export const LAST_MESSAGES = 20;
 
 export interface AgentReadDeps {
   chatState: Pick<ChatState, 'open'>;
+  subscriptions: ChatSubscriptions;
   records: Pick<RecordStore, 'page' | 'lastMessages' | 'lastReply' | 'openRequests'>;
   appItems: Pick<AppItemStore, 'waitingPosts'>;
 }
@@ -99,7 +101,7 @@ export async function peekChat(
     statusSummary: row.statusSummary,
     statusItems: row.statusItems,
     goalSet: row.goalSet,
-    inFlight: pendingWork(row),
+    inFlight: inFlightOf(row, deps.subscriptions),
     todos: row.todos,
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,

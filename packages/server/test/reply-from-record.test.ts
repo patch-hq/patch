@@ -152,6 +152,7 @@ async function world(mode: SensitiveActionsMode = 'always') {
     hostLink,
     chatState,
     records,
+    subscriptions: { ofChat: () => [] },
     registry: { isRegisteredHost: () => true } as unknown as Registry,
     activity: {} as ActivityReader,
     permissions: rig.permissions,
@@ -396,7 +397,12 @@ describe('patch_peek carries where a chat says it stands', () => {
     } as unknown as ChatSummary;
     await records.append([msg(0, 'assistant', 'All 212 pass.')]);
     const out = await peekChat(
-      { chatState: { open: async () => row }, records, appItems: { waitingPosts: () => [] } },
+      {
+        chatState: { open: async () => row },
+        records,
+        appItems: { waitingPosts: () => [] },
+        subscriptions: { ofChat: () => [] },
+      },
       'c-laptop',
       1,
     );

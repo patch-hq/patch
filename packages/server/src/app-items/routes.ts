@@ -23,6 +23,7 @@ import {
 import { trackOf } from '../agent-reads.js';
 import type { RecordStore } from '../record-store.js';
 import type { Registry } from '../registry.js';
+import type { ChatSubscriptions } from '../pending-work.js';
 import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
 import { mayStart, type ItemChats } from './chats.js';
@@ -39,6 +40,7 @@ export interface AppItemRoutesDeps {
   roster: Pick<Roster, 'get'>;
   records: Pick<RecordStore, 'lastReply'>;
   store: AppItemStore;
+  subscriptions: ChatSubscriptions;
   updates: AppUpdates;
   chats: ItemChats;
   options: () => Promise<AppOptions>;
@@ -87,6 +89,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     const state = stateOf(item, row, {
       alone: store.itemsOfChat(item.chatId).length === 1,
       now: deps.now(),
+      subscriptions: deps.subscriptions.ofChat(item.chatId),
     });
     // What the app is told is what stands while the computer is away.
     if (row && !isAway(row)) store.seen(item, state);

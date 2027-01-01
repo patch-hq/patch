@@ -311,6 +311,8 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   // outlives Claude Code's per-call limit is reported to the agent as a failure
   // while the hand-off carries on in the host.
   env['MCP_TOOL_TIMEOUT'] ??= String(MCP_TOOL_TIMEOUT_MS);
+  // Its separate limit on a call that says nothing, five minutes unless set.
+  env['CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT'] ??= String(MCP_TOOL_TIMEOUT_MS);
   const mcpServers = opts.mcpServer
     ? {
         ...(opts.patchMcpOff

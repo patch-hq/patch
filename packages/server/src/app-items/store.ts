@@ -45,6 +45,8 @@ const StoredItem = z.object({
   title: z.string(),
   url: z.string().optional(),
   posts: z.array(AppPost),
+  /** When it was tied to the chat it is tied to; absent on one tied before this was kept. */
+  tiedAt: z.number().optional(),
   /** Set when the app had its chat started: whether the first message has gone. */
   start: z.object({ sent: z.boolean() }).optional(),
   /** When the app last sent a message about it, and last sent the person's own words. */
@@ -191,6 +193,7 @@ export class AppItemStore {
     const sameChat = held?.chatId === chatId;
     const item: StoredItem = {
       ...kept,
+      ...(sameChat ? {} : { tiedAt: this.o.now() }),
       chatId,
       title,
       ...(url !== undefined ? { url } : {}),
@@ -204,7 +207,12 @@ export class AppItemStore {
 
   /** Ties an item to the chat about to be started for it, before anything is sent. */
   tieNew(appId: string, id: string, tie: AppItemTie): StoredItem {
-    const item: StoredItem = { ...this.untied(appId, id), ...tie, start: { sent: false } };
+    const item: StoredItem = {
+      ...this.untied(appId, id),
+      ...tie,
+      tiedAt: this.o.now(),
+      start: { sent: false },
+    };
     this.replace(undefined, item);
     return item;
   }

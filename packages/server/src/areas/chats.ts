@@ -13,6 +13,7 @@ import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes/index.js';
 import { registerChatSearchRoutes } from '../chat-search-routes.js';
 import { sendExpoData } from '../notifications/expo.js';
+import type { ChatSubscriptions } from '../pending-work.js';
 import { startReadMarkPush } from '../read-marks-push.js';
 import { registerReadMarkRoutes } from '../read-marks-routes.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
@@ -37,6 +38,7 @@ export function buildChatsArea(
     artifacts: ArtifactsArea;
     rehome: (move: ChatMove) => Promise<void>;
     permissions: PermissionsArea;
+    subscriptions: ChatSubscriptions;
   },
 ): { chatStarter: ChatStarter } {
   const { log, registry, idGenerator, chatState, hostLink } = core;
@@ -84,6 +86,7 @@ export function buildChatsArea(
     roster: core.store.roster,
     chatState: core.chatState,
     records: core.store.records,
+    subscriptions: deps.subscriptions,
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
