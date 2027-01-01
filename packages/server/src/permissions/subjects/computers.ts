@@ -112,7 +112,7 @@ export const changeScreen =
 export const changeScreenMode: Subject = ({ params, body }) =>
   need('access.change', {
     setting: `Screen control on ${params['hostId']}`,
-    to: String(field(body, 'mode')),
+    to: textField(body, 'mode') ?? 'another mode',
   });
 
 export const diagnoseDevice: Subject = ({ params, body }, look) =>

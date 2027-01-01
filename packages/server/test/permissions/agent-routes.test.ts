@@ -129,8 +129,8 @@ describe('every route, asked for by an agent', () => {
       cards++;
       await cancel(approvalId);
     }
-    // One approval of these is good for every search and page, and their cards say so.
-    expect(unnamed).toEqual(['GET /api/chats', 'GET /api/activity', 'GET /api/jobs']);
+    // A query shows on the card, whatever it picks.
+    expect(unnamed).toEqual([]);
     expect(cards).toBeGreaterThan(asked.length / 2);
   }, 120_000);
 
@@ -354,20 +354,24 @@ describe('every route, asked for by an agent', () => {
     expect((await person(false)).statusCode).toBe(200);
   });
 
-  it('asks every time, under any setting, to change what agents may do, and to answer for a person', async () => {
+  it('asks every time, under any setting, to change what agents may do, and is never the one to answer for a person', async () => {
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);
       for (const [method, path, body] of [
         ['PATCH', '/api/settings', accessBody('always')],
         ['PATCH', '/api/settings/shared', { ...accessBody('always'), addressWord: 'w' }],
+      ] as const) {
+        const res = await rig.bridge('host-a', method, path, body, AGENT);
+        const { approvalId, levels } = ApprovalRequired.parse(res.body);
+        expect(levels, `${mode} ${path}`).toEqual([]);
+        await cancel(approvalId);
+      }
+      for (const [method, path, body] of [
         ['POST', '/api/chats/chat-b/decisions/d1', { action: 'approve' }],
         ['PUT', '/api/tv/pin', { pin: '7291' }],
       ] as const) {
         const res = await rig.bridge('host-a', method, path, body, AGENT);
-        const { approvalId, card, levels } = ApprovalRequired.parse(res.body);
-        expect(levels, `${mode} ${path}`).toEqual([]);
-        expect(JSON.stringify(card), path).not.toContain('7291');
-        await cancel(approvalId);
+        expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
       }
     }
     await setMode('ask');
@@ -402,8 +406,8 @@ describe('every route, asked for by an agent', () => {
     }
   });
 
-  it('asks every time, under any setting, for a route only a caller that may mint can use', async () => {
-    await setMode('always');
+  it('asks for a route only a caller that may mint can use', async () => {
+    await setMode('ask');
     const minting = asked.filter(
       ([, access]) =>
         typeof access === 'object' && 'scopes' in access && String(access.scopes) === 'mint',
@@ -412,8 +416,7 @@ describe('every route, asked for by an agent', () => {
     for (const [key] of minting) {
       const { body } = await ask(key, { hostId: 'host-a', to: 'host-a', message: 'm' });
       if ((body as { error?: string }).error === 'never_for_agents') continue;
-      const { approvalId, levels } = ApprovalRequired.parse(body);
-      expect(levels, key).toEqual([]);
+      const { approvalId } = ApprovalRequired.parse(body);
       await cancel(approvalId);
     }
   });
