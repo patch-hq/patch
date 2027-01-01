@@ -277,8 +277,10 @@ export const StyleSheet = {
   create<T extends Record<string, unknown>>(styles: T): T {
     return styles;
   },
-  flatten<T>(style: T): T {
-    return style;
+  flatten(style: unknown): Record<string, unknown> {
+    return Array.isArray(style)
+      ? Object.assign({}, ...style.map((each) => StyleSheet.flatten(each)))
+      : ((style || {}) as Record<string, unknown>);
   },
   absoluteFillObject: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
   absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },

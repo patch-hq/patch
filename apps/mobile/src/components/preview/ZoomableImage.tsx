@@ -108,6 +108,7 @@ export function ZoomableImage({
         <ServedImage
           url={url}
           name={name}
+          full
           resizeMode="contain"
           accessibilityLabel={name}
           style={{ flex: 1 }}

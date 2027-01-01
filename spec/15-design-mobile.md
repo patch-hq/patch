@@ -256,6 +256,19 @@ The chat's open decision cards are web's dock (`14-design-web.md` § Decision ca
 
 The same line of changes not sent (what, why, Send again, Discard) sits above the composer for a Stop, a removal, a model or another change the server refused or did not confirm within the hour, as on web (`14-design-web.md`); the chat's row in the list says so too.
 
+### Images
+
+An image the server holds (one an agent shows, an attachment, a decision card's picture, a preview tile) is drawn from a copy about the width it is shown at (`01-server.md` § Links, `?w=`). The original loads only in the full-screen viewer.
+
+Its box keeps the image's shape from the start, so nothing moves when it arrives. Until then the box shows, on the page's ground:
+
+- Loading: a spinner.
+- After 8 seconds: `Still loading` and Retry.
+- Failed: `Could not load this image` and Retry.
+- The link is down: `Opens when you're back online`. One that failed meanwhile is asked for again when the link is back.
+
+A box under 160 dp on its shorter side has no room for words: it shows the spinner, or a retry icon once it is slow or failed (red when failed). The full-screen viewer shows the same states on its own dark ground.
+
 ### Composer
 
 **Quotes.** `> `-prefixed blocks at the head of the draft are drawn as cards stacked above the input, as on web (spec/14 § Composer); the input holds only the typed text and each card has a remove button.

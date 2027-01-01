@@ -34,6 +34,22 @@ function parse(address: string): { path: string; query: URLSearchParams } | null
   return { path, query };
 }
 
+/** The widest copy of an image the server draws (spec/01 § Links). */
+const MAX_WIDTH = 2048;
+const WIDTHS = [320, 480, 720, 960, 1440, MAX_WIDTH];
+
+/**
+ * `address` as a copy of the image about as wide as it is drawn: `width` in layout units on a screen of
+ * `density` pixels to each. Rounded up to a width the server draws, so the copy keeps one address across small
+ * changes of layout. An address the server does not resize is returned as it is.
+ */
+export function sizedUrl(address: string, width: number, density: number): string {
+  if (!parse(address)) return address;
+  const need = width * Math.max(1, density);
+  const w = WIDTHS.find((each) => each >= need) ?? MAX_WIDTH;
+  return `${address}${address.includes('?') ? '&' : '?'}w=${w}`;
+}
+
 /** The artifact a server address is the page of; null for any other address. */
 export function artifactOf(address: string): { chatId: string; artifactId: string } | null {
   const m = ARTIFACT_PATH_RE.exec(parse(address)?.path ?? '');

@@ -116,7 +116,7 @@ function Thumb({ name, preview }: { name: string; preview: ReadPreview }): React
       const { src } = preview.image;
       return (
         <ServedImage
-          url={src.startsWith('/') ? `${src}?w=320` : src}
+          url={src}
           name={name}
           resizeMode="cover"
           style={{ width: '100%', height: '100%' }}
