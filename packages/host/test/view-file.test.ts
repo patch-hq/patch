@@ -346,6 +346,26 @@ describe('POST /internal/view_file (view_file)', () => {
     }
   });
 
+  it("accepts a tool result a restricted process saved in the chat's own dir", async () => {
+    const { app, daemon, chatId } = await setup();
+    try {
+      const restricted = daemon.chatFileRoots(chatId)!.extraRoots[1]!;
+      expect(restricted.endsWith(join(chatId, 'claude-restricted'))).toBe(true);
+      const results = join(restricted, 'b0', 'projects', 'p', 's', 'tool-results');
+      mkdirSync(results, { recursive: true });
+      writeFileSync(join(results, 'out.png'), PNG_1X1);
+      const ok = await app.inject({
+        method: 'POST',
+        url: '/internal/view_file',
+        headers: chatAuth(chatId),
+        payload: { file_path: join(results, 'out.png') },
+      });
+      expect(ok.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("accepts a file under the chat's own config dir, but not a sibling chat's", async () => {
     const { app, daemon, chatId } = await setup();
     try {

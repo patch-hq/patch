@@ -1,3 +1,4 @@
+import { restrictedClaudeConfig } from './claudeSessionStore.js';
 import type { ChatFileRoots } from './chatFiles.js';
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
@@ -314,7 +315,15 @@ export class Daemon implements ChatContext {
       sessionChanged: (chatId) => this.emitState(chatId),
       stopped: stoppedChats(this.metaStore),
       mayInput: ({ once }) => {
-        if (this.permissions.heldFromScreen(once)) throw new ScreenCardWaitingError();
+        const held = this.permissions.heldFromScreen(once);
+        if (!held) return;
+        const { request } = this.permissions
+          .snapshot()
+          .find((r) => r.requestId === held.requestId)!;
+        throw new ScreenCardWaitingError({
+          chat: this.chatState.get(held.chatId)?.name?.trim() || 'New chat',
+          request: request.sensitive?.title ?? request.access?.title ?? request.tool,
+        });
       },
     });
     this.attachments = new ChatAttachments(this);
@@ -919,9 +928,8 @@ export class Daemon implements ChatContext {
   chatFileRoots(chatId: string): ChatFileRoots | undefined {
     const state = this.chatState.get(chatId);
     if (!state) return undefined;
-    const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(
-      chatDirOf(this.metaStore, chatId),
-    );
+    const chatDir = chatDirOf(this.metaStore, chatId);
+    const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(chatDir);
     const { folder } = state;
     const guard = {
       patchHome: patchHomeOf(this.metaStore),
@@ -931,7 +939,8 @@ export class Daemon implements ChatContext {
     };
     return {
       folder,
-      extraRoots: configDir ? [configDir] : [],
+      // A restricted process keeps its config, and the tool results it saves, in a dir of its own: still the chat's work.
+      extraRoots: configDir ? [configDir, restrictedClaudeConfig.root(chatDir)] : [],
       barred: (path, op) => reaches({ [op === 'write' ? 'changes' : 'opens']: [path] }, guard),
     };
   }

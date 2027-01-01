@@ -323,7 +323,7 @@ describe('the screen, under an ordinary turn', () => {
     const t = await setup();
     const other = await t.d.spawner.spawn({ folder: tmpdir() });
     for (const chat of [t.chatId, other]) {
-      void t.d.permissions.ask(chat, 'card', sensitive);
+      void t.d.permissions.ask(chat, 'card', { card: sensitive });
       for (const [path, body] of READS) {
         expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
       }
@@ -341,7 +341,7 @@ describe('the screen, under an ordinary turn', () => {
   it('stops at a sensitive card its own chat raises while it types', async () => {
     const t = await setup();
     t.typing.before = () => {
-      if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', sensitive);
+      if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', { card: sensitive });
     };
     const { status, body } = await t.call('/internal/screen/type', TYPE);
     expect([status, body.error]).toEqual([409, 'screen_card_waiting']);

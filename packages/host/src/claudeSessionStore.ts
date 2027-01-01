@@ -77,8 +77,10 @@ export async function clearClaudeSessionData(chatDir: string): Promise<number> {
  * and memory from wherever it runs, so such a process has one of its own, which no other process is given.
  */
 export const restrictedClaudeConfig = {
+  /** Every restricted process's config dir of the chat is under it. */
+  root: (chatDir: string): string => join(chatDir, 'claude-restricted'),
   dir: (chatDir: string, branchDir: string): string =>
-    join(chatDir, 'claude-restricted', branchDir),
+    join(restrictedClaudeConfig.root(chatDir), branchDir),
   /** Nothing an earlier restricted process left is in it. Only the chat's transcripts are shared. */
   async make(chatDir: string, branchDir: string): Promise<void> {
     const dir = this.dir(chatDir, branchDir);
@@ -94,7 +96,7 @@ export const restrictedClaudeConfig = {
    * Code saves in `<folder>/<sessionId>`: every later process takes a transcript for what was really said.
    */
   reach: (chatDir: string): string[] => [
-    join(chatDir, 'claude-restricted'),
+    restrictedClaudeConfig.root(chatDir),
     join(chatClaudeDir(chatDir), 'projects', '*', '*', 'tool-results'),
   ],
 };
