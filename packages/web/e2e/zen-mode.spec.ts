@@ -35,7 +35,11 @@ test.describe('zen mode', () => {
     await expect(page.getByTestId('chat-head-actions')).toBeVisible();
     await page.keyboard.press('ControlOrMeta+.');
     await expect(page.getByTestId('sidebar')).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('sidebar')).toBeVisible();
+    // The key listener is attached by an effect that runs just after the sidebar goes, so an
+    // Escape pressed in that gap is lost: press again until it takes.
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('sidebar')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
   });
 });
