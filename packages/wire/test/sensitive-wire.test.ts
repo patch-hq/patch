@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCOUNTS_ALLOW_WARNING,
   ApprovalRequired,
   DEFAULT_SHARED_SETTINGS,
   PermissionCheckBody,
@@ -20,6 +19,7 @@ import {
   encode,
   renderPrompt,
 } from '../src/index.js';
+import { ACCOUNTS_ALLOW_WARNING } from '../src/access/index.js';
 import { SETTINGS, type ChoiceEntry } from '../src/settings/index.js';
 
 const card = cardOf([{ action: 'chat.stop', subject: { chat: 'c1' } }], {
