@@ -1,0 +1,86 @@
+import { z } from 'zod';
+import type { Detail } from '../sensitive/card.js';
+import type { Names } from '../sensitive/define.js';
+import type { Group } from './group.js';
+
+export {
+  accountName,
+  chatName,
+  computerName,
+  optStr,
+  path,
+  quote,
+  str,
+  strict,
+  text,
+  type Names,
+} from '../sensitive/define.js';
+
+/** How far a request can be allowed beyond once: not at all, for the chat, or for the chat and every agent. */
+export type Reach = 'none' | 'chat' | 'all';
+
+/** The two answers of a request that is not an ordinary Allow and Deny. */
+export interface Buttons {
+  yes: string;
+  no: string;
+}
+
+export interface RequestDef {
+  group: Group;
+  /** The words a person is shown. A request reaching no entry is an error, never a generic title. */
+  title: string;
+  /** What Allow lets a chat or all agents do, after "Let this chat …". */
+  allows: string;
+  buttons?: Buttons;
+  subject: z.ZodTypeAny;
+  details(subject: never, names: Names): Detail[];
+  /** The chats the request reaches. One in the asking chat's lineage never asks. */
+  chats(subject: never): string[];
+  /** The levels this one can be allowed at. */
+  reach(subject: never): Reach;
+  /** Asks whatever the group is set to. */
+  every(subject: never): boolean;
+  /** One approval is good for every such request until the turn ends, for this subject alone. */
+  lasts(subject: never): boolean;
+}
+
+interface Spec<S extends z.ZodTypeAny> {
+  group: Group;
+  title: string;
+  allows: string;
+  buttons?: Buttons;
+  subject: S;
+  details: (subject: z.infer<S>, names: Names) => Detail[];
+  chats?: (subject: z.infer<S>) => string[];
+  reach?: Reach | ((subject: z.infer<S>) => Reach);
+  every?: (subject: z.infer<S>) => boolean;
+  lasts?: true | ((subject: z.infer<S>) => boolean);
+}
+
+const fn = <T, R>(value: R | ((subject: T) => R) | undefined, fallback: R): ((s: T) => R) =>
+  typeof value === 'function' ? (value as (s: T) => R) : () => value ?? fallback;
+
+export function request<S extends z.ZodTypeAny>(spec: Spec<S>): RequestDef {
+  const { group, title, allows, subject, details, buttons } = spec;
+  return {
+    group,
+    title,
+    allows,
+    subject,
+    details: details as RequestDef['details'],
+    chats: (spec.chats ?? (() => [])) as RequestDef['chats'],
+    reach: fn<never, Reach>(spec.reach, 'none') as RequestDef['reach'],
+    every: (spec.every ?? (() => false)) as RequestDef['every'],
+    lasts: (spec.lasts === true
+      ? () => true
+      : (spec.lasts ?? (() => false))) as RequestDef['lasts'],
+    ...(buttons ? { buttons } : {}),
+  };
+}
+
+/** What each kind of entry says Allow lets an agent do, and how far it reaches. */
+export const WHO = {
+  patch: { allows: 'control Patch', reach: 'all' },
+  devices: { allows: 'use your phone, speakers and TV', reach: 'all' },
+  accounts: { allows: 'change accounts, keys and devices', reach: 'none' },
+} as const satisfies Record<string, { allows: string; reach: Reach }>;

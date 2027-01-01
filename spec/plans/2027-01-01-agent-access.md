@@ -23,7 +23,8 @@ The rule is `spec/10-auth.md` § Agent access and § Asking a person. The screen
 - `chat.permission_request.request.levels?: {level: 'chat' | 'all-agents' | 'job', label}[]`.
 - `chat.permission_response.level?`, with `decision: 'approve'`. The host's echo adds `at` and, for one nobody answered, `cause: 'stopped' | 'ended'`.
 - `approval_required` carries `levels`. An older host still needs `expiresAt`, so it is sent one a year away.
-- Line `trigger` with source `permission`: `{title, outcome, level?, ran}`; its text is what the agent was sent.
+- Line `permission`: `{title, outcome, level?, ran, reason?, body}`; `body` is what the agent was sent.
+- The contract is `@patch/wire/access`.
 - `DELETE /api/permissions/chats/:chatId/:group`.
 - A host request is kept as `{method, path, body, restricted}` and run again through the control app as the chat with its `approvalId`. That one path serves a call that timed out and a host that restarted.
 

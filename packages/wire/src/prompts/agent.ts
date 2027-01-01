@@ -286,6 +286,14 @@ Classifier response: {reason}`,
     default: `Not run: an identical request for "{action}" has already run once under the person's approval. An approval works once. If it did not do what you needed, say so and ask again.`,
   }),
   denial({
+    id: 'denial.sensitive-signed-out',
+    title: 'Refused: the device that allowed it was signed out',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: the device that allowed "{action}" was signed out before it ran, so nothing was run. Send the request again if you still need it, and the person will be asked.`,
+  }),
+  denial({
     id: 'denial.sensitive-too-long',
     title: 'Refused: too long for a person to approve',
     slots: [
