@@ -138,10 +138,10 @@ describe('VoiceOnlyAppSection', () => {
   describe('when Patch Voice is not installed', () => {
     const APK = 'the real apk';
     const release = (version: string, sign = signedRelease) =>
-      sign(version, { [`patch-voice-${version}.apk`]: APK }, undefined, 'patch-voice');
+      sign(version, { [`patch-voice-app-${version}.apk`]: APK }, undefined, 'patch-voice');
     const sidecar = (version: string) => ({
       version,
-      file: `patch-voice-${version}.apk`,
+      file: `patch-voice-app-${version}.apk`,
       runtimeVersion: 'voice-any',
       repo: 'patch-hq/patch-voice',
       tag: `dev-${version}`,
@@ -174,7 +174,7 @@ describe('VoiceOnlyAppSection', () => {
 
     it('installs the APK the signed release names, as Patch Voice alone, then hands over', async () => {
       const { r, installer } = await install(release('1.2.3'));
-      expect(installer.installs).toEqual(['file:///cache/patch-voice-1.2.3.apk']);
+      expect(installer.installs).toEqual(['file:///cache/patch-voice-app-1.2.3.apk']);
       expect(installer.installedAs).toEqual(['dev.patchhq.voice']);
       expect(handToVoiceApp).toHaveBeenCalledTimes(2);
       expect(queryHost(r.root, byTestId('voice-app-missing'))).toBeNull();
@@ -188,7 +188,7 @@ describe('VoiceOnlyAppSection', () => {
 
     it('installs a Voice release whatever this app’s own version is: it is a separate app', async () => {
       const { installer } = await install(release('0.0.9'), APK, sidecar('0.0.9'));
-      expect(installer.installs).toEqual(['file:///cache/patch-voice-0.0.9.apk']);
+      expect(installer.installs).toEqual(['file:///cache/patch-voice-app-0.0.9.apk']);
     });
 
     it.each([
@@ -201,7 +201,7 @@ describe('VoiceOnlyAppSection', () => {
       ],
       [
         'a Patch release, served in place of Voice’s',
-        () => signedRelease('1.2.3', { 'patch-voice-1.2.3.apk': APK }),
+        () => signedRelease('1.2.3', { 'patch-voice-app-1.2.3.apk': APK }),
         /release of Patch, not of patch-voice/,
         'voice-release' as const,
       ],
@@ -221,7 +221,7 @@ describe('VoiceOnlyAppSection', () => {
 
     it('downloads nothing when Voice’s manifest is a release of Patch, whatever name it is served under', async () => {
       const { r } = await install(
-        signedRelease('1.2.3', { 'patch-voice-1.2.3.apk': APK }),
+        signedRelease('1.2.3', { 'patch-voice-app-1.2.3.apk': APK }),
         APK,
         sidecar('1.2.3'),
         'voice-release',

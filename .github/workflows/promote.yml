@@ -57,6 +57,25 @@ jobs:
           node scripts/promote.mjs manifest assets "$VERSION" > stable.json
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "manifest=$(base64 < stable.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
+      - name: The Patch Voice this release carries is one that was promoted
+        run: |
+          set -euo pipefail
+          # A Patch release carries the newest Patch Voice of any kind (scripts/carry-voice.mjs).
+          # Promoting it republishes those files as stable, so the Voice in them must itself be
+          # stable, or already what the last stable Patch release carries.
+          vtag=$(bash scripts/gh-retry.sh api "repos/patch-hq/patch-voice/releases?per_page=30" \
+            --jq '[.[] | select(.draft == false and .prerelease == false)] | sort_by(.published_at) | reverse | .[0].tag_name // empty')
+          args=()
+          if [ -n "$vtag" ]; then
+            bash scripts/gh-retry.sh release download "$vtag" --repo patch-hq/patch-voice --dir voice
+            args+=(--voice voice)
+          fi
+          ltag=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$ltag" ]; then
+            bash scripts/gh-retry.sh release download "$ltag" --pattern 'release.json*' --pattern 'android-voice-latest.json' --dir lastcarry
+            args+=(--last lastcarry)
+          fi
+          node scripts/check-voice-carried.mjs assets "${args[@]}"
       - name: Show what the approval is for
         run: |
           set -euo pipefail

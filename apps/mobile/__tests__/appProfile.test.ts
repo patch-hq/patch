@@ -32,7 +32,7 @@ describe('the phone app profile', () => {
       id: 'dev.patchhq.voice',
       name: 'Patch Voice',
       sidecar: 'voice-latest.json',
-      stem: 'patch-voice',
+      stem: 'patch-voice-app',
       repo: 'patch-hq/patch-voice',
       manifest: 'voice-release.json',
       signature: 'voice-release.json.sig',

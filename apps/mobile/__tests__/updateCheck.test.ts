@@ -211,13 +211,13 @@ describe('fetchPublishedApk', () => {
       {
         runtimeVersion: 'voice-1',
         version: '0.1.540',
-        file: 'patch-voice-0.1.540.apk',
+        file: 'patch-voice-app-0.1.540.apk',
         tag: 'dev-0.1.540',
       },
-      signedRelease('0.1.540', { 'patch-voice-0.1.540.apk': 'apk' }, undefined, 'patch-voice'),
+      signedRelease('0.1.540', { 'patch-voice-app-0.1.540.apk': 'apk' }, undefined, 'patch-voice'),
     );
     expect((await fetchPublishedApk(PATCH_VOICE))?.url).toBe(
-      'https://github.com/patch-hq/patch-voice/releases/download/dev-0.1.540/patch-voice-0.1.540.apk',
+      'https://github.com/patch-hq/patch-voice/releases/download/dev-0.1.540/patch-voice-app-0.1.540.apk',
     );
     serveRelease(
       { runtimeVersion: '0.1.7', releaseTag: 'dev-0.1.540' },

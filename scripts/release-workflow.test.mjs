@@ -61,6 +61,8 @@ test('every job that reads a secret names an environment only main may use', () 
     'mac-app.yml sign-android': 'release',
     'mac-app.yml sign': 'release',
     'mac-app.yml publish': 'release',
+    'promote-voice.yml sign': 'stable',
+    'promote-voice.yml publish': 'voice-publish',
     'promote.yml sign': 'stable',
     'release.yml mac-sign': 'release',
     'release.yml sign': 'release',
@@ -201,7 +203,7 @@ test('the Mac app is published only once checked, and only after its own commit 
 });
 
 test('no workflow changes a release itself: publish-release.sh fills drafts, and nothing else does', () => {
-  for (const name of ['release.yml', 'mac-app.yml', 'promote.yml'])
+  for (const name of ['release.yml', 'mac-app.yml', 'promote.yml', 'promote-voice.yml'])
     assert.doesNotMatch(
       read(`.github/workflows/${name}`),
       /release (?:upload|edit|delete)|gh api .*-X|--method/,
@@ -882,11 +884,11 @@ test('settings on GitHub that would give away a key fail the check, and one that
 
 const workflowFiles = readdirSync(new URL('../.github/workflows/', import.meta.url));
 
-test('the stable key is read by the promotion alone', () => {
+test('the stable key is read by the two promotions alone, Patch and Patch Voice', () => {
   const readers = workflowFiles.filter((file) =>
     read(`.github/workflows/${file}`).includes('PATCH_STABLE_SIGNING_KEY'),
   );
-  assert.deepEqual(readers, ['promote.yml']);
+  assert.deepEqual(readers.toSorted(), ['promote-voice.yml', 'promote.yml']);
 });
 
 test('the sign job installs nothing and runs one script', () => {
@@ -1334,4 +1336,58 @@ test('release.yml carries Patch Voice for older installs without running anythin
   assert.match(jobs.sign, /\/scripts\/carry-voice\.mjs/);
   assert.doesNotMatch(read('scripts/carry-voice.mjs'), /from '(?!node:|[.])/);
   assert.doesNotMatch(read('scripts/sign-voice-release.mjs'), /from '(?!node:|[.])/);
+});
+
+test('sign-voice.yml attests and verifies every file handed over, not the APK alone', () => {
+  const { verify } = jobsOf(read('.github/workflows/sign-voice.yml'));
+  const step = /- name: Every file handed over[\s\S]*?(?=\n      - name:)/.exec(verify)?.[0] ?? '';
+  assert.match(step, /files=\(in\/\*\)/);
+  assert.match(step, /for f in "\$\{files\[@\]\}"; do\n\s+gh attestation verify "\$f"/);
+  for (const flag of [
+    '--repo',
+    '--signer-workflow',
+    '--source-ref',
+    '--source-digest',
+    '--deny-self-hosted-runners',
+  ])
+    assert.ok(step.includes(flag), flag);
+  assert.doesNotMatch(verify, /gh attestation verify "in\/patch-voice-app/);
+});
+
+test('release.yml checks out what carry-voice.mjs imports', () => {
+  assert.match(jobs.sign, /\/scripts\/lib\/voice-release\.mjs/);
+});
+
+test('promote.yml will not make stable a Patch release that carries a Patch Voice nobody promoted', () => {
+  const { check } = promotion;
+  assert.match(check, /node scripts\/check-voice-carried\.mjs assets/);
+  assert.match(check, /--repo patch-hq\/patch-voice --dir voice/);
+  assert.ok(check.indexOf('check-voice-carried') < check.indexOf('Show what the approval is for'));
+});
+
+test('promote-voice.yml: the same approval and stable signature as Patch, with no key near the token', () => {
+  const text = read('.github/workflows/promote-voice.yml');
+  const voice = jobsOf(text);
+  assert.deepEqual(Object.keys(voice), ['check', 'sign', 'publish']);
+  assert.doesNotMatch(voice.check, /secrets\./);
+  assert.match(voice.sign, /name: stable/);
+  assert.match(voice.sign, /permissions: \{\}/);
+  assert.match(voice.sign, /PATCH_RELEASE_SIGNING_KEY[\s\S]*PATCH_STABLE_SIGNING_KEY/);
+  assert.doesNotMatch(voice.sign, /actions\/checkout|node |npm |pnpm|VOICE_RELEASE_TOKEN/);
+  assert.match(voice.publish, /name: voice-publish/);
+  assert.match(voice.publish, /secrets\.VOICE_RELEASE_TOKEN/);
+  assert.doesNotMatch(voice.publish, /PATCH_[A-Z_]*KEY|pnpm|npm |npx |corepack|setup-node/);
+  // What is checked before the approval is checked again, once signed, before anything is published.
+  assert.match(voice.check, /node scripts\/promote-voice\.mjs check assets "\$VERSION"/);
+  assert.match(voice.publish, /node scripts\/promote-voice\.mjs signed assets "\$VERSION"/);
+  assert.match(voice.publish, /--target "\$SHA"/);
+  assert.match(voice.publish, /\.immutable/);
+  for (const name of ['sign', 'publish'])
+    assert.doesNotMatch(
+      voice[name].replace(/^\s*[A-Z_]+: \$\{\{.*$/gm, ''),
+      /run: [\s\S]*\$\{\{/,
+      name,
+    );
+  assert.doesNotMatch(read('scripts/promote-voice.mjs'), /from '(?!node:|[.])/);
+  assert.doesNotMatch(read('scripts/check-voice-carried.mjs'), /from '(?!node:|[.])/);
 });

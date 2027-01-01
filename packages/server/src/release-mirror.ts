@@ -38,6 +38,7 @@ import {
 } from '@patch/auth';
 import { githubHeaders, ProblemReporter, RateLimitedError, throwIfRefused } from './github-api.js';
 import { MANIFEST, pruneDownloads } from './release-prune.js';
+import { VOICE_OWN_FILES } from './voice-files.js';
 import { VERSION } from './version.js';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
@@ -173,6 +174,13 @@ export interface MirrorPlan {
  * is mirrored by being published; it is not listed anywhere here.
  */
 export function planMirror(assetNames: string[]): MirrorPlan {
+  // Patch Voice's own files are mirrored from Patch Voice's release only (voice-release-mirror.ts).
+  const taken = assetNames.filter((n) => VOICE_OWN_FILES.test(n));
+  if (taken.length > 0) {
+    throw new ReleaseRefused(
+      `the release carries ${taken.join(', ')}, which are Patch Voice's own files and not this release's to serve: refusing it`,
+    );
+  }
   const rest = assetNames.filter((n) => !STABLE_ALIAS_ASSETS.has(n) && !RELEASE_FILES.includes(n));
   return {
     serverRelease: rest.filter((n) => SERVER_RELEASE.test(n)),

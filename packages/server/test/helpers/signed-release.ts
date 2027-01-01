@@ -12,7 +12,9 @@ import { signRelease, sshSign } from '../../../../scripts/sign-release.mjs';
 // @ts-expect-error the signing script is plain JavaScript run by CI
 import { signVoiceRelease } from '../../../../scripts/sign-voice-release.mjs';
 // @ts-expect-error plain JavaScript run by CI
-import { stableManifest } from '../../../../scripts/promote.mjs';
+import { handOver } from '../../../../scripts/lib/voice-fixture.mjs';
+// @ts-expect-error plain JavaScript run by CI
+import { checkSigned, manifestToSign } from '../../../../scripts/promote-voice.mjs';
 
 export type ReleaseFiles = Record<string, string | Buffer>;
 
@@ -116,37 +118,21 @@ export function releaseSigner(root: string): ReleaseSigner {
     },
     async signVoice(version, over = {}) {
       const dir = mkdtempSync(join(root, 'voice-'));
-      const tag = `${over.stable ? 'v' : 'dev-'}${version}`;
-      const runtime = over.runtime ?? 'voice-0.3.39';
       try {
-        writeFileSync(join(dir, `patch-voice-${version}.apk`), over.apk ?? `VOICE-APK-${version}`);
-        writeFileSync(
-          join(dir, 'voice-latest.json'),
-          JSON.stringify({
-            version,
-            file: `patch-voice-${version}.apk`,
-            runtimeVersion: runtime,
-            repo: 'o/voice',
-            tag,
-            ...over.sidecar,
-          }),
-        );
-        writeFileSync(
-          join(dir, 'voice-mobile-update.json'),
-          JSON.stringify({
-            platform: 'android',
-            runtimeVersion: runtime,
-            version,
-            gitSha: 'abc1234',
-            builtAt: '2027-01-01T00:00:00Z',
-            manifest: JSON.stringify({ id: `bundle-${version}`, runtimeVersion: runtime }),
-            ...over.update,
-          }),
-        );
+        // As Patch Voice's workflow hands it over, signed as sign-voice.yml signs it, and with `stable`
+        // promoted as promote-voice.yml promotes it: the checked manifest, signed by both keys.
+        handOver(dir, {
+          version,
+          repo: 'o/voice',
+          runtime: over.runtime,
+          apk: over.apk,
+          sidecar: over.sidecar,
+          update: over.update,
+        });
         await signVoiceRelease({
           dir,
           version,
-          tag,
+          tag: `dev-${version}`,
           gitSha: 'abc1234',
           releaseKeyPath: join(root, 'release.key'),
           updateKeyPath: join(root, 'update.key'),
@@ -154,15 +140,17 @@ export function releaseSigner(root: string): ReleaseSigner {
           repo: 'o/voice',
         });
         if (over.stable) {
-          const manifest = join(dir, 'voice-release.json');
-          const body = stableManifest(readFileSync(manifest, 'utf8'));
-          writeFileSync(manifest, body);
+          const body = manifestToSign({ dir, version, repoRoot: root, repo: 'o/voice' });
+          writeFileSync(join(dir, 'voice-release.json'), body);
           writeFileSync(
-            `${manifest}.sig`,
+            join(dir, 'voice-release.json.sig'),
             ['release', 'stable']
-              .map((k) => sshSign(body, createPrivateKey(readFileSync(join(root, `${k}.key`)))))
+              .map((k) =>
+                sshSign(Buffer.from(body), createPrivateKey(readFileSync(join(root, `${k}.key`)))),
+              )
               .join(''),
           );
+          checkSigned({ dir, version, repoRoot: root, repo: 'o/voice' });
         }
         return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
       } finally {

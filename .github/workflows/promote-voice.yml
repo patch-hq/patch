@@ -1,0 +1,131 @@
+# Marks a development build of Patch Voice (patch-hq/patch-voice) stable: its files published again
+# as v<version> there, with voice-release.json signed as stable, exactly as promote.yml does for Patch.
+#
+# `check` settles everything that can be known beforehand and shows it on the run's page.
+# `sign` then waits for the `stable` environment's reviewer, the same approval a stable Patch needs.
+# It alone reads the keys, and it runs nothing from the repository: the runner's own OpenSSH signs
+# the bytes `check` showed, given each key through a pipe and never a file. `publish` holds a token
+# for patch-hq/patch-voice and no key.
+
+name: promote voice
+run-name: promote voice ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The development build of Patch Voice to mark stable, such as 0.3.2100
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  VOICE_REPO: patch-hq/patch-voice
+
+jobs:
+  check:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.build.outputs.sha }}
+      manifest: ${{ steps.build.outputs.manifest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The development build, checked against its signature
+        id: build
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $VERSION" >&2; exit 1; }
+          bash scripts/gh-retry.sh release download "dev-$VERSION" --repo "$VOICE_REPO" --dir assets --clobber
+          node scripts/promote-voice.mjs check assets "$VERSION"
+          node scripts/promote-voice.mjs manifest assets "$VERSION" > stable.json
+          echo "sha=$(jq -re .gitSha stable.json)" >> "$GITHUB_OUTPUT"
+          echo "manifest=$(base64 < stable.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
+      - name: Show what the approval is for
+        run: |
+          {
+            echo "## Approving signs Patch Voice $VERSION as stable"
+            jq -r '"\nCommit \(.gitSha), built \(.builtAt), \(.files | length) files."' stable.json
+            printf '\nThe manifest to sign has sha256 `%s`.\n' "$(sha256sum stable.json | cut -d' ' -f1)"
+            printf '\nThe files are those of the development release `dev-%s` in %s, unchanged.\n' "$VERSION" "$VOICE_REPO"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    needs: [check]
+    environment:
+      name: stable
+      deployment: false
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    steps:
+      - name: Sign it as stable
+        id: sign
+        env:
+          MANIFEST: ${{ needs.check.outputs.manifest }}
+          RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
+          STABLE_KEY: ${{ secrets.PATCH_STABLE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          # In this shell alone, not in the environment of what it starts.
+          declare +x RELEASE_KEY STABLE_KEY
+          cd "$(mktemp -d)"
+          base64 -d <<<"$MANIFEST" > voice-release.json
+          sha256sum voice-release.json
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k' EXIT
+          # The release key's first: it is the one `ssh-keygen` reads.
+          for key in "$RELEASE_KEY" "$STABLE_KEY"; do
+            printf '%s\n' "$key" | ssh-add -q -
+            ssh-add -L > signer.pub
+            ssh-keygen -q -Y sign -f signer.pub -n patch-release < voice-release.json >> voice-release.json.sig
+            ssh-add -q -D
+          done
+          echo "signature=$(base64 < voice-release.json.sig | tr -d '\n')" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [check, sign]
+    environment:
+      name: voice-publish
+      deployment: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The same files, checked against the signatures and the committed keys
+        env:
+          GH_TOKEN: ${{ secrets.VOICE_RELEASE_TOKEN }}
+          MANIFEST: ${{ needs.check.outputs.manifest }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "VOICE_RELEASE_TOKEN is not set" >&2; exit 1; }
+          bash scripts/gh-retry.sh release download "dev-$VERSION" --repo "$VOICE_REPO" --dir assets --clobber
+          base64 -d <<<"$MANIFEST" > assets/voice-release.json
+          base64 -d <<<"$SIGNATURE" > assets/voice-release.json.sig
+          node scripts/promote-voice.mjs signed assets "$VERSION"
+      - name: Publish it as v<version> to Patch Voice's repository
+        env:
+          GH_TOKEN: ${{ secrets.VOICE_RELEASE_TOKEN }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "not a commit: $SHA" >&2; exit 1; }
+          tag="v$VERSION"
+          # The tag is made with the release, on the development build's own commit.
+          gh release create "$tag" assets/* --repo "$VOICE_REPO" --target "$SHA" --title "Patch Voice $VERSION" --generate-notes --latest
+          sealed=$(bash scripts/gh-retry.sh api "repos/$VOICE_REPO/releases/tags/$tag" --jq .immutable)
+          [ "$sealed" = true ] || { echo "::error::$tag is out, but can still be changed" >&2; exit 1; }
