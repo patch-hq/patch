@@ -378,9 +378,10 @@ describe('CodexSession approvals', () => {
         description: 'It is safe',
         agentWords: true,
         fileChanges: true,
+        callId: '1',
       },
-      { tool: 'Edit', args: { changes: updated }, fileChanges: true },
-      { tool: 'Edit', args: { changes: 'Codex did not say what it would change' } },
+      { tool: 'Edit', args: { changes: updated }, fileChanges: true, callId: '2' },
+      { tool: 'Edit', args: { changes: 'Codex did not say what it would change' }, callId: '3' },
       {
         tool: 'Bash',
         args: {
@@ -389,6 +390,7 @@ describe('CodexSession approvals', () => {
           networkApprovalContext: { host: 'x', protocol: 'https' },
         },
         description: 'curl x',
+        callId: '4',
       },
     ]);
   });
