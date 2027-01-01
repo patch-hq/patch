@@ -1019,6 +1019,7 @@ describe('patch_delegate', () => {
           tool: 'AskUserQuestion',
           args: { question: 'Which approach?' },
           description: 'Which approach should I take?',
+          callId: 'call-1',
         });
         denyMessage = decision.denyMessage;
         yield { type: 'assistant', content: decision.approve ? 'took approach A' : 'gave up' };

@@ -451,15 +451,26 @@ test('ChatView: what was being typed when a request came answers nothing', async
 });
 
 test('ChatView: a question and a sensitive action are not a yes or no here', async () => {
-  const { frame, stdin, sent } = await asking(
-    { tool: 'Send a message', args: {}, sensitive: { title: 'Send a message to Garden' } },
-    {
-      tool: 'AskUserQuestion',
-      args: { questions: [{ header: 'Day', question: 'Which day?', options: [{ label: 'Mon' }] }] },
-    },
-  );
+  const message = {
+    tool: 'Send a message',
+    args: {},
+    sensitive: { title: 'Send a message to Garden' },
+  };
+  const { frame, stdin, emit, sent } = await asking(message, {
+    tool: 'AskUserQuestion',
+    args: { questions: [{ header: 'Day', question: 'Which day?', options: [{ label: 'Mon' }] }] },
+  });
   assert.match(frame(), /Send a message to Garden\nAnswer it in the Patch app/);
   assert.match(frame(), /\? Which day\?\n {2}- Mon/);
+  // The host connected again, and sends what it has open.
+  emit('chat.permission_request', {
+    chatId: 'c_ask',
+    requestId: 'r0',
+    request: message,
+    seq: 0,
+  });
+  await quiet();
+  assert.equal(frame().split('Send a message to Garden').length, 2);
   await type(stdin, ['a']);
   assert.equal(sent.length, 0);
   assert.match(frame(), /> a/);
