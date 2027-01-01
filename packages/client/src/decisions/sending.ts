@@ -18,7 +18,7 @@ export interface Answerer {
 }
 
 /** What the composer's Send answers: the open decision card with what was picked and edited on it. */
-export interface Answering {
+export interface CardAnswering {
   card: DecisionView;
   picks: readonly string[];
   /** The draft as edited; absent while it is as posted. */
@@ -28,7 +28,7 @@ export interface Answering {
 }
 
 /** The decision card Send answers: the open one. Undefined when the dock is folded or shows a request. */
-export function useAnswering(chatId: string): Answering | undefined {
+export function useAnswering(chatId: string): CardAnswering | undefined {
   const { deck, current, open } = useDock(chatId);
   if (!open || current?.kind !== 'decision') return undefined;
   const { card } = current;
@@ -49,7 +49,11 @@ export function useDenying(chatId: string, branchId?: string): OpenRequest | und
 }
 
 /** Whether `text` and `attached` files answer the open card as it stands, and the message and `answers` they would send. */
-export function answerFor(a: Answering, text: string, attached: boolean): DecisionAnswerResult {
+export function cardAnswerFor(
+  a: CardAnswering,
+  text: string,
+  attached: boolean,
+): DecisionAnswerResult {
   return decisionAnswer(a.card, {
     text,
     picks: a.picks,
@@ -72,12 +76,12 @@ export function denyWithWords(request: OpenRequest, text: string): boolean {
 
 export type SendPlan =
   | { kind: 'deny'; request: OpenRequest; ok: boolean; problem?: string }
-  | ({ kind: 'answer'; answering: Answering } & DecisionAnswerResult)
+  | ({ kind: 'answer'; answering: CardAnswering } & DecisionAnswerResult)
   | { kind: 'message'; ok: boolean };
 
 /** What Send does now, and whether it can: the request that is up takes words only; a decision card its own answer. */
 export function sendPlan(
-  up: { denying?: OpenRequest | undefined; answering?: Answering | undefined },
+  up: { denying?: OpenRequest | undefined; answering?: CardAnswering | undefined },
   text: string,
   attached: boolean,
 ): SendPlan {
@@ -87,7 +91,11 @@ export function sendPlan(
       : { kind: 'deny', request: up.denying, ok: text.trim() !== '' };
   }
   if (up.answering) {
-    return { kind: 'answer', answering: up.answering, ...answerFor(up.answering, text, attached) };
+    return {
+      kind: 'answer',
+      answering: up.answering,
+      ...cardAnswerFor(up.answering, text, attached),
+    };
   }
   return { kind: 'message', ok: text.trim() !== '' || attached };
 }

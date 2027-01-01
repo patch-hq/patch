@@ -8,7 +8,7 @@ import {
   shownCards,
   useComposerDraftStore,
   useDeckStore,
-  answerFor,
+  cardAnswerFor,
 } from '@patch/client';
 import { noteAdvice, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
@@ -96,7 +96,7 @@ export function useSend(opts: {
     // on a server round trip; a block withdraws the echo again.
     let answers: DecisionAnswer | undefined;
     if (answer) {
-      const result = answerFor(answer, message, (files ?? []).length > 0);
+      const result = cardAnswerFor(answer, message, (files ?? []).length > 0);
       if (!result.ok) {
         pushError(errorCopy.failed('send'), { detail: result.problem });
         return false;

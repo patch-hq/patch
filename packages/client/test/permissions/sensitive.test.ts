@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { SENSITIVE_ACTIONS_PROTOCOL, type SensitiveCard } from '@patch/wire';
 import {
   answerPermission,
@@ -8,10 +6,8 @@ import {
   chooseOption,
   outbox,
   sensitiveCardView,
-  useAllowances,
   useChatStore,
   usePresenceStore,
-  useServerLacks,
 } from '../../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -105,70 +101,5 @@ describe('chooseOption', () => {
     const ask = vi.fn();
     await chooseOption(always, 'always', ask, vi.fn());
     expect(ask).not.toHaveBeenCalled();
-  });
-});
-
-describe('the Always allowed list', () => {
-  let held: ReturnType<typeof useAllowances>;
-  let lacks: boolean;
-  let tree: ReactTestRenderer;
-  function Probe(): null {
-    held = useAllowances();
-    lacks = useServerLacks('sensitive-actions');
-    return null;
-  }
-  const mount = () =>
-    act(async () => {
-      tree = create(createElement(Probe));
-    });
-  afterEach(() => act(() => tree.unmount()));
-
-  const list = () =>
-    vi.spyOn(api, 'permissionAllowances').mockResolvedValue({
-      allowances: [{ chatId: 'c1', name: 'Nightly', areas: ['jobs', 'webhooks'] }],
-    });
-
-  it('has a row for each area, and removing one leaves the other', async () => {
-    list();
-    const remove = vi.spyOn(api, 'removePermissionAllowance').mockResolvedValue(undefined);
-    await mount();
-    expect(held.rows.map((r) => [r.chat, r.label])).toEqual([
-      ['Nightly', 'Jobs'],
-      ['Nightly', 'Webhooks'],
-    ]);
-    await act(() => held.remove(held.rows[0]!));
-    expect(remove).toHaveBeenCalledWith('c1', 'jobs');
-    expect(held.rows.map((r) => r.label)).toEqual(['Webhooks']);
-  });
-
-  it('says a chat has no name rather than showing its id', async () => {
-    vi.spyOn(api, 'permissionAllowances').mockResolvedValue({
-      allowances: [{ chatId: 'c1', areas: ['jobs'] }],
-    });
-    await mount();
-    expect(held.rows[0]).toMatchObject({ chatId: 'c1', chat: null });
-  });
-
-  it('keeps the row when the server refuses', async () => {
-    list();
-    vi.spyOn(api, 'removePermissionAllowance').mockRejectedValue(new Error('no'));
-    await mount();
-    await act(() => held.remove(held.rows[0]!));
-    expect(held.rows).toHaveLength(2);
-  });
-
-  it('says a failed read', async () => {
-    vi.spyOn(api, 'permissionAllowances').mockRejectedValue(new Error('offline'));
-    await mount();
-    expect(held.error?.message).toBe('offline');
-  });
-
-  it('asks nothing of a server without the setting', async () => {
-    const read = list();
-    usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
-    await mount();
-    expect(lacks).toBe(true);
-    expect(read).not.toHaveBeenCalled();
-    expect(held.rows).toEqual([]);
   });
 });

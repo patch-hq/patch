@@ -27,9 +27,9 @@ import {
   usePreferencesStore,
   denyWithWords,
   type OpenRequest,
-  answerFor,
+  cardAnswerFor,
   type Answerer,
-  type Answering,
+  type CardAnswering,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -82,7 +82,7 @@ export interface ComposerProps {
   /** Only the input (Add, the text, dictation) and Send, in one row: the Inbox's reply box (spec/14 § Inbox). */
   minimal?: boolean;
   /** The open decision card: Send answers it, and the dock's buttons answer it through `answerRef`. */
-  answering?: Answering | undefined;
+  answering?: CardAnswering | undefined;
   /** The open request: Send denies it, with the words typed as the reason. */
   denying?: OpenRequest | undefined;
   answerRef?: MutableRefObject<Answerer | null>;
@@ -196,7 +196,7 @@ export function Composer({
     onAddToTodo,
   });
   // An answer pressed while dictation is still landing keeps the card it was pressed on.
-  const heldAnswer = useRef<Answering | undefined>(undefined);
+  const heldAnswer = useRef<CardAnswering | undefined>(undefined);
   useEffect(() => {
     if (micState === 'idle') heldAnswer.current = undefined;
   }, [micState]);
@@ -304,7 +304,7 @@ export function Composer({
       hasContent: () => value.trim().length > 0 || att.all.length > 0,
     };
   }
-  const answerCheck = answering ? answerFor(answering, value, att.all.length > 0) : null;
+  const answerCheck = answering ? cardAnswerFor(answering, value, att.all.length > 0) : null;
   const denyWhy = denying && att.all.length > 0 ? 'A reason is words only.' : null;
   const sendOff = denying
     ? value.trim() === '' || att.all.length > 0

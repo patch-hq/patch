@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import {
   type ChatEventEntry,

@@ -1,7 +1,13 @@
 // Settings → Agent access (spec/10 § Agent access), as every app draws it. The server owns the settings; a control
 // shows the saved value until the server confirms a change, and a refusal leaves it where it was.
 
-import { AGENT_ACCESS_PROTOCOL } from '@patch/wire';
+import {
+  AGENT_ACCESS_PROTOCOL,
+  PERMISSION_MODE_COPY,
+  PROVIDERS,
+  permissionModesForProviders,
+  type PermissionMode,
+} from '@patch/wire';
 import {
   ACCESS_ROW_LABELS,
   ACCESS_SETTINGS,
@@ -56,4 +62,37 @@ export async function setAgentAccess(
   if (group === 'accounts' && value === 'allow' && !(await ask(ACCOUNTS_ALLOW_WARNING)))
     return false;
   return saveSettings(ACCESS_ROW_LABELS[group], { agentAccess: { ...current, [group]: value } });
+}
+
+export interface NewChatModeRow {
+  provider: string;
+  label: string;
+  value: PermissionMode;
+  options: readonly { value: PermissionMode; label: string }[];
+}
+
+/** The mode a provider's new chats start in when none is set: Auto where it has one, else Ask first. */
+const startMode = (provider: string): PermissionMode =>
+  permissionModesForProviders([provider]).includes('auto') ? 'auto' : 'default';
+
+/** Files and commands in new chats: a row for each provider that is connected, with the modes it can run. */
+export function useNewChatModes(): readonly NewChatModeRow[] {
+  const modes = usePreference((p) => p.permissionModes);
+  const secrets = usePreferencesStore((s) => s.shared?.secrets);
+  return PROVIDERS.filter(
+    (p) => p.accountsKey === null || (secrets?.[p.accountsKey] ?? []).some((a) => a.connected),
+  ).map((p) => ({
+    provider: p.id,
+    label: p.label,
+    value: modes[p.id] ?? startMode(p.id),
+    options: permissionModesForProviders([p.id]).map((value) => ({
+      value,
+      label: PERMISSION_MODE_COPY[value].label,
+    })),
+  }));
+}
+
+export function setNewChatMode(row: NewChatModeRow, value: PermissionMode): Promise<boolean> {
+  const current = usePreferencesStore.getState().preferences?.permissionModes ?? {};
+  return saveSettings(row.label, { permissionModes: { ...current, [row.provider]: value } });
 }

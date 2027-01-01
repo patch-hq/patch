@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ALWAYS_ALLOW_WARNING,
+  ACCOUNTS_ALLOW_WARNING,
   ApprovalRequired,
   DEFAULT_SHARED_SETTINGS,
   PermissionCheckBody,
@@ -47,17 +47,20 @@ describe('the Sensitive actions setting', () => {
     expect(agentsControlChatsFor('off')).toBe(false);
   });
 
-  it('is offered as Off, Ask and Always allow, with the warning on Always allow only', () => {
-    const entry = SETTINGS['sensitive-actions'] as ChoiceEntry;
-    const options = entry.options as readonly { value: string; label: string; confirm?: unknown }[];
-    expect(options.map((o) => [o.value, o.label])).toEqual([
+  it('is offered as Off, Ask and Allow, with the warning on Allow for accounts only', () => {
+    const options = (id: 'access-patch' | 'access-accounts') =>
+      (SETTINGS[id] as ChoiceEntry).options as readonly {
+        value: string;
+        label: string;
+        confirm?: unknown;
+      }[];
+    expect(options('access-accounts').map((o) => [o.value, o.label])).toEqual([
       ['off', 'Off'],
       ['ask', 'Ask'],
-      ['always', 'Always allow'],
+      ['allow', 'Allow'],
     ]);
-    expect(options.filter((o) => o.confirm !== undefined).map((o) => o.value)).toEqual(['always']);
-    expect(options[2]?.confirm).toEqual(ALWAYS_ALLOW_WARNING);
-    expect(ALWAYS_ALLOW_WARNING.title).toBe('Let agents do anything in Patch?');
+    expect(options('access-accounts')[2]?.confirm).toEqual(ACCOUNTS_ALLOW_WARNING);
+    expect(options('access-patch').some((o) => o.confirm !== undefined)).toBe(false);
   });
 
   it('is a path of the settings, protected, and the retired switch is not the one offered', () => {

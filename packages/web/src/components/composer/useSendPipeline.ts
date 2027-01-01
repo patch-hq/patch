@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { usePendingConfirm, answerFor, type Answering } from '@patch/client';
+import { usePendingConfirm, cardAnswerFor, type CardAnswering } from '@patch/client';
 import { outgoingFiles, type OutgoingFile } from '../../lib/outgoingAttachments.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 
@@ -11,7 +11,7 @@ export interface SendOptions {
   interrupt?: boolean;
   dictated?: boolean;
   /** The decision card this message answers, with what was picked and edited on it. */
-  answer?: Answering;
+  answer?: CardAnswering;
 }
 
 export type SubmitOptions = Pick<SendOptions, 'afterTurn' | 'interrupt' | 'dictated' | 'answer'>;
@@ -105,7 +105,7 @@ export function useSendPipeline({
     const pending = att.visible;
     // An answer is allowed by its card's rules (a pick alone is one); any other message needs words or files.
     const allowed = flags.answer
-      ? answerFor(flags.answer, trimmed, pending.length > 0).ok
+      ? cardAnswerFor(flags.answer, trimmed, pending.length > 0).ok
       : trimmed !== '' || pending.length > 0;
     if (!allowed) return false;
     setValue('');
