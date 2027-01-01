@@ -80,7 +80,11 @@ async function ask(page: Page, requestId = 'approval-1'): Promise<void> {
     },
     [CHAT, CARD, requestId] as const,
   );
-  await expect(page.getByTestId('sensitive-card').first()).toBeVisible();
+  // The dock arrives folded here; a press counts once the card has been shown a moment.
+  const card = page.getByTestId('request-card');
+  if (!(await card.isVisible())) await page.getByTestId('decision-fold').click();
+  await expect(card.first()).toBeVisible();
+  await page.waitForTimeout(650);
 }
 
 const seed = (page: Page, state: object): Promise<void> =>
@@ -124,7 +128,7 @@ test('the first device sets itself up as it approves, and the proof holds', asyn
   await open(page);
   await ask(page);
   await shot(page, 'card');
-  await page.getByTestId('sensitive-approve').click();
+  await page.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(page)).toHaveLength(1);
   const [answer] = await answersSent(page);
   const check = answer!['check'] as Record<string, unknown>;
@@ -138,11 +142,11 @@ test('an enrolled device approves with an assertion that holds', async ({ page, 
   await server.attach(context, page, 'web-1');
   await open(page);
   await ask(page, 'approval-1');
-  await page.getByTestId('sensitive-approve').click();
+  await page.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(page)).toHaveLength(1);
   await server.verify('web-1', (await answersSent(page))[0]!['check'] as Record<string, unknown>);
   await ask(page, 'approval-2');
-  await page.getByTestId('sensitive-approve').last().click();
+  await page.getByTestId('request-allow').last().click();
   await expect.poll(() => answersSent(page)).toHaveLength(2);
   const check = (await answersSent(page))[1]!['check'] as Record<string, unknown>;
   expect(check['assertion']).toBeTruthy();
@@ -158,13 +162,15 @@ test('a cancelled check leaves the card waiting, and the next press asks again',
   await open(page);
   await ask(page);
   await verified(false);
-  await page.getByTestId('sensitive-approve').click();
-  await expect(page.getByTestId('check-note')).toHaveText('Not approved: the check was cancelled');
+  await page.getByTestId('request-allow').click();
+  await expect(page.getByTestId('request-note')).toHaveText(
+    'Not approved: the check was cancelled',
+  );
   await shot(page, 'cancelled');
   expect(await answersSent(page)).toEqual([]);
-  await expect(page.getByTestId('sensitive-approve')).toBeEnabled();
+  await expect(page.getByTestId('request-allow')).toBeEnabled();
   await verified(true);
-  await page.getByTestId('sensitive-approve').click();
+  await page.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(page)).toHaveLength(1);
 });
 
@@ -175,7 +181,7 @@ test('Deny needs no check', async ({ page, context }) => {
   page.on('request', (r) => r.url().includes('/api/check/') && calls.push(r.url()));
   await open(page);
   await ask(page);
-  await page.getByTestId('sensitive-deny').click();
+  await page.getByTestId('request-deny').click();
   await expect.poll(() => answersSent(page)).toHaveLength(1);
   expect((await answersSent(page))[0]).not.toHaveProperty('check');
   expect(calls).toEqual([]);
@@ -193,12 +199,12 @@ test('a second browser asks, is allowed from the first, and then approves', asyn
   await open(pa);
   await open(pb);
   await ask(pa);
-  await pa.getByTestId('sensitive-approve').click();
+  await pa.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(pa)).toHaveLength(1);
   await server.verify('web-1', (await answersSent(pa))[0]!['check'] as Record<string, unknown>);
 
   await ask(pb);
-  await pb.getByTestId('sensitive-approve').click();
+  await pb.getByTestId('request-allow').click();
   await expect(pb.getByTestId('check-waiting')).toBeVisible();
   await expect(pb.getByTestId('check-waiting')).toContainText(
     'Confirm this browser on another device',
@@ -209,10 +215,10 @@ test('a second browser asks, is allowed from the first, and then approves', asyn
   await pa.getByTestId('check-allow').click();
   await expect(pa.getByTestId('check-allow-prompt')).toHaveCount(0);
   await expect(pb.getByTestId('check-waiting')).toHaveCount(0);
-  await expect(pb.getByTestId('check-note')).toHaveText('Allowed. Approve again.');
+  await expect(pb.getByTestId('request-note')).toHaveText('Allowed. Approve again.');
   expect(server.devices.has('web-2')).toBe(true);
 
-  await pb.getByTestId('sensitive-approve').click();
+  await pb.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(pb)).toHaveLength(1);
   expect(
     await server.verify('web-2', (await answersSent(pb))[0]!['check'] as Record<string, unknown>),
@@ -235,11 +241,11 @@ test('cancelling the wait withdraws the ask, so the other browser’s dialog clo
   await open(pa);
   await open(pb);
   await ask(pa);
-  await pa.getByTestId('sensitive-approve').click();
+  await pa.getByTestId('request-allow').click();
   await expect.poll(() => answersSent(pa)).toHaveLength(1);
   await server.verify('web-1', (await answersSent(pa))[0]!['check'] as Record<string, unknown>);
   await ask(pb);
-  await pb.getByTestId('sensitive-approve').click();
+  await pb.getByTestId('request-allow').click();
   await expect(pa.getByTestId('check-allow-prompt')).toBeVisible();
   await pb.getByTestId('check-waiting-cancel').click();
   await expect(pb.getByTestId('check-waiting')).toHaveCount(0);
@@ -274,13 +280,13 @@ test('an address that is an IP cannot check: it says so and only Deny works', as
       requests: [],
     },
   });
-  await expect(page.getByTestId('check-note')).toHaveText(
+  await expect(page.getByTestId('request-note')).toHaveText(
     "This browser can't check it's you. Approve on another device.",
   );
   await shot(page, 'cannot-check');
-  await expect(page.getByTestId('sensitive-approve')).toHaveCount(0);
-  await expect(page.getByTestId('sensitive-deny')).toBeVisible();
-  await page.getByTestId('sensitive-deny').click();
+  await expect(page.getByTestId('request-allow')).toBeDisabled();
+  await expect(page.getByTestId('request-deny')).toBeVisible();
+  await page.getByTestId('request-deny').click();
   await expect.poll(() => answersSent(page)).toHaveLength(1);
 });
 
@@ -293,11 +299,11 @@ test('with no device left to allow this one, the card gives the command that sta
   server.setUp = true;
   await open(page);
   await ask(page);
-  await page.getByTestId('sensitive-approve').click();
-  await expect(page.getByTestId('check-note')).toContainText('patch-server device-check reset');
+  await page.getByTestId('request-allow').click();
+  await expect(page.getByTestId('request-note')).toContainText('patch-server device-check reset');
   await shot(page, 'nobody-left');
   await expect(page.getByTestId('check-waiting')).toHaveCount(0);
-  await expect(page.getByTestId('sensitive-deny')).toBeVisible();
+  await expect(page.getByTestId('request-deny')).toBeVisible();
 });
 
 test('Linked devices says how each one approves', async ({ page }) => {
