@@ -75,10 +75,12 @@ describe('codexMcpServers', () => {
 });
 
 describe('how long Codex waits on a patch tool', () => {
-  it('is the limit Patch gives every tool call of its own', () => {
+  it('is the limit Patch gives every tool call of its own, in whole seconds', () => {
     const servers = codexMcpServers({ mcpServer: { command: 'node', args: [], env: {} } });
     const seconds = servers!['patch']!['tool_timeout_sec'] as number;
-    expect(seconds * 1000).toBe(MCP_TOOL_TIMEOUT_MS);
+    expect(seconds).toBe(Math.floor(MCP_TOOL_TIMEOUT_MS / 1000));
+    // `setTimeout` fires at once past 2^31-1 ms.
+    expect(seconds * 1000).toBeLessThanOrEqual(2 ** 31 - 1);
   });
 });
 

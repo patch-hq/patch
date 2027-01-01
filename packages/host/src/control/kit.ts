@@ -152,7 +152,7 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
               caller.restricted === true || restriction().restrictedNow(caller.chatId),
             )
         : undefined;
-    const options = { left, run, approvalId };
+    const options = { left, run, approvalId, onAsked: () => ctx.reply.raw.writeProcessing() };
     const attempt: Attempt = (send) =>
       caller.kind === 'host'
         ? send({})

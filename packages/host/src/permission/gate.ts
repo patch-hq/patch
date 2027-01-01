@@ -34,6 +34,8 @@ export interface GateOptions {
   left?: AbortSignal | undefined;
   /** The request as it was sent, for the host to run if `left`. Absent for work only this call can do. */
   run?: (() => Run) | undefined;
+  /** Told when a person is about to be asked, so that the caller can say it waits. */
+  onAsked?: (() => void) | undefined;
   /** The approval the person already gave, when the host is the one running the request. */
   approvalId?: string | undefined;
   /** Told when a person approved, just before their approval is spent. */
@@ -59,7 +61,7 @@ export class ApprovalGate {
   async withApproval<T>(
     chatId: string,
     attempt: (asking: Asking) => Promise<T>,
-    { left, run, approvalId, onApproved }: GateOptions = {},
+    { left, run, approvalId, onApproved, onAsked }: GateOptions = {},
   ): Promise<T> {
     await this.d.cancels.settle();
     const asking: Asking = {
@@ -75,6 +77,7 @@ export class ApprovalGate {
       if (approvalId !== undefined) throw refused('approval_not_given', err.need.card.title);
       need = err.need;
     }
+    onAsked?.();
     await this.askPerson(chatId, need, left, run);
     onApproved?.();
     try {
