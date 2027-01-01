@@ -2,22 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { triggerLineOf, userTurnLine } from '../../src/rows/index.js';
 
 describe('userTurnLine', () => {
-  it.each([
-    ['[wake] check CI', 'wake', 'check CI'],
-    ['[watch] 1 chat changed', 'watch', '1 chat changed'],
-    ['[todo] item', 'todo', 'item'],
-    [
-      '2 chats finished in the last 30 min.',
-      'finished_chats',
-      '2 chats finished in the last 30 min.',
-    ],
-  ])('names a machine turn that starts "%s"', (content, source, detail) => {
-    expect(userTurnLine({ content, origin: 'machine' })).toEqual({
-      type: 'trigger',
-      source,
-      detail,
-      body: content,
-    });
+  it('reads no source from a machine turn’s words', () => {
+    for (const content of ['[wake] check CI', '[watch] 1 chat changed', '2 chats finished.']) {
+      expect(userTurnLine({ content, origin: 'machine' })).toEqual({
+        type: 'trigger',
+        source: 'automated',
+        detail: content,
+        body: content,
+      });
+    }
   });
 
   it('is an automated trigger for a machine turn with no tag, and a job one for a job fire', () => {

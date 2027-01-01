@@ -1,4 +1,5 @@
 import type { AttachmentRef, ChatSender, JobSource, TurnOrigin } from '@patch/wire';
+import type { PatchStart } from '@patch/wire/rows';
 import { type SdkPermissionMode } from './chatState.js';
 import { type ForkRun, type GoalTriggerInfo, type HookTriggerInfo } from './chat/turnRequest.js';
 import type { ChatInputEvent, ChatInputSource, PanelSource } from '@patch/wire';
@@ -10,6 +11,8 @@ export interface SpawnChatOptions {
   prompt?: string;
   /** What sent the prompt when a person did not: a job's spawn. */
   source?: ChatInputSource;
+  /** The chat whose agent wrote the prompt, for a subagent. */
+  from?: ChatSender;
   /** `machine` when the prompt is not the person's and there is no `source` to say whose it is. */
   origin?: 'machine';
   /**
@@ -295,6 +298,8 @@ export interface SendInputOptions {
    * host's own `maybeEvaluateGoal`.
    */
   goalTrigger?: GoalTriggerInfo;
+  /** Which part of Patch started this turn, said by that part: it becomes the message's `line`. */
+  started?: PatchStart;
   /**
    * Hold this message until the running turn has finished, instead of handing
    * it over at the next tool boundary ("Send, wait until agent finished").

@@ -190,7 +190,7 @@ describe('WatchScheduler.start', () => {
 });
 
 describe('WatchScheduler resident poll — completion delivered from OUTSIDE the watched process', () => {
-  it('notices a real process exit and delivers a [watch]-prefixed completion into its chat', async () => {
+  it('notices a real process exit and delivers a completion into its chat', async () => {
     const deps = makeDeps();
     const scheduler = mkScheduler(deps);
     try {
@@ -205,7 +205,6 @@ describe('WatchScheduler resident poll — completion delivered from OUTSIDE the
       // own tree — nothing in this test calls `deliver` directly.
       await flushUntil(() => deps.delivered.length > 0);
       expect(deps.delivered[0]!.chatId).toBe('c-complete');
-      expect(deps.delivered[0]!.message).toMatch(/^\[watch\]/);
       expect(deps.delivered[0]!.message).toMatch(/finished/);
       const after = scheduler.list('c-complete').find((r) => r.taskId === rec.taskId);
       expect(after?.status).toBe('exited');
@@ -348,7 +347,7 @@ describe('WatchScheduler — survives a host restart', () => {
       process.kill(-rec.pid, 'SIGKILL');
       await flushUntil(() => depsB.delivered.length > 0);
       expect(depsB.delivered[0]!.message).toMatch(
-        /^\[watch\].*killed because the host restarted.*NOT been re-run/s,
+        /killed because the host restarted.*NOT been re-run/s,
       );
       const after = schedulerB.list('c-restart')[0];
       expect(after?.status).toBe('failed');
@@ -705,9 +704,7 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
       expect(deps.delivered).toHaveLength(0);
       t += 2_000;
       await flushUntil(() => deps.delivered.length === 1);
-      expect(deps.delivered[0]!.message).toBe(
-        `[watch] "deploy" up 1h00m, last: step 4 (${rec.taskId})`,
-      );
+      expect(deps.delivered[0]!.message).toBe(`"deploy" up 1h00m, last: step 4 (${rec.taskId})`);
       t += 3_600_000;
       await flushUntil(() => deps.delivered.length === 2);
       scheduler.stop('c-ci', rec.taskId);
@@ -1084,7 +1081,7 @@ describe('WatchScheduler wakeOnMatch', () => {
       });
       await flushUntil(() => deps.delivered.length > 0);
       const msg = deps.delivered[0]!.message;
-      expect(msg).toMatch(/^\[watch\].*matching \/\^GUARD:\/ and is still running/);
+      expect(msg).toMatch(/matching \/\^GUARD:\/ and is still running/);
       expect(msg).toContain('GUARD: spend high');
       expect(msg).not.toContain('noise');
       expect(scheduler.list('c-match')[0]?.status).toBe('running');

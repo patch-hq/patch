@@ -907,6 +907,7 @@ export function createChatVoice(deps: {
         origin: 'machine',
         fromAgent: true,
         source: { kind: 'chat', chatId: from.chatId, title: from.name },
+        from: { chatId: from.chatId, title: from.name },
         restricted,
       })
       .catch((err: Error) =>

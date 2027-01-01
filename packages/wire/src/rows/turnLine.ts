@@ -1,5 +1,4 @@
 import type { SystemLine, TriggerSource } from '../line.js';
-import { parseAgentReturn } from '../agent-return.js';
 import {
   hasTaskNotification,
   parseBackgroundTaskNotice,
@@ -7,30 +6,8 @@ import {
 } from '../background-task.js';
 import { firstLine } from './lineText.js';
 
-const TAGGED: readonly [prefix: string, source: TriggerSource][] = [
-  ['[wake]', 'wake'],
-  ['[watch]', 'watch'],
-  ['[todo]', 'todo'],
-];
-const FINISHED = /^[^\n]+ finished(?: in the last [^\n.]+)?\.$/;
-
-/** A turn Patch started itself, named by the tag its own wording starts with. */
-function triggerFromText(content: string, fallback: TriggerSource): SystemLine {
-  const text = content.trimStart();
-  for (const [prefix, source] of TAGGED) {
-    if (text.startsWith(prefix)) {
-      return {
-        type: 'trigger',
-        source,
-        detail: firstLine(text.slice(prefix.length)),
-        body: content,
-      };
-    }
-  }
-  const finished = FINISHED.exec(text.trim())?.[0];
-  if (finished)
-    return { type: 'trigger', source: 'finished_chats', detail: finished, body: content };
-  return { type: 'trigger', source: fallback, detail: firstLine(text), body: content };
+function unnamed(content: string, source: TriggerSource): SystemLine {
+  return { type: 'trigger', source, detail: firstLine(content.trimStart()), body: content };
 }
 
 function backgroundTask(summary: string): SystemLine | null {
@@ -46,9 +23,8 @@ function backgroundTask(summary: string): SystemLine | null {
 }
 
 /**
- * The line of a user turn Patch sent, read from its own wording: a tagged wake, watch or todo
- * turn, a batch of finished chats, a background task's end, an agent's return. Null for a person's
- * message.
+ * The line of a user turn whose sender stated nothing more (`triggerLineOf`): a background task's
+ * end, as Claude Code words it, or a job's or Patch's own turn. Null for a person's message.
  */
 export function userTurnLine(turn: {
   content: string;
@@ -67,9 +43,7 @@ export function userTurnLine(turn: {
       }
     );
   }
-  const returned = parseAgentReturn(content);
-  if (returned) return { type: 'agent_returned', ...returned };
-  if (turn.jobTrigger) return triggerFromText(content, 'job');
-  if (turn.origin === 'machine') return triggerFromText(content, 'automated');
+  if (turn.jobTrigger) return unnamed(content, 'job');
+  if (turn.origin === 'machine') return unnamed(content, 'automated');
   return null;
 }

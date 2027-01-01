@@ -225,7 +225,7 @@ describe('hiding a chat that already needs the user', () => {
 
 describe('the intent changes only by the person', () => {
   it('machine messages, wakes and watches leave it hidden', async () => {
-    const { daemon, folder } = setup();
+    const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     daemon.wakes.schedule(chatId, { in: '1h', message: 'later' });
     await daemon.watches
@@ -243,6 +243,10 @@ describe('the intent changes only by the person', () => {
     await daemon.watches.deliver(chatId, 'watch finished');
     await tick();
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
+    expect(events.filter((e) => e.type === 'chat.message').at(-2)).toMatchObject({
+      content: '[watch] watch finished',
+      line: { type: 'trigger', source: 'watch', detail: 'watch finished' },
+    });
   });
 
   it("the user's own message un-hides it for good", async () => {

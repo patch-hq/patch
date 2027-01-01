@@ -252,12 +252,14 @@ export class SpecialThread {
         return managerFinishedNote(chat, reply, host.now());
       }),
     );
+    const finished = finishedLine(req.chats, req.windowMinutes);
     try {
       await host.intake.sendInput({
         chatId: manager,
-        message: notes.join('') + finishedLine(req.chats, req.windowMinutes),
+        message: notes.join('') + finished,
         localId: `finished-${req.runId}`,
         origin: 'machine',
+        started: { type: 'trigger', source: 'finished_chats', detail: finished },
       });
     } catch (err) {
       const message = (err as Error).message;

@@ -6,6 +6,7 @@
 
 import { stripVoiceTag } from '../chat/voiceBridge.js';
 import { GoalSetView, folderName, goalSetOpen, spokenTime } from '@patch/wire';
+import type { MessageSender } from '@patch/wire/rows';
 import { accountTimeZone } from '../accountTime.js';
 
 /** The voice tool that lists the open chats, paged. */
@@ -239,7 +240,7 @@ interface ChatDetail {
   status: string | null;
   goal: string | null;
   openTodos: string[];
-  messages: Array<{ role: 'user' | 'assistant'; text: string; at: number | null }>;
+  messages: Array<{ by: string; text: string; at: number | null }>;
 }
 
 /** The title of the goal a chat is on, from its `goalSet`; null once the set has ended or when there is none. */
@@ -248,6 +249,21 @@ function goalSetLine(value: unknown): string | null {
   if (!parsed.success || !goalSetOpen(parsed.data)) return null;
   const goal = parsed.data.goals[parsed.data.current];
   return goal ? goal.title : null;
+}
+
+/** Who said a message, as the voice reads it. A server from before `sender` does not say who a user message is from. */
+function senderName(role: 'user' | 'assistant', sender: MessageSender | undefined): string {
+  if (sender === undefined) return role === 'assistant' ? 'Agent' : 'Sender unknown';
+  switch (sender.kind) {
+    case 'person':
+      return 'User';
+    case 'agent':
+      return 'Agent';
+    case 'chat':
+      return sender.title === null ? 'Another chat' : `Chat "${sender.title}"`;
+    case 'patch':
+      return 'Patch';
+  }
 }
 
 function chatDetail(chatState: unknown): ChatDetail {
@@ -270,7 +286,7 @@ function chatDetail(chatState: unknown): ChatDetail {
       (m['role'] === 'user' || m['role'] === 'assistant') && typeof m['content'] === 'string'
         ? [
             {
-              role: m['role'],
+              by: senderName(m['role'], m['sender'] as MessageSender | undefined),
               text: m['content'],
               at: typeof m['ts'] === 'number' ? m['ts'] : null,
             },
@@ -517,7 +533,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const recent = d.messages.map((m) => {
         const flat = stripVoiceTag(m.text).replace(/\s+/g, ' ').trim();
         const when = m.at === null ? '' : `[${spokenTime(m.at, now(), accountTimeZone())}] `;
-        return `${when}${m.role === 'user' ? 'User' : 'Agent'}: ${flat}`;
+        return `${when}${m.by}: ${flat}`;
       });
       if (recent.length > 0) out.push(`Last messages:\n${recent.join('\n')}`);
       return out.join('\n');

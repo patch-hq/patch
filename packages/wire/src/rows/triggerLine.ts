@@ -1,5 +1,11 @@
 import type { ChatMessageEvent, ChatSender, PanelSource } from '../events.js';
 import type { Panel, SystemLineOf } from '../line.js';
+import { firstLine } from './lineText.js';
+
+/** A turn Patch starts itself, as the part of Patch that starts it says it. */
+export type PatchStart =
+  | { type: 'trigger'; source: 'wake' | 'watch' | 'todo' | 'finished_chats'; detail: string }
+  | SystemLineOf<'agent_returned'>;
 
 /** What started a turn: a job's source as the sender stamped it, a hook's block, a goal's follow-up, or another chat as the server stamped it. */
 export interface TriggerFacts {
@@ -9,6 +15,7 @@ export interface TriggerFacts {
   job?: { name?: string | undefined; event?: Record<string, unknown> | undefined } | undefined;
   hookTrigger?: ChatMessageEvent['hookTrigger'];
   goalTrigger?: ChatMessageEvent['goalTrigger'];
+  started?: PatchStart | undefined;
 }
 
 const PANEL: Record<PanelSource['kind'], Panel> = {
@@ -21,7 +28,14 @@ const PANEL: Record<PanelSource['kind'], Panel> = {
 export const panelOf = (source: PanelSource): Panel => PANEL[source.kind];
 
 /** The one place a turn's trigger becomes its line; every path that records a turn calls it. Undefined for a turn nothing typed started. */
-export function triggerLineOf(t: TriggerFacts, body: string): SystemLineOf<'trigger'> | undefined {
+export function triggerLineOf(
+  t: TriggerFacts,
+  body: string,
+): SystemLineOf<'trigger' | 'agent_returned'> | undefined {
+  if (t.started) {
+    if (t.started.type === 'agent_returned') return t.started;
+    return { ...t.started, detail: firstLine(t.started.detail), body };
+  }
   if (t.hookTrigger) {
     return {
       type: 'trigger',

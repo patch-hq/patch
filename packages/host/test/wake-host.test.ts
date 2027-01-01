@@ -116,13 +116,15 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
 
   it('a wake whose message is a /skill reaches the SDK with the command first', async () => {
     const b = recordingBackend();
-    const { daemon, folder } = setup(b.backend);
+    const { daemon, folder, events } = setup(b.backend);
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     daemon.wakes.schedule(chatId, { in: '0', message: '/pr-monitor check now' });
     await tick(60);
     expect(b.prompts).toContain('/pr-monitor [wake] check now');
+    const sent = events.find((e) => e.type === 'chat.message' && e.role === 'user');
+    expect(sent).toMatchObject({ line: { type: 'trigger', source: 'wake' } });
   });
 
   it('cancelWake stops a pending wake before it fires', async () => {

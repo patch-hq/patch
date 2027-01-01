@@ -43,18 +43,29 @@ describe('the label on a message the person did not write', () => {
     const message =
       noteBlock('Finished · Fix the build', 'Last reply:\nDone.') +
       '1 chat finished in the last 30 min.';
-    expect(label({ chatId: 'c', message, origin: 'machine' }).idle).toBe(
+    const started = { type: 'trigger', source: 'finished_chats', detail: '1 chat' } as const;
+    expect(label({ chatId: 'c', message, origin: 'machine', started }).idle).toBe(
       'An automatic message (Chats finished):\n\n',
     );
   });
 
   it('names a wake, a watch, a job and a hook block', () => {
-    expect(label({ chatId: 'c', message: '[wake] check CI', origin: 'machine' }).idle).toBe(
-      'An automatic message (Scheduled wake):\n\n',
-    );
-    expect(label({ chatId: 'c', message: '[watch] 1 chat changed', origin: 'machine' }).idle).toBe(
-      'An automatic message (Watch update):\n\n',
-    );
+    expect(
+      label({
+        chatId: 'c',
+        message: '[wake] check CI',
+        origin: 'machine',
+        started: { type: 'trigger', source: 'wake', detail: 'x' },
+      }).idle,
+    ).toBe('An automatic message (Scheduled wake):\n\n');
+    expect(
+      label({
+        chatId: 'c',
+        message: '[watch] 1 chat changed',
+        origin: 'machine',
+        started: { type: 'trigger', source: 'watch', detail: 'x' },
+      }).idle,
+    ).toBe('An automatic message (Watch update):\n\n');
     expect(label({ chatId: 'c', message: 'Run the report', jobTrigger: true }).idle).toBe(
       'An automatic message (Job fired):\n\n',
     );

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { RunningItem } from '@patch/wire';
+import type { AgentReturn, ChatSender, RunningItem } from '@patch/wire';
 import { PROMPT_CATALOGUE, formatAgentReturn, patchToolId, spokenTime } from '@patch/wire';
 import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
@@ -333,6 +333,7 @@ export class Delegates {
             ...chat,
             chatId,
             folder: unmoved(start.pinned!),
+            from: this.senderOf(opts.parentChatId),
             subagent: { ...chat.subagent, ...from },
           });
         } catch (err) {
@@ -343,6 +344,10 @@ export class Delegates {
         return { id: chatId, label, ...(result ? { result } : {}) };
       },
     };
+  }
+
+  private senderOf(chatId: string): ChatSender {
+    return { chatId, title: this.host.chatState.require(chatId).name };
   }
 
   /** A follow-up to one of the caller's subagents; a settled one is re-armed and keeps its context. */
@@ -363,6 +368,7 @@ export class Delegates {
         message: opts.message,
         localId: randomUUID(),
         origin: 'machine',
+        from: this.senderOf(opts.parentChatId),
         restricted: this.host.permissionMode.restrictedNow(opts.parentChatId),
       });
     } catch (err) {
@@ -595,7 +601,7 @@ export class Delegates {
       const last = outcome === 'done' ? lastAssistantMessage(state) : undefined;
       if (last === undefined || last.seq !== state.deliveredReportSeq) {
         if (last !== undefined) state.deliveredReportSeq = last.seq;
-        this.deliver(parentChatId, formatAgentReturn(label, chatId, reply), chatId);
+        this.deliver(parentChatId, { title: label, id: chatId, reply });
       }
     }
     this.host.running.changed(parentChatId);
@@ -612,20 +618,16 @@ export class Delegates {
       block?.resetsAt === undefined
         ? 'It waits for credit to return.'
         : `It resumes automatically at ${spokenTime(block.resetsAt, Date.now(), accountTimeZone())}.`;
-    this.deliver(
-      sub.parentChatId,
-      formatAgentReturn(
-        sub.label,
-        chatId,
-        `OUT OF CREDIT (not an error) — usage limit reached${on}. ${resume} The agent is still alive: do not start a replacement.`,
-      ),
-      chatId,
-    );
+    this.deliver(sub.parentChatId, {
+      title: sub.label,
+      id: chatId,
+      reply: `OUT OF CREDIT (not an error) — usage limit reached${on}. ${resume} The agent is still alive: do not start a replacement.`,
+    });
   }
 
-  /** Deliver a host message into the parent; dropped when the parent is gone. */
-  private deliver(parentChatId: string, message: string, from: string): void {
-    const restricted = this.host.permissionMode.restrictedNow(from);
+  /** Deliver a subagent's reply into the parent; dropped when the parent is gone. */
+  private deliver(parentChatId: string, back: AgentReturn): void {
+    const restricted = this.host.permissionMode.restrictedNow(back.id);
     if (!this.host.startup.ensureLoaded(parentChatId)) {
       this.host.logger.warn(
         { parentChatId },
@@ -636,9 +638,10 @@ export class Delegates {
     void this.host.intake
       .sendInput({
         chatId: parentChatId,
-        message,
+        message: formatAgentReturn(back.title, back.id, back.reply),
         localId: randomUUID(),
         origin: 'machine',
+        started: { type: 'agent_returned', ...back },
         restricted,
       })
       .catch((err: unknown) =>

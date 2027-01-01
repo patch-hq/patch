@@ -57,7 +57,8 @@ export {
   type LineView,
 } from './describeLine.js';
 export { lineOf, isQuietLine } from './lineOf.js';
-export { panelOf, triggerLineOf, type TriggerFacts } from './triggerLine.js';
+export { senderOf, type MessageSender } from './sender.js';
+export { panelOf, triggerLineOf, type PatchStart, type TriggerFacts } from './triggerLine.js';
 export {
   inboundChip,
   inboundItems,
