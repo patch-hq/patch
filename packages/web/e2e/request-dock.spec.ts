@@ -270,15 +270,26 @@ test('what is hidden in a command is marked', async ({ page }) => {
   );
 });
 
-/** What a second window, or the host, says to this one. */
+/** The host's echo of an answer, as the chat stream applies it: the transcript entry settles and the request stops waiting. */
 async function hostSays(page: Page, event: Record<string, unknown>): Promise<void> {
-  await page.evaluate(
-    (e) =>
-      (window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }).__store
-        .getState()
-        .applyEvent(e),
-    event,
-  );
+  await page.evaluate((e) => {
+    const store = (
+      window as unknown as {
+        __store: {
+          getState(): {
+            applyEvent(e: unknown): void;
+            resolvePermission(chatId: string, requestId: string, decision: string): void;
+          };
+        };
+      }
+    ).__store.getState();
+    store.applyEvent(e);
+    store.resolvePermission(
+      e['chatId'] as string,
+      e['requestId'] as string,
+      e['approve'] === false ? 'deny' : 'approve',
+    );
+  }, event);
 }
 
 test('answered from a second window: the card goes and the record says how', async ({ page }) => {
@@ -317,6 +328,7 @@ test('stopping the agent gives Not run, not Denied', async ({ page }) => {
     requestId: 'r0',
     approve: false,
     cause: 'stopped',
+    withdrawn: true,
     seq: 30,
   });
   await expect(page.getByTestId('request-card')).toHaveCount(0);
