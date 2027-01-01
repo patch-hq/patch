@@ -70,7 +70,7 @@ export function permissionsRig(
   const personsApp = (surfaceId: string) => apps.get(surfaceId);
   const permissions = new Permissions({
     setting: (group) => state.access[group],
-    outsideContent: () => state.outsideContent,
+    alwaysAsks: () => state.outsideContent !== 'settings',
     chats: { open: async (id: string) => await open(id) } as never,
     protocolOf: () => state.protocol,
     computerName: (hostId) => `Computer ${hostId}`,

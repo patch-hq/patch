@@ -76,10 +76,7 @@ describe('what leaves for a host', () => {
     const got: WireEvent[] = [];
     const inbox = new HostInbox({ logger: pino({ level: 'silent' }) });
     const link = newLink({ inbox });
-    link.setOutsideGrants(
-      () => granted,
-      () => everywhere,
-    );
+    link.setAlwaysAsks(() => !granted && !everywhere);
     const socket = {
       OPEN: 1,
       readyState: 1,

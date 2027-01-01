@@ -1,12 +1,31 @@
 // Who may give outside content full access, and what a host is told about it (spec/08 § Outside content).
 
-import type { WireEvent } from '@patch/wire';
+import type { OutsideContentMode, WireEvent } from '@patch/wire';
 import type { ChangedBy, WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
 import { isPerson, type AuthedCaller } from '../caller/caller.js';
 import { withoutSecrets } from './webhook/redact.js';
 
 /** The first protocol on which a host restricts a run. An older one would run it unrestricted. */
 export const RESTRICTING_PROTOCOL = 21;
+/** The job or subscription an event runs for. */
+export const jobOfEvent = (event: WireEvent): string | undefined =>
+  (event.type === 'chat.input' || event.type === 'chat.spawn_request') &&
+  event.source?.kind === 'job'
+    ? event.source.jobId
+    : undefined;
+
+/** Whether a run from this job or subscription, or from none, always asks: the account does not let such work follow its settings, and the job was not given full access. */
+export const alwaysAsksFor =
+  (
+    mode: () => OutsideContentMode,
+    jobs: { get(id: string): { outsideAccess?: unknown } | undefined },
+    subscriptions: { get(id: string): { outsideAccess?: unknown } | undefined },
+  ) =>
+  (jobId?: string): boolean =>
+    mode() !== 'settings' &&
+    (jobId === undefined ||
+      (subscriptions.get(jobId) ?? jobs.get(jobId))?.outsideAccess === undefined);
+
 /** Whether a restricted chat or turn sent or scheduled this. */
 export function carriesRestriction(event: WireEvent): boolean {
   if (event.type === 'chat.input' && event.restricted) return true;

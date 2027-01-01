@@ -8,6 +8,7 @@ import type { HooksInterface } from '../hooks/types.js';
 import { attachJobsRpcBridge } from '../jobs/rpc-bridge.js';
 import { describeFailure, JobAlerts } from '../jobs/alerts.js';
 import { CronScheduler } from '../jobs/cron.js';
+import { alwaysAsksFor } from '../jobs/outside-access.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
 import { withSubscriptionJobs } from '../jobs/legacy-subscription-jobs.js';
 import { hostOutageNotices } from '../jobs/host-outage.js';
@@ -196,9 +197,8 @@ export function buildJobsArea(
     (await chatState.open(chatId))?.hostId ?? null;
   // Installed hosts and apps still see a chat's subscriptions as jobs.
   const legacyJobs = withSubscriptionJobs(jobs);
-  hostLink.setOutsideGrants?.(
-    (id) => (jobs.subscriptions.get(id) ?? jobs.get(id))?.outsideAccess !== undefined,
-    () => settings.current().outsideContent === 'settings',
+  hostLink.setAlwaysAsks?.(
+    alwaysAsksFor(() => settings.current().outsideContent, jobs, jobs.subscriptions),
   );
   // The host's RemoteJobsStore RPC.
   const detachJobsBridge = attachJobsRpcBridge({
