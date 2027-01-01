@@ -22,7 +22,7 @@ import type { Roster } from '../roster.js';
 import { authed, called } from '../http/authed.js';
 import { mayStart, type ItemChats } from './chats.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
-import { endedOf, isRestarting, stateOf } from './state.js';
+import { endedOf, isAway, stateOf } from './state.js';
 import type { AppUpdates } from './updates.js';
 
 const ITEM_ID_MAX = 200;
@@ -72,8 +72,8 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       alone: store.itemsOfChat(item.chatId).length === 1,
       now: deps.now(),
     });
-    // What the app is told is what stands through a restart.
-    if (row && !isRestarting(row)) store.seen(item, state);
+    // What the app is told is what stands while the computer is away.
+    if (row && !isAway(row)) store.seen(item, state);
     const origin = deps.publicUrl().replace(/\/+$/, '');
     return {
       id: item.id,

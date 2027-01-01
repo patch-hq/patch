@@ -179,14 +179,16 @@ export class AppItemStore {
 
   tie(appId: string, id: string, { chatId, title, url }: AppItemTie): StoredItem {
     const held = this.find(appId, id);
-    const { url: _url, start, ...kept } = held ?? this.untied(appId, id);
+    const { url: _url, start, was, ...kept } = held ?? this.untied(appId, id);
+    const sameChat = held?.chatId === chatId;
     const item: StoredItem = {
       ...kept,
       chatId,
       title,
       ...(url !== undefined ? { url } : {}),
-      // Tied to another chat, it is no longer the one the app had started.
-      ...(start !== undefined && held?.chatId === chatId ? { start } : {}),
+      // Both are about the chat it was tied to.
+      ...(start !== undefined && sameChat ? { start } : {}),
+      ...(was !== undefined && sameChat ? { was } : {}),
     };
     this.replace(held, item);
     return item;
@@ -240,7 +242,7 @@ export class AppItemStore {
     return next;
   }
 
-  /** Remembers the state its chat gave it, for while the chat's computer restarts. */
+  /** Remembers the state its chat gave it, for while the chat's computer is away. */
   seen(item: StoredItem, state: AppItemState): void {
     if (item.was !== state) this.replace(item, { ...item, was: state });
   }

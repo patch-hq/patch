@@ -118,6 +118,24 @@ describe('e2e: a connected app starts a chat for its item', () => {
     expect((await start('t1')).status).toBe(200);
   }, 30_000);
 
+  it('a job its computer leaves half way is offline until the computer is back, and a finished one stays done', async () => {
+    const { ask, start, reads } = await rig({ turnDelayMs: 4000, hostBackoffMs: [2000, 2000] });
+    await start('ended');
+    await reads('ended', 'done');
+    const { chatId } = (await start('cut')).body;
+    await until(() => inputsOf(chatId).length === 1, 5000, 'the host to take the job');
+    await reads('cut', 'active');
+    h.dropHostLink();
+    await h.waitHostOffline();
+    await reads('cut', 'offline');
+    expect((await ask('GET', 'cut')).body.ended).toBeNull();
+    expect((await ask('GET', 'ended')).body.state).toBe('done');
+    await h.waitHostOnline(8000);
+    await reads('cut', 'active');
+    await reads('cut', 'done');
+    expect((await ask('GET', 'ended')).body.state).toBe('done');
+  }, 40_000);
+
   it('Patch notifies of nothing in a chat an app started, and of the others as ever', async () => {
     const { start, reads, person, call } = await rig({ turnDelayMs: 100 });
     const delivered: string[] = [];
