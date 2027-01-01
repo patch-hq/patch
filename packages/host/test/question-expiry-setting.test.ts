@@ -18,10 +18,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import {
-  questionExpiredMessage,
-  APPROVAL_ANSWER_TIMEOUT_MS,
-} from '../src/chat/permissionPolicy.js';
+import { questionExpiredMessage } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { readBack } from './helpers/readBack.js';
@@ -173,9 +170,8 @@ describe('the question-expiry setting drives the timer', () => {
     }
   });
 
-  it('turning questions off leaves a tool approval expiring on its own window', async () => {
-    // The control the user is offered says "questions". An approval's window is
-    // what unwedges an unattended job, so it is not in the same switch.
+  it('turning questions off leaves a tool approval as it was: with no window', async () => {
+    // The control the user is offered says "questions". An approval never had a clock to turn off.
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
@@ -183,12 +179,9 @@ describe('the question-expiry setting drives the timer', () => {
       await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
 
-      expect(request(events).expiry).toEqual({
-        at: NOW + APPROVAL_ANSWER_TIMEOUT_MS,
-        windowMs: APPROVAL_ANSWER_TIMEOUT_MS,
-      });
-      await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
-      expect(response(events)?.decision).toBe('deny');
+      expect(request(events).expiry).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(QUESTION_EXPIRY_SECONDS_DEFAULT * 1000 * 10);
+      expect(response(events)).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }

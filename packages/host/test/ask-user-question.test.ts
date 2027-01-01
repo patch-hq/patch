@@ -22,7 +22,6 @@ import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import {
-  APPROVAL_ANSWER_TIMEOUT_MS,
   questionExpiredMessage,
   QUESTION_CANCELLED_MESSAGE,
 } from '../src/chat/permissionPolicy.js';
@@ -444,14 +443,8 @@ describe('AskUserQuestion: an unanswered question expires', () => {
     }
   });
 
-  it("holds an ordinary tool approval past a question's window — it expires later, not never", async () => {
-    // This used to assert that an approval NEVER expires, on the reasoning that
-    // a paused approval is a turn paused on purpose. That holds for a chat
-    // someone is sitting in front of and fails for a job fire, which is
-    // unattended by construction — so an approval now expires too, just on a
-    // longer fuse. The window itself is covered in
-    // test/permission-expiry.test.ts; what matters here is that a question's
-    // deadline passing does not take an approval with it.
+  it("holds an ordinary tool approval past a question's window, and never expires it", async () => {
+    // Only the agent's own question keeps a clock (test/approval-never-expires.test.ts).
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
@@ -459,9 +452,7 @@ describe('AskUserQuestion: an unanswered question expires', () => {
       await vi.advanceTimersByTimeAsync(50);
       expect(permissionRequest(events).request.tool).toBe('Bash');
 
-      // Past the question deadline, and still short of the approval one.
-      expect(APPROVAL_ANSWER_TIMEOUT_MS).toBeGreaterThan(QUESTION_ANSWER_TIMEOUT_MS);
-      await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS - 1000);
+      await vi.advanceTimersByTimeAsync(QUESTION_ANSWER_TIMEOUT_MS * 100);
 
       expect(events.some((e) => e.type === 'chat.permission_response')).toBe(false);
       expect(daemon.chatState.get('chat-1')?.activity).toBe('awaiting-permission');

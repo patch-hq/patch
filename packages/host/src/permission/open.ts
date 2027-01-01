@@ -80,19 +80,17 @@ export class ChatPermissions {
   restore(chatId: string): void {
     for (const held of readOpenRequests(chatDirOf(this.host.metaStore, chatId))) {
       const request = { ...held, ...this.editOf(held.ev), gates: [], asked: true };
+      // Only a question has a window. A request kept by a host that gave every request one does not.
+      if (held.ev.request.tool !== ASK_USER_QUESTION) delete request.ev.expiry;
       if (held.answer) this.requests.set(held.ev.requestId, request);
       else this.hold(request);
     }
   }
 
-  /** Start the clocks of what `restore` put back: a question has a fresh window, an approval what was left of its hour. */
+  /** Start the clock of what `restore` put back: a question has a fresh window. */
   resume(chatId: string): void {
     this.persist(chatId);
     this.clock.refresh(chatId);
-    for (const { ev } of this.openOn(chatId)) {
-      if (ev.request.tool === ASK_USER_QUESTION || !ev.expiry) continue;
-      this.clock.arm(ev.requestId, ev.expiry.at - this.host.now(), false);
-    }
   }
 
   /** The agent process of a branch did not outlive the last host, so none of its calls will ask again. */
@@ -227,18 +225,7 @@ export class ChatPermissions {
         r.ev.branchId === branchId &&
         r.ev.request.tool === tool &&
         r.ev.request.sensitive === undefined &&
-        r.callId === callId &&
-        !this.lapsed(r),
-    );
-  }
-
-  /** An answer kept for a Patch tool that was not called again within the request's own time. */
-  private lapsed({ ev, answer, callId }: Request): boolean {
-    return (
-      answer !== undefined &&
-      callId === undefined &&
-      ev.expiry !== undefined &&
-      ev.expiry.at <= this.host.now()
+        r.callId === callId,
     );
   }
 
@@ -250,7 +237,7 @@ export class ChatPermissions {
 
   private persist(chatId: string): void {
     const kept = [...this.requests.values()]
-      .filter((r) => r.asked && r.ev.chatId === chatId && !this.lapsed(r))
+      .filter((r) => r.asked && r.ev.chatId === chatId)
       .map(({ editPath: _path, gates: _gates, asked: _asked, ...open }): OpenRequest => open);
     if (kept.length > 0) this.host.liveChats.add(chatId);
     writeOpenRequests(chatDirOf(this.host.metaStore, chatId), kept);
@@ -260,7 +247,7 @@ export class ChatPermissions {
    * Put a sensitive action the server asks about to the person, whatever the chat's mode. The server gives
    * identical requests one id, so they share a card and each has its answer. A subagent's is shown on the
    * chat above it that the person has open, however many subagents are between. Undefined once the caller has
-   * `left`: the card stays for the person to answer, with no time limit if there was nobody to hold up.
+   * `left`: the card stays for the person to answer.
    */
   ask(
     chatId: string,
@@ -282,7 +269,6 @@ export class ChatPermissions {
             tool: card.title,
             args: {},
             sensitive: card,
-            ...(left?.aborted ? { untilAnswered: true as const } : {}),
           },
           undefined,
           gate,
@@ -313,8 +299,6 @@ export class ChatPermissions {
       fileChanges?: true;
       sensitive?: SensitiveCard;
       callId?: string;
-      /** No turn is held on it, so no clock ends it. */
-      untilAnswered?: true;
     },
     branchId?: string,
     gate?: (result: PermissionResult) => void,
@@ -323,7 +307,7 @@ export class ChatPermissions {
     const { requestId, tool } = perm;
     const since = this.host.now();
     const edit = computeEditInfo(tool, asArgs(perm.args));
-    const window = perm.untilAnswered ? null : answerWindow(tool, this.clock.current());
+    const window = answerWindow(tool, this.clock.current());
     const activeBranchId = this.host.events.branchIdFor(chatId);
     const resolvedBranch = branchId ?? activeBranchId;
     const ev: ChatPermissionRequestEvent = {

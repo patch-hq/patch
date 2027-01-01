@@ -4,7 +4,6 @@
 import {
   SENSITIVE_ANSWERED_LATE_PROMPT,
   SENSITIVE_DENIAL_PROMPTS,
-  SENSITIVE_WAITING_PROMPT,
   type ApprovalRequired,
   type PermissionCheckBody,
   type SensitiveRefusal,
@@ -34,7 +33,7 @@ export interface ApprovalGateDeps {
 }
 
 export interface GateOptions {
-  /** Aborted when whoever sent the request does not stay for the answer: the chat is sent it instead. */
+  /** Aborted when whoever sent the request goes away before the answer: the request stays, and the chat is told of it then. */
   left?: AbortSignal | undefined;
   /** Told when a person approved, just before their approval is spent. */
   onApproved?: () => void;
@@ -120,11 +119,8 @@ export class ApprovalGate {
   ): Promise<void> {
     const answer = await this.d.permissions.ask(chatId, approvalId, card, left);
     if (answer === undefined) {
-      throw refuse(
-        409,
-        'approval_waiting',
-        prompts.render(SENSITIVE_WAITING_PROMPT, { action: card.title }),
-      );
+      // Nobody is left to read this: the call that asked went away, and the request stays for its answer.
+      throw refuse(409, 'call_gone', `The call that asked for "${card.title}" went away.`);
     }
     if (answer.by !== 'user') this.d.cancels.cancel(approvalId);
     if (!answer.approve) throw notApproved(answer, card.title);
@@ -155,22 +151,12 @@ export const refused = (error: SensitiveRefusal['error'], action: string): Sensi
   });
 
 function notApproved(answer: PermissionResult, action: string): Refusal {
-  switch (answer.by) {
-    case 'expiry':
-      return new SensitiveRefused({
-        error: 'approval_expired',
-        message: prompts.text(SENSITIVE_DENIAL_PROMPTS.approval_expired),
+  if (answer.by === 'cancelled') return refuse(409, 'stopped', answer.denyMessage);
+  const said = refused('approval_denied', action);
+  return answer.denyMessage === undefined
+    ? said
+    : new SensitiveRefused({
+        error: 'approval_denied',
+        message: `${said.message}\n\n${answer.denyMessage}`,
       });
-    case 'cancelled':
-      return refuse(409, 'stopped', answer.denyMessage);
-    case 'user': {
-      const said = refused('approval_denied', action);
-      return answer.denyMessage === undefined
-        ? said
-        : new SensitiveRefused({
-            error: 'approval_denied',
-            message: `${said.message}\n\n${answer.denyMessage}`,
-          });
-    }
-  }
 }

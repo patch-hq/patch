@@ -14,8 +14,6 @@ export interface RouteKitDeps {
   limiter: RateLimiter;
   gate: Pick<ApprovalGate, 'withApproval' | 'run'>;
   restriction: () => Pick<ChatPermissionMode, 'restrictedNow' | 'forRestrictedCaller'>;
-  /** Whether someone is there to answer a card the chat raises. */
-  isAttended: (chatId: string) => boolean;
 }
 
 type Ctx<D extends RouteDef> = RouteParts<D> & { req: FastifyRequest; reply: FastifyReply };
@@ -104,7 +102,7 @@ export function goneSignal(reply: FastifyReply): AbortSignal {
 export type RouteKit = ReturnType<typeof createRouteKit>;
 
 /** What every control route shares: its stance, rate limiting and registration from the contract. */
-export function createRouteKit({ limiter, gate, restriction, isAttended }: RouteKitDeps) {
+export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
   const toolWork = async <D extends RouteDef>(
     prepare: PrepareTool<D>,
     ctx: Ctx<D>,
@@ -129,11 +127,7 @@ export function createRouteKit({ limiter, gate, restriction, isAttended }: Route
   ): Promise<RouteResult<D>> => {
     if (stance.kind === 'open') return stance.handle(ctx);
     const caller = callerOf(ctx.req);
-    // A turn nobody attends does not stay for an answer that may be hours away.
-    const left =
-      caller.kind === 'chat' && !isAttended(caller.chatId)
-        ? AbortSignal.abort()
-        : goneSignal(ctx.reply);
+    const left = goneSignal(ctx.reply);
     let approved = false;
     const attempt: Attempt = (send) =>
       caller.kind === 'host'

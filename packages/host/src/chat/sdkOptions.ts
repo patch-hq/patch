@@ -73,7 +73,7 @@ export interface OptionsSubject {
   capture?: ((input: TurnCapture) => void) | undefined;
 }
 
-/** Put the agent's call to the user. An approval nobody answered is explained in a message where the refusal itself cannot carry it. */
+/** Put the agent's call to the user. A question nobody answered is explained in a message where the refusal itself cannot carry it. */
 async function askPerson(
   host: SdkOptionsHost,
   subject: OptionsSubject,

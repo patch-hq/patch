@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import type { ChatPermissionRequestEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { Refusal } from '../src/control/refusal.js';
 import { createMetaStore } from '../src/meta.js';
 import { ApprovalNeeded, sensitiveIn, throwIfSensitive } from '../src/permission/asking.js';
@@ -114,8 +113,8 @@ describe('work an agent asks this host to do', () => {
     expect(card).toMatchObject({
       chatId: t.chatId,
       request: { tool: 'Restart Patch', sensitive: { actionId: 'computer.stop' } },
-      expiry: { windowMs: APPROVAL_ANSWER_TIMEOUT_MS },
     });
+    expect(card.expiry).toBeUndefined();
     t.answer(card.requestId, 'approve');
     expect(await asked).toBe('did stop');
     expect(ran).toEqual(['stop']);
@@ -143,20 +142,20 @@ describe('work an agent asks this host to do', () => {
     expect(ran).toEqual([]);
   });
 
-  it('does not run when nobody answers within the hour, and the server is told the card is gone', async () => {
+  it('waits for as long as it takes, asks the server nothing more, and runs once it is answered', async () => {
     const t = await setup();
     vi.useFakeTimers();
     const ran: string[] = [];
-    const asked = refusal(t.gate.run(t.chatId, work(ran)));
-    await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS - 1000);
-    expect(t.shown()).toHaveLength(1);
+    const asked = t.gate.run(t.chatId, work(ran));
+    const { requestId } = await t.card();
+    await vi.advanceTimersByTimeAsync(5 * 24 * 60 * 60 * 1000);
+    expect(t.daemon.permissions.hasPending(t.chatId)).toBe(true);
     expect(t.server.cancelled).toEqual([]);
-    await vi.advanceTimersByTimeAsync(2000);
-    const { code, message } = await asked;
-    expect(code).toBe('approval_expired');
-    expect(message).toContain('timed out');
-    expect(t.server.cancelled).toEqual([t.shown()[0]!.requestId]);
+    expect(t.server.calls).toHaveLength(1);
     expect(ran).toEqual([]);
+    t.answer(requestId, 'approve');
+    expect(await asked).toBe('did stop');
+    expect(ran).toEqual(['stop']);
   });
 
   it('is cancelled when the chat is stopped with the card open, its turn over or not', async () => {
@@ -192,7 +191,7 @@ describe('work an agent asks this host to do', () => {
     const { requestId } = await t.card();
     left.abort();
     t.answer(requestId, 'approve');
-    expect((await asked).code).toBe('approval_waiting');
+    expect((await asked).code).toBe('call_gone');
     expect(ran).toEqual([]);
     expect(t.told).toHaveLength(1);
     expect(t.told[0]).toContain('The person approved "Restart Patch"');
@@ -392,34 +391,6 @@ describe('a request the server runs itself', () => {
   });
 });
 
-describe('a caller that does not stay for the answer', () => {
-  const unattended = { left: AbortSignal.abort() };
-
-  it('is told at once, and its card waits for as long as it takes', async () => {
-    const t = await setup();
-    vi.useFakeTimers();
-    const ran: string[] = [];
-    const { code, message } = await refusal(t.gate.run(t.chatId, work(ran), unattended));
-    expect(code).toBe('approval_waiting');
-    expect(message).toContain('has been asked to approve "Restart Patch"');
-    const { requestId, expiry } = await t.card();
-    expect(expiry).toBeUndefined();
-
-    await vi.advanceTimersByTimeAsync(5 * APPROVAL_ANSWER_TIMEOUT_MS);
-    expect(t.daemon.permissions.hasPending(t.chatId)).toBe(true);
-    expect(t.server.cancelled).toEqual([]);
-    expect((await refusal(t.gate.run(t.chatId, work(ran), unattended))).code).toBe(
-      'approval_waiting',
-    );
-    expect(t.shown()).toHaveLength(1);
-
-    t.answer(requestId, 'approve');
-    expect(t.told).toHaveLength(1);
-    expect(await t.gate.run(t.chatId, work(ran), unattended)).toBe('did stop');
-    expect(ran).toEqual(['stop']);
-  });
-});
-
 describe('a caller that has gone', () => {
   it('has its chat told of a no as well', async () => {
     const t = await setup();
@@ -428,7 +399,7 @@ describe('a caller that has gone', () => {
     const { requestId } = await t.card();
     left.abort();
     t.answer(requestId, 'deny');
-    expect((await asked).code).toBe('approval_waiting');
+    expect((await asked).code).toBe('call_gone');
     expect(t.told).toHaveLength(1);
     expect(t.told[0]).toContain('said no');
   });

@@ -1,7 +1,7 @@
 // A Patch tool's approval open when the host goes down: the call that asked ends with the host, so the card is
 // put back and its answer is told to the chat and kept for the tool's next call.
 
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,8 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import type { Unheard } from '../src/permission/open.js';
 import type { PermissionResult } from '../src/permission/kept.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
-import { createMetaStore } from '../src/meta.js';
+import { chatDirOf, createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
@@ -27,6 +26,7 @@ async function askedThenRestarted() {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-open-folder-')));
   let now = 1_700_000_000_000;
   const events: WireEvent[] = [];
+  const meta = createMetaStore(home);
   const host = (): Daemon => {
     const d = new Daemon({
       hostId: 'd1',
@@ -55,7 +55,7 @@ async function askedThenRestarted() {
     d.startup.hydrate();
     return { daemon: d, unheard };
   };
-  return { chatId, card: card!, ask, after, events };
+  return { chatId, card: card!, ask, after, events, meta };
 }
 
 it('keeps the card, tells the chat of the answer, and gives it to the next call once', async () => {
@@ -87,15 +87,22 @@ it('gives the card back to a call that asks again first, and tells the chat noth
   expect(unheard).toEqual([]);
 });
 
-it('expires at the hour it was given, and that is no approval', async () => {
+it('is still open a week later: nothing expires it', async () => {
   const t = await askedThenRestarted();
-  const { daemon } = t.after(APPROVAL_ANSWER_TIMEOUT_MS);
-  await vi.waitFor(() =>
-    expect(t.events.filter((e) => e.type === 'chat.permission_response')).toMatchObject([
-      { requestId: t.card.requestId, approve: false, by: 'expiry' },
-    ]),
-  );
+  const { daemon } = t.after(7 * 24 * 60 * 60 * 1000);
+  expect(t.events.filter((e) => e.type === 'chat.permission_response')).toEqual([]);
+  expect(daemon.permissions.snapshot()).toEqual([t.card]);
   void t.ask(daemon);
   expect(daemon.permissions.requestsFor(t.chatId)).toHaveLength(1);
-  expect(daemon.permissions.pendingFor(t.chatId)).not.toBe(t.card.requestId);
+});
+
+it('puts back a request a host that expired approvals kept, without its window', async () => {
+  const t = await askedThenRestarted();
+  const file = join(chatDirOf(t.meta, t.chatId), 'open-requests.json');
+  const kept = JSON.parse(readFileSync(file, 'utf8')) as { requests: Array<{ ev: object }> };
+  kept.requests[0]!.ev = { ...kept.requests[0]!.ev, expiry: { at: 1, windowMs: 1 } };
+  writeFileSync(file, JSON.stringify(kept));
+  const { daemon } = t.after(1000);
+  expect(daemon.permissions.snapshot()).toEqual([t.card]);
+  expect(daemon.permissions.snapshot()[0]!.expiry).toBeUndefined();
 });

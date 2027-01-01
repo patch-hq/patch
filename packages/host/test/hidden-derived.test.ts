@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { asServerSees } from './serverView.js';
@@ -137,7 +136,7 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
     expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 
-  it('an approval that expires unanswered re-hides it', async () => {
+  it('an approval nobody answers keeps it in view, however long it waits', async () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder, metaStore } = setup();
@@ -145,10 +144,10 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
       await vi.advanceTimersByTimeAsync(50);
       expect(shown(events, chatId)).toBe(true);
 
-      await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
-      expect(shown(events, chatId)).toBe(false);
+      await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
+      expect(shown(events, chatId)).toBe(true);
+      expect(daemon.permissions.hasPending(chatId)).toBe(true);
       expect(metaStore.read(chatId)?.hidden).toBe(true);
-      expect(daemon.chatState.get(chatId)?.hiddenNotice).toBeNull();
     } finally {
       vi.useRealTimers();
     }

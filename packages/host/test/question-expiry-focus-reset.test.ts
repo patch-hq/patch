@@ -11,7 +11,6 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -210,9 +209,9 @@ describe('a question timer resets on chat.focus_change', () => {
       daemon.permissions.noteFocus('surface-1', null);
       expect(expiryUpdates(events)).toHaveLength(0);
 
-      // The approval's own fixed window still governs it, untouched.
-      await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
-      expect(response(events)?.decision).toBe('deny');
+      // It has no window to reset, and none to run out.
+      await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
+      expect(response(events)).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
