@@ -62,7 +62,7 @@ export const AGENT_ENTRIES = {
   'outside-content': choice({
     path: 'outsideContent',
     label: OUTSIDE_CONTENT_LABEL,
-    control: { web: 'select', phone: 'chips' },
+    control: { web: 'select', phone: 'picker' },
     options: [
       { value: 'ask', label: OUTSIDE_CONTENT_OPTION_LABELS.ask },
       {

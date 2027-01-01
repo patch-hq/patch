@@ -12,7 +12,7 @@ import {
 } from '@patch/client';
 import { labelText, type CardDetail } from '@patch/wire';
 import { useQuery } from '@tanstack/react-query';
-import { useChatStore, useHostName } from '@patch/client';
+import { screenNeedsLine, useChatStore, useHostName } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { MenuButton } from '../MenuButton.js';
 
@@ -56,12 +56,14 @@ function ScreenNeeds({ chatId }: { chatId: string }): JSX.Element | null {
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   const hostName = useHostName(hostId);
   const { data } = useQuery({ queryKey: ['computer-use'], queryFn: () => api.computerUse() });
-  const needs = data?.hosts.find((h) => h.hostId === hostId)?.screen?.blocked;
-  if (!needs) return null;
-  const on = hostName === null ? '' : ` on ${hostName}`;
+  const line = screenNeedsLine(
+    data?.hosts.find((h) => h.hostId === hostId)?.screen?.blocked,
+    hostName,
+  );
+  if (line === null) return null;
   return (
     <p className="rq-about" data-testid="screen-needs">
-      Needs {needs.label}.{needs.canOpenSettings ? ` You allow it once${on}.` : ''}
+      {line}
     </p>
   );
 }

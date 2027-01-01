@@ -14,7 +14,6 @@ import {
   type ChatEventEntry,
 } from '@patch/client';
 import { errorCopy } from '@patch/wire';
-import { isSettingGroup } from '@patch/wire/access';
 import { compactTime } from '../../../lib/compactTime';
 import { sendScreen } from '../../../lib/screenDrive';
 import { fonts, space, typography, useTheme } from '../../../lib/theme';
@@ -55,9 +54,13 @@ function Undoable({
 }): React.ReactElement | null {
   const { inForce, undo } = useChatLevels(chatId, entry.permissionLevel);
   const action = requestRecord(entry, inForce)?.action;
-  if (action?.kind !== 'undo' || !isSettingGroup(action.group)) return null;
+  if (action?.kind !== 'undo') return null;
   return (
-    <Action testID="request-record-undo" label="Undo" onPress={() => void undo(action.group)} />
+    <Action
+      testID="request-record-undo"
+      label="Undo"
+      onPress={() => void undo(action.group, action.requestId)}
+    />
   );
 }
 
@@ -120,7 +123,7 @@ export function RequestRecordCard({
               router.push(action.level === 'job' ? ('/jobs' as Href) : AGENT_ACCESS_HREF)
             }
           />
-        ) : action === undefined && entry.permissionLevel === 'chat' ? (
+        ) : entry.permissionLevel === 'chat' || action?.kind === 'undo' ? (
           <Undoable chatId={chatId} entry={entry} />
         ) : null}
       </Text>

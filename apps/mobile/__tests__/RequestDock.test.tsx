@@ -6,6 +6,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   byLabel,
+  flush,
   byTestId,
   byType,
   findAllHost,
@@ -26,8 +27,9 @@ import {
   useComposerDraftStore,
   useDeckStore,
   usePresenceStore,
+  api as shared,
 } from '@patch/client';
-import type { DecisionView, WireEvent } from '@patch/wire';
+import { SCREEN_CONTROL_TOOL, type DecisionView, type WireEvent } from '@patch/wire';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
 import { routerMock } from './stubs/expo-router';
 
@@ -215,6 +217,48 @@ describe('a request in the dock', () => {
     });
   });
 
+  it('a folder to trust leaves the composer as the message box, and sending is not a deny', async () => {
+    ask('r1', {
+      access: { request: 'folder.trust', group: 'files', title: 'Trust this folder', details: [] },
+      levels: undefined,
+    });
+    const r = shown();
+    expect(placeholder(r)).not.toBe('Deny with a reason');
+    typeInto(r, 'carry on without it');
+    act(() => findHost(r.root, byLabel('Send message')).props.onPress());
+    await flush();
+    expect(responses).toHaveLength(0);
+    update(r, <Dock />);
+    expect(findHost(r.root, byType('TextInput')).props.value ?? '').toBe('');
+  });
+
+  it('a screen request says what the computer still needs', async () => {
+    vi.spyOn(shared, 'computerUse').mockResolvedValue({
+      hosts: [
+        {
+          hostId: 'd1',
+          name: 'Laptop',
+          screen: {
+            mode: 'ask',
+            reach: 'full',
+            blocked: { label: 'Screen Recording', canOpenSettings: true },
+          },
+        },
+      ],
+    } as never);
+    ask('r1', {
+      tool: SCREEN_CONTROL_TOOL,
+      args: {},
+      description: 'Use the screen',
+      access: { request: 'screen.use', group: 'screen', title: 'Use the screen', details: [] },
+    });
+    const r = shown();
+    await flush();
+    expect(hasText(findHost(r.root, byTestId('screen-needs')), 'Needs Screen Recording.')).toBe(
+      true,
+    );
+  });
+
   it('several waiting: the position lists them, oldest first', () => {
     ask('r1');
     ask('r2', {
@@ -302,6 +346,25 @@ describe('a settled request in the transcript', () => {
     expect(hasText(record, 'All agents can control Patch · 14:02')).toBe(true);
     act(() => findHost(r.root, byTestId('request-record-change')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/settings/agent-access');
+  });
+
+  it('offers Undo for a chat level on files, by the request that gave it', async () => {
+    const undo = vi.spyOn(shared, 'undoChatLevel').mockResolvedValue({} as never);
+    ask('r1', {
+      access: { request: 'files.edit', group: 'files', title: 'Edit a file', details: [] },
+    });
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'r1',
+      approve: true,
+      at: AT,
+      decision: 'approve',
+      level: 'chat',
+    } as never);
+    const r = renderRN(<PermissionItem chatId="c1" entry={entry('r1')} />);
+    act(() => findHost(r.root, byTestId('request-record-undo')).props.onPress());
+    expect(undo).toHaveBeenCalledWith('c1', 'files', 'r1');
   });
 
   it('says Denied, and the reason', () => {
