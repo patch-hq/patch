@@ -163,7 +163,15 @@ describe('Settings tab — the list', () => {
       'Tools (MCP)',
       'Notifications',
     ]);
-    expect(inGroup('Agents')).toEqual(['Agent', 'Agent access', 'Chats', 'Goals', 'Jobs', 'Memories', 'Prompts']);
+    expect(inGroup('Agents')).toEqual([
+      'Agent',
+      'Agent access',
+      'Chats',
+      'Goals',
+      'Jobs',
+      'Memories',
+      'Prompts',
+    ]);
     expect(inGroup('Voice')).toEqual(['Dictation']);
     expect(inGroup('Advanced')).toEqual(['Provider settings', 'Agent identity']);
     expect(inGroup('App')).toEqual([

@@ -13,8 +13,11 @@ export function AccessScreens(): React.ReactElement | null {
   const { read, busy, run } = useComputerHosts();
   const { value: hosts, error, retry, view } = read;
   if (hosts === undefined)
-    return <LoadLine view={view} failed={`Couldn’t check: ${error}`} onRetry={() => void retry()} />;
-  if (error !== null) return <ErrorLine message={`Couldn’t check: ${error}`} onRetry={() => void retry()} />;
+    return (
+      <LoadLine view={view} failed={`Couldn’t check: ${error}`} onRetry={() => void retry()} />
+    );
+  if (error !== null)
+    return <ErrorLine message={`Couldn’t check: ${error}`} onRetry={() => void retry()} />;
   return (
     <>
       {hosts
@@ -58,5 +61,7 @@ export function AccessFiles(): React.ReactElement {
 
 /** Waits for the host's list, add and remove of trusted folders. */
 export function AccessFolders(): React.ReactElement {
-  return <Row testID="access-folders-pending" title="Trusted folders" subtitle="Not available yet" />;
+  return (
+    <Row testID="access-folders-pending" title="Trusted folders" subtitle="Not available yet" />
+  );
 }

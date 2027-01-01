@@ -8,7 +8,15 @@ import { AGENT_ACCESS_PROTOCOL } from '@patch/wire';
 import { DEFAULT_AGENT_ACCESS } from '@patch/wire/access';
 import { SettingsPageView } from '../src/components/settings/PageView';
 import { __clearLastAlert, __getLastAlert } from './stubs/react-native';
-import { actAsync, byTestId, findHost, flush, hasText, queryHost, renderRN } from './testUtils/render';
+import {
+  actAsync,
+  byTestId,
+  findHost,
+  flush,
+  hasText,
+  queryHost,
+  renderRN,
+} from './testUtils/render';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { seedSettings, settingsFixture, signedInShared } from './testUtils/settingsFixtures';
 
@@ -64,7 +72,9 @@ beforeEach(() => {
         { hostId: 'h2', name: 'Home server' },
       ],
     } as never);
-  vi.mocked(api.setScreenMode).mockReset().mockResolvedValue({ hostId: 'h1' } as never);
+  vi.mocked(api.setScreenMode)
+    .mockReset()
+    .mockResolvedValue({ hostId: 'h1' } as never);
   seedSettings(fixture);
 });
 

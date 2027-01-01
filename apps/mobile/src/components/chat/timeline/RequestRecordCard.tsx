@@ -56,7 +56,9 @@ function Undoable({
   const { inForce, undo } = useChatLevels(chatId, entry.permissionLevel);
   const action = requestRecord(entry, inForce)?.action;
   if (action?.kind !== 'undo' || !isSettingGroup(action.group)) return null;
-  return <Action testID="request-record-undo" label="Undo" onPress={() => void undo(action.group)} />;
+  return (
+    <Action testID="request-record-undo" label="Undo" onPress={() => void undo(action.group)} />
+  );
 }
 
 // A screen request that was allowed can still wait on the computer's own permission.
