@@ -15,7 +15,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
-import { isVoiceApp } from '../../lib/appVariant';
+import { appProfile } from '../../lib/appProfile';
 import { useGoBack } from '../../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
 import { RevealContext } from './SettingAnchor';
@@ -45,7 +45,7 @@ export function SettingsPage({
       scroll.current?.scrollTo({ y: Math.max(0, y - space.xl), animated: false }),
     );
   }, []);
-  const goBack = useGoBack(isVoiceApp() ? '/voice' : '/(tabs)/settings');
+  const goBack = useGoBack(appProfile().settingsHomeRoute);
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: colors.paper }}>
       <View

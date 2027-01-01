@@ -920,7 +920,6 @@ const carryApps = ({ tamper, deb = true } = {}) => {
     'latest-mac.yml': `path: ${zip}\n`,
     'latest-linux.yml': `path: ${image}\n`,
     'android-latest.json': '{"version":"1.1.0","file":"patch-1.1.1.apk"}',
-    'android-voice-latest.json': '{"version":"1.1.0","file":"patch-voice-1.1.1.apk"}',
     'tv-latest.json': '{"version":"1.1.0","file":"patch-tv-1.1.0.apk"}',
   };
   const others =
@@ -931,7 +930,6 @@ const carryApps = ({ tamper, deb = true } = {}) => {
     dmg,
     image,
     'patch-1.1.1.apk',
-    'patch-voice-1.1.1.apk',
     'patch-tv-1.1.0.apk',
     ...(deb ? [debName] : []),
     ...others.split(' '),
@@ -993,14 +991,12 @@ test('an app is carried into a release only as the last release was signed over 
     'Patch-1.1.1-arm64.dmg',
     'Patch-1.1.1-x86_64.AppImage',
     'android-latest.json',
-    'android-voice-latest.json',
     'desktop-latest.json',
     'desktop-linux-latest.json',
     'latest-linux.yml',
     'latest-mac.yml',
     'patch-1.1.2.apk',
     'patch-tv-1.1.0.apk',
-    'patch-voice-1.1.2.apk',
     'tv-latest.json',
   ]);
   // The phone apps are named after the release they are now in, and are still the last build.

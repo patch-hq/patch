@@ -60,8 +60,6 @@ react {
     // hermesFlags = ["-O", "-output-source-map"]
 
     /* Autolinking */
-    debuggableVariants = ["patchDebug", "voiceDebug"]
-
     autolinkLibrariesWithApp()
 }
 
@@ -95,20 +93,9 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((findProperty('PATCH_VERSION_CODE') ?: '1').toInteger())
-        versionName "0.3.38"
+        versionName "0.3.39"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
-    }
-
-    flavorDimensions "app"
-    productFlavors {
-        patch {
-            dimension "app"
-        }
-        voice {
-            dimension "app"
-            applicationId 'dev.patchhq.voice'
-        }
     }
     signingConfigs {
         debug {

@@ -27,7 +27,7 @@ import {
   serveRelease,
   signedRelease,
 } from './helpers/signedRelease';
-import { thisApp } from '../src/lib/appVariant';
+import { thisApp } from '../src/lib/appProfile';
 import type { PublishedApk } from '../src/lib/updateCheck';
 
 vi.mock('@patch/auth/release', async () =>

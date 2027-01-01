@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.38',
+  version: '0.3.39',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -216,10 +216,9 @@ const config: ExpoConfig = {
   // sound is baked into the APK, so the JS that creates the channel must not
   // reach a 0.3.6 APK.
   //
-  // 0.3.8: Patch Voice, the voice-only app, as a second Gradle product flavour
-  // (plugins/withVoiceFlavor.js): the project's tasks, outputs and manifest change
-  // shape, and the JS that shows the voice-only screens reads the application id,
-  // so it must not reach a 0.3.7 APK.
+  // 0.3.8: Patch Voice, the voice-only app, as a second Gradle product flavour:
+  // the project's tasks, outputs and manifest changed shape, and the JS that showed
+  // the voice-only screens read the application id, so it must not reach a 0.3.7 APK.
   //
   // 0.3.9: the call's audio is Telecom's alone (the voice service no longer routes
   // or takes focus), the JS reads the call's outputs from a new bridge event and
@@ -284,7 +283,11 @@ const config: ExpoConfig = {
   // which an older APK does not have.
   // 0.3.37: PatchDeviceCheck holds the device check key (plugins/withDeviceCheck.js); the JS throws without it.
   // 0.3.38: a microphone Android silences ends the recording (MicCapture.kt); native only.
-  runtimeVersion: '0.3.38',
+  //
+  // 0.3.39: Patch Voice moved to its own repository and the voice flavour and screens left this
+  // bundle (spec/07 § Voice-only app). An installed Patch Voice is on 0.3.38 and must not be
+  // offered this bundle, which has no voice screens: it is on another runtime from here on.
+  runtimeVersion: '0.3.39',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -417,7 +420,7 @@ const config: ExpoConfig = {
     './plugins/withVersionCode',
     './plugins/withGradleJvmArgs',
     './plugins/withLauncherIcons',
-    './plugins/withVoiceFlavor',
+    './plugins/withVoiceHandover',
     [
       'expo-splash-screen',
       {

@@ -15,7 +15,7 @@ import { checkReleaseFile } from '@patch/auth/release';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { createDeviceStore } from '@patch/client';
-import { appName } from './appVariant';
+import { appName } from './appProfile';
 import { store } from './credential';
 import { noteInstallAborted, noteInstallStarting } from './exitLog';
 import { requireNative } from './nativeModule';

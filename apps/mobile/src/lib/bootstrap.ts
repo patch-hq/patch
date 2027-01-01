@@ -5,7 +5,7 @@
 // the UI store and the user sees a banner. We do NOT continue half-set-up.
 
 import { AppState } from 'react-native';
-import { isVoiceApp } from './appVariant';
+import { appProfile } from './appProfile';
 import { sendUsageStats } from './usageStats';
 import Constants from 'expo-constants';
 import { loadCredential } from './credential';
@@ -24,7 +24,6 @@ import '../stores/pendingRows';
 import './refreshOnDelivery';
 import { startIncomingRing, stopIncomingRing } from './incomingRing';
 import { loadPreferences } from './preferences';
-import { reaimAtVoiceAddress } from '../voice/reaim';
 import { errorCopy } from '@patch/wire';
 
 let _booted = false;
@@ -62,11 +61,11 @@ export async function bootstrap(): Promise<void> {
   openLink();
   // Not paired: the auth gate in app/index.tsx redirects to /pair.
   if (!_linked) return;
-  // Patch Voice sets up less (spec/07 § Voice-only app): no outbox to resume, no push
-  // token, no incoming-call service, no usage stats, notifications or folders — the
-  // server refuses what it never asks for, and it never rings.
-  if (isVoiceApp()) {
-    await bootstrapVoiceApp();
+  // An app built on this one (Patch Voice, spec/07 § Voice-only app) sets up less, and says
+  // what in its profile: none of the phone's outbox, push, incoming-call service or stats.
+  const { bootstrapLinked } = appProfile();
+  if (bootstrapLinked) {
+    await bootstrapLinked();
     _booted = true;
     return;
   }
@@ -139,24 +138,6 @@ export async function bootstrap(): Promise<void> {
   }
 
   _booted = true;
-}
-
-/** What Patch Voice needs to list chats and place a call: the account's settings, and the chat index. */
-async function bootstrapVoiceApp(): Promise<void> {
-  // A call is placed the way the account's `callMode` says, read from the settings store
-  // (voiceCall.ts startCall), so the store is loaded here rather than by a Settings screen.
-  try {
-    await loadPreferences();
-    // The account's Voice-only app address, once its settings are in. It asks, so it is not waited for.
-    void reaimAtVoiceAddress().then(
-      (moved) => (moved ? refreshRoster() : undefined),
-      (e: Error) =>
-        useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e }),
-    );
-  } catch (e) {
-    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
-  }
-  void refreshRoster();
 }
 
 export function teardown(): void {

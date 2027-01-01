@@ -4,7 +4,7 @@
 
 import { usePresenceStore } from '@patch/client';
 import React, { useEffect } from 'react';
-import { appName } from '../lib/appVariant';
+import { appName } from '../lib/appProfile';
 import { installApk, useApkInstallStore } from '../lib/apkInstall';
 import { logPromptChange } from '../lib/updaterLog';
 import { usePublishedApkStore } from '../lib/publishedApk';

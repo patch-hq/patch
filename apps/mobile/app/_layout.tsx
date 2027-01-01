@@ -8,9 +8,7 @@ import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootFrame, StatusBarStrip, useDefaultTextStyle } from '../src/components/RootFrame';
-import { isVoiceApp } from '../src/lib/appVariant';
 import { SettingsGate, gatedScreen } from '../src/components/SettingsGate';
-import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
 import * as Notifications from 'expo-notifications';
@@ -89,16 +87,7 @@ type NavTarget =
  */
 export const PENDING_NAVIGATION_TIMEOUT_MS = 10_000;
 
-/**
- * Patch Voice (spec/07 § Voice-only app) is this same bundle on another application id:
- * it mounts its own root layout, which sets up and routes to the voice-only screens
- * and nothing of the phone app's. Which app this is never changes while it runs.
- */
-export default function Root(): React.ReactElement | null {
-  return isVoiceApp() ? <VoiceRootLayout /> : <RootLayout />;
-}
-
-function RootLayout(): React.ReactElement | null {
+export default function RootLayout(): React.ReactElement | null {
   const router = useRouter();
   useFollowCallSwitch();
   const colors = useTheme();

@@ -82,9 +82,8 @@ git add android      # commit the generated tree
 
 `build:preview` and `build:production` shell out to `eas build`. The
 preview profile builds an APK distributed via EAS internal; the
-production profile builds an AAB for the Play Store. `build:android` runs `assemblePatchRelease assembleVoiceRelease`: two flavours of one bundle, Patch
-(`dev.patchhq.app`) and Patch Voice (`dev.patchhq.voice`), written to `android/app/build/outputs/apk/{patch,voice}/release/`;
-`node scripts/build-apk-local.mjs --flavor main|voice` builds one. No server address is
+production profile builds an AAB for the Play Store. `build:android` runs `assembleRelease`, written to `android/app/build/outputs/apk/release/`;
+`node scripts/build-apk-local.mjs` does it with the release's stamps. Patch Voice is built from its own repository. No server address is
 built in: the app learns where its server is from the pairing code it scans.
 
 ## Push (`google-services.json` + EAS credentials)

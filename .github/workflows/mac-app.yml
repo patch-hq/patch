@@ -1,4 +1,4 @@
-# The apps of a release (Mac, Linux, phone, voice and TV) and their place in that release.
+# The apps of a release (Mac, Linux, phone and TV) and their place in that release.
 # release.yml starts this once the hosts they carry are built, and publishes without waiting for
 # it; until they land the release carries the last ones, and the server reports the Mac's as
 # pending (packages/server/src/version-report.ts).
@@ -9,8 +9,8 @@
 #             both answers to "where should your agents run?". Runs dependency code, so
 #             it holds no secret
 #   linux     the Linux app, started and within its size. Holds no secret
-#   android, tv   the phone app, Patch Voice and the TV app. Hold no secret
-#   sign-android  puts the release key's signature on those three. Installs nothing
+#   android, tv   the phone app and the TV app. Hold no secret
+#   sign-android  puts the release key's signature on those two. Installs nothing
 #   host      waits for release.yml's `mac-sign` to have signed that host
 #   sign      puts the signed host in the app; the Developer ID signature and Apple's
 #             notarisation. With `mac-sign`, the only job that holds the certificate; it
@@ -413,14 +413,12 @@ jobs:
           set -euo pipefail
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
           # The runtime says whether an over-the-air update can reach a phone or
-          # it must install this APK (spec/11 § Mobile updates). Both apps run one bundle on one runtime.
+          # it must install this APK (spec/11 § Mobile updates).
           RUNTIME=$(node -e 'import("./scripts/build-mobile-update.mjs").then((m) => console.log(m.runtimeVersionOf()))')
           mkdir -p "$RUNNER_TEMP/apk"
-          # The phone app (dev.patchhq.app) and Patch Voice (dev.patchhq.voice, spec/07 § Voice-only
-          # app) are two flavours of one Android project, built by one gradle run.
           # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
           for attempt in 1 2 3; do
-            if node scripts/build-apk-local.mjs --flavor main,voice --version "$VERSION" --sha "$SHA" --built-at "$BUILT" | tee "$RUNNER_TEMP/apk.log"; then
+            if node scripts/build-apk-local.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" | tee "$RUNNER_TEMP/apk.log"; then
               break
             fi
             [ "$attempt" = 3 ] && exit 1
@@ -441,7 +439,6 @@ jobs:
             printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s-%s.apk","runtimeVersion":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$3" "$VERSION" "$RUNTIME" > "$RUNNER_TEMP/apk/$4"
           }
           collect_apk main dev.patchhq.app patch android-latest.json
-          collect_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
       # The rest are other releases' (their bundles, for one), which would only make the cache
@@ -461,7 +458,6 @@ jobs:
           path: |
             ${{ runner.temp }}/apk/*.apk
             ${{ runner.temp }}/apk/android-latest.json
-            ${{ runner.temp }}/apk/android-voice-latest.json
 
   # The Patch TV app (apps/tv), signed with the phone's release key. It carries
   # its own version code and a `tv-latest.json` sidecar the TV reads to update
@@ -554,7 +550,7 @@ jobs:
             ${{ runner.temp }}/tv/*.apk
             ${{ runner.temp }}/tv/tv-latest.json
 
-  # Puts the key every installed copy was signed with on the phone, voice and TV apps, in place of
+  # Puts the key every installed copy was signed with on the phone and TV apps, in place of
   # the one made for the build. The only job here that sees it; it installs nothing.
   sign-android:
     needs: [android, tv]
@@ -595,8 +591,8 @@ jobs:
           fi
           shopt -s nullglob
           apks=(apps/*.apk)
-          if [ "${#apks[@]}" != 3 ]; then
-            echo "expected the phone, voice and TV apps, found: ${apks[*]}" >&2
+          if [ "${#apks[@]}" != 2 ]; then
+            echo "expected the phone and TV apps, found: ${apks[*]}" >&2
             exit 1
           fi
           umask 077

@@ -7,7 +7,7 @@ import { followsSwitch } from '@patch/wire/call-bar';
 import { trackSwitches } from '@patch/wire/call-model';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { callChatHref } from './appVariant';
+import { callChatHref } from './appProfile';
 import { useCurrentRoute } from './currentRoute';
 import { mySurfaceId } from './callSurface';
 import { useVoiceStore } from '../stores/voiceStore';
