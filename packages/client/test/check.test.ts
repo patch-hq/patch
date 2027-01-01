@@ -7,7 +7,9 @@ import {
   type CheckState,
 } from '@patch/wire';
 import {
-  answerPermission,
+  answerRequest,
+  cardShown,
+  type OpenRequest,
   askToBeAllowed,
   changeFrames,
   outbox,
@@ -334,7 +336,20 @@ describe('asking to be allowed', () => {
 });
 
 describe('answering a card', () => {
-  const card = (requestId: string) => ({ chatId: 'c1', requestId, what: 'Create a job' });
+  // Shown long ago, so a press counts.
+  const card = (requestId: string): OpenRequest => {
+    cardShown(requestId, 0);
+    return {
+      requestId,
+      chatId: 'c1',
+      group: 'patch',
+      title: 'Create a job',
+      details: [],
+      buttons: { allow: 'Allow once', deny: 'Deny' },
+      levels: [],
+      screen: false,
+    };
+  };
   const answers = () =>
     wire.sent
       .flatMap((e) => (e.type === 'change' ? [e.event] : []))
@@ -342,13 +357,13 @@ describe('answering a card', () => {
 
   it('leaves the card waiting when the check is cancelled, and sends nothing', async () => {
     prove.mockResolvedValueOnce('cancelled');
-    await answerPermission(card('r1'), 'approve');
+    await answerRequest(card('r1'), { allow: true });
     expect(useCheckStore.getState().answering['r1']).toBe('cancelled');
     expect(answers()).toEqual([]);
   });
 
   it('sends the proof with the answer', async () => {
-    await answerPermission(card('r1'), 'approve');
+    await answerRequest(card('r1'), { allow: true });
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({
       requestId: 'r1',
@@ -359,7 +374,7 @@ describe('answering a card', () => {
   });
 
   it('never asks for a check to deny', async () => {
-    await answerPermission(card('r1'), 'deny');
+    await answerRequest(card('r1'), { allow: false });
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(answers()[0]).not.toHaveProperty('check');
@@ -368,8 +383,8 @@ describe('answering a card', () => {
   it('keeps two cards apart: one cancelled does not stop the other', async () => {
     prove.mockImplementationOnce(async () => 'cancelled');
     await Promise.all([
-      answerPermission(card('r1'), 'approve'),
-      answerPermission(card('r2'), 'approve'),
+      answerRequest(card('r1'), { allow: true }),
+      answerRequest(card('r2'), { allow: true }),
     ]);
     const held = useCheckStore.getState().answering;
     expect([held['r1'], held['r2']].sort()).toEqual(['cancelled', 'sent']);
@@ -386,7 +401,7 @@ describe('answering a card', () => {
   };
 
   it('keeps the card open with the server’s reason when the proof is refused, and a deny still goes', async () => {
-    await answerPermission(card('r1'), 'approve');
+    await answerRequest(card('r1'), { allow: true });
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
     refuse('Not approved: the check did not hold.');
     await vi.waitFor(() =>
@@ -394,15 +409,15 @@ describe('answering a card', () => {
         refused: 'Not approved: the check did not hold.',
       }),
     );
-    await answerPermission(card('r1'), 'deny');
+    await answerRequest(card('r1'), { allow: false });
     await vi.waitFor(() => expect(answers()).toHaveLength(2));
     expect(answers()[1]).toMatchObject({ requestId: 'r1', approve: false });
   });
 
   it('sends a deny pressed while the approval is still on its way', async () => {
-    await answerPermission(card('r1'), 'approve');
+    await answerRequest(card('r1'), { allow: true });
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
-    await answerPermission(card('r1'), 'deny');
+    await answerRequest(card('r1'), { allow: false });
     await vi.waitFor(() => expect(answers()).toHaveLength(2));
     expect(answers()[1]).toMatchObject({ requestId: 'r1', approve: false });
   });
@@ -415,9 +430,9 @@ describe('answering a card', () => {
           finish = () => done({ id: c.id, kind: 'p256', signature: 'sig' });
         }),
     );
-    const approving = answerPermission(card('r1'), 'approve');
+    const approving = answerRequest(card('r1'), { allow: true });
     await vi.waitFor(() => expect(prove).toHaveBeenCalled());
-    await answerPermission(card('r1'), 'deny');
+    await answerRequest(card('r1'), { allow: false });
     finish();
     await approving;
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
@@ -428,11 +443,11 @@ describe('answering a card', () => {
 
   it('lets the card be pressed again when the device could not keep the answer', async () => {
     const submit = vi.spyOn(outbox, 'submit').mockRejectedValueOnce(new Error('disk full'));
-    await answerPermission(card('r1'), 'approve');
+    await answerRequest(card('r1'), { allow: true });
     await vi.waitFor(() => expect(useCheckStore.getState().answering['r1']).toBeUndefined());
     expect(answers()).toEqual([]);
     submit.mockRestore();
-    await answerPermission(card('r1'), 'approve');
+    await answerRequest(card('r1'), { allow: true });
     await vi.waitFor(() => expect(answers()).toHaveLength(1));
   });
 });

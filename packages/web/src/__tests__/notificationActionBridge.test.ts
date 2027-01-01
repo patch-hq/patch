@@ -17,12 +17,12 @@ vi.mock('../lib/outbox.js', () => ({
 }));
 
 const permissionSend = vi.fn();
-const answerPermission = vi.fn();
+const answerAway = vi.fn(() => true);
 const resolvePermission = vi.fn();
 let connection: 'connected' | 'offline' = 'connected';
 vi.mock('@patch/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@patch/client')>()),
-  answerPermission: (...args: unknown[]) => answerPermission(...args),
+  answerAway: (...args: unknown[]) => (answerAway as (...a: unknown[]) => boolean)(...args),
   changeNow: (_name: string, ...args: unknown[]) => permissionSend(...args),
   useChatStore: { getState: () => ({ resolvePermission }) },
   usePresenceStore: { getState: () => ({ connection }), setState: () => undefined },
@@ -108,7 +108,7 @@ describe('notificationActionBridge', () => {
     expect(result).toHaveBeenCalledWith('r1', true);
   });
 
-  it('a permission decision is answered as the card answers it', () => {
+  it('a permission decision goes to the request, which refuses what only a card may answer', () => {
     const { send, result } = installBridge();
     initNotificationActionBridge();
     send({
@@ -116,8 +116,21 @@ describe('notificationActionBridge', () => {
       chatId: 'c1',
       intent: { kind: 'permission', requestId: 'req-9', decision: 'deny' },
     });
-    expect(answerPermission).toHaveBeenCalledWith({ chatId: 'c1', requestId: 'req-9' }, 'deny');
+    expect(answerAway).toHaveBeenCalledWith('c1', 'req-9', false);
     expect(result).toHaveBeenCalledWith('r1', true);
+  });
+
+  it('reports not sent when the request may not be answered away', () => {
+    answerAway.mockReturnValueOnce(false);
+    const { send, result } = installBridge();
+    initNotificationActionBridge();
+    send({
+      requestId: 'r1',
+      chatId: 'c1',
+      intent: { kind: 'permission', requestId: 'req-9', decision: 'approve' },
+    });
+    expect(answerAway).toHaveBeenCalledWith('c1', 'req-9', true);
+    expect(result).toHaveBeenCalledWith('r1', false);
   });
 
   it('a question answer sends approve_with_edits keyed on the question text', () => {
