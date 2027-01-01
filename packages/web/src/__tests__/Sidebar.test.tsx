@@ -1775,6 +1775,24 @@ describe('Sidebar', () => {
     expect(screen.queryByTestId('chat-row-ready-a')).not.toBeInTheDocument();
   });
 
+  it('the Ready view keeps a working pinned chat in Pinned and drops a working project chat', () => {
+    const working = { state: 'running', since: 0 } as const;
+    useChatStore
+      .getState()
+      .hydrate([
+        rowFixture({ chatId: 'pin-busy', pinned: true, pinnedAt: 1, chatStatus: working }),
+        rowFixture({ chatId: 'busy', chatStatus: working }),
+      ]);
+    renderInRouter();
+    fireEvent.click(screen.getByTestId('sidebar-view-trigger'));
+    fireEvent.click(screen.getByTestId('sidebar-view-option-ready'));
+
+    expect(
+      within(screen.getByTestId('pinned-section')).getByTestId('chat-row-pin-busy'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-row-busy')).not.toBeInTheDocument();
+  });
+
   it('needs-attention mode hides the other-chats sections (Archived, Deleted)', () => {
     useChatStore
       .getState()

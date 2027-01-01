@@ -169,6 +169,15 @@ describe('matchesStateFilter', () => {
       matchesStateFilter(row({ chatStatus: { state: 'waiting_for_user', since: 0 } }), 'done'),
     ).toBe(true);
   });
+
+  it('`done` (Ready) keeps a pinned chat in any state; the other filters do not', () => {
+    for (const state of ['running', 'failed'] as const) {
+      const pinned = row({ pinned: true, chatStatus: { state, since: 0 } });
+      expect(matchesStateFilter(pinned, 'done')).toBe(true);
+      expect(matchesStateFilter({ ...pinned, pinned: false }, 'done')).toBe(false);
+      expect(matchesStateFilter(pinned, 'waiting')).toBe(false);
+    }
+  });
 });
 
 describe('a chat the server has not given a status yet', () => {
