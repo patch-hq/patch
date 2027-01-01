@@ -226,6 +226,7 @@ jobs:
           PATCH_RUN_BROWSER_GATE: ${{ contains(matrix.slice.layers, 'browser') && '1' || '0' }}
           PATCH_BROWSER_SHARD: ${{ matrix.slice.shard }}
           PATCH_BROWSER_SPECS: ${{ matrix.slice.specs }}
+          PATCH_BROWSER_ONCE: ${{ matrix.slice.once }}
           LAYERS: ${{ matrix.slice.layers }}
           PACKAGES: ${{ matrix.slice.packages }}
           UNIT_SHARD: ${{ matrix.slice.unitShard }}

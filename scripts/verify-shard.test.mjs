@@ -73,15 +73,21 @@ test("--browser-files runs those of the shard alone, once, and still the shard's
 });
 
 test('PATCH_BROWSER_SPECS runs those specs three times over, and no load targets', () => {
-  const run = (specs) =>
+  const run = (specs, once = 'false') =>
     spawnSync('node', [verify, '--layers=browser', '--plan'], {
-      env: { ...process.env, PATCH_BROWSER_SPECS: specs, PATCH_RUN_BROWSER_GATE: '1' },
+      env: {
+        ...process.env,
+        PATCH_BROWSER_SPECS: specs,
+        PATCH_BROWSER_ONCE: once,
+        PATCH_RUN_BROWSER_GATE: '1',
+      },
       encoding: 'utf8',
     });
   const good = run('bad-link.spec.ts');
   assert.equal(good.status, 0, good.stderr);
   assert.match(good.stdout, /--project=chromium \/e2e\/bad-link\.spec\.ts\$ --repeat-each=3\n/);
   assert.doesNotMatch(good.stdout, /load targets/);
+  assert.doesNotMatch(run('bad-link.spec.ts', 'true').stdout, /repeat-each/);
   const bad = run('bad-link.spec.ts,nowhere.spec.ts');
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /names "nowhere\.spec\.ts", which is not a browser spec/);

@@ -8,12 +8,12 @@
 //                                                own run leaves out
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
 //                                                unit tests this diff can affect, and
-//                                                the browser specs it changes or that open a
-//                                                file it changes
+//                                                the browser specs it changes, or that open or
+//                                                import a file it changes
 //
-// Each slice is {name, layers, packages, tests, shard, specs, unitShard, system, phone}: the verify.mjs
+// Each slice is {name, layers, packages, tests, shard, specs, once, unitShard, system, phone}: the verify.mjs
 // --layers, --packages and --unit-shard it runs, the test files it runs of other packages
-// (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD or PATCH_BROWSER_SPECS, and whether the runner
+// (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD or PATCH_BROWSER_SPECS (PATCH_BROWSER_ONCE), and whether the runner
 // needs Chromium, Xvfb and the keyring, and the phone app's dependencies. On a branch they also have the `lane` they wait in.
 //
 // A PR runs the tests its diff can affect: of the big suites, the files affected-tests.mjs
@@ -79,6 +79,7 @@ const slice = (fields) => ({
   tests: '',
   shard: '',
   specs: '',
+  once: false,
   unitShard: '',
   system: false,
   phone: true,
@@ -97,31 +98,31 @@ export function browserSlices() {
 const E2E = 'packages/web/e2e/';
 
 /**
- * The browser specs a PR adds or changes, and those that open a file it changes by its path (the
- * desktop app's first page, the website), which run before it merges; the rest of the layer
- * waits for the release. More than a runner's share of them is run as the whole layer.
+ * The browser specs a PR adds or changes, those that open a file it changes by its path (the
+ * desktop app's first page, the website), and those that import what a file it changes defines,
+ * which run before it merges; the rest of the layer waits for the hourly run. Only a spec's own
+ * imports count: followed any further, every other PR would run dozens. More than a runner's share of them is run as the whole layer.
  *
  * @param {string[]} changed every path in the diff
  * @param {string[]} specs every browser spec there is (browser-share.mjs)
  * @param {(path: string) => string} read a spec's text
+ * @param {Map<string, Set<string>>} importers each file to those that import from it (buildGraph)
  */
-export function changedSpecSlices(changed, specs, read) {
+export function changedSpecSlices(changed, specs, read, importers) {
   const opens = (path) =>
     [...read(path).matchAll(/['"`]((?:\.\.\/)+[^'"`\n]+)['"`]/g)].some(([, to]) =>
       changed.includes(join(dirname(path), to)),
     );
-  const mine = specs.filter((spec) => changed.includes(E2E + spec) || opens(E2E + spec));
-  if (mine.length === 0) return [];
-  if (mine.length > specs.length / BROWSER_SHARDS) return browserSlices();
-  return [
-    slice({
-      name: 'browser changed',
-      layers: 'browser',
-      specs: mine.join(),
-      system: true,
-      phone: false,
-    }),
-  ];
+  const imports = (path) => changed.some((file) => importers.get(file)?.has(path));
+  const own = specs.filter((spec) => changed.includes(E2E + spec) || opens(E2E + spec));
+  const affected = specs.filter((spec) => !own.includes(spec) && imports(E2E + spec));
+  if (own.length + affected.length > specs.length / BROWSER_SHARDS) return browserSlices();
+  const some = (name, list, once) =>
+    list.length === 0
+      ? []
+      : [slice({ name, layers: 'browser', specs: list.join(), once, system: true, phone: false })];
+  // A spec the PR leaves alone has been passing: one run shows whether the change breaks it.
+  return [...some('browser changed', own, false), ...some('browser affected', affected, true)];
 }
 
 export function unitSlices(packages, { runners } = PACKED) {
@@ -293,7 +294,7 @@ function planFor(base) {
   return [
     `${cause ? `everything, for ${cause}` : `${changed.length} changed file(s)`}: ${counts.join(', ')}; whole: ${rest.join(', ') || 'none'}`,
     ...[PACKED, WIDE].map((spread) => [
-      ...changedSpecSlices(changed, browserSpecs(E2E), read),
+      ...changedSpecSlices(changed, browserSpecs(E2E), read, graph.importers),
       ...prSlices(affected, sizes, rest, spread),
     ]),
   ];
