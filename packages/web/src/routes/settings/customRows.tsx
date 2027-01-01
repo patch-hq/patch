@@ -3,12 +3,12 @@
 // component and for one the definition does not ask for. `{ group }` marks a
 // component that draws its own card and label.
 
-import { AllowancesGroup } from './AllowancesGroup.js';
 import type { ComponentType, JSX } from 'react';
 import type { CustomIdsFor } from '@patch/wire/settings';
 import { AccountDetailsRows, AccountDeviceRow, AccountRemoteRow } from './AccountRows.js';
 import { IssueReportingGroups } from './BugReportsRows.js';
 import { BackgroundAccountRow, GroupSortRow, SmallJobModelsRow } from './ChatsRows.js';
+import { AccessFilesRows, AccessFoldersRows, AccessScreensRows } from './AccessRows.js';
 import { ComputerUseGroups } from './ComputerUseGroups.js';
 import { DevicesListRows, ScreensGroup } from './DevicesRows.js';
 import { DictateChordRow, DictationEnginesRows, DictationTidyRow } from './DictationRows.js';
@@ -90,7 +90,6 @@ export const CUSTOM_ROWS = {
   'small-job-models-input': SmallJobModelsRow,
   'session-history': SessionHistoryRow,
   'group-sort-select': GroupSortRow,
-  'sensitive-allowances': { group: AllowancesGroup },
 
   'memories-browser': { group: MemoryBrowser },
   'prompts-editor': { group: PromptsEditor },
@@ -124,6 +123,9 @@ export const CUSTOM_ROWS = {
   'hooks-list': { group: HooksGroups },
   'connected-apps': { group: ConnectedAppsGroup },
   'computer-hosts': { group: ComputerUseGroups },
+  'access-screens': AccessScreensRows,
+  'access-files': AccessFilesRows,
+  'access-folders': AccessFoldersRows,
 
   'identity-status': IdentityStatusRow,
   'identity-cloudflare': { group: IdentityCloudflareGroup },

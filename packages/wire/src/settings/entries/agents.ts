@@ -2,33 +2,42 @@
 // and the Manager.
 
 import {
-  ALWAYS_ALLOW_HINT,
-  ALWAYS_ALLOW_WARNING,
+  ACCESS_ROW_LABELS,
+  ACCESS_SETTINGS,
+  ACCESS_SETTING_LABELS,
+  ACCOUNTS_ALLOW_WARNING,
+  type SettingGroup,
+} from '../../access/group.js';
+import {
   OUTSIDE_CONTENT_LABEL,
   OUTSIDE_CONTENT_OPTION_LABELS,
   OUTSIDE_CONTENT_WARNING,
-  SENSITIVE_ACTIONS_LABEL,
-  SENSITIVE_ACTIONS_OPTION_LABELS,
 } from '../../sensitive/setting.js';
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
 import { CONTEXT_NOTES_LABELS, MANAGER_WAKE_INTERVAL_CHOICES } from '../../events.js';
-import { permissionModeStartNote } from '../../permissionModeCopy.js';
 import { choice, custom, local, model, number, prompt, time, toggle } from '../define.js';
-import { hourOptions, minutesLabel, permissionModeOptions } from '../choices.js';
+import { hourOptions, minutesLabel } from '../choices.js';
 
 const webAndDesktop = ['web'] as const;
+
+// One group's row on Agent access: off, ask or allow. Allowing accounts is put to the person first.
+const accessRow = (group: SettingGroup) =>
+  choice({
+    path: `agentAccess.${group}`,
+    label: ACCESS_ROW_LABELS[group],
+    control: { web: 'select', phone: 'picker' },
+    options: ACCESS_SETTINGS.map((value) => ({
+      value,
+      label: ACCESS_SETTING_LABELS[value],
+      ...(group === 'accounts' && value === 'allow' ? { confirm: ACCOUNTS_ALLOW_WARNING } : {}),
+    })),
+  });
 
 export const AGENT_ENTRIES = {
   'default-model': model({ path: 'defaultModel', label: 'Model for new chats' }),
   'spawn-default-model': model({
     path: 'spawnDefaultModel',
     label: 'Model for chats agents start',
-  }),
-  'permission-default': choice({
-    path: 'permissionModeDefault',
-    label: 'Permission mode',
-    hint: (s) => permissionModeStartNote(s.permissionModeDefault),
-    options: permissionModeOptions,
   }),
   'question-expiry-toggle': toggle({
     path: 'questionExpiry',
@@ -43,25 +52,17 @@ export const AGENT_ENTRIES = {
     promptId: 'agent.question-expired',
     title: 'When a question times out',
   }),
-  'sensitive-actions': choice({
-    path: 'sensitiveActions',
-    label: SENSITIVE_ACTIONS_LABEL,
-    hint: (s) => (s.sensitiveActions === 'always' ? ALWAYS_ALLOW_HINT : null),
-    control: { web: 'select', phone: 'chips' },
-    options: [
-      { value: 'off', label: SENSITIVE_ACTIONS_OPTION_LABELS.off },
-      { value: 'ask', label: SENSITIVE_ACTIONS_OPTION_LABELS.ask },
-      {
-        value: 'always',
-        label: SENSITIVE_ACTIONS_OPTION_LABELS.always,
-        confirm: ALWAYS_ALLOW_WARNING,
-      },
-    ],
-  }),
+  'access-patch': accessRow('patch'),
+  'access-accounts': accessRow('accounts'),
+  'access-browser': accessRow('browser'),
+  'access-devices': accessRow('devices'),
+  'access-screens': custom({ label: 'Screen control' }),
+  'access-files': custom({ label: 'Files and commands in new chats' }),
+  'access-folders': custom({ label: 'Trusted folders' }),
   'outside-content': choice({
     path: 'outsideContent',
     label: OUTSIDE_CONTENT_LABEL,
-    control: { web: 'select', phone: 'chips' },
+    control: { web: 'select', phone: 'picker' },
     options: [
       { value: 'ask', label: OUTSIDE_CONTENT_OPTION_LABELS.ask },
       {
@@ -71,7 +72,6 @@ export const AGENT_ENTRIES = {
       },
     ],
   }),
-  'sensitive-allowances': custom({ label: 'Always allowed' }),
   'watch-check-in-minutes': number({
     path: 'watchCheckInMinutes',
     label: 'Check in every',

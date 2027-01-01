@@ -103,7 +103,7 @@ describe('a chat with cards open', () => {
     expect(queryHost(r.root, byTestId('decision-card'))).not.toBeNull();
   });
 
-  it('takes half the room at most while a request waits, and all of it otherwise', () => {
+  it('takes half the room at most while a question waits, and all of it otherwise', () => {
     seed('cd5');
     __setLocalSearchParams({ chatId: 'cd5', card: 'a' });
     const r = renderRN(<ChatDetailScreen />);
@@ -117,7 +117,7 @@ describe('a chat with cards open', () => {
         chatId: 'cd5',
         seq: 1,
         requestId: 'r1',
-        request: { tool: 'Bash', args: { command: 'ls' } },
+        request: { tool: 'AskUserQuestion', args: { questions: [] } },
       } as never);
       useChatStore.setState((s) => ({
         chats: {

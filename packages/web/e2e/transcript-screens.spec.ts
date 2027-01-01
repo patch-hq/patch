@@ -36,35 +36,6 @@ for (const [name, size] of SIZES) {
       await page.screenshot({ path: `/tmp/cs-transcript-queued-${name}.png` });
     });
 
-    test('permission card: keys, outcome, borders and focus ring', async ({ page }) => {
-      await page.goto('/app/dev-harness.html?chat=chat_question_styles');
-      const waiting = page.locator('[data-testid="permission"]:not([data-resolved])');
-      const resolved = page.locator('[data-testid="permission"][data-resolved]');
-      const border = (l: typeof waiting) =>
-        l.first().evaluate((el) => getComputedStyle(el).borderTopColor);
-      const waitingBorder = await border(waiting);
-      expect(await border(resolved)).not.toBe(waitingBorder);
-      const broken = page.locator('.question-card-broken');
-      if ((await broken.count()) > 0) expect(await border(broken)).not.toBe(waitingBorder);
-      expect(await waiting.first().evaluate((el) => getComputedStyle(el).outlineStyle)).toBe(
-        'none',
-      );
-      const chips = waiting.first().locator('.kbd-hint');
-      await expect(chips).toHaveText(['1', '2', '3']);
-      if (name === 'phone') {
-        await expect(chips.first()).toBeHidden();
-        const btns = waiting.first().locator('.permission-buttons button');
-        const w = await btns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-        expect(new Set(w.map(Math.round)).size).toBe(1);
-      } else {
-        await expect(chips.first()).toBeVisible();
-      }
-      const outcome = resolved.first().getByTestId('permission-outcome');
-      await expect(outcome).toHaveText('Approved');
-      expect(await outcome.evaluate((el) => getComputedStyle(el).textTransform)).toBe('none');
-      await page.screenshot({ path: `/tmp/cs-transcript-permission-${name}.png` });
-    });
-
     test('edit card: path left, outlined Open file button right', async ({ page }) => {
       await page.goto('/app/dev-harness.html?chat=chat_tools');
       await page.locator('[data-edit="true"] [data-testid="tool-call-summary"]').first().click();

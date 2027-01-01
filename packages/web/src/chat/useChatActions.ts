@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import {
   type ChatEventEntry,
@@ -14,7 +14,6 @@ import {
 } from '@patch/client';
 import { sendMessage } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { isSweepablePermission, type ApprovalSweep } from './timeline/timelineShared.js';
 
 /**
  * What the user does to the open chat's pending things: answer permission and
@@ -28,20 +27,11 @@ export function useChatActions(
 ) {
   const pushError = useUiStore((s) => s.pushError);
   const resolvePermission = useChatStore((s) => s.resolvePermission);
-  // The approve-all sweep reads the latest timeline at click time.
-  const timelineRef = useRef(timeline);
-  timelineRef.current = timeline;
 
-  // `answers` is only set for an AskUserQuestion card; the wire carries them on
-  // the existing `approve_with_edits` channel (spec/03 § Answering with content).
+  // A question card's answer or cancel; the answers ride the `approve_with_edits` channel (spec/03 § Answering with
+  // content). A permission request is answered from the dock, not here.
   const handlePermission = useCallback(
-    (
-      requestId: string,
-      approve: boolean,
-      answers?: Record<string, string>,
-      sessionAllow?: boolean,
-      reason?: string,
-    ): void => {
+    (requestId: string, approve: boolean, answers?: Record<string, string>): void => {
       if (!ws) {
         pushError(errorCopy.title('notConnected'));
         return;
@@ -60,21 +50,7 @@ export function useChatActions(
                 decision: 'approve_with_edits',
                 editedNewString: JSON.stringify(answers),
               }
-            : sessionAllow
-              ? {
-                  type: 'chat.permission_response',
-                  chatId,
-                  requestId,
-                  approve: true,
-                  decision: 'approve_with_session_allow',
-                }
-              : {
-                  type: 'chat.permission_response',
-                  chatId,
-                  requestId,
-                  approve,
-                  ...(!approve && reason ? { decision: 'deny' as const, reason } : {}),
-                },
+            : { type: 'chat.permission_response', chatId, requestId, approve },
         );
         // Optimistic: badge and waiting-pill drop now; `answers` ride along so a
         // resolved question card still shows its picks after a remount.
@@ -84,30 +60,6 @@ export function useChatActions(
       }
     },
     [ws, chatId, pushError, resolvePermission],
-  );
-
-  const [read, setRead] = useState<ReadonlySet<string>>(new Set());
-  const readRef = useRef(read);
-  readRef.current = read;
-  const onRead = useCallback(
-    (requestId: string) =>
-      setRead((held) => (held.has(requestId) ? held : new Set(held).add(requestId))),
-    [],
-  );
-
-  // A one-off sweep of what is outstanding now. Question cards, sensitive actions and
-  // what nobody has read to its end are skipped: no blanket approval can honestly
-  // answer them.
-  const handleApproveAllPending = useCallback((): void => {
-    timelineRef.current
-      .filter((e) => isSweepablePermission(e, readRef.current))
-      .forEach((e) => handlePermission(e.requestId as string, true));
-  }, [handlePermission]);
-
-  // Approve-all only earns its place with more than one request to sweep.
-  const approvalSweep = useMemo<ApprovalSweep>(
-    () => ({ count: timeline.filter((e) => isSweepablePermission(e, read)).length, onRead }),
-    [timeline, read, onRead],
   );
 
   const handleQuestionAnswer = useCallback(
@@ -192,8 +144,6 @@ export function useChatActions(
 
   return {
     handlePermission,
-    handleApproveAllPending,
-    approvalSweep,
     handleQuestionAnswer,
     handleQuestionCancel,
     handleQuestionActivity,

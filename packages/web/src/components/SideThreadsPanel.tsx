@@ -27,13 +27,12 @@ import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
 import { errorCopy, modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import {
-  answerPermission,
-  CardTexts,
-  useAllShown,
+  DENY_PLACEHOLDER,
+  denyWithWords,
+  type OpenRequest,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
-  type PermissionAnswer,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
@@ -45,6 +44,8 @@ import {
   useDraftSend,
   useSendBackPending,
   type BranchSend,
+  useDenying,
+  type Answerer,
 } from '@patch/client';
 import { DeliveryLine } from '../chat/timeline/DeliveryStatus.js';
 import { TurnError } from '../chat/timeline/TurnError.js';
@@ -58,8 +59,7 @@ import { LoadState } from './LoadState.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
-import { RequestBody } from './RequestBody.js';
-import { SensitiveCard } from './SensitiveCard.js';
+import { DecisionDock } from './decisions/DecisionDock.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { usePinnedScroll } from '../lib/usePinnedScroll.js';
 
@@ -98,51 +98,6 @@ function tabStatus(branch: ChatBranch, needsYou: boolean): 'running' | 'needs-yo
   if (needsYou) return 'needs-you';
   if (branch.running) return 'running';
   return 'idle';
-}
-
-function ThreadPermission({
-  permission,
-  onAnswer,
-}: {
-  permission: PendingPermission;
-  onAnswer: (answer: PermissionAnswer) => void;
-}): JSX.Element {
-  const { allShown, onText } = useAllShown();
-  return (
-    <div className="stp-permission" data-testid="stp-permission-card">
-      {permission.sensitive ? (
-        <SensitiveCard
-          card={permission.sensitive}
-          requestId={permission.requestId}
-          onAnswer={onAnswer}
-        />
-      ) : (
-        <>
-          <CardTexts value={onText}>
-            <RequestBody request={permission} />
-          </CardTexts>
-          <div className="stp-permission-actions">
-            <button
-              type="button"
-              data-testid="stp-permission-deny"
-              onClick={() => onAnswer('deny')}
-            >
-              Deny
-            </button>
-            <button
-              type="button"
-              className="stp-approve"
-              data-testid="stp-permission-approve"
-              disabled={!allShown}
-              onClick={() => onAnswer('approve')}
-            >
-              Approve
-            </button>
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
 function StatusDot({ status }: { status: 'running' | 'needs-you' | 'idle' }): JSX.Element {
@@ -511,9 +466,26 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
     return parentData?.events.find((e) => e.seq === branch.forkFromSeq)?.content ?? null;
   })();
 
+  const denying = useDenying(chatId, branchId);
+  const answerer = useRef<Answerer | null>(null);
+  // With a request open, Send denies it and the words are the reason.
+  const deny = (request: OpenRequest): void => {
+    if (denyWithWords(request, text)) setText('');
+  };
+  answerer.current = {
+    send: () => false,
+    deny: (requestId) => {
+      if (denying?.requestId === requestId) deny(denying);
+    },
+    hasContent: () => text.trim() !== '',
+  };
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
+    if (denying) {
+      deny(denying);
+      return;
+    }
     setText('');
     void sendToBranch(chatId, branchId, trimmed).then((kept) => {
       if (!kept) setText((now) => (now === '' ? trimmed : `${trimmed}\n${now}`));
@@ -557,19 +529,8 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
-        {permissions.map((p) => (
-          <ThreadPermission
-            key={p.requestId}
-            permission={p}
-            onAnswer={(answer) =>
-              void answerPermission(
-                { chatId, branchId, requestId: p.requestId, what: p.sensitive?.title },
-                answer,
-              )
-            }
-          />
-        ))}
       </div>
+      <DecisionDock chatId={chatId} branchId={branchId} answerer={answerer} />
       <div className="stp-tfoot">
         {branch.running && canInterrupt ? (
           <button
@@ -598,7 +559,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
         <textarea
           data-testid={`stp-composer-${branchId}`}
           value={text}
-          placeholder="Message"
+          placeholder={denying ? DENY_PLACEHOLDER : 'Message'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
             if (!isSubmitChord(e)) return;

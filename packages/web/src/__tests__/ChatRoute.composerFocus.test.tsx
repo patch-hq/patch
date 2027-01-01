@@ -155,8 +155,20 @@ describe('ChatRoute — composer focus on chat open', () => {
       },
     };
     seed(['c-perm'], { 'c-perm': [waiting] });
+    // A request waits in the dock, a question in the transcript.
+    if (tool === 'Write') {
+      useChatStore.setState((s) => ({
+        chats: {
+          ...s.chats,
+          'c-perm': {
+            ...s.chats['c-perm']!,
+            pendingPermissions: [{ requestId: 'req-1', tool, args: {}, description: 'write' }],
+          },
+        },
+      }));
+    }
     renderAt('c-perm');
-    screen.getByTestId(tool === 'Write' ? 'permission' : 'question-card');
+    screen.getByTestId(tool === 'Write' ? 'decision-dock' : 'question-card');
     expect(document.activeElement).toBe(composer());
   });
 

@@ -1,6 +1,5 @@
 // The generic rows, one per kind of entry, drawn from the definition: what each
 // shows, when it writes, and what happens to a value that is out of range or refused.
-import { requirePreferences } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import type { SettingId } from '@patch/wire/settings';
@@ -134,13 +133,6 @@ describe('choice row', () => {
     loadShared({ settings: { timezone: 'Mars/Olympus' } });
     rows('timezone-select');
     expect((screen.getByTestId('timezone-select') as HTMLSelectElement).value).toBe('Mars/Olympus');
-  });
-
-  it('a hint that depends on the settings follows them', () => {
-    loadShared({ settings: { permissionModeDefault: 'plan' } });
-    rows('permission-default');
-    expect(requirePreferences().permissionModeDefault).toBe('plan');
-    expect(screen.getByTestId('permission-default-row')).toBeInTheDocument();
   });
 });
 
