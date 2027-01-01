@@ -27,6 +27,7 @@ export function ServedPage({
   page,
   rev,
   onReload,
+  onGone = onReload,
 }: {
   /** The server's bare path. */
   url: string;
@@ -35,6 +36,8 @@ export function ServedPage({
   /** Counts the loads: a new one loads the page again. */
   rev: number;
   onReload: () => void;
+  /** The system took the page's memory back, which leaves it blank. */
+  onGone?: () => void;
 }): React.ReactElement {
   const { source, error } = usePageSource(url, page, rev);
   const webView = useRef<React.ComponentRef<typeof WebView>>(null);
@@ -74,6 +77,7 @@ export function ServedPage({
         error={error}
         rev={rev}
         onReload={onReload}
+        onGone={onGone}
         webView={webView}
         onMessage={onPageMessage}
         onLoad={() => {
@@ -107,6 +111,7 @@ function PageBody({
   error,
   rev,
   onReload,
+  onGone,
   webView,
   onMessage,
   onLoad,
@@ -115,6 +120,7 @@ function PageBody({
   error: string | null;
   rev: number;
   onReload: () => void;
+  onGone: () => void;
   webView: React.Ref<React.ComponentRef<typeof WebView>>;
   onMessage: (e: WebViewMessageEvent) => void;
   onLoad: () => void;
@@ -163,6 +169,8 @@ function PageBody({
       renderLoading={() => <Loading />}
       onError={(e) => setLoadError(e.nativeEvent.description)}
       onHttpError={(e) => setLoadError(`HTTP ${e.nativeEvent.statusCode}`)}
+      onRenderProcessGone={onGone}
+      onContentProcessDidTerminate={onGone}
       style={{ flex: 1 }}
     />
   );

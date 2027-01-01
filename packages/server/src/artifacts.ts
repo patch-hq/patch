@@ -299,6 +299,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       }) +
       liveShim({
         ...deps.live.data(chatId, artifactId),
+        version: deps.library.standing(chatId, artifactId).version,
         base: artifactPath(chatId, artifactId),
         acts: writes,
       }) +
@@ -317,7 +318,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const livePath = '/api/chats/:chatId/artifact/:artifactId/live';
   type LiveReq = FastifyRequest<{
     Params: { chatId: string; artifactId: string };
-    Querystring: LinkQuery & { rev?: string };
+    Querystring: LinkQuery & { rev?: string; version?: string };
   }>;
   app.get(livePath, { logLevel: 'warn' }, async (req: LiveReq, reply) => {
     pageCors(reply);
@@ -346,6 +347,14 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     });
     stream.write(':\n\n');
     // What changed while the page was not listening.
+    const { version } = req.query;
+    if (
+      version !== undefined &&
+      isPage(chatId, artifactId) &&
+      deps.library.standing(chatId, artifactId).version !== version
+    ) {
+      stream.write('event: republished\ndata: {}\n\n');
+    }
     if (deps.live.data(chatId, artifactId).rev !== Number(req.query.rev)) tell('data');
     if (access.scope !== 'read') tell('saved');
     return reply

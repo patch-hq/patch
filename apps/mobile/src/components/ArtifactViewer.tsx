@@ -4,13 +4,23 @@
 // sandboxed WebView loads the artifact with a link on it (lib/servedFile.ts);
 // Open in browser hands it to the OS browser for anyone who wants it there.
 //
-// Wiring: call `openArtifactViewer(path, title)` from the transcript card or
-// the artifact bar's chip, and mount `<ArtifactViewerHost />` once on the
-// chat-detail screen (the same store + Host split as MessageActions.tsx, so
-// both triggers share one modal instance).
+// Wiring: call `openArtifactViewer(path, title)` from anywhere; the root layout
+// mounts the one `<ArtifactViewerHost />`. It is a view over the screens and not a
+// Modal, whose content is destroyed when it closes: the last few pages stay loaded,
+// so going back to one shows it at once.
 
-import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  BackHandler,
+  Keyboard,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { QuickMessageBox } from './QuickMessageBox';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCoveredBottom } from '../lib/keyboardInset';
@@ -24,7 +34,9 @@ import { errorCopy } from '@patch/wire';
 import { absoluteUrl, isRelayed, servedUrl } from '../lib/servedFile';
 import { useUiStore } from '../stores/uiStore';
 import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
-import { Viewer } from './ui/Viewer';
+import { registerViewer } from '../lib/openViewers';
+import { useCurrentRoute } from '../lib/currentRoute';
+import { positionFromRoute } from '../lib/viewPosition';
 
 /** Open the full-screen artifact viewer for the file at the server path `url`. */
 export function openArtifactViewer(
@@ -55,31 +67,74 @@ export function openServed(url: string, title: string): void {
   else openOutside(url);
 }
 
-/** Test seam: back to closed. */
+/** Test seam: back to closed, with nothing loaded. */
 export function __resetArtifactViewer(): void {
-  useArtifactViewerStore.setState({ artifact: null, rev: 0 });
+  useArtifactViewerStore.setState({ pages: [], isOpen: false });
+}
+
+const SLIDE_MS = 250;
+
+/** Slides the viewer up as it opens and down as it closes; `drawn` until it is out of sight. */
+function useSlide(isOpen: boolean): {
+  drawn: boolean;
+  offset: Animated.AnimatedInterpolation<number>;
+} {
+  const { height } = useWindowDimensions();
+  const up = useRef(new Animated.Value(0)).current;
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (isOpen) setLeaving(true);
+    const slide = Animated.timing(up, {
+      toValue: isOpen ? 1 : 0,
+      duration: SLIDE_MS,
+      useNativeDriver: true,
+    });
+    slide.start(({ finished }) => {
+      if (finished && !isOpen) setLeaving(false);
+    });
+    return () => slide.stop();
+  }, [isOpen, up]);
+  return {
+    drawn: isOpen || leaving,
+    offset: up.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }),
+  };
 }
 
 /**
- * `chatId` is the chat the viewer was opened from: messages typed under the page go there. Opened
- * from outside a chat, they go to the artifact's own.
+ * What is typed under the page goes to the chat the viewer was opened from. Opened from outside a
+ * chat, it goes to the artifact's own.
  */
-export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.ReactElement | null {
+export function ArtifactViewerHost(): React.ReactElement | null {
   const colors = useTheme();
   const top = useSafeAreaInsets().top;
   const covered = useCoveredBottom();
-  const artifact = useArtifactViewerStore((s) => s.artifact);
-  const close = useArtifactViewerStore((s) => s.close);
-  const rev = useArtifactViewerStore((s) => s.rev);
+  const { pages, isOpen, close, reload, gone } = useArtifactViewerStore();
+  const { drawn, offset } = useSlide(isOpen);
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
+  const under = positionFromRoute(useCurrentRoute().pathname, {}, null);
+  const artifact = pages[0];
   const key = artifact?.key;
-  const talkTo = chatId ?? key?.chatId;
+  const talkTo = under?.page === 'chat' ? under.id : key?.chatId;
   useEffect(() => {
     setSharing(false);
     setShared(false);
-  }, [key?.chatId, key?.artifactId]);
-  if (artifact === null) return null;
+  }, [isOpen, artifact?.id]);
+  useEffect(() => {
+    if (!isOpen) return;
+    Keyboard.dismiss();
+    const unregister = registerViewer(close);
+    const press = BackHandler.addEventListener('hardwareBackPress', () => {
+      close();
+      return true;
+    });
+    return () => {
+      Keyboard.dismiss();
+      unregister();
+      press.remove();
+    };
+  }, [isOpen, close]);
+  if (artifact === undefined) return null;
   // A published artifact opens outside the app at the address that needs sign-in.
   const openInBrowser = (): void => {
     if (key) void Linking.openURL(absoluteUrl(artifactAddress(artifact.url)));
@@ -87,9 +142,15 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
   };
 
   return (
-    <Viewer testID="artifact-viewer" animationType="slide" onClose={close}>
-      {/* A Modal is its own window: the keyboard does not resize it (pad past it) and
-          it draws under the status and navigation bars (pad past both). */}
+    <Animated.View
+      testID="artifact-viewer"
+      accessibilityViewIsModal
+      style={[
+        StyleSheet.absoluteFill,
+        { display: drawn ? 'flex' : 'none', transform: [{ translateY: offset }] },
+      ]}
+    >
+      {/* It fills the window, under the system bars and the keyboard: pad past all of them. */}
       <View
         testID="artifact-viewer-frame"
         style={{
@@ -153,14 +214,21 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
           </Pressable>
         </View>
         {key && sharing ? <ArtifactSharePanel artifact={key} onShared={setShared} /> : null}
-        <ServedPage
-          url={artifact.url}
-          page={artifact.page}
-          rev={rev}
-          onReload={() => useArtifactViewerStore.setState({ rev: rev + 1 })}
-        />
-        {talkTo === undefined ? null : <QuickMessageBox chatId={talkTo} />}
+        {pages.map((p) => (
+          <View key={p.id} style={{ flex: 1, display: p === artifact ? 'flex' : 'none' }}>
+            <ServedPage
+              url={p.url}
+              page={p.page}
+              rev={p.rev}
+              onReload={() => reload(p.id)}
+              onGone={() => gone(p.id)}
+            />
+          </View>
+        ))}
+        {talkTo === undefined ? null : (
+          <QuickMessageBox key={`${talkTo}#${artifact.id}`} chatId={talkTo} />
+        )}
       </View>
-    </Viewer>
+    </Animated.View>
   );
 }

@@ -37,6 +37,7 @@ import { useShareStore } from '../src/stores/shareStore';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
 import { DeviceAskSheet } from '../src/components/DeviceAskSheet';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
+import { ArtifactViewerHost } from '../src/components/ArtifactViewer';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
 import { TaskSheets } from '../src/components/TaskSheets';
 import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
@@ -386,6 +387,7 @@ function RootLayout(): React.ReactElement | null {
           <SettingsGate quiet>
             {onScreen ? null : (
               <>
+                <ArtifactViewerHost />
                 <ViewPositionSync />
                 <HandoverChip />
               </>

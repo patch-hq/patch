@@ -45,6 +45,7 @@ export * from './lib/link.js';
 export * from './lib/padHost.js';
 export * from './lib/pageAsks.js';
 export * from './lib/pageScroll.js';
+export * from './lib/lastUsed.js';
 export * from './lib/artifactLibrary.js';
 export * from './lib/serverMove.js';
 export * from './lib/usePendingConfirm.js';

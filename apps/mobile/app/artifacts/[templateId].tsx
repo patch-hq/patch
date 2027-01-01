@@ -6,7 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
 import { useArtifactList, useTemplates } from '@patch/client';
-import { ArtifactViewerHost, openArtifactViewer } from '../../src/components/ArtifactViewer';
+import { openArtifactViewer } from '../../src/components/ArtifactViewer';
 import { ServedImage } from '../../src/components/chat/timeline/ServedImage';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { agoLabel } from '../../src/lib/agoLabel';
@@ -157,7 +157,6 @@ export default function TemplateScreen(): React.ReactElement {
           </View>
         </>
       )}
-      <ArtifactViewerHost />
     </View>
   );
 }

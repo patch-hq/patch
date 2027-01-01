@@ -804,6 +804,13 @@ reload each other for ever. `patch_artifact_list` gives the agent each page's
 state as `saved` (16,000 characters at most), marked as written by the page's own
 script, which is how it reads what has been ticked.
 
+Kept loaded. Leaving an artifact does not unload it: the last eight used in a window stay as they
+were left behind other tabs, chats and groups, and the phone keeps the last three behind its viewer.
+Closing the tab unloads it, and so does the system taking a phone page's memory back. A page out of
+view holds no event stream; as it is seen again it is given the data that changed, and it loads again
+if it was republished meanwhile. Safari cannot move a frame without loading it, so there it loads each
+time.
+
 Sharing. An artifact needs sign-in by default. A surface shows a picture, video,
 file or frame by a read link it asks for (`POST /api/media/links`,
 `01-server.md` § Links), and no link sits in a transcript. Everything that leaves

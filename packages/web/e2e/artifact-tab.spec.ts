@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test';
-import { groups, tabs } from './support/layout';
+import { test, expect, type Page } from '@playwright/test';
+import { groups, tabNamed, tabs } from './support/layout';
 
 // spec/14 § Artifacts — an artifact opens as a tab in the chat's own group
 // (a link in content is Open in new tab). Its slim address row has reload, the
@@ -194,4 +194,67 @@ test('what the page asks to send goes only when Send is pressed outside the fram
   await expect(
     page.frameLocator('[data-testid="artifact-pane-frame"]').locator('#said'),
   ).toHaveText('Sent');
+});
+
+test.describe('kept loaded', () => {
+  const TALL = `<p id="p">hello artifact</p><input id="typed"><div style="height:4000px"></div>`;
+  const first = (page: Page) => page.locator('.tab-row-focused .pane-tab').first();
+  const frame = (page: Page) => page.frameLocator('[data-testid="artifact-pane-frame"]');
+
+  let loads = 0;
+  test.beforeEach(async ({ page }) => {
+    loads = 0;
+    await page.route(PAGE_URL, (route) => {
+      loads++;
+      return route.fulfill({ contentType: 'text/html', body: TALL });
+    });
+    await page.setViewportSize({ width: 1300, height: 800 });
+    await page.goto(HARNESS);
+    await page.getByTestId('artifact-card').click();
+    await frame(page).locator('#typed').fill('half a thought');
+    await frame(page)
+      .locator('body')
+      .evaluate(() => scrollTo(0, 900));
+  });
+
+  const asItWasLeft = async (page: Page): Promise<void> => {
+    await expect(page.getByTestId('artifact-pane-frame')).toBeVisible();
+    await expect(frame(page).locator('#typed')).toHaveValue('half a thought');
+    expect(
+      await frame(page)
+        .locator('body')
+        .evaluate(() => scrollY),
+    ).toBe(900);
+    expect(loads).toBe(1);
+  };
+
+  test('back and forth between the chat and its artifact', async ({ page }) => {
+    for (let i = 0; i < 3; i++) {
+      await first(page).click();
+      await expect(page.getByTestId('artifact-card')).toBeVisible();
+      await expect(page.getByTestId('artifact-pane')).toBeHidden();
+      await page.getByTestId('artifact-card').click();
+      await asItWasLeft(page);
+    }
+  });
+
+  test('away to another chat and Back', async ({ page }) => {
+    await page.getByTestId('chat-row-chat_artifact_kinds').click();
+    await expect(page.getByTestId('artifact-pane')).toBeHidden();
+    await page.getByTestId('nav-back').click();
+    await asItWasLeft(page);
+  });
+
+  test('moved to a group of its own', async ({ page }) => {
+    await tabNamed(page, 'Bus times').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move to new group' }).click();
+    await expect(groups(page)).toHaveCount(2);
+    await asItWasLeft(page);
+  });
+
+  test('a closed tab is gone', async ({ page }) => {
+    await page.locator('.tab-row-focused .pane-tab.active .pane-tab-close').click();
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(page.getByTestId('artifact-pane')).toHaveCount(0);
+  });
 });

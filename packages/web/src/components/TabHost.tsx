@@ -1,7 +1,8 @@
 // Tab content is mounted once per tab, into a detached host element the tab owns;
 // a group's content slot only adopts that element. Moving a tab to another group or
 // splitting the group therefore moves a DOM node instead of remounting its content, so
-// a chat, terminal or editor keeps its state. Only the tabs on screen are mounted.
+// a chat, terminal or editor keeps its state. Mounted are the tabs on screen, and out of sight
+// the last used of a kind that is kept (model/types.ts), its page still loaded.
 import {
   memo,
   Suspense,
@@ -12,14 +13,18 @@ import {
   type JSX,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { Connection } from '@patch/client';
+import { lastUsed, type Connection } from '@patch/client';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { shownTabs } from '../model/splits.js';
 import { refKey } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
-import type { Ref, Tab } from '../model/types.js';
+import { isKept, type Ref, type Tab } from '../model/types.js';
+import { moveInto, park } from '../lib/moveElement.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { AppErrorBoundary } from './AppErrorBoundary.js';
+
+/** Tabs of a kept kind whose page stays loaded, those on screen included. */
+const KEPT_TABS = 8;
 
 const hosts = new Map<string, HTMLElement>();
 const mounted = new Set<string>();
@@ -90,24 +95,35 @@ function pageInstanceKey(ref: Ref): string {
   return ref.kind === 'newChat' ? JSON.stringify(['newChat']) : refKey(ref);
 }
 
-/** Every tab on screen, mounted. One flat list keyed by tab, so a move never remounts. */
+/** Every tab on screen or kept, mounted. One flat list keyed by tab, so a move never remounts. */
 export function TabHosts({ ws }: { ws: Connection | null }): JSX.Element {
   const root = useLayoutStore((s) => s.root);
   const workspaces = useLayoutStore((s) => s.workspaces);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
+  const used = useRef<string[]>([]);
+  const shown = groupsOf(root).flatMap((g) => {
+    const workspace = workspaces[g.workspaceId]!;
+    return shownTabs(workspace).map((tab) => ({
+      tab,
+      focused: g.id === focusedGroupId && tab.id === workspace.activeId,
+    }));
+  });
+  const onScreen = new Set(shown.map(({ tab }) => tab.id));
+  const keepable = new Map(
+    Object.values(workspaces).flatMap((w) =>
+      w.tabs.filter((t) => isKept(t.ref)).map((t) => [t.id, t] as const),
+    ),
+  );
+  const alive = (id: string): boolean => keepable.has(id);
+  used.current = lastUsed([...onScreen].filter(alive), used.current.filter(alive), KEPT_TABS);
+  const kept = used.current
+    .filter((id) => !onScreen.has(id))
+    .map((id) => ({ tab: keepable.get(id)!, focused: false }));
   return (
     <>
-      {groupsOf(root).flatMap((g) => {
-        const workspace = workspaces[g.workspaceId]!;
-        return shownTabs(workspace).map((tab) => (
-          <HostedTab
-            key={tab.id}
-            tab={tab}
-            focused={g.id === focusedGroupId && tab.id === workspace.activeId}
-            ws={ws}
-          />
-        ));
-      })}
+      {[...shown, ...kept].map(({ tab, focused }) => (
+        <HostedTab key={tab.id} tab={tab} focused={focused} ws={ws} />
+      ))}
     </>
   );
 }
@@ -120,9 +136,9 @@ export function TabSlot({ tabId }: { tabId: string }): JSX.Element {
     const host = hostOf(tabId);
     // Moving an element out of the document drops focus inside it: never re-append one
     // that is already here, and give the cursor back when it really moves.
-    if (!el || host.parentElement === el) return;
+    if (!el) return;
     const focused = document.activeElement;
-    el.appendChild(host);
+    if (host.parentElement !== el) moveInto(el, host);
     if (
       focused instanceof HTMLElement &&
       focused !== document.activeElement &&
@@ -130,6 +146,9 @@ export function TabSlot({ tabId }: { tabId: string }): JSX.Element {
     ) {
       focused.focus({ preventScroll: true });
     }
+    return () => {
+      if (host.parentElement === el) park(host);
+    };
   }, [tabId]);
   return <div ref={slot} className="tab-slot" style={{ display: 'contents' }} />;
 }

@@ -16,7 +16,7 @@ import {
 } from '@patch/client';
 import { count } from '@patch/wire';
 import { ArtifactRow } from '../../src/components/ArtifactRow';
-import { ArtifactViewerHost, openArtifactViewer } from '../../src/components/ArtifactViewer';
+import { openArtifactViewer } from '../../src/components/ArtifactViewer';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { SearchField } from '../../src/components/ui/SearchField';
 import { Seg } from '../../src/components/webhooks/Seg';
@@ -205,7 +205,6 @@ export default function ArtifactsScreen(): React.ReactElement {
       ) : (
         <Templates query={query} />
       )}
-      <ArtifactViewerHost />
     </View>
   );
 }

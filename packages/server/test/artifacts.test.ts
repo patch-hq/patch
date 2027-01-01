@@ -1377,6 +1377,37 @@ describe('artifacts', () => {
     }, 60_000);
   });
 
+  it('a page published again while it was not listening is told so once it listens', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const base = '/api/chats/c1/artifact/a1';
+      await publish(hostLink, publishRequest({ html: '<p>one</p>' }));
+      const url = await viewUrl(built, base);
+      const served = async (): Promise<string> => {
+        const { body } = await built.app.inject({ method: 'GET', url });
+        return /"version":"(\w+)"/.exec(body)![1]!;
+      };
+      const before = await served();
+      await publish(hostLink, publishRequest({ requestId: 'r2', html: '<p>two</p>' }));
+      const origin = await built.app.listen({ port: 0, host: '127.0.0.1' });
+      const firstWords = async (version: string): Promise<string> => {
+        const asked = url.replace('?', '/live?');
+        const res = await fetch(`${origin}${asked}&rev=0&version=${version}`);
+        const reader = res.body!.getReader();
+        let said = '';
+        while (!said.includes('event: saved')) {
+          said += new TextDecoder().decode((await reader.read()).value);
+        }
+        await reader.cancel();
+        return said;
+      };
+      expect(await firstWords(before)).toContain('event: republished');
+      expect(await firstWords(await served())).not.toContain('event: republished');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   describe('page actions', () => {
     const base = '/api/chats/c1/artifact/a1';
     const setUp = async () => {

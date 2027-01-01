@@ -1519,7 +1519,7 @@ test('the app is told the colour at the foot of an artifact while it is open', a
     }),
   );
   await page.route(`**${url}/view`, (r) => r.fulfill({ json: { url: `${url}?link=x` } }));
-  const side = { rev: 0, data: null, base: url, acts: false };
+  const side = { rev: 0, data: null, version: 'v1', base: url, acts: false };
   await page.route(`**${url}?**`, (r) =>
     r.fulfill({
       contentType: 'text/html',

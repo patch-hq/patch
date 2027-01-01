@@ -8,6 +8,7 @@
 
 import {
   FIRST_TAB,
+  lastUsed,
   subjectKey,
   useTabsStore,
   useWorkspace,
@@ -41,10 +42,8 @@ export function WorkspaceHost({
   const fileShowing = activeId !== FIRST_TAB;
 
   const used = React.useRef<string[]>([]);
-  if (fileShowing) used.current = [activeId, ...used.current.filter((id) => id !== activeId)];
-  used.current = used.current
-    .filter((id) => workspace?.tabs.some((t) => t.id === id))
-    .slice(0, LIVE_PAGES);
+  const open = (id: string): boolean => workspace?.tabs.some((t) => t.id === id) === true;
+  used.current = lastUsed(fileShowing ? [activeId] : [], used.current.filter(open), LIVE_PAGES);
 
   React.useEffect(() => {
     if (fileShowing) Keyboard.dismiss();

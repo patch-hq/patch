@@ -139,7 +139,7 @@ describe('useLocalUri', () => {
 
 describe('the artifact viewer', () => {
   it('opens the server URL in the WebView and offers the browser, on a direct route', () => {
-    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    const r = renderRN(<ArtifactViewerHost />);
     return actAsync(async () => openArtifactViewer('https://patch.test/a', 'A')).then(() => {
       expect(findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri).toBe(
         'https://patch.test/a',
@@ -152,7 +152,7 @@ describe('the artifact viewer', () => {
   async function relayed(type: string, body: string, page: boolean) {
     setRoute(RELAY);
     fetchMock.mockResolvedValue(new Response(body, { headers: { 'content-type': type } }));
-    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    const r = renderRN(<ArtifactViewerHost />);
     await actAsync(async () => openArtifactViewer(URL_ON_RELAY, 'Bus times', undefined, page));
     await actAsync(flush);
     expect(queryHost(r.root, byTestId('artifact-viewer-open-browser'))).toBeNull();
@@ -177,7 +177,7 @@ describe('the artifact viewer', () => {
 
   it('opens nothing outside for the page until the person has seen the address and said yes', async () => {
     __clearLastAlert();
-    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    const r = renderRN(<ArtifactViewerHost />);
     await actAsync(async () => openArtifactViewer('https://patch.test/a', 'A'));
     const view = findHost(r.root, byTestId('artifact-viewer-webview')).props;
     // Whatever this list left out, the WebView library would open unasked.
@@ -196,7 +196,7 @@ describe('the artifact viewer', () => {
   it('says so when the file cannot be fetched', async () => {
     setRoute(RELAY);
     fetchMock.mockResolvedValue(new Response('gone', { status: 410 }));
-    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    const r = renderRN(<ArtifactViewerHost />);
     await actAsync(async () => openArtifactViewer(URL_ON_RELAY, 'Bus times'));
     await actAsync(flush);
     expect(textOf(findHost(r.root, byTestId('artifact-viewer-error')))).toMatch(/HTTP 410/);
@@ -431,9 +431,9 @@ describe('a linked page', () => {
 
   it('loads and opens in the browser with its state link, or a read link for a file', async () => {
     serveLinks();
-    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
-    const shown = (): string =>
-      findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri;
+    const r = renderRN(<ArtifactViewerHost />);
+    const loaded = (): string[] =>
+      findAllHost(r.root, byTestId('artifact-viewer-webview')).map((w) => w.props.source.uri);
     const browse = async (): Promise<void> => {
       actSync(() => findHost(r.root, byTestId('artifact-viewer-open-browser')).props.onPress());
       await actAsync(flush);
@@ -441,12 +441,12 @@ describe('a linked page', () => {
 
     await actAsync(async () => openArtifactViewer(PATH, 'Page'));
     await actAsync(flush);
-    expect(shown()).toBe(`${TEST_SERVER_URL}${PATH}?link=write`);
+    expect(loaded()).toEqual([`${TEST_SERVER_URL}${PATH}?link=write`]);
     await browse();
 
     await actAsync(async () => openArtifactViewer(PATH, 'Doc', undefined, false));
     await actAsync(flush);
-    expect(shown()).toBe(`${TEST_SERVER_URL}${PATH}?link=read`);
+    expect(loaded()[0]).toBe(`${TEST_SERVER_URL}${PATH}?link=read`);
     await browse();
 
     expect(__getLinkingOpenedUrls()).toEqual([
@@ -465,7 +465,7 @@ describe('openServed', () => {
 
   it('opens the in-app viewer instead on a relayed route', async () => {
     setRoute(RELAY);
-    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    const r = renderRN(<ArtifactViewerHost />);
     await actAsync(async () => openServed(URL_ON_RELAY, 'f.pdf'));
     expect(findHost(r.root, byTestId('artifact-viewer-title'))).toBeTruthy();
     expect(__getLinkingOpenedUrls()).toEqual([]);
