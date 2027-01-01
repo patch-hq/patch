@@ -69,6 +69,14 @@ describe('AppItemStore', () => {
     expect(() => s.tieFor('Gone', 't1', tie)).toThrow(/no connected app named Gone/);
   });
 
+  it('forgets how the last chat stood when it is tied to another', () => {
+    const s = open();
+    const { app } = s.addApp({ name: 'To do' });
+    s.seen(s.tie(app.id, 't1', { chatId: 'c1', title: 'Bus game' }), 'done');
+    expect(s.tie(app.id, 't1', { chatId: 'c1', title: 'New name' }).was).toBe('done');
+    expect(s.tie(app.id, 't1', { chatId: 'c2', title: 'New name' }).was).toBeUndefined();
+  });
+
   it('is quiet about the chat the app had started, while the item is tied to it', () => {
     const s = open();
     const { app } = s.addApp({ name: 'To do', startsChats: true });
@@ -118,7 +126,6 @@ describe('stateOf', () => {
     ['asleep on a watch', row('idle', { backgroundTasks: 1 }), 'active'],
     ['stopped on a permission, with a wake set', row('waiting_for_user', wake), 'pending'],
     ['a decision card is open', row('idle', { decisions: [{}] }), 'pending'],
-    ['its computer is off', row('host_offline', wake), 'done'],
     ['archived', row('idle', { ...wake, status: 'archived' }), 'done'],
     [
       'paused until a time',
@@ -138,6 +145,16 @@ describe('stateOf', () => {
   it('is active while its chat is being started', () => {
     expect(stateOf({ ...plain, start: { sent: false } }, undefined, at)).toBe('active');
     expect(stateOf({ ...plain, start: { sent: true } }, undefined, at)).toBe('done');
+  });
+
+  it('work cut off by its computer going offline is not done, and what had ended still is', () => {
+    const away = row('host_offline', wake);
+    expect(stateOf({ ...plain, was: 'active' }, away, at)).toBe('offline');
+    expect(stateOf({ ...plain, was: 'pending' }, away, at)).toBe('offline');
+    expect(stateOf(plain, away, at)).toBe('offline');
+    expect(stateOf({ ...plain, was: 'done' }, away, at)).toBe('done');
+    expect(stateOf({ ...asked, was: 'pending' }, away, at)).toBe('pending');
+    expect(stateOf({ ...plain, was: 'active' }, { ...away, status: 'archived' }, at)).toBe('done');
   });
 
   it('a restart leaves an item as it was', () => {

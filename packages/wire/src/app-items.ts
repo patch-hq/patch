@@ -72,9 +72,10 @@ export type AppPost = z.infer<typeof AppPost>;
 
 /**
  * `pending`: it waits for the person. `active`: the agent is working, or something is due to wake it.
+ * `offline`: the chat's computer went away before the work ended, and it can carry on when the computer is back.
  * `done`: the agent has stopped.
  */
-export const AppItemState = z.enum(['pending', 'active', 'done']);
+export const AppItemState = z.enum(['pending', 'active', 'offline', 'done']);
 export type AppItemState = z.infer<typeof AppItemState>;
 
 /**

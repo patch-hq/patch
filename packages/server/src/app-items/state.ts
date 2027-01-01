@@ -11,7 +11,6 @@ export const TAKING_MS = 60_000;
 const WORKING: ReadonlySet<string> = new Set(['running', 'queued_offline']);
 /** The chat itself is stopped on the person: a permission, a question, a sign-in. */
 const ASKING: ReadonlySet<string> = new Set(['waiting_for_user', 'waiting_for_sign_in']);
-const HALTED: ReadonlySet<string> = new Set(['host_offline', 'failed']);
 
 /** Whether the last post still asks for something. `alone`: the chat has no other item. */
 function asks(item: StoredItem, row: ChatSummary, alone: boolean): boolean {
@@ -28,16 +27,15 @@ function works(item: StoredItem, row: ChatSummary, now: number): boolean {
   // What the chat last said is from before the message.
   const sent = item.sentAt ?? 0;
   if (sent > row.lastActivityAt && now - sent < TAKING_MS) return true;
-  if (state !== undefined && HALTED.has(state)) return false;
+  if (state === 'failed') return false;
   // Paused at a usage limit: it carries on by itself only when the host says when.
   if (state === 'paused') return row.chatStatus?.limit?.resumeAt !== undefined;
   const { wake, goal, watches, agents } = pendingWork(row);
   return wake !== null || goal !== null || (watches ?? 0) > 0 || (agents ?? 0) > 0;
 }
 
-/** Its computer is on its way back, so the chat's own state is not known. */
-export const isRestarting = (row: ChatSummary): boolean =>
-  row.chatStatus?.state === 'host_restarting';
+/** Its computer is not there, so how the chat itself stands is not known. */
+export const isAway = (row: ChatSummary): boolean => row.chatStatus?.away !== undefined;
 
 export function stateOf(
   item: StoredItem,
@@ -51,8 +49,9 @@ export function stateOf(
   if (state !== undefined && ASKING.has(state)) return 'pending';
   // A row written before decision cards has no list of them.
   if ((row.decisions ?? []).length > 0 || asks(item, row, alone)) return 'pending';
-  // A restart, the server's or the computer's, says nothing about the work: it is as it was.
-  if (isRestarting(row)) return item.was === 'done' ? 'done' : 'active';
+  // A computer that is away says nothing about the work: what had ended has, and the rest waits for it.
+  if (state === 'host_restarting') return item.was === 'done' ? 'done' : 'active';
+  if (state === 'host_offline') return item.was === 'done' ? 'done' : 'offline';
   return works(item, row, now) ? 'active' : 'done';
 }
 
