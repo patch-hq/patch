@@ -75,6 +75,22 @@ async function ask(page: Page, requests: Request[], { typed = '' } = {}): Promis
       const w = window as unknown as {
         __store: { getState(): { hydrate(rows: unknown[]): void; applyEvent(e: unknown): void } };
       };
+      w.__store.getState().hydrate([
+        {
+          chatId,
+          hostId: 'd1',
+          permissionMode: 'default',
+          folder: '/home/me/projects/shop',
+          name: 'Shop',
+          status: 'active',
+          pinned: false,
+          pinnedAt: null,
+          disabled: false,
+          lastUpdated: Date.now(),
+          lastActivityAt: Date.now(),
+          chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+        },
+      ]);
       const { applyEvent } = w.__store.getState();
       for (let seq = 1; seq <= 12; seq++) {
         applyEvent({
