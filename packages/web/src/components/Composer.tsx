@@ -277,13 +277,13 @@ export function Composer({
   ];
 
   /** Deny the open request with the words typed, which are then the reason and not a message. Files stay in the composer. */
-  function denyWithWords(request: OpenRequest): void {
+  function denyOpen(request: OpenRequest): void {
     if (denyWithWords(request, value)) input.setValue('');
   }
 
   function handleSubmit(interrupt = false, answer = answering): void {
     if (denying) {
-      if (value.trim() !== '' && micState === 'idle') denyWithWords(denying);
+      if (value.trim() !== '' && micState === 'idle') denyOpen(denying);
       return;
     }
     if (micState !== 'idle') {
@@ -299,7 +299,7 @@ export function Composer({
         return true;
       },
       deny(requestId) {
-        if (denying?.requestId === requestId) denyWithWords(denying);
+        if (denying?.requestId === requestId) denyOpen(denying);
       },
       hasContent: () => value.trim().length > 0 || att.all.length > 0,
     };
