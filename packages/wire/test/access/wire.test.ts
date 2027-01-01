@@ -18,10 +18,11 @@ import {
   REFUSAL_PROMPTS,
   RETIRED_SETTINGS,
   cardOf,
+  type Use,
 } from '../../src/access/index.js';
 import { SETTINGS, type ChoiceEntry } from '../../src/settings/index.js';
 
-const uses = [{ request: 'chat.stop' as const, subject: { chat: 'c1' } }];
+const uses: [Use, ...Use[]] = [{ request: 'chat.stop', subject: { chat: 'c1' } }];
 const card = cardOf(uses, { chat: () => 'T', computer: () => 'H', account: () => undefined });
 
 describe('the Agent access setting', () => {
