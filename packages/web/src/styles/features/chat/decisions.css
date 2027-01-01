@@ -576,7 +576,7 @@
 /* Allow once and the caret that opens its wider levels, as one button. */
 .dc-verdict .dc-split {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   gap: 1px;
 }
 .dc-verdict .dc-split > button:first-child {
