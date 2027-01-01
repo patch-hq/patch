@@ -123,7 +123,7 @@ runs:
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
     # test.yml's workspace job builds this commit beside this one, and is usually done some
     # seconds after the steps above, so a download that finds nothing is tried again. When it
-    # is still not there after 40 seconds (that job can be waiting for a runner), or a package's
+    # is still not there after a minute (that job can be waiting for a runner), or a package's
     # inputs hash differently here, turbo builds here what is missing: the same build, a minute
     # later. A build that is broken fails here with its own error.
     # Asking GitHub's API whether it is ready would use up the hourly limit every run shares.
@@ -133,7 +133,7 @@ runs:
       with:
         name: workspace-build
         path: .turbo/cache
-    - run: sleep 8
+    - run: sleep 6
       if: steps.built-1.outcome == 'failure'
       shell: bash
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -143,7 +143,7 @@ runs:
       with:
         name: workspace-build
         path: .turbo/cache
-    - run: sleep 8
+    - run: sleep 6
       if: steps.built-2.outcome == 'failure'
       shell: bash
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -153,12 +153,52 @@ runs:
       with:
         name: workspace-build
         path: .turbo/cache
-    - run: sleep 20
+    - run: sleep 8
       if: steps.built-3.outcome == 'failure'
       shell: bash
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       if: steps.built-3.outcome == 'failure'
       id: built-4
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 8
+      if: steps.built-4.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-4.outcome == 'failure'
+      id: built-5
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 10
+      if: steps.built-5.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-5.outcome == 'failure'
+      id: built-6
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 10
+      if: steps.built-6.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-6.outcome == 'failure'
+      id: built-7
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 12
+      if: steps.built-7.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-7.outcome == 'failure'
+      id: built-8
       continue-on-error: true
       with:
         name: workspace-build
