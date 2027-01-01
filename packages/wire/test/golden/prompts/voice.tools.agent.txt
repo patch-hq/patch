@@ -60,7 +60,7 @@
   },
   {
     "name": "list_open_chats",
-    "description": "List the open chats (not archived), active ones first, then snoozed and hidden ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).",
+    "description": "List the open chats (not archived, not hidden), active ones first, then snoozed ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true; most job chats are hidden) and job chats (jobs true).",
     "schema": {
       "type": "object",
       "properties": {
@@ -70,7 +70,7 @@
         },
         "hidden": {
           "type": "string",
-          "description": "true for only hidden chats, false for only chats that are not hidden; empty for both."
+          "description": "true for only hidden chats; false or empty for only chats that are not hidden."
         },
         "jobs": {
           "type": "string",

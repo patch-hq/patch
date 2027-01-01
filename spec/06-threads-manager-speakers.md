@@ -288,7 +288,7 @@ Patch ships an HA `CLAUDE.md` template the user can copy into their HA chat fold
 
 ### Open chats
 
-A Manager session's first turn starts with an `Open chats` note: the active chats on the account (not hidden, not snoozed, not archived), one line each, newest activity first, then one line counting the snoozed and hidden ones, built as the voice's start-context roster is (`07-voice-app.md` § Keeping voice and text as one conversation). Later in a session the Manager reads the live list with `patch_list_open_chats({ offset?, limit?, hidden?, jobs? })`: every open chat, hidden included, narrowed by `hidden` and `jobs`, paged, `{ total, offset, chats, nextOffset? }`.
+A Manager session's first turn starts with an `Open chats` note: the active chats on the account (not hidden, not snoozed, not archived), one line each, newest activity first, then one line counting the snoozed and hidden ones, built as the voice's start-context roster is (`07-voice-app.md` § Keeping voice and text as one conversation). Later in a session the Manager reads the live list with `patch_list_open_chats({ offset?, limit?, hidden?, jobs? })`: the open chats, hidden ones only with `hidden: true`, narrowed by `jobs`, paged, `{ total, offset, chats, nextOffset? }`.
 
 ### Manager prompt and folder
 

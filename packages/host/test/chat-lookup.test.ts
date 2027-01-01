@@ -389,7 +389,7 @@ describe('open chats', () => {
     expect(roster).not.toContain('Passport');
     expect(roster).not.toContain('Black Friday');
     expect(roster).toContain(
-      'Also 1 snoozed and 7000 hidden chats. Use list_open_chats or find_chats to look them up.',
+      'Also 1 snoozed and 7000 hidden chats. Use list_open_chats (hidden true for the hidden ones) or find_chats to look them up.',
     );
   });
 
@@ -427,11 +427,11 @@ describe('open chats', () => {
     expect(out).toContain('Open chats 1-40 of 49, active chats first');
     expect(out).toContain('offset 40');
     expect(out).toContain(
-      'Also 1 snoozed and 7000 hidden open chats: call find_chats with scope all, or list_open_chats to page them.',
+      'Also 1 snoozed and 7000 hidden open chats: call find_chats with scope all, or list_open_chats (hidden true for the hidden ones) to page them.',
     );
   });
 
-  test('list_open_chats keeps everything, paged, with filters for hidden and jobs', async () => {
+  test('list_open_chats leaves hidden chats out unless asked, paged, with a filter for jobs', async () => {
     const { tools } = makeLookup(undefined, async () => account(20, 300));
     const walk = async (filter: { hidden?: boolean; jobs?: boolean }): Promise<string[]> => {
       const seen: string[] = [];
@@ -445,12 +445,22 @@ describe('open chats', () => {
       }
       return seen;
     };
-    expect(await walk({})).toHaveLength(320);
+    expect(await walk({})).toHaveLength(20);
     expect(await walk({ hidden: true })).toHaveLength(300);
     expect(await walk({ hidden: false })).toHaveLength(20);
     expect(await walk({ hidden: true, jobs: true })).toHaveLength(225);
     expect(await walk({ hidden: true, jobs: false })).toHaveLength(75);
-    expect(await tools.listOpenChats(CALLER, 0, 40, { jobs: true })).toContain('hidden');
+    expect(await walk({ jobs: true })).toHaveLength(0);
+  });
+
+  test('an empty find_chats with scope all pages the visible and the hidden chats apart', async () => {
+    const { tools } = makeLookup(undefined, async () => account(50, 300));
+    const out = await tools.findChats('', CALLER, 'all');
+    expect(out).toMatch(/Active chats:[\s\S]*Hidden chats:/);
+    expect(out).toContain('Open chats 1-40 of 50');
+    expect(out).toContain('call list_open_chats with offset 40.');
+    expect(out).toContain('Open chats 1-40 of 300');
+    expect(out).toContain('call list_open_chats with hidden true, offset 40.');
   });
 
   test('a server that cannot be read fails the roster loudly', async () => {
