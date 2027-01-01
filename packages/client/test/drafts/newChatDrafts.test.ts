@@ -55,6 +55,33 @@ describe('the drafts of chats not yet started', () => {
     expect(store().get('missing')).toBeUndefined();
   });
 
+  it('opening a draft, which writes back where it will run, neither moves it nor sends it', async () => {
+    const a = store().create('/a');
+    store().update(a, { text: 'one', hostId: 'h' });
+    const b = start('two');
+    await wait();
+    wire.sent.length = 0;
+    const before = store().get(a);
+    store().update(a, { hostId: 'h' });
+    store().update(a, { folder: '/a' });
+    store().update(a, { model: undefined });
+    await wait();
+    expect(store().order).toEqual([b, a]);
+    expect(store().get(a)).toBe(before);
+    expect(sent()).toEqual([]);
+  });
+
+  it('a draft whose host or folder changed is saved where it stands in the list', async () => {
+    const a = start('one');
+    const b = start('two');
+    await wait();
+    wire.sent.length = 0;
+    store().update(a, { hostId: 'other', folder: '/other' });
+    await wait();
+    expect(store().order).toEqual([b, a]);
+    expect(sent()).toEqual([set(a, 'one', { hostId: 'other', folder: '/other' })]);
+  });
+
   it('is cached on the device with its order, and read back at start', async () => {
     const a = start('one');
     const b = start('two');
