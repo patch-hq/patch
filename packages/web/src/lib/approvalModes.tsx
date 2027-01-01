@@ -1,24 +1,15 @@
-// How the composer's approval control reads each permission mode: a short word
+// How the composer's approval control reads each permission mode: its name
 // for the trigger, a line saying what the mode does for the list, and an icon
 // the trigger can shrink to when the row is tight (spec/14 § Composer —
 // Approval mode). The icons are the ones the phone's padlock already uses
 // (spec/15), so a mode looks the same on both. The value sent is still the
-// SDK's own id; only the words on screen are shorter.
+// SDK's own id; the words are the ones in `permissionModeCopy`.
 
 import type { JSX } from 'react';
 import { ClipboardList, FilePen, Lock, LockOpen, Sparkles } from 'lucide-react';
 import { PERMISSION_MODE_COPY, type PermissionMode } from '@patch/wire';
 import { permissionModeLabel } from '@patch/client';
 
-const WORDS: Record<string, string> = {
-  default: 'Ask',
-  acceptEdits: 'Edits',
-  plan: 'Plan',
-  auto: 'Auto',
-  bypassPermissions: 'Bypass',
-};
-
-/** The trigger's word; an unknown (newer SDK) mode falls back to its full label. */
 /** The modes in the order the composer and settings list them; passed through to the agent SDK's `permissionMode` unchanged. */
 export const PERMISSION_MODES: readonly PermissionMode[] = [
   'auto',
@@ -28,8 +19,9 @@ export const PERMISSION_MODES: readonly PermissionMode[] = [
   'plan',
 ];
 
+/** The trigger's word: the mode's name, as every surface says it. */
 export function approvalWord(mode: PermissionMode | string): string {
-  return WORDS[mode] ?? permissionModeLabel(mode);
+  return permissionModeLabel(mode);
 }
 
 export function approvalDescription(mode: PermissionMode | string): string | undefined {
