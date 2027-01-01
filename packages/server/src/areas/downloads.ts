@@ -1,7 +1,12 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { RELEASE_MANIFEST, RELEASE_SIGNATURE } from '@patch/auth';
+import {
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  VOICE_RELEASE_MANIFEST,
+  VOICE_RELEASE_SIGNATURE,
+} from '@patch/auth';
 import type { BuildOptions } from '../app.js';
 import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
@@ -20,6 +25,9 @@ const APK_NAME = /^patch[A-Za-z0-9._-]*\.apk$/;
 const SIGNED_RELEASE: Record<string, string> = {
   [RELEASE_MANIFEST]: 'application/json',
   [RELEASE_SIGNATURE]: 'text/plain; charset=utf-8',
+  // Patch Voice's own, checked by the phone against Voice's key and app name, never Patch's.
+  [VOICE_RELEASE_MANIFEST]: 'application/json',
+  [VOICE_RELEASE_SIGNATURE]: 'text/plain; charset=utf-8',
 };
 /** A shell asks every minute while it waits for the desktop build; GitHub is asked at most that often. */
 const RELEASE_RUN_TTL_MS = 60_000;
@@ -67,6 +75,9 @@ export function buildDownloadsArea(
       const isApk = APK_NAME.test(name);
       const isSidecar =
         name === 'android-latest.json' ||
+        name === 'voice-latest.json' ||
+        // The one older Patch Voice installs read (spec/11 § Patch Voice): carried by Patch's own
+        // release until they have moved to the separate app.
         name === 'android-voice-latest.json' ||
         name === 'tv-latest.json';
       if (!isApk && !isSidecar) return reply.code(404).send({ error: 'not found' });
@@ -75,7 +86,7 @@ export function buildDownloadsArea(
         name === 'patch.apk'
           ? 'android-latest.json'
           : name === 'patch-voice.apk'
-            ? 'android-voice-latest.json'
+            ? 'voice-latest.json'
             : name === 'patch-tv.apk'
               ? 'tv-latest.json'
               : null;

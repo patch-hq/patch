@@ -181,3 +181,81 @@ describe('MobileUpdateNotifier', () => {
     });
   });
 });
+
+describe('the two apps’ bundles are never offered to one another', () => {
+  const VOICE_MANIFEST = JSON.stringify({
+    id: 'VOICE-1',
+    runtimeVersion: 'voice-0.1.6',
+    launchAsset: {},
+  });
+  const VOICE: MobileUpdate = {
+    ...UPDATE,
+    runtimeVersion: 'voice-0.1.6',
+    manifest: VOICE_MANIFEST,
+  };
+  const both = () => {
+    writeFileSync(join(dir, 'mobile-update.json'), JSON.stringify(UPDATE));
+    writeFileSync(join(dir, 'voice-mobile-update.json'), JSON.stringify(VOICE));
+  };
+  const VOICE_PHONE = { ...PHONE, 'expo-runtime-version': 'voice-0.1.6' };
+
+  it('gives a voice runtime Voice’s bundle and a Patch runtime Patch’s', async () => {
+    both();
+    const app = await server();
+    const voice = await ask(app, VOICE_PHONE);
+    expect(voice.statusCode).toBe(200);
+    expect(voice.body).toContain(VOICE_MANIFEST);
+    expect(voice.body).not.toContain(MANIFEST);
+    const phone = await ask(app, PHONE);
+    expect(phone.statusCode).toBe(200);
+    expect(phone.body).toContain(MANIFEST);
+    expect(phone.body).not.toContain(VOICE_MANIFEST);
+    await app.close();
+  });
+
+  it('offers no runtime a bundle built for another: every pairing of app and runtime is 204', async () => {
+    both();
+    const app = await server();
+    // Patch's runtime asking while only Voice's bundle would match, and the reverse.
+    for (const runtime of ['0.1.5', '0.1.6-voice', 'voice-0.1.5', 'voice-']) {
+      const res = await ask(app, { ...PHONE, 'expo-runtime-version': runtime });
+      expect(res.statusCode, runtime).toBe(204);
+      expect(res.body, runtime).toBe('');
+    }
+    await app.close();
+  });
+
+  it('with only Voice’s bundle published, a Patch phone is told there is none, never given Voice’s', async () => {
+    writeFileSync(join(dir, 'voice-mobile-update.json'), JSON.stringify(VOICE));
+    const app = await server();
+    const res = await ask(app, PHONE);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).not.toContain(VOICE_MANIFEST);
+    await app.close();
+  });
+
+  it('with only Patch’s bundle published, a Voice phone is told there is none, never given Patch’s', async () => {
+    writeFileSync(join(dir, 'mobile-update.json'), JSON.stringify(UPDATE));
+    const app = await server();
+    const res = await ask(app, VOICE_PHONE);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).not.toContain(MANIFEST);
+    await app.close();
+  });
+
+  it('a Voice bundle found under Patch’s name, or the reverse, is a fault and is never sent', async () => {
+    writeFileSync(join(dir, 'mobile-update.json'), JSON.stringify(VOICE));
+    writeFileSync(join(dir, 'voice-mobile-update.json'), JSON.stringify(UPDATE));
+    const app = await server();
+    for (const headers of [
+      PHONE,
+      { ...PHONE, 'expo-runtime-version': 'voice-0.1.6' },
+      VOICE_PHONE,
+    ]) {
+      const res = await ask(app, headers);
+      expect(res.statusCode).toBe(500);
+      expect(res.body).not.toContain('"id"');
+    }
+    await app.close();
+  });
+});

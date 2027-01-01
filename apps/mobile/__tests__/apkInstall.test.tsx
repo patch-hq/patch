@@ -233,7 +233,7 @@ describe('an APK the signed release does not vouch for', () => {
   });
 
   it.each([
-    ['unsigned', null, /no signed release/],
+    ['unsigned', null, /no signed Patch release/],
     [
       'signed by another key',
       forgedRelease('1.2.3', { 'patch-1.2.3.apk': APK }),

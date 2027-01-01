@@ -551,6 +551,7 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/carry-apps.sh
+            /scripts/carry-voice.mjs
             /scripts/name-phone-apps.sh
             /scripts/newest-release.sh
             /scripts/check-release.sh
@@ -614,6 +615,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAC_CHANGED: ${{ needs.mac.outputs.build }}
         run: bash scripts/carry-apps.sh assets "$VERSION"
+      # Patch Voice is its own app with its own releases (docs/release.md of patch-hq/patch-voice).
+      # Installs from before that still read it from THIS release, so until they have moved each
+      # Patch release carries the newest Voice, checked against the release key, under the names
+      # they read. It runs no code from that release and only copies two files out of it. A
+      # Voice with no release yet leaves the last one carried above in place; a release that is
+      # there and cannot be downloaded or verified stops this one.
+      - name: Carry the newest Patch Voice, for installs from before it was a separate app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(bash scripts/gh-retry.sh api "repos/patch-hq/patch-voice/releases?per_page=30" \
+            --jq '[.[] | select(.draft == false)] | sort_by(.published_at) | reverse | .[0].tag_name // empty')
+          if [ -z "$tag" ]; then
+            echo "patch-hq/patch-voice has no release yet: the last Patch Voice carried stays"
+            exit 0
+          fi
+          mkdir voice
+          bash scripts/gh-retry.sh release download "$tag" --repo patch-hq/patch-voice --dir voice
+          node scripts/carry-voice.mjs assets voice --version "$VERSION"
       - name: Sign the release
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}

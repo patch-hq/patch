@@ -64,6 +64,9 @@ test('every job that reads a secret names an environment only main may use', () 
     'promote.yml sign': 'stable',
     'release.yml mac-sign': 'release',
     'release.yml sign': 'release',
+    // The key stays here: Voice's own repository hands over an unsigned release (sign-voice.yml).
+    'sign-voice.yml sign': 'release',
+    'sign-voice.yml publish': 'voice-publish',
   });
   for (const job of [jobs['mac-sign'], jobs.sign, fullTests.relay])
     assert.match(/\n    if: .*/.exec(job)[0], /github\.ref == 'refs\/heads\/main'/);
@@ -889,6 +892,8 @@ test('the stable key is read by the promotion alone', () => {
 test('the sign job installs nothing and runs one script', () => {
   assert.doesNotMatch(jobs.sign, /pnpm|npm |corepack|setup-node/);
   assert.deepEqual(jobs.sign.match(/node scripts\/[\w-]+\.mjs/g), [
+    // Copies two files out of Patch Voice's signed release; needs no key, runs nothing of its.
+    'node scripts/carry-voice.mjs',
     'node scripts/sign-release.mjs',
   ]);
 });
@@ -1029,12 +1034,15 @@ test('an app is carried into a release only as the last release was signed over 
 test('only signing and the draft uploads carry an app: the builds read no more of a release than what it was built from', () => {
   for (const [name, text] of Object.entries(jobs)) {
     assert.equal(/carry-apps\.sh/.test(text), ['sign', 'stage', 'stage-apps'].includes(name), name);
-    for (const [line] of text.matchAll(/release download .*/g))
+    for (const [line] of text.matchAll(/release download .*/g)) {
+      // Patch Voice's own release, for installs from before it was a separate app (carry-voice.mjs).
+      if (name === 'sign' && line.includes('--repo patch-hq/patch-voice --dir voice')) continue;
       assert.match(
         line,
         /--pattern desktop(-linux)?-latest\.json --dir "\$RUNNER_TEMP\/prev"$/,
         name,
       );
+    }
   }
 });
 
@@ -1278,4 +1286,52 @@ test('every job that fetches pnpm tries again when the download drops', () => {
       );
     }
   assert.ok(found > 10);
+});
+
+test('sign-voice.yml: what is handed over by the other repository is data, and only `sign` holds the keys', () => {
+  const text = read('.github/workflows/sign-voice.yml');
+  const voice = jobsOf(text);
+  assert.deepEqual(Object.keys(voice), ['verify', 'sign', 'publish']);
+  // No secret in the job that reads the other repository's artifact.
+  assert.doesNotMatch(voice.verify, /secrets\./);
+  assert.doesNotMatch(voice.verify, /environment:/);
+  for (const name of ['sign', 'publish'])
+    assert.match(voice[name], /github\.ref == 'refs\/heads\/main'/, name);
+  // Keys only in `sign`; the token that writes to Voice's repository only in `publish`, with no key.
+  assert.equal(/secrets\.PATCH_(RELEASE|UPDATE|ANDROID)_/.test(voice.publish), false);
+  assert.equal(/secrets\.VOICE_RELEASE_TOKEN/.test(voice.sign), false);
+  assert.match(voice.publish, /secrets\.VOICE_RELEASE_TOKEN/);
+  // Neither job that holds a secret installs anything or runs code that came from the other
+  // repository or its artifact: the only code run is this repository's scripts, Node's own
+  // modules, and the runner's own tools.
+  for (const name of ['sign', 'publish']) {
+    assert.doesNotMatch(voice[name], /pnpm|npm |npx |corepack|setup-node|ci-setup|yarn/, name);
+    assert.doesNotMatch(voice[name], /\bnode (in|signed)\//, name);
+    assert.doesNotMatch(voice[name], /\.\/in\/|bash in\/|sh in\//, name);
+  }
+  assert.deepEqual(voice.sign.match(/node scripts\/.*/g), [
+    'node scripts/sign-voice-release.mjs in --version "$VERSION" --git-sha "$SHA" --tag "$TAG"',
+  ]);
+  // The artifact is taken by the id `verify` gave it; the code checked out is this repository's at the running commit.
+  assert.match(voice.sign, /artifact-ids: \$\{\{ needs\.verify\.outputs\.artifact \}\}/);
+  assert.match(voice.publish, /artifact-ids: \$\{\{ needs\.sign\.outputs\.artifact \}\}/);
+  assert.match(voice.sign, /ref: \$\{\{ github\.sha \}\}/);
+  // verify checks where the build came from before anything is signed.
+  for (const check of [
+    'release.yml',
+    'compare/$sha...main',
+    'gh attestation verify',
+    "name='dev.patchhq.voice'",
+    'versionCode',
+  ])
+    assert.ok(voice.verify.includes(check), check);
+  // The certificate of the signed APK is held to the one installed apps have.
+  assert.match(voice.sign, /release\/android-certificate\.sha256/);
+});
+
+test('release.yml carries Patch Voice for older installs without running anything from it, in the job that signs', () => {
+  assert.match(jobs.sign, /node scripts\/carry-voice\.mjs assets voice --version "\$VERSION"/);
+  assert.match(jobs.sign, /\/scripts\/carry-voice\.mjs/);
+  assert.doesNotMatch(read('scripts/carry-voice.mjs'), /from '(?!node:|[.])/);
+  assert.doesNotMatch(read('scripts/sign-voice-release.mjs'), /from '(?!node:|[.])/);
 });

@@ -9,6 +9,14 @@
 
 import type { Connection } from '@patch/client';
 import type { Href } from 'expo-router';
+import {
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  VOICE_RELEASE_APP,
+  VOICE_RELEASE_MANIFEST,
+  VOICE_RELEASE_SIGNATURE,
+} from '@patch/auth/release';
+import { RELEASE_REPO, VOICE_RELEASE_REPO } from '@patch/wire';
 
 /** One of the apps, as a release publishes it (`11-deployment.md` § Mobile updates). */
 export interface PublishedApp {
@@ -19,6 +27,13 @@ export interface PublishedApp {
   sidecar: string;
   /** The stem of the APK's file name: `<stem>-<version>.apk`. */
   stem: string;
+  /** The repository whose releases hold its APK, for a phone that cannot reach the server. */
+  repo: string;
+  /** The signed manifest of its releases and that manifest's signature, as the server publishes them. */
+  manifest: string;
+  signature: string;
+  /** What that manifest must say `app` is: none for Patch's own release, so neither is taken for the other. */
+  releaseApp?: string;
 }
 
 /** What the server records for a device and what the device declares when pairing. */
@@ -59,6 +74,9 @@ export const PHONE_APP: PublishedApp = {
   name: 'Patch',
   sidecar: 'android-latest.json',
   stem: 'patch',
+  repo: RELEASE_REPO,
+  manifest: RELEASE_MANIFEST,
+  signature: RELEASE_SIGNATURE,
 };
 
 /**
@@ -68,8 +86,12 @@ export const PHONE_APP: PublishedApp = {
 export const PATCH_VOICE: PublishedApp = {
   id: 'dev.patchhq.voice',
   name: 'Patch Voice',
-  sidecar: 'android-voice-latest.json',
+  sidecar: 'voice-latest.json',
   stem: 'patch-voice',
+  repo: VOICE_RELEASE_REPO,
+  manifest: VOICE_RELEASE_MANIFEST,
+  signature: VOICE_RELEASE_SIGNATURE,
+  releaseApp: VOICE_RELEASE_APP,
 };
 
 /** The phone app's profile: what the bundle is when its entry file sets none. */

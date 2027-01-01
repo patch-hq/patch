@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Application from 'expo-application';
 import {
   PATCH_VOICE,
+  PHONE_APP,
   PHONE_PROFILE,
   appName,
   clientType,
@@ -30,9 +31,16 @@ describe('the phone app profile', () => {
     expect(PATCH_VOICE).toEqual({
       id: 'dev.patchhq.voice',
       name: 'Patch Voice',
-      sidecar: 'android-voice-latest.json',
+      sidecar: 'voice-latest.json',
       stem: 'patch-voice',
+      repo: 'patch-hq/patch-voice',
+      manifest: 'voice-release.json',
+      signature: 'voice-release.json.sig',
+      releaseApp: 'patch-voice',
     });
+    // Nothing of Patch’s own release is shared with it.
+    expect(PHONE_APP).toMatchObject({ repo: 'patch-hq/patch', manifest: 'release.json' });
+    expect(PHONE_APP.releaseApp).toBeUndefined();
   });
 
   it('takes another app’s profile only before anything has read one', async () => {

@@ -138,14 +138,26 @@ describe('VoiceOnlyAppSection', () => {
   describe('when Patch Voice is not installed', () => {
     const APK = 'the real apk';
     const release = (version: string, sign = signedRelease) =>
-      sign(version, { [`patch-voice-${version}.apk`]: APK });
+      sign(version, { [`patch-voice-${version}.apk`]: APK }, undefined, 'patch-voice');
+    const sidecar = (version: string) => ({
+      version,
+      file: `patch-voice-${version}.apk`,
+      runtimeVersion: 'voice-any',
+      repo: 'patch-hq/patch-voice',
+      tag: `dev-${version}`,
+    });
 
     /** Press Set up, then Install, with the server publishing `published`. */
-    async function install(published: ReturnType<typeof signedRelease> | null, bytes = APK) {
+    async function install(
+      published: ReturnType<typeof signedRelease> | null,
+      bytes = APK,
+      describe: object = sidecar('1.2.3'),
+      servedAs?: 'release' | 'voice-release',
+    ) {
       seedSettings();
       const installer = fakeApkInstaller();
       installer.served.bytes = bytes;
-      serveRelease({ runtimeVersion: 'any' }, published);
+      serveRelease(describe, published, servedAs);
       handToVoiceApp.mockRejectedValueOnce(
         Object.assign(new Error('Patch Voice is not installed'), { code: 'voice_app_missing' }),
       );
@@ -174,14 +186,50 @@ describe('VoiceOnlyAppSection', () => {
       expect(installer.installs).toEqual([]);
     });
 
+    it('installs a Voice release whatever this app’s own version is: it is a separate app', async () => {
+      const { installer } = await install(release('0.0.9'), APK, sidecar('0.0.9'));
+      expect(installer.installs).toEqual(['file:///cache/patch-voice-0.0.9.apk']);
+    });
+
     it.each([
-      ['unsigned', null, /no signed release/],
-      ['signed by another key', release('1.2.3', forgedRelease), /not signed by the Patch release/],
-      ['older than this app', release('1.2.1'), /older than this app/],
-    ])('downloads nothing when the release is %s', async (_, published, why) => {
-      const { r } = await install(published);
+      ['unsigned', () => null, /no signed Patch Voice release/, undefined],
+      [
+        'signed by another key',
+        () => release('1.2.3', forgedRelease),
+        /not signed by the Patch release/,
+        undefined,
+      ],
+      [
+        'a Patch release, served in place of Voice’s',
+        () => signedRelease('1.2.3', { 'patch-voice-1.2.3.apk': APK }),
+        /release of Patch, not of patch-voice/,
+        'voice-release' as const,
+      ],
+    ])('downloads nothing when the release is %s', async (_, published, why, servedAs) => {
+      const { r } = await install(published(), APK, sidecar('1.2.3'), servedAs);
       expect(FileSystem.__downloads).toEqual([]);
       expect(textOf(findHost(r.root, byTestId('voice-app-error')))).toMatch(why);
+    });
+
+    it('downloads nothing when the sidecar describes another release than the signed one', async () => {
+      const { r } = await install(release('1.2.3'), APK, sidecar('1.2.2'));
+      expect(FileSystem.__downloads).toEqual([]);
+      expect(textOf(findHost(r.root, byTestId('voice-app-error')))).toMatch(
+        /not the signed Patch Voice 1.2.3/,
+      );
+    });
+
+    it('downloads nothing when Voice’s manifest is a release of Patch, whatever name it is served under', async () => {
+      const { r } = await install(
+        signedRelease('1.2.3', { 'patch-voice-1.2.3.apk': APK }),
+        APK,
+        sidecar('1.2.3'),
+        'voice-release',
+      );
+      expect(FileSystem.__downloads).toEqual([]);
+      expect(textOf(findHost(r.root, byTestId('voice-app-error')))).toMatch(
+        /release of Patch, not of patch-voice/,
+      );
     });
   });
 

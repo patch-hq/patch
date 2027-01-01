@@ -30,6 +30,12 @@ export const RELEASE_MANIFEST = 'release.json';
 export const RELEASE_SIGNATURE = 'release.json.sig';
 export const RELEASE_NAMESPACE = 'patch-release';
 
+/** The signed manifest and signature of Patch Voice's own releases (spec/11 § Mobile updates). */
+export const VOICE_RELEASE_MANIFEST = 'voice-release.json';
+export const VOICE_RELEASE_SIGNATURE = 'voice-release.json.sig';
+/** What `app` says in them. */
+export const VOICE_RELEASE_APP = 'patch-voice';
+
 export interface ReleaseFile {
   bytes: number;
   sha256: string;
@@ -48,6 +54,11 @@ export interface ReleaseManifest {
   channel?: 'stable';
   gitSha: string;
   builtAt: string;
+  /**
+   * Which app this release is, when it is not Patch: one signed with the same key and shaped the
+   * same, so a release of one app can never be taken for the other's. Patch's own has none.
+   */
+  app?: string;
   files: Record<string, ReleaseFile>;
   hosts: ReleaseHost[];
   /** Downloads that are not the project's own, each fixed to one URL and digest. */
@@ -143,17 +154,35 @@ export function verifyRelease(
   manifest: Uint8Array,
   signature: string,
   publicKey: string = RELEASE_PUBLIC_KEY,
+  /** The app it must be a release of; absent for Patch's own, which must say none. */
+  app?: string,
 ): ReleaseManifest {
+  const name = app === undefined ? RELEASE_MANIFEST : VOICE_RELEASE_MANIFEST;
   if (!sshSignatureVerifies(manifest, signature, publicKey)) {
     throw new ReleaseRefused(
-      `${RELEASE_MANIFEST} is not signed by the Patch release key: refusing this release`,
+      `${name} is not signed by the Patch release key: refusing this release`,
     );
   }
   const m = JSON.parse(textOf(manifest)) as ReleaseManifest;
   if (parseVersion(m.version) === null || typeof m.files !== 'object' || !Array.isArray(m.hosts)) {
-    throw new ReleaseRefused(`${RELEASE_MANIFEST} is signed but not in a form this build reads`);
+    throw new ReleaseRefused(`${name} is signed but not in a form this build reads`);
+  }
+  // Both are signed with one key, so what the signature covers is not enough to tell them apart.
+  if (m.app !== app) {
+    throw new ReleaseRefused(
+      `${name} is a release of ${m.app ?? 'Patch'}, not of ${app ?? 'Patch'}: refusing it`,
+    );
   }
   return m;
+}
+
+/** A release of Patch Voice, signed with the project key (`voice-release.json`). */
+export function verifyVoiceRelease(
+  manifest: Uint8Array,
+  signature: string,
+  publicKey: string = RELEASE_PUBLIC_KEY,
+): ReleaseManifest {
+  return verifyRelease(manifest, signature, publicKey, VOICE_RELEASE_APP);
 }
 
 /**

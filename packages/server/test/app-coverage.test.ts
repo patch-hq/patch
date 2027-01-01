@@ -446,7 +446,7 @@ describe('app.ts — /api/download/:name (APK download)', () => {
     }
   });
 
-  it('patch-voice.apk serves the release named in android-voice-latest.json; an older release without one is absent', async () => {
+  it('patch-voice.apk serves the release named in voice-latest.json; never the older sidecar, never the phone app', async () => {
     writeFileSync(
       join(downloadsDir, 'android-latest.json'),
       JSON.stringify({ file: 'patch-1.2.3.apk' }),
@@ -454,33 +454,37 @@ describe('app.ts — /api/download/:name (APK download)', () => {
     writeFileSync(join(downloadsDir, 'patch-1.2.3.apk'), 'phone bytes');
     const registry = Registry.load(dir);
     const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    const get = (url: string) => app.inject({ method: 'GET', url });
     try {
-      // No voice sidecar yet: absent, never the phone app's.
-      expect(
-        (await app.inject({ method: 'GET', url: '/api/download/android-voice-latest.json' }))
-          .statusCode,
-      ).toBe(404);
-      expect(
-        (await app.inject({ method: 'GET', url: '/api/download/patch-voice.apk' })).statusCode,
-      ).toBe(404);
-      writeFileSync(join(downloadsDir, 'patch-voice-1.2.3.apk'), 'voice bytes');
+      // No Voice sidecar yet: absent, never the phone app's.
+      expect((await get('/api/download/voice-latest.json')).statusCode).toBe(404);
+      expect((await get('/api/download/patch-voice.apk')).statusCode).toBe(404);
+      // The sidecar older installs read is not what the alias follows.
+      writeFileSync(join(downloadsDir, 'patch-voice-1.2.3.apk'), 'older voice bytes');
       writeFileSync(
         join(downloadsDir, 'android-voice-latest.json'),
         JSON.stringify({ version: '1.2.3', file: 'patch-voice-1.2.3.apk' }),
       );
-      const apk = await app.inject({ method: 'GET', url: '/api/download/patch-voice.apk' });
+      expect((await get('/api/download/patch-voice.apk')).statusCode).toBe(404);
+      expect(JSON.parse((await get('/api/download/android-voice-latest.json')).body).file).toBe(
+        'patch-voice-1.2.3.apk',
+      );
+      writeFileSync(join(downloadsDir, 'patch-voice-0.3.9.apk'), 'voice bytes');
+      writeFileSync(
+        join(downloadsDir, 'voice-latest.json'),
+        JSON.stringify({ version: '0.3.9', file: 'patch-voice-0.3.9.apk' }),
+      );
+      const apk = await get('/api/download/patch-voice.apk');
       expect(apk.statusCode).toBe(200);
       expect(apk.body).toBe('voice bytes');
-      const named = await app.inject({
-        method: 'GET',
-        url: '/api/download/patch-voice-1.2.3.apk',
-      });
-      expect(named.body).toBe('voice bytes');
-      const sidecar = await app.inject({
-        method: 'GET',
-        url: '/api/download/android-voice-latest.json',
-      });
-      expect(JSON.parse(sidecar.body).file).toBe('patch-voice-1.2.3.apk');
+      expect((await get('/api/download/patch-voice-0.3.9.apk')).body).toBe('voice bytes');
+      expect(JSON.parse((await get('/api/download/voice-latest.json')).body).file).toBe(
+        'patch-voice-0.3.9.apk',
+      );
+      for (const name of ['voice-release.json', 'voice-release.json.sig']) {
+        writeFileSync(join(downloadsDir, name), 'signed');
+        expect((await get(`/api/desktop/${name}`)).body).toBe('signed');
+      }
     } finally {
       await app.close();
     }

@@ -38,7 +38,7 @@ carry() {
 carry desktop-latest.json '.file, .file + ".blockmap", .dmg' latest-mac.yml
 # A release from before the .deb names none, and carries none.
 carry desktop-linux-latest.json '.file, (.deb // empty)' latest-linux.yml
-for app in android tv; do carry "$app-latest.json" .file; done
+for app in android android-voice tv; do carry "$app-latest.json" .file; done
 [ -f release.json ] || { echo "no app to carry"; exit 0; }
 
 (cd "$root" && bash scripts/check-release.sh "$carried" "${newest#* }")

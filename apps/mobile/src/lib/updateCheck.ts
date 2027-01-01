@@ -12,16 +12,9 @@
 // either (spec/11 § Mobile OTA "NO automatic reload"). The single reload in the
 // app is the "Restart to update" button in Settings → Version.
 
-import {
-  compareVersions,
-  RELEASE_MANIFEST,
-  RELEASE_SIGNATURE,
-  verifyRelease,
-  type ReleaseManifest,
-} from '@patch/auth/release';
+import { compareVersions, verifyRelease, type ReleaseManifest } from '@patch/auth/release';
 import * as Updates from 'expo-updates';
 import { noAnswer } from '@patch/client';
-import { RELEASE_REPO } from '@patch/wire';
 import { apiUrl, getRoute } from '../config';
 import { PATCH_VOICE, thisApp, type PublishedApp } from './appProfile';
 import { mobileBuildInfo } from './buildInfo';
@@ -58,12 +51,12 @@ export interface PublishedApk {
   release: ReleaseManifest;
 }
 
-/** An APK on the project's own release: of what the server says, only the tag is used. */
-function releaseApkUrl(tag: string | undefined, file: string): string {
+/** An APK on the app's own repository: of what the server says, only the tag is used. */
+function releaseApkUrl(app: PublishedApp, tag: string | undefined, file: string): string {
   if (tag === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag)) {
     throw new Error('This server names no release to download a new build from');
   }
-  return `https://github.com/${RELEASE_REPO}/releases/download/${tag}/${file}`;
+  return `https://github.com/${app.repo}/releases/download/${tag}/${file}`;
 }
 
 /** A file the paired server publishes, or null when it has none. */
@@ -91,17 +84,39 @@ async function fetchPublished(
 export async function fetchPublishedApk(app = thisApp()): Promise<PublishedApk | null> {
   const described = await fetchPublished('download', app.sidecar);
   if (!described) return null;
-  const sidecar = (await described.json()) as { runtimeVersion: string; releaseTag?: string };
-  const manifest = await fetchPublished('desktop', RELEASE_MANIFEST);
-  const signature = await fetchPublished('desktop', RELEASE_SIGNATURE);
+  // Patch's sidecar names its release by `releaseTag`, a separate app's by its own `tag`.
+  const sidecar = (await described.json()) as {
+    runtimeVersion: string;
+    releaseTag?: string;
+    tag?: string;
+    version?: string;
+    file?: string;
+  };
+  // Each app is checked against ITS manifest, and a manifest of the other app is refused by
+  // what it says it is, not by where it was found. There is no other manifest to try.
+  const manifest = await fetchPublished('desktop', app.manifest);
+  const signature = await fetchPublished('desktop', app.signature);
   if (!manifest || !signature) {
-    throw new Error('This server has no signed release, so its app update cannot be verified');
+    throw new Error(
+      `This server has no signed ${app.name} release (${app.manifest}), so its update cannot be verified`,
+    );
   }
   const release = verifyRelease(
     new Uint8Array(await manifest.arrayBuffer()),
     await signature.text(),
+    undefined,
+    app.releaseApp,
   );
   const file = `${app.stem}-${release.version}.apk`;
+  if (
+    app.releaseApp !== undefined &&
+    (sidecar.version !== release.version || sidecar.file !== file)
+  ) {
+    throw new Error(
+      `${app.sidecar} describes ${sidecar.file ?? 'no file'} (${sidecar.version ?? 'no version'}), ` +
+        `not the signed ${app.name} ${release.version}`,
+    );
+  }
   // An unstamped development build has no version to compare, and is offered nothing.
   const newer = (compareVersions(release.version, mobileBuildInfo().version) ?? 0) > 0;
   return {
@@ -111,7 +126,7 @@ export async function fetchPublishedApk(app = thisApp()): Promise<PublishedApk |
     // Native code downloads it and has no relay connection.
     url:
       getRoute()?.kind === 'relay'
-        ? releaseApkUrl(sidecar.releaseTag, file)
+        ? releaseApkUrl(app, sidecar.tag ?? sidecar.releaseTag, file)
         : apiUrl(`/api/download/${file}`),
     needsInstall: newer && sidecar.runtimeVersion !== Updates.runtimeVersion,
     release,
@@ -119,16 +134,13 @@ export async function fetchPublishedApk(app = thisApp()): Promise<PublishedApk |
 }
 
 /**
- * Patch Voice's APK, for the phone app to install beside itself. Both come from one release, so
- * one older than this app is refused: with no copy installed, Android has none to compare it with.
+ * Patch Voice's APK, for the phone app to install beside itself. It is its own release with its
+ * own version, held to Voice's own signed manifest. An older one than an installed copy is
+ * refused by Android itself, which compares the versionCode the release is built with.
  */
 export async function fetchVoiceApk(): Promise<PublishedApk> {
   const apk = await fetchPublishedApk(PATCH_VOICE);
   if (!apk) throw new Error('This server has no Patch Voice to install');
-  const running = mobileBuildInfo().version;
-  if ((compareVersions(apk.version, running) ?? 0) < 0) {
-    throw new Error(`This server’s Patch Voice ${apk.version} is older than this app (${running})`);
-  }
   return apk;
 }
 

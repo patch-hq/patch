@@ -829,7 +829,8 @@ stable code.
   server cannot hand such a phone the file either, so `android-latest.json` also
   names the release tag, and the phone downloads from that release over https:
   in the repository its own build names, and only the file named as its own APK
-  (`patch-<version>.apk`; Patch Voice's, `patch-voice-<version>.apk`, from its own release).
+  (`patch-<version>.apk`; Patch Voice's, `patch-voice-<version>.apk`, from Patch Voice's own
+  repository, `patch-hq/patch-voice`, named by its own sidecar).
 - Checking. The app checks at launch, every 30 minutes and on every return to
   the foreground, and only downloads. NO automatic reload: expo-updates
   launches a downloaded bundle at the next cold start. The one reload is the user's: Settings →
@@ -855,7 +856,9 @@ stable code.
   announced or installed; one that does not is deleted and the refusal shown.
   The install is a `PackageInstaller` session pinned to the package of the app the
   file was published as, so no file can add another app to the phone. The phone app
-  installs Patch Voice by the same rules, and refuses one older than itself.
+  installs Patch Voice by the same rules, against Patch Voice's own manifest
+  (`voice-release.json`, below); it does not compare Patch Voice's version with its own, because
+  they are separate apps, and Android itself refuses a lower `versionCode` over an installed one.
 - Downloaded ahead of time. As soon as the app reads a published APK that needs
   installing (on launch, every half hour, on return to the foreground), it
   downloads it in the background into the cache (written as `.part`, renamed
@@ -863,15 +866,42 @@ stable code.
   <version> is ready to install". Tapping it, or Install, installs the staged
   file with no further download. A failed background download is shown as an
   error and retried on the next read.
-- Patch Voice (`07-voice-app.md` § Voice-only app) is built and released from its
-  own repository on a pinned Patch, not by this release: its APK
-  (`patch-voice-<version>.apk`, with `android-voice-latest.json`) is signed with
-  the same key, and its runtime version is its own, so the phone app's
-  over-the-air bundle, which has no voice screens, is never offered to it. Patch
-  Voice registers no push token, so it learns
-  of a new APK only by reading `android-voice-latest.json` (on launch, every half
-  hour, on return to the foreground) and shows the same install row,
-  banner and notification, naming Patch Voice.
+- Patch Voice (`07-voice-app.md` § Voice-only app) is built in its own repository on a pinned
+  Patch, not by this release, and has releases, a manifest and over-the-air bundles of its own.
+  Its repository hands over an unsigned release; the signing stays here
+  (`.github/workflows/sign-voice.yml`): the workflow checks that what it was handed is that
+  repository's release workflow on a commit of its main branch, that the APK is package
+  `dev.patchhq.voice` with the `versionCode` of its version, and that the folder holds only a
+  release's files; signs the APK with the release key, whose certificate must be the one installed
+  apps have (`release/android-certificate.sha256`); signs its bundle and its manifest; and
+  publishes the result in `patch-hq/patch-voice`, tagged like this project's own. The job that
+  holds the keys runs nothing that came from that repository.
+  - `voice-release.json` and `.sig` are signed with the project release key like `release.json`,
+    and say `app: "patch-voice"`. Verification takes the app it expects, and refuses a manifest
+    that says another: a release of one app is never taken for the other's, wherever it was found.
+  - `voice-latest.json` says the version, file (`patch-voice-<version>.apk`), runtime, and the
+    repository and tag that hold the APK. A server mirrors the newest Voice release of the channel
+    it follows (`voice-release-mirror.ts`), verifies the manifest, checks each file against its
+    signed digest, refuses a version older than the one it serves, and that the sidecar, bundle and
+    runtime all belong to that release and to Voice, then moves the files into place, the sidecar
+    last. It touches nothing of this project's own release.
+  - Its runtime version starts with `voice-`. `GET /api/mobile/updates` chooses the bundle by the
+    runtime the phone reports: `voice-mobile-update.json` for a `voice-` runtime, `mobile-update.json`
+    for any other. Each file is refused when its own runtime is on the wrong side of that prefix,
+    so neither app can be offered the other's bundle, and a phone of either gets 204 for any
+    runtime that is not its file's.
+  - Its version is the Patch release it is pinned to, counted up by the commits of its repository
+    (`<major>.<minor>.<Patch's n + commits>`), so the `versionCode` is never lower than that of a
+    Patch Voice installed from before it was separate.
+  - Patch Voice registers no push token, so it learns of a new APK only by reading its sidecar
+    (on launch, every half hour, on return to the foreground) and shows the same install row,
+    banner and notification, naming Patch Voice.
+  - Copies of Patch Voice from before it was separate read `android-voice-latest.json` and
+    `patch-voice-<this release's version>.apk` from THIS release, checked against `release.json`.
+    Until they have moved, each release carries the newest Patch Voice under those names
+    (`scripts/carry-voice.mjs`, from Voice's release, verified against the release key), and a
+    release made before Patch Voice has one carries the last as before. They see a newer build on
+    a runtime of its own and offer to install it, and nothing in between changes what they run.
 - The signing key. `PATCH_UPDATE_SIGNING_KEY` is in the password manager
   (`patch-update-signing-key`); its certificate ships in
   the app, valid to 2056. Losing the key means no

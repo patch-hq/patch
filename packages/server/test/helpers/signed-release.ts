@@ -2,13 +2,17 @@
 // test: what verifies them is the public key returned here, handed to the code under test.
 
 import { execFileSync } from 'node:child_process';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // @ts-expect-error the scripts are plain JavaScript run by CI
 import { promote } from '../../../../scripts/lib/release-fixture.mjs';
 // @ts-expect-error the signing script is plain JavaScript run by CI
-import { signRelease } from '../../../../scripts/sign-release.mjs';
+import { signRelease, sshSign } from '../../../../scripts/sign-release.mjs';
+// @ts-expect-error the signing script is plain JavaScript run by CI
+import { signVoiceRelease } from '../../../../scripts/sign-voice-release.mjs';
+// @ts-expect-error plain JavaScript run by CI
+import { stableManifest } from '../../../../scripts/promote.mjs';
 
 export type ReleaseFiles = Record<string, string | Buffer>;
 
@@ -22,6 +26,22 @@ export interface ReleaseSigner {
    * a development build's, or with `stable` a promoted one's.
    */
   sign(files: ReleaseFiles, version: string, stable?: 'stable'): Promise<Record<string, Buffer>>;
+  /**
+   * A release of Patch Voice as its signing job writes it: the APK, sidecar and bundle a Voice
+   * build hands over, signed, tagged `dev-<version>` (or `v-` when `stable`). `over` changes what
+   * the build handed over, so a test can publish what the signing job would refuse.
+   */
+  signVoice(version: string, over?: VoiceBuild): Promise<Record<string, Buffer>>;
+}
+
+export interface VoiceBuild {
+  stable?: 'stable';
+  runtime?: string;
+  /** Replaces the sidecar's fields. */
+  sidecar?: Record<string, unknown>;
+  /** Replaces the bundle envelope's fields. */
+  update?: Record<string, unknown>;
+  apk?: string;
 }
 
 const sshString = (b: Buffer | string) => {
@@ -89,6 +109,61 @@ export function releaseSigner(root: string): ReleaseSigner {
         };
         await signRelease(args);
         if (stable) promote(dir, args.releaseKeyPath, join(root, 'stable.key'));
+        return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    async signVoice(version, over = {}) {
+      const dir = mkdtempSync(join(root, 'voice-'));
+      const tag = `${over.stable ? 'v' : 'dev-'}${version}`;
+      const runtime = over.runtime ?? 'voice-0.3.39';
+      try {
+        writeFileSync(join(dir, `patch-voice-${version}.apk`), over.apk ?? `VOICE-APK-${version}`);
+        writeFileSync(
+          join(dir, 'voice-latest.json'),
+          JSON.stringify({
+            version,
+            file: `patch-voice-${version}.apk`,
+            runtimeVersion: runtime,
+            repo: 'o/voice',
+            tag,
+            ...over.sidecar,
+          }),
+        );
+        writeFileSync(
+          join(dir, 'voice-mobile-update.json'),
+          JSON.stringify({
+            platform: 'android',
+            runtimeVersion: runtime,
+            version,
+            gitSha: 'abc1234',
+            builtAt: '2027-01-01T00:00:00Z',
+            manifest: JSON.stringify({ id: `bundle-${version}`, runtimeVersion: runtime }),
+            ...over.update,
+          }),
+        );
+        await signVoiceRelease({
+          dir,
+          version,
+          tag,
+          gitSha: 'abc1234',
+          releaseKeyPath: join(root, 'release.key'),
+          updateKeyPath: join(root, 'update.key'),
+          repoRoot: root,
+          repo: 'o/voice',
+        });
+        if (over.stable) {
+          const manifest = join(dir, 'voice-release.json');
+          const body = stableManifest(readFileSync(manifest, 'utf8'));
+          writeFileSync(manifest, body);
+          writeFileSync(
+            `${manifest}.sig`,
+            ['release', 'stable']
+              .map((k) => sshSign(body, createPrivateKey(readFileSync(join(root, `${k}.key`)))))
+              .join(''),
+          );
+        }
         return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
       } finally {
         rmSync(dir, { recursive: true, force: true });

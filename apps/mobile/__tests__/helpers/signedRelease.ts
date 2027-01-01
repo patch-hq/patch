@@ -33,16 +33,22 @@ const sha256Hex = (s: string): string => createHash('sha256').update(s).digest('
 
 export async function trustTestKey(): Promise<typeof Release> {
   const real = await vi.importActual<typeof Release>('@patch/auth/release');
-  return { ...real, verifyRelease: (m, sig) => real.verifyRelease(m, sig, publicKey) };
+  return {
+    ...real,
+    verifyRelease: (m, sig, _key, app) => real.verifyRelease(m, sig, publicKey, app),
+  };
 }
 
 export function signedRelease(
   version: string,
   files: Record<string, string>,
   signWith = key.privateKey,
-): { manifest: string; signature: string } {
+  /** `patch-voice` for a release of Patch Voice; none for Patch's own. */
+  app?: string,
+): { manifest: string; signature: string; app?: string } {
   const manifest = JSON.stringify({
     version,
+    ...(app ? { app } : {}),
     gitSha: 'abc1234',
     builtAt: '2099-01-01T00:00:00.000Z',
     files: Object.fromEntries(
@@ -56,6 +62,7 @@ export function signedRelease(
   });
   return {
     manifest,
+    ...(app ? { app } : {}),
     signature: (sshSign as (m: Buffer, k: typeof signWith) => string)(
       Buffer.from(manifest),
       signWith,
@@ -64,23 +71,32 @@ export function signedRelease(
 }
 
 /** The same release signed by somebody else's key. */
-export const forgedRelease = (version: string, files: Record<string, string>) =>
-  signedRelease(version, files, makeKey().privateKey);
+export const forgedRelease = (
+  version: string,
+  files: Record<string, string>,
+  _signWith?: unknown,
+  app?: string,
+) => signedRelease(version, files, makeKey().privateKey, app);
 
-/** The paired server: the APK's sidecar, and its signed release when it has one. */
+/**
+ * The paired server: the APK's sidecar, and its signed release when it has one. A release of
+ * Patch Voice is served under Voice's manifest name, Patch's under its own; `servedAs` puts a
+ * release under the other's name, as a server would that mixed them up.
+ */
 export function serveRelease(
   sidecar: object,
-  release: { manifest: string; signature: string } | null,
+  release: { manifest: string; signature: string; app?: string } | null,
+  servedAs?: 'release' | 'voice-release',
 ): void {
+  const name = servedAs ?? (release?.app ? 'voice-release' : 'release');
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (url.endsWith('/api/desktop/release.json') && release)
+      if (url.endsWith(`/api/desktop/${name}.json`) && release)
         return new Response(release.manifest);
-      if (url.endsWith('/api/desktop/release.json.sig') && release)
+      if (url.endsWith(`/api/desktop/${name}.json.sig`) && release)
         return new Response(release.signature);
-      if (/\/api\/download\/android-(voice-)?latest\.json$/.test(url))
-        return Response.json(sidecar);
+      if (/\/api\/download\/(android|voice)-latest\.json$/.test(url)) return Response.json(sidecar);
       return new Response('', { status: 404 });
     }),
   );
