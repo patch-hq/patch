@@ -162,7 +162,7 @@ describe('Composer — approval mode', () => {
     const options = openOptions();
     expect(
       options.map((o) => o.querySelector('.model-option-name')!.firstChild!.textContent),
-    ).toEqual(['Auto', 'Ask', 'Edits', 'Bypass', 'Plan']);
+    ).toEqual(['Auto', 'Ask first', 'Allow edits', 'Never ask', 'Plan only']);
     expect(options.map((o) => o.querySelector('.model-option-desc')?.textContent)).toEqual([
       'Asks only when something looks risky',
       'Asks before changing files or running commands',
@@ -172,10 +172,10 @@ describe('Composer — approval mode', () => {
     ]);
   });
 
-  it('reads as an icon and the short word, in the danger colour for Bypass', () => {
+  it('reads as an icon and the short word, in the danger colour for Never ask', () => {
     seedChat('c1', 'bypassPermissions');
     renderComposer('c1');
-    expect(select()).toHaveTextContent('Bypass');
+    expect(select()).toHaveTextContent('Never ask');
     expect(select().querySelector('svg')).not.toBeNull();
     expect(select().className).toContain('danger');
   });
@@ -196,7 +196,7 @@ describe('Composer — approval mode', () => {
     expect(screen.getByRole('button', { name: 'Approval mode' })).toBe(select());
     // spec/14 § Copy — no helper text: the tooltip NAMES the control, it does
     // not describe it ("What the agent can do" was a description).
-    expect(select().title).toBe('Approval: Plan');
+    expect(select().title).toBe('Approval: Plan only');
   });
 
   it('choosing a mode sends chat.settings carrying it', async () => {

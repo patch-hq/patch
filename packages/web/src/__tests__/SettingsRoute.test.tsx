@@ -66,6 +66,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       'Tools (MCP)',
       'Notifications',
       'Agent',
+      'Agent access',
       'Chats',
       'Goals',
       'Jobs',
