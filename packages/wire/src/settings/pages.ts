@@ -97,7 +97,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     sections: [
       {
         title: 'Defaults',
-        entries: ['default-model', 'spawn-default-model', 'permission-default'],
+        entries: ['default-model', 'spawn-default-model'],
       },
       {
         title: 'Questions',
@@ -107,13 +107,25 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'prompt:agent.question-expired',
         ],
       },
-      { title: 'Control', entries: ['sensitive-actions'] },
-      { title: 'Always allowed', entries: ['sensitive-allowances'] },
       {
         title: 'Background tasks',
         entries: ['watch-check-in-minutes', 'prompt:agent.watch-check-in'],
       },
       { title: 'Chats', entries: ['provider-context-verbosity'] },
+    ],
+  },
+  {
+    id: 'agent-access',
+    title: 'Agent access',
+    group: 'Agents',
+    intro: 'What agents may do without asking you.',
+    sections: [
+      {
+        entries: ['access-patch', 'access-accounts', 'access-browser', 'access-devices'],
+      },
+      { title: 'Screen control', entries: ['access-screens'] },
+      { title: 'New chats', entries: ['access-files'] },
+      { title: 'Trusted folders', entries: ['access-folders'] },
     ],
   },
   {

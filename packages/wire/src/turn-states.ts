@@ -222,8 +222,8 @@ export function stopOffered(
 }
 
 /**
- * What the scroll-to-bottom button says while the request a chat is parked on is out of view, or null. A chat waiting
- * only on its decision cards has no request in the transcript, and its dock says so.
+ * What the scroll-to-bottom button says while the question or hand-off a chat is parked on is out of view, or null. A
+ * request or a decision card is in the dock and never in the transcript, and the dock says so.
  */
 export function needsYouWords(row: {
   chatStatus?: Pick<StatusLike, 'state' | 'message' | 'waitingOn'> | null | undefined;
@@ -240,7 +240,7 @@ export function needsYouWords(row: {
     const onlyCards = (row.decisions?.length ?? 0) > 0 && row.pendingPermissions.length === 0;
     return onlyCards ? null : 'Needs your answer';
   }
-  return 'Needs your approval';
+  return null;
 }
 
 /** The send button's label while the turn is parked on a hand-off a message cancels and a message is typed. */

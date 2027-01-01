@@ -25,9 +25,11 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
-  answerRequest,
-  pressCounts,
+  denyWithWords,
   type OpenRequest,
+  answerFor,
+  type Answerer,
+  type Answering,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -46,7 +48,6 @@ import { SkillMenu } from './composer/SkillMenu.js';
 import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js';
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 import { openPath } from '../lib/open.js';
-import { answerFor, type Answerer, type Answering } from './decisions/deckView.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -277,10 +278,7 @@ export function Composer({
 
   /** Deny the open request with the words typed, which are then the reason and not a message. Files stay in the composer. */
   function denyWithWords(request: OpenRequest): void {
-    if (!pressCounts(request.requestId)) return;
-    const reason = value.trim();
-    void answerRequest(request, { allow: false, ...(reason ? { reason } : {}) });
-    input.setValue('');
+    if (denyWithWords(request, value)) input.setValue('');
   }
 
   function handleSubmit(interrupt = false, answer = answering): void {

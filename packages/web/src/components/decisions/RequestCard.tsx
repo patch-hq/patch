@@ -3,10 +3,15 @@
 
 import { useLayoutEffect, useRef, useState, type JSX, type RefObject } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
-import { answerRequest, useAnswerState, type OpenRequest, type RequestAnswer } from '@patch/client';
+import {
+  answerRequest,
+  useAnswerState,
+  type OpenRequest,
+  type RequestAnswer,
+  type Answerer,
+} from '@patch/client';
 import { labelText, type CardDetail } from '@patch/wire';
 import { MenuButton } from '../MenuButton.js';
-import type { Answerer } from './deckView.js';
 
 /** How many lines of a command, message or diff show before `Show all`. */
 const CUT = 5;

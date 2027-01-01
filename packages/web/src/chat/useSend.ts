@@ -8,11 +8,11 @@ import {
   shownCards,
   useComposerDraftStore,
   useDeckStore,
+  answerFor,
 } from '@patch/client';
 import { noteAdvice, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { SendOptions } from '../components/composer/useSendPipeline.js';
-import { answerFor } from '../components/decisions/deckView.js';
 import { runSlashCommands } from '../lib/slashCommands.js';
 import { type ChatRow, type Connection } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';

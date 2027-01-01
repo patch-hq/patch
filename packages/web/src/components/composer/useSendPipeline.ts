@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { usePendingConfirm } from '@patch/client';
+import { usePendingConfirm, answerFor, type Answering } from '@patch/client';
 import { outgoingFiles, type OutgoingFile } from '../../lib/outgoingAttachments.js';
-import { answerFor, type Answering } from '../decisions/deckView.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 
 /** What a send carries beyond its text. */

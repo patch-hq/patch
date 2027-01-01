@@ -142,7 +142,7 @@ describe('needsYouWords', () => {
         pendingPermissions: [],
       });
     expect(needsYouWords({ chatStatus: { state: 'running' }, pendingPermissions: [] })).toBeNull();
-    expect(words('permission')).toBe('Needs your approval');
+    expect(words('permission')).toBeNull();
     expect(words('question')).toBe('Needs your answer');
     expect(words('handoff')).toBe('Needs you');
     expect(words('handoff', 'sign in')).toBe('Needs you: sign in');

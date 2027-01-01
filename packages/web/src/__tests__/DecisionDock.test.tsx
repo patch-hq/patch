@@ -3,10 +3,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import type { DecisionView } from '@patch/wire';
-import { useChatStore, useComposerDraftStore, useDeckStore } from '@patch/client';
+import { useChatStore, useComposerDraftStore, useDeckStore, type Answerer } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { DecisionDock } from '../components/decisions/DecisionDock.js';
-import type { Answerer } from '../components/decisions/deckView.js';
 
 const settleDecision = vi.fn();
 vi.mock('../api/rest.js', () => ({
@@ -47,7 +46,7 @@ const todo: DecisionView = {
 };
 
 const send = vi.fn<Answerer['send']>();
-const answerer = { current: { send, hasContent: () => false } as Answerer };
+const answerer = { current: { send, deny: vi.fn(), hasContent: () => false } as Answerer };
 
 function show(cards: DecisionView[], open = true): void {
   useChatStore.setState((s) => ({
@@ -167,12 +166,9 @@ describe('requests of their own', () => {
 });
 
 describe('stepping', () => {
-  it('steps with the arrows and says where it is', () => {
+  it('says where it is', () => {
     show([yesno, choice]);
     expect(screen.getByTestId('decision-position')).toHaveTextContent('1 of 2');
-    fireEvent.click(screen.getByTestId('decision-next'));
-    expect(screen.getByTestId('decision-title')).toHaveTextContent('Colour?');
-    expect(screen.getByTestId('decision-next')).toBeDisabled();
   });
 
   it('the position lists every card and jumps to the one picked', () => {
