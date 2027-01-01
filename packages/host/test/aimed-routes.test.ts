@@ -4,7 +4,7 @@ import { AIMED } from '../src/control/kit.js';
 
 describe('the routes whose input is aimed at a picture', () => {
   it('are exactly the screen and browser input routes', () => {
-    const routes = Object.values(control).filter(
+    const routes = (Object.values(control) as unknown[]).filter(
       (v): v is { path: string } =>
         typeof v === 'object' && v !== null && typeof (v as { path?: unknown }).path === 'string',
     );

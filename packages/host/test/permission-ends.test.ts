@@ -57,6 +57,7 @@ async function setup() {
   d.permissions.setLate(
     new LateRuns({
       inject: () => Promise.reject(new Error('nothing here is run')),
+      say: () => undefined,
       record: (c, localId, line) => void told.push(`${c}: ${localId}: ${line.body}`),
       render: (id) => id,
       restrictedNow: () => false,
@@ -67,7 +68,10 @@ async function setup() {
   const work: Work<string> = {
     uses: [stopUse],
     value: 'stop',
-    run: () => void ran.push('stop') ?? 'done',
+    run: () => {
+      ran.push('stop');
+      return 'done';
+    },
   };
   const card = async (): Promise<ChatPermissionRequestEvent> => {
     await vi.waitFor(() =>

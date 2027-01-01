@@ -68,6 +68,7 @@ async function setup() {
           return { status: refusal.status, body: refusal.body };
         }
       },
+      say: () => undefined,
       record: (c, localId, line) => void told.push(`${c}: ${localId}: ${line.body}`),
       render: (id, slots) => `${id} ${JSON.stringify(slots)}`,
       restrictedNow: () => restricted,

@@ -28,7 +28,10 @@ async function setup() {
   return { daemon, chatId: await daemon.spawner.spawn({ folder }) };
 }
 
-const line = permissionLineOf({ title: 'Restart Patch', outcome: 'allowed', ran: 'yes' }, 'done');
+const line = permissionLineOf(
+  { requestId: 'r1', title: 'Restart Patch', outcome: 'allowed', ran: 'yes' },
+  'done',
+);
 
 describe('a Permission line', () => {
   it('is not taken from a message that only has its id', async () => {
