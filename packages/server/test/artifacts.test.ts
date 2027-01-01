@@ -1377,7 +1377,7 @@ describe('artifacts', () => {
     }, 60_000);
   });
 
-  it('a page published again while it was not listening is told so once it listens', async () => {
+  it('a page published again is told at once if it listens, else once it does', async () => {
     const { built, hostLink } = await makeApp();
     try {
       const base = '/api/chats/c1/artifact/a1';
@@ -1403,6 +1403,19 @@ describe('artifacts', () => {
       };
       expect(await firstWords(before)).toContain('event: republished');
       expect(await firstWords(await served())).not.toContain('event: republished');
+
+      const open = await fetch(
+        `${origin}${url.replace('?', '/live?')}&rev=0&version=${await served()}`,
+      );
+      const reader = open.body!.getReader();
+      await publish(hostLink, publishRequest({ requestId: 'r3', html: '<p>three</p>' }));
+      let said = '';
+      while (!said.includes('event: republished')) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error(`the stream ended after: ${said}`);
+        said += new TextDecoder().decode(value);
+      }
+      await reader.cancel();
     } finally {
       await built.app.close();
     }
