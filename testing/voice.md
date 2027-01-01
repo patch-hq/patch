@@ -46,7 +46,7 @@ the `firstFrameLatencyMs` and `sttLatencyMs` fields on emitted events).
 
 ## Smoke
 
-After a `docker compose -f docker-compose.test.yml up -d --build`:
+With `pnpm test:stack` running:
 
 1. Open a WSS connection from a fixture client.
 2. Send `audio.session_start` with a freshly minted token.

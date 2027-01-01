@@ -16,6 +16,7 @@
     "// test:realstack": "The real-stack restart checklist (packages/server/test/realstack): a real server and host as separate OS processes, a scripted fake claude, faults injected (SIGKILL, SIGSTOP, held acks). A standing acceptance list — expected to fail until the work it checks lands, so it is NOT part of verify. Prints a pass/fail table with evidence and writes .report/report.md.",
     "test:realstack": "node scripts/realstack.mjs",
     "test:integration": "pnpm --filter @patch/web test:integration",
+    "test:stack": "node scripts/test-stack.mjs",
     "mock-check": "node scripts/mock-check.mjs",
     "test:scripts": "node --import ./scripts/test-isolation/register.mjs --test scripts/*.test.mjs",
     "// smoke:android": "The SURFACE layer (spec/19-testing.md). Drives the shipped APK on a headless emulator through every tab and the whole new-chat flow, asserting each destination painted and that logcat reports no render loop, crash or ANR. Needs a surface credential: PATCH_SMOKE_CREDENTIAL=<jwt> pnpm smoke:android --apk <path> --sha <gitSha> --avd Pixel_7. Add --voice-apk <path|url> --server <origin> for the Patch Voice journey, whose credential must be a signed-in app's, since only an app pairs another (pairs, walks Chats, Settings and a Manager call, then revokes what it paired).",

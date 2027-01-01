@@ -4,38 +4,63 @@
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withMachineLock } from '../../../scripts/lib/machine-lock.mjs';
+import {
+  buildTestImage,
+  removeTestImage,
+  run,
+  stopSignal,
+} from '../../../scripts/lib/test-images.mjs';
 
 const BROWSER_TESTS = ['test/browser.test.ts'];
+const LOCK_PORT = 23791;
+const tag = 'patch-host-browser-tests';
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = resolve(pkgDir, '../..');
+const root = resolve(pkgDir, '../..');
 const extraArgs = process.argv.slice(2);
 
-function run(cmd, args, cwd) {
-  return spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status ?? 1;
+function vitest(args) {
+  const { status } = spawnSync('pnpm', ['exec', 'vitest', 'run', ...args, ...extraArgs], {
+    cwd: pkgDir,
+    stdio: 'inherit',
+  });
+  return status ?? 1;
 }
 
-if (process.platform === 'linux') {
-  process.exit(run('pnpm', ['exec', 'vitest', 'run', ...extraArgs], pkgDir));
+async function browserTests() {
+  const signal = stopSignal();
+  const removeContainer = () => run('docker', ['rm', '-f', tag], { stdio: 'ignore' });
+  await withMachineLock(
+    {
+      port: LOCK_PORT,
+      holder: `${root} (pid ${process.pid})`,
+      signal,
+      onWait: (holder) => console.log(`run-tests: waiting for the browser tests of ${holder}.`),
+    },
+    async () => {
+      try {
+        await removeContainer();
+        await buildTestImage({
+          root,
+          dockerfile: 'packages/host/Dockerfile.browser-tests',
+          tag,
+          signal,
+        });
+        await run('docker', ['run', '--name', tag, '--init', tag], { signal });
+      } finally {
+        await removeContainer();
+        await removeTestImage(tag);
+      }
+    },
+  );
 }
 
-const hostStatus = run(
-  'pnpm',
-  ['exec', 'vitest', 'run', ...BROWSER_TESTS.flatMap((f) => ['--exclude', f]), ...extraArgs],
-  pkgDir,
-);
+if (process.platform === 'linux') process.exit(vitest([]));
 
-const image = 'patch-host-browser-tests';
-let containerStatus = run(
-  'docker',
-  ['build', '-q', '-f', 'packages/host/Dockerfile.browser-tests', '-t', image, '.'],
-  repoRoot,
-);
-if (containerStatus === 0) {
-  // Docker's default seccomp profile blocks the user namespaces Chromium's sandbox needs.
-  const args = ['run', '--rm', '--init', '--security-opt', 'seccomp=unconfined', image];
-  containerStatus = run('docker', args, repoRoot);
-} else {
-  console.error('run-tests: docker build failed; the browser tests did not run.');
+process.exitCode = vitest(BROWSER_TESTS.flatMap((file) => ['--exclude', file]));
+try {
+  await browserTests();
+} catch (err) {
+  console.error(`run-tests: browser tests: ${err.message}`);
+  process.exitCode = 1;
 }
-
-process.exit(hostStatus || containerStatus);

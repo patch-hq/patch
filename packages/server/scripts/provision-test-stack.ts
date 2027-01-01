@@ -9,7 +9,7 @@
 // the account exists, the host's registration round-trip completes and it
 // connects inbound to /ws — exactly the production flow, minus the human surface.
 //
-// Run after `docker compose -f docker-compose.test.yml up --build -d`:
+// Run while `pnpm test:stack` is up:
 //   pnpm --filter @patch/server exec tsx scripts/provision-test-stack.ts
 
 import { generateUserKeypair } from '@patch/auth';

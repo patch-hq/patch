@@ -195,11 +195,17 @@ The DOD for group 1: every health check passes against the test stack —
 including `daemon/healthz`, which is 200 only once the host's `/ws` link is
 authed (spec/10 derives host liveness from the inbound connection).
 
+`pnpm test:stack` is the only way to start it. There is one per computer: it builds the images
+from git-tracked files (`git add` a new file to include it), stays up until you stop it, then
+removes its containers and images. If someone else has it, it waits for them to finish.
+To run one command against it and take it down, use `pnpm test:stack -- <command>`.
+
 ```bash
-docker compose -f docker-compose.test.yml up --build -d
+pnpm test:stack   # leave running; the checks below go in another shell
 
 curl -sf http://localhost:13000/api/healthz | jq
-curl -sf http://localhost:13000/api/daemon/healthz | jq   # 200 → host linked
+curl -sf -H "Authorization: Bearer $(cat /tmp/patch-data-fixtures/surface.jwt)" \
+  http://localhost:13000/api/daemon/healthz | jq   # 200 → host linked
 curl -sfI http://localhost:13000/app/ | head -1
 
 # Through Caddy (reverse proxy) on host :18080 → container :80:
@@ -207,8 +213,6 @@ curl -sf http://localhost:18080/api/healthz | jq
 curl -sfI http://localhost:18080/app/ | head -1
 # The host port is 13000 because the test stack avoids colliding with the
 # common 3000-on-host development server. The container listens on 3000.
-
-docker compose -f docker-compose.test.yml down -v
 ```
 
 There is no human to scan the daemon-registration QR in the test stack, so a

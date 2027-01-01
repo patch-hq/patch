@@ -24,7 +24,7 @@ Environment facts about the browser layer; the first and last look like a broken
 
 | Surface               | Where                                                               | What drives interaction                                                                                                                                                                                                                                                                      |
 | --------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| server + host         | `https://patch.tomchambers.me/api`, `wss://patch.tomchambers.me/ws` | Vitest + Playwright API suites talk to the deployed Hetzner stack OR a local `docker compose -f docker-compose.test.yml up` mirror. Host control surface is reachable through the server-proxied `/api/daemon/*` routes.                                                                     |
+| server + host         | `https://patch.tomchambers.me/api`, `wss://patch.tomchambers.me/ws` | Vitest + Playwright API suites talk to the deployed Hetzner stack OR a local `pnpm test:stack` mirror. Host control surface is reachable through the server-proxied `/api/daemon/*` routes.                                                                                                  |
 | web (deployed)        | `https://patch.tomchambers.me/app/`                                 | Chrome DevTools MCP (`mcp__chrome-devtools__*`) — `select_page` before every action, `take_snapshot` for the a11y tree. Playwright MCP is also available; pick one and stay on it for a run.                                                                                                 |
 | desktop (Electron)    | run from source (`testing/electron.md`)                             | Launch with `--remote-debugging-port=9222`, then drive web content via Chrome DevTools MCP against `http://localhost:9222`. Drive the _native shell_ (tray, menu bar, window controls, ⌃Space hotkey) via `mcp__computer-use__*` and AppleScript batch scripts (`testing/macos-desktop.md`). |
 | mobile-android        | Pixel_7 AVD on this Mac                                             | `adb` (`~/Library/Android/sdk/platform-tools/adb`) for install/launch/screenshot/tap/intent. `adb shell uiautomator dump` for accessibility-aware element finding. Package id `dev.patchhq.app`. See `testing/android-emulator.md`.                                                          |
@@ -113,15 +113,14 @@ It is also part of the normal `pnpm --filter @patch/web test` run (it is a `src/
 
 ## The fix-and-rerun loop
 
-The test/fix loop iterates against a local `docker compose -f docker-compose.test.yml up` stack — NOT the deployed Hetzner stack. The deployed stack is reserved for pre-merge end-to-end verification (one `pnpm health-check` after every deploy). The cloud EAS queue is reserved for the final shippable APK (one credit at the end of a mobile run); iteration uses `npx expo run:android`.
+The test/fix loop iterates against a local `pnpm test:stack` — NOT the deployed Hetzner stack. The deployed stack is reserved for pre-merge end-to-end verification (one `pnpm health-check` after every deploy). The cloud EAS queue is reserved for the final shippable APK (one credit at the end of a mobile run); iteration uses `npx expo run:android`.
 
 ### server + host iteration loop
 
-1. **Bring up the test stack** (idempotent):
+1. **Bring up the test stack** and leave it running:
 
    ```bash
-   cd projects/patch
-   docker compose -f docker-compose.test.yml up -d --build
+   pnpm test:stack
    ```
 
 2. **Run targeted Vitest** while iterating:
@@ -140,7 +139,7 @@ The test/fix loop iterates against a local `docker compose -f docker-compose.tes
      pnpm --filter @patch/host dev   # tsx watch src/index.ts
      ```
      Point each at the other via env (`PATCH_DAEMON_UPSTREAM_URL`, `PATCH_DAEMON_HEALTHZ_URL`, etc.) and use the compose stack only for a real host dependency or for full integration tests.
-   - **Container rebuild (full integration)** — `docker compose -f docker-compose.test.yml up -d --build`. This is the only path that exercises the Caddy front + the real network topology. Use it after substantive changes and before commit.
+   - **Container rebuild (full integration)** — stop `pnpm test:stack` and start it again. This is the only path that exercises the Caddy front + the real network topology. Use it after substantive changes and before commit.
 
 ### web iteration loop
 

@@ -1,13 +1,12 @@
-# Test stack — locally bring up server + host + Caddy on plain HTTP. No TLS,
-# no public DNS. The server's /data (host /tmp/patch-data) and the fixtures
-# (host /tmp/patch-data-fixtures) are scratch: delete both for a fresh run.
+# Test stack — server + host + Caddy on plain HTTP. No TLS, no public DNS.
+# scripts/test-stack.mjs owns it: builds the images, queues whoever else wants
+# it, starts it with empty data and removes its containers and images after.
 #
 # Usage:
-#   docker compose -f docker-compose.test.yml up --build
+#   pnpm test:stack
 #
 # After up (host ports are offset to avoid colliding with dev servers):
 #   curl http://localhost:13000/api/healthz
-#   curl http://localhost:13000/api/daemon/healthz   # 200 once the host links
 #   curl http://localhost:13000/app/
 #
 # Host↔server link in the test stack: the host authenticates by dialing the
@@ -22,21 +21,19 @@
 #   - /fixtures/user-keypair.json → the account key the fixtures sign with. It
 #     stays out of /data: the server refuses a data folder holding files it
 #     does not own.
+#   - /fixtures/surface.jwt → a signed-in web app's credential, for calling the API.
 #   - /fixtures/daemon-home/host.key → the host reads this
 #     (PATCH_HOME=/daemon-home) instead of falling into the QR flow.
 # server + host both depend_on the seed completing successfully, and the
 # server loads registry.json once at startup, so ordering is load-bearing.
 
+name: patch-test
+
 services:
   # One-shot account + daemonKey seeder. Exits 0 when done.
   seed:
-    build:
-      context: .
-      dockerfile: packages/server/Dockerfile
-      args:
-        PATCH_GIT_SHA: testsha
-        PATCH_VERSION: 0.0.0-test
-        PATCH_SERVER_SHA: testsha
+    image: patch-test-server
+    pull_policy: never
     environment:
       NODE_ENV: production
       PATCH_DATA_DIR: /data
@@ -57,8 +54,9 @@ services:
         #    existing keypair on re-run).
         node dist/scripts/mint-surface-jwt.js \
           --account patch-test --surface seed-web --kind web --data-dir /data \
-          --keypair /fixtures/user-keypair.json \
-          >/dev/null
+          --keypair /fixtures/user-keypair.json --ttl 2592000 \
+          --output /fixtures/surface.json
+        node -p 'require("/fixtures/surface.json").credential' >/fixtures/surface.jwt
         # 2) Mint a long-lived daemonKey signed by that account key, record it
         #    in the registry (so the server's WS hello accepts it), and write it
         #    where the host reads it.
@@ -69,13 +67,8 @@ services:
         echo "seed: account + daemonKey written to /data"
 
   server:
-    build:
-      context: .
-      dockerfile: packages/server/Dockerfile
-      args:
-        PATCH_GIT_SHA: testsha
-        PATCH_VERSION: 0.0.0-test
-        PATCH_SERVER_SHA: testsha
+    image: patch-test-server
+    pull_policy: never
     environment:
       NODE_ENV: production
       PORT: '3000'
@@ -107,12 +100,16 @@ services:
       - '13000:3000'
 
   daemon:
-    build:
-      context: .
-      dockerfile: packages/host/Dockerfile
-      args:
-        PATCH_GIT_SHA: testsha
-        PATCH_VERSION: 0.0.0-test
+    image: patch-test-host
+    pull_policy: never
+    healthcheck:
+      # Healthy once linked to the server, not merely running.
+      test:
+        - CMD-SHELL
+        - 'wget -qO- --header "Authorization: Bearer $$(cat /surface.jwt)" http://server:3000/api/daemon/healthz'
+      interval: 2s
+      timeout: 3s
+      retries: 30
     environment:
       NODE_ENV: production
       # Group 13: voice infrastructure. This stack proves ONE thing — that the
@@ -148,6 +145,7 @@ services:
       PATCH_ALLOW_PLAIN_HTTP_SERVER: '1'
     volumes:
       - /tmp/patch-data-fixtures/daemon-home:/daemon-home
+      - /tmp/patch-data-fixtures/surface.jwt:/surface.jwt:ro
     depends_on:
       seed:
         condition: service_completed_successfully

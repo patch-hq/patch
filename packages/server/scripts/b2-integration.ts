@@ -10,7 +10,7 @@
 //   - runs + webhooks log endpoints
 //   - chats list + history?since
 //
-// Run after `docker compose -f docker-compose.test.yml up --build -d`:
+// Run while `pnpm test:stack` is up:
 //   pnpm --filter @patch/server exec tsx scripts/b2-integration.ts
 
 import { execFileSync } from 'node:child_process';

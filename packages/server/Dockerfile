@@ -23,10 +23,6 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm fetch
 
-# Copy the rest of the source.
-COPY . .
-RUN pnpm install --frozen-lockfile --offline
-
 # Build identity. Declared BEFORE the build because the web build stamps these
 # into the SPA bundle + its version.json (spec/11 § Version reporting). Exported
 # as ENV so scripts/version.mjs reads them straight from the environment rather
@@ -43,14 +39,15 @@ ENV PATCH_VERSION=${PATCH_VERSION}
 ENV PATCH_BUILT_AT=${PATCH_BUILT_AT}
 ENV PATCH_SERVER_SHA=${PATCH_SERVER_SHA}
 
-# Build the server and the web SPA, each with every workspace package it depends on.
-RUN pnpm --filter "@patch/server..." --filter "@patch/web..." build
-
-# Trim node_modules to production-only for the runtime stage.
-RUN pnpm --filter @patch/server deploy --prod --legacy /out/server
-
-# Stash the web dist where the runtime image picks it up.
-RUN mkdir -p /out/web && cp -r packages/web/dist /out/web/dist
+COPY . .
+# Install, build the server and the web SPA with the workspace packages they depend on, and
+# package them. One layer that keeps only the result: every code change stores a new copy of
+# what is left here.
+RUN pnpm install --frozen-lockfile --offline \
+  && pnpm --filter "@patch/server..." --filter "@patch/web..." build \
+  && pnpm --filter @patch/server deploy --prod --legacy /out/server \
+  && mkdir -p /out/web && cp -r packages/web/dist /out/web/dist \
+  && find /repo -mindepth 1 -delete
 
 # ───────── Stage 2: runtime ─────────────────────────────────────────────
 FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime

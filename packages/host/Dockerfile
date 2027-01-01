@@ -19,20 +19,18 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm fetch
 
-COPY . .
-RUN pnpm install --frozen-lockfile --offline
-
-# Build the host with every workspace package it depends on.
-RUN pnpm --filter "@patch/host..." build
-
 ARG PATCH_GIT_SHA
 ARG PATCH_VERSION
-ARG PATCH_BUILT_AT
-ARG PATCH_SERVER_SHA
 RUN test -n "$PATCH_GIT_SHA" || (echo "PATCH_GIT_SHA build-arg required" && exit 1)
 RUN test -n "$PATCH_VERSION" || (echo "PATCH_VERSION build-arg required" && exit 1)
 
-RUN pnpm --filter @patch/host deploy --prod --legacy /out/daemon
+COPY . .
+# Install, build the host with the workspace packages it depends on, and package it. One
+# layer that keeps only the result: every code change stores a new copy of what is left here.
+RUN pnpm install --frozen-lockfile --offline \
+  && pnpm --filter "@patch/host..." build \
+  && pnpm --filter @patch/host deploy --prod --legacy /out/daemon \
+  && find /repo -mindepth 1 -delete
 
 # ───────── Stage 2: runtime ─────────────────────────────────────────────
 # Debian-slim (not alpine) so the Python sidecars' native wheels (torch,
@@ -57,25 +55,10 @@ RUN ln -sf /usr/lib/x86_64-linux-musl/libc.so /lib/ld-musl-x86_64.so.1 \
 COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 WORKDIR /app
 
-ENV NODE_ENV=production
-ARG PATCH_GIT_SHA
-ARG PATCH_VERSION
-ARG PATCH_BUILT_AT
-ARG PATCH_SERVER_SHA
-ENV PATCH_GIT_SHA=${PATCH_GIT_SHA}
-ENV PATCH_VERSION=${PATCH_VERSION}
-# Reported on the host's WS hello so the panel can date the running host.
-ENV PATCH_BUILT_AT=${PATCH_BUILT_AT}
-ENV PATCH_SERVER_SHA=${PATCH_SERVER_SHA}
-ENV PATCH_DAEMON_HEALTHZ_HOST=0.0.0.0
-ENV PATCH_DAEMON_HEALTHZ_PORT=3001
-ENV PATCH_HOST_SOCKET=/root/.patch/host.sock
-
-COPY --from=builder /out/daemon /app
-
 # Python voice sidecars. The host resolves them relative to its dist via
 # ../../{kokoro,whisper}-sidecar, so mirror that layout under /app and warm the
 # uv venvs at build time (model weights are mounted at runtime via *_MODEL_PATH).
+# Before the host itself, so a code change does not store these gigabytes again.
 COPY packages/kokoro-sidecar /app/../kokoro-sidecar
 COPY packages/whisper-sidecar /app/../whisper-sidecar
 # CPU-only torch. The default Linux torch wheel drags in multi-GB CUDA/GPU libs
@@ -91,6 +74,22 @@ RUN cd /app/../kokoro-sidecar && uv pip install \
   https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 ENV KOKORO_SIDECAR_CWD=/app/../kokoro-sidecar
 ENV WHISPER_SIDECAR_CWD=/app/../whisper-sidecar
+
+ENV NODE_ENV=production
+ARG PATCH_GIT_SHA
+ARG PATCH_VERSION
+ARG PATCH_BUILT_AT
+ARG PATCH_SERVER_SHA
+ENV PATCH_GIT_SHA=${PATCH_GIT_SHA}
+ENV PATCH_VERSION=${PATCH_VERSION}
+# Reported on the host's WS hello so the panel can date the running host.
+ENV PATCH_BUILT_AT=${PATCH_BUILT_AT}
+ENV PATCH_SERVER_SHA=${PATCH_SERVER_SHA}
+ENV PATCH_DAEMON_HEALTHZ_HOST=0.0.0.0
+ENV PATCH_DAEMON_HEALTHZ_PORT=3001
+ENV PATCH_HOST_SOCKET=/root/.patch/host.sock
+
+COPY --from=builder /out/daemon /app
 
 # UDS sits under /root/.patch in the running container; ensure the dir exists.
 RUN mkdir -p /root/.patch
