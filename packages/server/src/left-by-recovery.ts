@@ -36,6 +36,7 @@ export function leftByRecovery(from: {
     'Agent access set to Allow': SETTING_GROUPS.filter(
       (g) => set.agentAccess[g] === 'allow' && DEFAULT_AGENT_ACCESS[g] !== 'allow',
     ).map((g) => ACCESS_ROW_LABELS[g]),
+    'Work started by webhooks': set.outsideContent === 'settings' ? ['Use my settings'] : [],
     'Chats allowed more than once': from.levels
       .list()
       .map(

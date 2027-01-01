@@ -32,7 +32,7 @@ export interface ArtifactData {
   data: unknown;
 }
 
-export type LiveEvent = 'data' | 'saved';
+export type LiveEvent = 'data' | 'saved' | 'republished';
 
 export interface ArtifactLiveDeps {
   artifactsDir: string;

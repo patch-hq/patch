@@ -108,7 +108,7 @@ What each status shows:
 
 - `All` — nothing is filtered; the `Chats` view described above.
 - `Unread` — filters the Chats view to Pinned + projects only — Drafts hides — down to rows that need you (`done` or `permission`, the latter also covering a declared `question`; § Status badges). Opening one of those rows marks it read, which would ordinarily drop it out of the filter; instead it stays in the filtered list, greyed exactly as any other read row, until you navigate to a DIFFERENT chat — that navigation is what releases it, and only one row is ever held this way at a time. Rows keep the normal order: nothing re-sorts them.
-- `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet, plus every chat waiting on the user (so `Waiting on you` rows also appear here). Narrows Pinned + projects like the three below.
+- `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet, plus every chat waiting on the user (so `Waiting on you` rows also appear here). Every pinned chat stays in Pinned, whatever its state; projects narrow like the three below.
 - `Working` / `Waiting on you` / `Failed` — narrows Pinned + projects to rows in that one state (§ Status badges); Drafts hides, as under Unread. Driven off the same badge precedence the row's own glyph uses.
 - `Batch` — with no batch running, opens the start picker (§ Batch view). While a batch runs the view row is not drawn: the batch view owns the column.
 

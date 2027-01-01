@@ -27,6 +27,17 @@ export function withGrant<E extends WireEvent>(event: E, granted: boolean): E {
   return { ...event, source: granted ? { ...rest, access: 'full' as const } : rest };
 }
 
+/** The same event without the marks it was stored with: the account lets such work follow its settings. */
+export function withoutRestriction(event: WireEvent): WireEvent {
+  if (event.type === 'patch.send_to') return { ...event, restricted: undefined };
+  if (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') return event;
+  const source =
+    event.source?.kind === 'job' ? { ...event.source, restricted: undefined } : event.source;
+  return event.type === 'chat.input'
+    ? { ...event, source, restricted: undefined }
+    : { ...event, source };
+}
+
 /** Whether the host must restrict this, and so must be new enough to. */
 export function needsRestrictingHost(event: WireEvent): boolean {
   const source = markedSource(event);

@@ -7,6 +7,7 @@ import {
   lineageOf,
   mayUnasked,
   type ChatSummary,
+  type OutsideContentMode,
 } from '@patch/wire';
 import {
   APPROVAL_REQUIRED,
@@ -75,6 +76,8 @@ export type Permission =
 
 export interface PermissionDeps {
   setting: (group: SettingGroup) => AccessSetting;
+  /** Whether a turn outside content started asks about everything, or as any other does. */
+  outsideContent: () => OutsideContentMode;
   chats: Pick<ChatState, 'open'>;
   protocolOf: (hostId: string) => number | undefined;
   computerName: (hostId: string) => string | undefined;
@@ -110,8 +113,9 @@ export class Permissions {
     return (await this.deps.chats.open(chatId))?.hostId === hostId;
   }
 
-  /** Whether outside content started the asking turn: the host says so, or the server knows it. */
+  /** Whether the asking turn is held to asking: outside content started it, as the host says or the server knows. */
   isRestricted({ chatId, restricted }: Asker): boolean {
+    if (this.deps.outsideContent() === 'settings') return false;
     return restricted === true || this.deps.restrictedTurns.has(chatId);
   }
 

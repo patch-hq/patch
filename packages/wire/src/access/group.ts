@@ -91,6 +91,7 @@ export const PERSON_ONLY_SETTINGS: readonly string[] = [
   'agentAccess',
   'permissionModes',
   'permissionModeDefault',
+  'outsideContent',
 ];
 
 /** What `agentAccess` replaced. An app that still writes one is refused with a message to update. */

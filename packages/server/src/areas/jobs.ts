@@ -198,6 +198,7 @@ export function buildJobsArea(
   const legacyJobs = withSubscriptionJobs(jobs);
   hostLink.setOutsideGrants?.(
     (id) => (jobs.subscriptions.get(id) ?? jobs.get(id))?.outsideAccess !== undefined,
+    () => settings.current().outsideContent === 'settings',
   );
   // The host's RemoteJobsStore RPC.
   const detachJobsBridge = attachJobsRpcBridge({

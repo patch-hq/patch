@@ -4,6 +4,7 @@ import { violation } from '../model/invariants.js';
 import { emptyLayout, newDraft } from '../model/workspace.js';
 import {
   isRef,
+  type Closed,
   type Group,
   type History,
   type Layout,
@@ -80,6 +81,26 @@ function decodeHistory(v: unknown, path: string): History {
   };
 }
 
+function decodeClosed(v: unknown, path: string): Closed {
+  const c = rec(v, path);
+  return {
+    subject: readRef(c['subject'], `${path}.subject`),
+    tabs: arr(c['tabs'], `${path}.tabs`).map((t, i) => {
+      const at = `${path}.tabs[${i}]`;
+      const entry = rec(t, at);
+      return {
+        tab: decodeTab(entry['tab'], `${at}.tab`),
+        index: num(entry['index'], `${at}.index`),
+      };
+    }),
+    activeId: str(c['activeId'], `${path}.activeId`),
+    splits: arr(c['splits'], `${path}.splits`).map((s, i) =>
+      decodeSplit(s, `${path}.splits[${i}]`),
+    ),
+    ownGroup: c['ownGroup'] === true,
+  };
+}
+
 /**
  * One workspace per subject: where two of those pages were each open, the first
  * is the Inbox and the others become new chats, in place and in Back.
@@ -122,6 +143,8 @@ export function decodeLayout(v: unknown): Layout {
       }),
     ),
     history: decodeHistory(l['history'], '$.history'),
+    // A layout saved before closed tabs were kept has none.
+    closed: arr(l['closed'] ?? [], '$.closed').map((c, i) => decodeClosed(c, `$.closed[${i}]`)),
   });
   const broken = violation(layout);
   return broken === undefined ? layout : corrupt('$', layout, broken);
@@ -134,6 +157,7 @@ export function encodeLayout(layout: Layout): string {
     focusedGroupId: layout.focusedGroupId,
     workspaces: Object.values(layout.workspaces),
     history: layout.history,
+    closed: layout.closed,
   });
 }
 

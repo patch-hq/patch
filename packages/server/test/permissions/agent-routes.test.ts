@@ -360,6 +360,7 @@ describe('every route, asked for by an agent', () => {
       for (const [method, path, body] of [
         ['PATCH', '/api/settings', accessBody('always')],
         ['PATCH', '/api/settings/shared', { ...accessBody('always'), addressWord: 'w' }],
+        ['PATCH', '/api/settings', { outsideContent: 'settings' }],
       ] as const) {
         const res = await rig.bridge('host-a', method, path, body, AGENT);
         const { approvalId, levels } = ApprovalRequired.parse(res.body);

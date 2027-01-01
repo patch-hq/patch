@@ -22,7 +22,7 @@ type Gate = (
   decisionReason?: string,
 ) => Promise<{ approve: boolean; denyMessage?: string }>;
 
-async function setup(mode: 'auto' | 'default') {
+async function setup(mode: 'auto' | 'default' | 'bypassPermissions') {
   const home = mkdtempSync(join(tmpdir(), 'patch-autobash-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-autobash-folder-')));
   const events: WireEvent[] = [];
@@ -62,6 +62,33 @@ async function setup(mode: 'auto' | 'default') {
   const chatStates = state as unknown as Map<string, { hidden?: boolean }>;
   return { chatId, events, gate, setOrigin, unattended, goalTurns, chatStates };
 }
+
+describe('a Bash command Claude Code stops in bypass', () => {
+  it('goes back to the agent with the reason, and nobody is asked, whoever started the turn', async () => {
+    const { chatId, events, gate, setOrigin } = await setup('bypassPermissions');
+    for (const origin of ['user', 'machine'] as const) {
+      setOrigin(origin);
+      const res = await gate(
+        chatId,
+        'Bash',
+        { command: 'rm -r "$W"' },
+        'tidy',
+        undefined,
+        'Dangerous rm operation',
+      );
+      expect(res.approve).toBe(false);
+      expect(res.denyMessage).toContain('Dangerous rm operation');
+      expect(res.denyMessage).toContain('Rewrite the command');
+    }
+    expect(events.some((e) => e.type === 'chat.permission_request')).toBe(false);
+  });
+
+  it('leaves the question an agent asks the person', async () => {
+    const { chatId, events, gate } = await setup('bypassPermissions');
+    void gate(chatId, 'AskUserQuestion', { questions: [] }, undefined);
+    expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true);
+  });
+});
 
 describe('auto-mode Bash escalation', () => {
   it('is denied immediately with no approval card', async () => {

@@ -18,6 +18,7 @@
   "denial.approval-expired": "0b64f18805266d5ac5df22f3c8f2b93eaa8d78e8c784166cd28564d798893ed0",
   "denial.auto-bash": "8fe934a935fa4fb05188a061f5f09686779b77bdfa61882d1102c4c7b9676af5",
   "denial.auto-bash.reason": "d296f276bc0fbec76cdce8319275981ead17951cf1f4c8a381daefe08c0d89f9",
+  "denial.bypass-bash": "59f088715c0d2913959a8f0b2672080c240a6f8233d2943f81ba1e1e8e62a90c",
   "denial.detach": "3b093b1f9ef93fadcf845e98daddb33a517529505df39da41f8bc666064becd0",
   "denial.host-keys": "167a278f1297f3848e88873bff66909134439f502dc1719144279e68384adeb8",
   "denial.permission-stopped": "bbe497536c52007a7569462bc54edc5709da72034f2c4de2a523b592fa0ef73b",

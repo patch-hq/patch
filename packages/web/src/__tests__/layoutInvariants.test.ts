@@ -7,6 +7,7 @@ import {
   moveTab,
   moveToNewGroup,
 } from '../model/close.js';
+import { reopen } from '../model/closed.js';
 import { shownTabs } from '../model/splits.js';
 import { canGo } from '../model/history.js';
 import { commit, go } from '../model/commit.js';
@@ -65,7 +66,7 @@ function step(l: Layout, r: () => number): Layout {
     { type: 'split', tabId: pane, edge },
     { type: 'split', tabId: pane, edge },
   ];
-  switch (Math.floor(r() * 11)) {
+  switch (Math.floor(r() * 12)) {
     case 0:
       return closeTabs(l, [tab.id]);
     case 1:
@@ -97,6 +98,8 @@ function step(l: Layout, r: () => number): Layout {
         (x) => (on(x, from) ? ({ ...x, path: to } as Ref) : x),
       );
     }
+    case 7:
+      return reopen(l);
     default:
       return place(l, ref, pick(intents), r() < 0.2 ? 3 : undefined);
   }

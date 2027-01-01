@@ -235,6 +235,14 @@ Classifier response: {reason}`,
     sentTo: sentToAll('Only when the classifier gave a reason'),
   }),
   denial({
+    id: 'denial.bypass-bash',
+    title: 'Refused: Claude Code would not run a Bash command in bypass',
+    default: `Not run: Claude Code could not tell that this command is safe, and this chat is set never to ask the person. Its reason: {reason}
+
+Rewrite the command so that it can be checked, then run it: delete by a full, literal path, one plain command at a time, with no variable or wildcard in what is removed. Do not hide the removal in a script or another program to get past this.`,
+    slots: [{ name: 'reason', meaning: "Claude Code's own reason", required: true }],
+  }),
+  denial({
     id: 'denial.subagent',
     title: 'Refused: a subagent needs a decision',
     default: `Not run: you are a subagent and nobody is available to approve or answer this. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your final reply what you needed and why, so your parent can decide.`,

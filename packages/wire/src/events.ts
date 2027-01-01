@@ -61,7 +61,7 @@ import { AccessCard } from './access/card.js';
 import { AgentAccess, DEFAULT_AGENT_ACCESS, Level, LevelOffer } from './access/group.js';
 import { SensitiveCard } from './sensitive/card.js';
 import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
-import { SensitiveActionsMode } from './sensitive/setting.js';
+import { OutsideContentMode, SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
@@ -3121,6 +3121,8 @@ export const SharedSettings = z
     agentAccess: AgentAccess.default(DEFAULT_AGENT_ACCESS),
     /** The mode new chats start in, for each provider by its id. A provider with none starts in `auto`, or Ask first where it has no `auto`. `permissionModeDefault` is worked out from it for apps and hosts that predate it. */
     permissionModes: z.record(z.string().min(1), PermissionMode).default({}),
+    /** Whether work a webhook starts always asks, or follows the account's settings (spec/08 § Outside content). Only a person on an app changes it. */
+    outsideContent: OutsideContentMode.default('ask'),
     /** Derived from `sensitiveActions` (true only under Always allow) for hosts and apps that predate it; never written. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
@@ -3667,6 +3669,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   sensitiveActions: 'ask',
   agentAccess: DEFAULT_AGENT_ACCESS,
   permissionModes: {},
+  outsideContent: 'ask',
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,

@@ -44,6 +44,7 @@ export const settingsWiden: Widening = ({ body }, { settings }) => {
   const modes = field(body, 'permissionModes');
   const one = field(body, 'permissionModeDefault');
   return (
+    (field(body, 'outsideContent') === 'settings' && settings.outsideContent !== 'settings') ||
     SETTING_GROUPS.some(
       (group) =>
         rank(ACCESS_SETTINGS, field(access, group)) >

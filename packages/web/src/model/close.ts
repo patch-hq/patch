@@ -1,12 +1,13 @@
 // Closing and moving. The subject tab leads its row and never leaves it; closing it closes the
 // group and discards the workspace, unless the other side of its split can take over.
+import { forgetClosed, remember } from './closed.js';
 import { forget } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
 import { joinedTabs, newWorkspace, splitTab, withTab, withoutTab } from './splits.js';
 import { refKey } from './tab.js';
 import { group } from './place.js';
 import { findGroup, groupsOf, newGroup, removeLeaf } from './tree.js';
-import type { Edge, Layout, Ref, Tab, Workspace } from './types.js';
+import type { Edge, Group, Layout, Ref, Tab, Workspace } from './types.js';
 import { findSubject, newDraft, put, showing } from './workspace.js';
 
 /** A place in a group's row, or a side of the pane showing a tab. */
@@ -15,10 +16,9 @@ export type MoveTarget = { groupId: string; index: number } | { tabId: string; e
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 
-/** Close a group and discard its workspace. Focus goes to the group that took its place; the last group becomes a new draft. */
-export function closeGroup(layout: Layout, groupId: string): Layout {
-  const group = findGroup(layout.root, groupId);
-  if (!group) throw new Error(`Group ${groupId} is not in the layout`);
+/** Take a group and its workspace away. Focus goes to the group that took its place; the last group becomes a new draft. */
+function dropGroup(layout: Layout, group: Group): Layout {
+  const groupId = group.id;
   const workspaces = without(layout.workspaces, group.workspaceId);
   const at = groupsOf(layout.root).findIndex((g) => g.id === groupId);
   const root = removeLeaf(layout.root, groupId);
@@ -38,6 +38,12 @@ export function closeGroup(layout: Layout, groupId: string): Layout {
       ? groups[Math.min(at, groups.length - 1)]!.id
       : layout.focusedGroupId;
   return { ...layout, root, focusedGroupId, workspaces };
+}
+
+export function closeGroup(layout: Layout, groupId: string): Layout {
+  const group = findGroup(layout.root, groupId);
+  if (!group) throw new Error(`Group ${groupId} is not in the layout`);
+  return remember(layout, workspaceOf(layout, group), dropGroup(layout, group));
 }
 
 /** The tab that becomes the subject when the subject tab closes: another side of its split, unless a group already stands for it. */
@@ -63,21 +69,29 @@ function succeed(layout: Layout, workspace: Workspace, heir: Tab): Layout {
   );
 }
 
-function closeTab(layout: Layout, tabId: string): Layout {
-  const workspace = workspaceOfTab(layout, tabId);
-  if (!workspace) return layout;
+function dropTab(layout: Layout, workspace: Workspace, tabId: string): Layout {
   if (workspace.tabs[0]!.id !== tabId) return put(layout, withoutTab(workspace, tabId));
   const heir = heirOf(layout, workspace);
   if (heir) return succeed(layout, workspace, heir);
   const group = groupShowing(layout, workspace.id);
   return group
-    ? closeGroup(layout, group.id)
+    ? dropGroup(layout, group)
     : { ...layout, workspaces: without(layout.workspaces, workspace.id) };
 }
 
 /** A tab already gone with its workspace earlier in the batch is skipped. */
+const eachTab = (
+  layout: Layout,
+  tabIds: string[],
+  close: (l: Layout, workspace: Workspace, tabId: string) => Layout,
+): Layout =>
+  tabIds.reduce((l, id) => {
+    const workspace = workspaceOfTab(l, id);
+    return workspace ? close(l, workspace, id) : l;
+  }, layout);
+
 export const closeTabs = (layout: Layout, tabIds: string[]): Layout =>
-  tabIds.reduce(closeTab, layout);
+  eachTab(layout, tabIds, (l, workspace, id) => remember(l, workspace, dropTab(l, workspace, id)));
 
 /** Close every tab but `tabId` and the subject tab. */
 export function closeOthers(layout: Layout, tabId: string): Layout {
@@ -86,18 +100,22 @@ export function closeOthers(layout: Layout, tabId: string): Layout {
   const keep = new Set([workspace.tabs[0]!.id, tabId]);
   const others = workspace.tabs.filter((t) => !keep.has(t.id));
   const kept = others.reduce((w, t) => withoutTab(w, t.id), workspace);
-  const next = put(layout, { ...kept, activeId: tabId });
+  const next = remember(layout, workspace, put(layout, { ...kept, activeId: tabId }));
   const group = groupShowing(layout, workspace.id);
   return group ? { ...next, focusedGroupId: group.id } : next;
 }
 
-/** Close tabs (and so workspaces) whose ref matches, and forget matching history entries. */
+/** Close tabs (and so workspaces) whose ref matches, for good: Back and reopening forget them too. */
 export function closeWhere(layout: Layout, gone: (ref: Ref) => boolean): Layout {
   const ids = Object.values(layout.workspaces).flatMap((w) =>
     w.tabs.filter((t, i) => gone(t.ref) || (i === 0 && gone(w.subject))).map((t) => t.id),
   );
-  const closed = closeTabs(layout, ids);
-  return { ...closed, history: forget(closed.history, (e) => !gone(e.ref)) };
+  const next = eachTab(layout, ids, dropTab);
+  return {
+    ...next,
+    history: forget(next.history, (e) => !gone(e.ref)),
+    closed: forgetClosed(next.closed, gone),
+  };
 }
 
 const tabIn = (layout: Layout, tabId: string): { workspace: Workspace; tab: Tab } => {
