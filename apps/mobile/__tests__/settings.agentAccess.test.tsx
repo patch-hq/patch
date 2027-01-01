@@ -143,7 +143,11 @@ describe('Agent access (phone)', () => {
   });
 
   it('shows Work started by webhooks after the four groups', async () => {
-    expect(queryHost(await open(), byTestId('outside-content-ask'))).not.toBeNull();
+    const root = await open();
+    await press(root, 'outside-content');
+    await press(root, 'outside-content-option-settings');
+    await answerAlert('Allow');
+    expect(api.setPreferences).toHaveBeenCalledWith({ outsideContent: 'settings' });
   });
 
   it('says so on a server too old to have it, with no control', async () => {

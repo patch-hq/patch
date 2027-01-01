@@ -62,3 +62,16 @@ export function useScreenWait(
     cancel: null,
   };
 }
+
+/**
+ * What the computer still needs before screen control can work, said on the request that asks for it, so the person
+ * knows before they allow it. `blocked` is what the computer reports for its screen; null when nothing blocks it.
+ */
+export function screenNeedsLine(
+  blocked: { label: string; canOpenSettings: boolean } | null | undefined,
+  hostName: string | null,
+): string | null {
+  if (!blocked) return null;
+  const on = hostName === null ? '' : ` on ${hostName}`;
+  return `Needs ${blocked.label}.${blocked.canOpenSettings ? ` You allow it once${on}.` : ''}`;
+}

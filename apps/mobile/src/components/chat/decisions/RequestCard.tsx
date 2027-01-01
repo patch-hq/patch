@@ -8,8 +8,13 @@ import { router, type Href } from 'expo-router';
 import { ChevronDown, Check, SlidersHorizontal } from 'lucide-react-native';
 import {
   answerRequest,
+  api,
   cardShown,
+  screenNeedsLine,
   useAnswerState,
+  useChatStore,
+  useHostName,
+  useScreenLoad,
   type DockItem,
   type OpenRequest,
 } from '@patch/client';
@@ -103,6 +108,21 @@ function Answers({
   );
 }
 
+/** What the computer still needs before screen control can work, so the person knows before they allow it. */
+function ScreenNeeds({ chatId }: { chatId: string }): React.ReactElement | null {
+  const colors = useTheme();
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
+  const hostName = useHostName(hostId);
+  const { value } = useScreenLoad('computer-use', async () => (await api.computerUse()).hosts);
+  const line = screenNeedsLine(value?.find((h) => h.hostId === hostId)?.screen?.blocked, hostName);
+  if (line === null) return null;
+  return (
+    <Text testID="screen-needs" style={{ fontSize: textMin, color: colors.ink3 }}>
+      {line}
+    </Text>
+  );
+}
+
 export function RequestCard({
   chatId,
   deckKey,
@@ -153,6 +173,7 @@ export function RequestCard({
         {about === undefined ? null : (
           <Text style={{ fontSize: textMin, color: colors.ink3 }}>{about}</Text>
         )}
+        {request.screen ? <ScreenNeeds chatId={request.chatId} /> : null}
         {details.length > 0 ? <CardDetails details={details} /> : null}
       </View>
       <Answers request={request} deny={deny} />

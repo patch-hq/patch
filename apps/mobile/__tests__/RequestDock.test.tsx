@@ -6,6 +6,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   byLabel,
+  flush,
   byTestId,
   byType,
   findAllHost,
@@ -214,6 +215,41 @@ describe('a request in the dock', () => {
       approve: false,
       reason: 'Use the key in 1Password',
     });
+  });
+
+  it('a folder to trust leaves the composer as the message box, and sending is not a deny', async () => {
+    ask('r1', {
+      access: { request: 'folder.trust', group: 'files', title: 'Trust this folder', details: [] },
+      levels: undefined,
+    });
+    const r = shown();
+    expect(placeholder(r)).not.toBe('Deny with a reason');
+    typeInto(r, 'carry on without it');
+    act(() => findHost(r.root, byLabel('Send message')).props.onPress());
+    await flush();
+    expect(responses).toHaveLength(0);
+    update(r, <Dock />);
+    expect(findHost(r.root, byType('TextInput')).props.value ?? '').toBe('');
+  });
+
+  it('a screen request says what the computer still needs', async () => {
+    vi.spyOn(shared, 'computerUse').mockResolvedValue({
+      hosts: [
+        {
+          hostId: 'd1',
+          name: 'Laptop',
+          screen: { mode: 'ask', reach: 'full', blocked: { label: 'Screen Recording', canOpenSettings: true } },
+        },
+      ],
+    } as never);
+    ask('r1', {
+      access: { request: 'screen.use', group: 'screen', title: 'Use the screen', details: [] },
+    });
+    const r = shown();
+    await flush();
+    expect(hasText(findHost(r.root, byTestId('screen-needs')), 'Needs Screen Recording.')).toBe(
+      true,
+    );
   });
 
   it('several waiting: the position lists them, oldest first', () => {
