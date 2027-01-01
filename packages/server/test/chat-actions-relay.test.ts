@@ -634,7 +634,7 @@ describe('what an agent may do to another chat', () => {
     expect(h.sent).toMatchObject([
       {
         hostId: 'host-a',
-        event: { ok: false, error: { code: 'forbidden' }, sensitive: { error: 'sensitive_off' } },
+        event: { ok: false, error: { code: 'forbidden' }, access: { error: 'sensitive_off' } },
       },
     ]);
     h.dispose();
@@ -644,9 +644,9 @@ describe('what an agent may do to another chat', () => {
     const h = harness({ chats, mode: 'ask', protocol: AGENT_ACCESS_PROTOCOL });
     const event = { sourceChatId: 'me', targetChatId: 'stranger' };
     await h.feed(frame(event));
-    const refused = h.sent[0]!.event as unknown as { sensitive: { approvalId: string } };
-    expect(refused).toMatchObject({ ok: false, sensitive: { error: 'approval_required' } });
-    const { approvalId } = refused.sensitive;
+    const refused = h.sent[0]!.event as unknown as { access: { approvalId: string } };
+    expect(refused).toMatchObject({ ok: false, access: { error: 'approval_required' } });
+    const { approvalId } = refused.access;
     h.answer(approvalId);
     h.sent.length = 0;
     // The same request over again has ids of its own.
@@ -667,7 +667,7 @@ describe('what an agent may do to another chat', () => {
     expect(h.sent.at(-1)!.event).toMatchObject({ error: { code: 'target_archived' } });
     await h.feed(sendFrame({ ...event, confirmArchived: true }));
     const { sensitive } = h.sent.at(-1)!.event as unknown as {
-      sensitive: { card: { details: { label: string; value: string }[] } };
+      access: { card: { details: { label: string; value: string }[] } };
     };
     const values = sensitive.card.details.map((d) => d.value);
     expect(values).toEqual(
@@ -691,7 +691,7 @@ describe('what an agent may do to another chat', () => {
     ]) {
       await h.feed(frame);
       expect(h.sent, frame.type).toMatchObject([
-        { hostId: 'host-a', event: { ok: false, sensitive: { error: 'approval_required' } } },
+        { hostId: 'host-a', event: { ok: false, access: { error: 'approval_required' } } },
       ]);
       h.sent.length = 0;
     }
@@ -717,7 +717,7 @@ describe('what an agent may do to another chat', () => {
     h.sent.length = 0;
     await h.feed(stopFrame({ ...from, targetChatId: 'child' }));
     expect(h.sent).toMatchObject([
-      { hostId: 'host-a', event: { ok: false, sensitive: { error: 'approval_required' } } },
+      { hostId: 'host-a', event: { ok: false, access: { error: 'approval_required' } } },
     ]);
     h.dispose();
   });
@@ -743,7 +743,7 @@ describe('what an agent may do to another chat', () => {
     const older = harness({ chats, mode: 'ask', protocol: AGENT_ACCESS_PROTOCOL - 1 });
     const refusal = {
       hostId: 'host-a',
-      event: { ok: false, sensitive: { error: 'host_too_old' } },
+      event: { ok: false, access: { error: 'host_too_old' } },
     };
     await older.feed(start);
     // On its own computer too, where it is no less an agent's.
@@ -779,7 +779,7 @@ describe('what an agent may do to another chat', () => {
     const h = harness({ chats, mode: 'ask', protocol: AGENT_ACCESS_PROTOCOL });
     await h.feed(frame({ sourceChatId: 'sub', targetChatId: 'me' }));
     expect(h.sent).toMatchObject([
-      { hostId: 'host-a', event: { ok: false, sensitive: { error: 'approval_required' } } },
+      { hostId: 'host-a', event: { ok: false, access: { error: 'approval_required' } } },
     ]);
     h.dispose();
   });
@@ -831,7 +831,7 @@ describe('what an agent may do to another chat', () => {
     await h.feed(spawnFrame({ sourceChatId: 'me' }));
     const refusal = {
       hostId: 'host-a',
-      event: { type: 'patch.spawn.response', ok: false, sensitive: { error: 'sensitive_off' } },
+      event: { type: 'patch.spawn.response', ok: false, access: { error: 'sensitive_off' } },
     };
     expect(h.sent).toMatchObject([refusal, refusal]);
     h.dispose();

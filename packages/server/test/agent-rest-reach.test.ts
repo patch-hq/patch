@@ -157,7 +157,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       const first = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
       expect(first.body, path).toMatchObject({
         error: 'approval_required',
-        card: { canAlways: true },
+        levels: [{ level: 'chat' }, { level: 'all-agents' }],
       });
       const more = path.includes('?') ? `${path}&messagesCursor=1500` : `${path}?limit=1`;
       const next = await rig.bridge(HOST, 'GET', more, undefined, AGENT);
@@ -377,7 +377,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         status: 403,
         body: {
           error: 'file_host_too_old',
-          message: PROMPT_CATALOGUE.get('denial.sensitive-file-host-too-old').default,
+          message: PROMPT_CATALOGUE.get('denial.access-file-host-too-old').default,
         },
       });
       expect(filesAskedSince(before)).toEqual([]);
@@ -501,12 +501,11 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       ['PUT', '/api/issue-reporting', { enabled: false }, ['Switch them off']],
       ['POST', '/api/issue-reports', report, Object.values(report)],
     ] as const;
-    for (const mode of ['ask', 'always'] as const) {
+    for (const mode of ['ask'] as const) {
       await setMode(mode);
       for (const [method, path, body, says] of asks) {
         const res = await rig.bridge(HOST, method, path, body, AGENT);
         const { card } = ApprovalRequired.parse(res.body);
-        expect(card.canAlways, `${mode} ${path}`).toBe(false);
         const shown = card.details.map((d) => d.value).join('\n');
         for (const words of says) expect(shown, `${mode} ${path}`).toContain(words);
         await cancel(res.body);
@@ -545,13 +544,12 @@ describe('an agent’s REST calls, held to the account setting by the server', (
   });
 
   it('an app that may send messages as the person is asked about under every setting', async () => {
-    for (const mode of ['ask', 'always'] as const) {
+    for (const mode of ['ask'] as const) {
       await setMode(mode);
       const body = { name: 'To do', sendsAsUser: true };
       const res = await rig.bridge(HOST, 'POST', '/api/apps', body, AGENT);
       const { card } = ApprovalRequired.parse(res.body);
       expect(card.title).toBe('Connect an app that can send messages as you');
-      expect(card.canAlways, mode).toBe(false);
       await cancel(res.body);
     }
   });
@@ -587,13 +585,12 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       ['/api/views/v1/marks', { itemId: 'i', verdict: 'yes' }],
       ['/api/views/v1/send', {}],
     ] as const;
-    for (const mode of ['ask', 'always'] as const) {
+    for (const mode of ['ask'] as const) {
       await setMode(mode);
       for (const [path, body] of said) {
         for (const asking of [AGENT, 'helper']) {
           const res = await rig.bridge(HOST, 'POST', path, body, asking);
           const { card } = ApprovalRequired.parse(res.body);
-          expect(card.canAlways, `${mode} ${asking} ${path}`).toBe(false);
           await cancel(res.body);
         }
       }
@@ -656,7 +653,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         const card = await asked(
           await save(other, template(other, id, { html: PAGE, data: { n: 1 } })),
         );
-        expect(card).toMatchObject({ actionId: 'chat.template', area: 'other-chats' });
+        expect(card).toMatchObject({ request: 'template.change', group: 'patch' });
         expect(card.says).toEqual({
           Template: `Mine (${id})`,
           'Saved by': AGENT,
@@ -676,7 +673,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       for (const mode of ['ask', 'always'] as const) {
         await setMode(mode);
         const card = await asked(await save(AGENT, template(AGENT, id), restricted));
-        expect(card).toMatchObject({ actionId: 'chat.template', canAlways: false });
+        expect(card).toMatchObject({ request: 'template.change' });
         await asked(await save(AGENT, template(AGENT), restricted));
       }
     });

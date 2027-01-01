@@ -785,7 +785,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
           expect(refused).toMatchObject({
             ok: false,
             error: { code: 'forbidden' },
-            sensitive: { error: 'never_for_agents' },
+            access: { error: 'never_for_agents' },
           });
         }
       } finally {
@@ -816,7 +816,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
           const r = await rpc('c2', op, body);
           expect(r.ok, op).toBe(false);
           expect(r.error?.code, op).toBe('forbidden');
-          expect(r.sensitive, op).toMatchObject({ error: 'approval_required' });
+          expect(r.access, op).toMatchObject({ error: 'approval_required' });
         }
         expect(built.jobs.getAddress(address.id)?.name).toBe('Phone');
         expect(built.jobs.listGroups()).toEqual([]);
@@ -833,8 +833,8 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
       try {
         await makeAddress('Phone');
         const asked = await rpc('c1', 'update', { webhook: 'Phone', secret: 'very-private' });
-        expect(asked.sensitive).toMatchObject({ error: 'approval_required' });
-        expect(JSON.stringify(asked.sensitive)).toContain('not shown');
+        expect(asked.access).toMatchObject({ error: 'approval_required' });
+        expect(JSON.stringify(asked.access)).toContain('not shown');
         expect(JSON.stringify(asked)).not.toContain('very-private');
       } finally {
         await built.app.close();
