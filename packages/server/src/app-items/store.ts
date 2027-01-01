@@ -12,8 +12,10 @@ import {
   AppPost,
   type AppItemTie,
   type AppPostBody,
+  type ChatSummary,
   type ConnectedAppCreate,
 } from '@patch/wire';
+import { asks } from './state.js';
 
 export const APP_ITEMS_FILE = 'app-items.json';
 /** The posts kept on an item; the oldest go first. */
@@ -175,6 +177,12 @@ export class AppItemStore {
   /** Whether the app that started this chat tells the person about it itself. A file that cannot be read keeps nothing quiet. */
   isQuiet(chatId: string): boolean {
     return this.data.items.some((i) => i.chatId === chatId && i.start !== undefined);
+  }
+
+  /** The chat's posts that still ask the person for something. A file that cannot be read has none. */
+  waitingPosts(row: Pick<ChatSummary, 'chatId' | 'lastUserActivity'>): AppPost[] {
+    const items = this.data.items.filter((i) => i.chatId === row.chatId);
+    return items.filter((i) => asks(i, row, items.length === 1)).flatMap((i) => i.posts.slice(-1));
   }
 
   tie(appId: string, id: string, { chatId, title, url }: AppItemTie): StoredItem {

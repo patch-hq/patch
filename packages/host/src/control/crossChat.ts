@@ -32,7 +32,7 @@ export interface CrossChatDeps {
   historyFromServer: (
     req: { sourceChatId: string; targetChatId: string; fromSeq?: number; limit?: number },
     asking: Asking,
-  ) => Promise<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>;
+  ) => Promise<{ events: WireEvent[]; pending: unknown[]; nextFromSeq?: number }>;
   /** The account-wide chat list, each entry naming the host it lives on; only the server sees every host's chats. Without `asking`, what the chat is shown with nobody asked. */
   listAccountChats: (
     sourceChatId: string,

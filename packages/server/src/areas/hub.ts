@@ -5,6 +5,7 @@ import { authed } from '../http/authed.js';
 import { senderOf } from '../caller/caller.js';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
+import type { AppItemStore } from '../app-items/store.js';
 import { registerCrossHostBridge } from '../cross-host.js';
 import { attachEventsRpcBridge } from '../events-rpc-bridge.js';
 import { HostHealthTracker } from '../host-health.js';
@@ -53,6 +54,7 @@ export function buildHubArea(
     downloads: DownloadsArea;
     web: WebArea;
     permissions: PermissionsArea;
+    appItems: AppItemStore;
   },
 ): HubArea {
   const { settings, drafts, devices, activity, notifications, downloads, web, permissions } = deps;
@@ -314,6 +316,7 @@ export function buildHubArea(
     experimentalScreens: () => settings.current().experimentalScreens,
     permissions: permissions.permissions,
     lostChats,
+    appItems: deps.appItems,
     refuseAway: core.refuseAway,
     hostLink,
     chatState,

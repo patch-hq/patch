@@ -190,7 +190,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
       });
       return answer.result as {
         events: WireEvent[];
-        pending: WireEvent[];
+        pending: unknown[];
         nextFromSeq?: number;
       };
     },

@@ -15,6 +15,7 @@ import type { ActivityReader } from '../src/activity.js';
 import { permissionsRig } from './helpers/permissions-rig.js';
 
 const logger = pino({ level: 'silent' });
+const appItems = { waitingPosts: () => [] };
 
 const row = {
   chatId: 'c1',
@@ -52,7 +53,7 @@ async function world(messages = 5) {
       createdAt: 1000 + seq,
     })) as WireEvent[],
   );
-  return { records, chatState, online: new Set<string>(), deps: { chatState, records } };
+  return { records, chatState, online: new Set<string>(), deps: { chatState, records, appItems } };
 }
 
 describe('a patch_agent subagent', () => {
@@ -70,7 +71,7 @@ describe('a patch_agent subagent', () => {
         createdAt: 2000,
       } as WireEvent,
     ]);
-    const deps = { chatState, records: w.records };
+    const deps = { chatState, records: w.records, appItems };
     const peek = await peekChat(deps, 'kid');
     expect(peek.ok && peek.result.chat_state).toMatchObject({
       chatId: 'kid',
@@ -201,6 +202,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
       hostLink,
       chatState: w.chatState,
       records: w.records,
+      appItems,
       registry: { isRegisteredHost: () => true } as unknown as Registry,
       activity: {} as ActivityReader,
       permissions: permissionsRig((id) => w.chatState.open(id)).permissions,

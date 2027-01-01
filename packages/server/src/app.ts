@@ -254,6 +254,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     downloads,
     web,
     permissions,
+    appItems,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub, appItems });
   const rehome = buildRehome(core, { hub });
