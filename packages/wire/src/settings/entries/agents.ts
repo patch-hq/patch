@@ -20,7 +20,7 @@ const accessRow = (group: SettingGroup) =>
   choice({
     path: `agentAccess.${group}`,
     label: ACCESS_ROW_LABELS[group],
-    control: { web: 'select', phone: 'chips' },
+    control: { web: 'select', phone: 'picker' },
     options: ACCESS_SETTINGS.map((value) => ({
       value,
       label: ACCESS_SETTING_LABELS[value],

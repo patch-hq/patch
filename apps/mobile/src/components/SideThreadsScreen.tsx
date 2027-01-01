@@ -25,8 +25,9 @@ import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
   useChatStore,
   DRAFT_TAB_ID,
-  answerRequest,
   DENY_PLACEHOLDER,
+  denyWithWords,
+  useDenying,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
@@ -46,7 +47,6 @@ import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { useFollowEnd } from '../lib/followEnd';
 import { DecisionDock } from './chat/decisions/DecisionDock';
-import { useDenying } from './chat/decisions/answering';
 import { DeliveryLine } from './chat/timeline/MessageFooter';
 import { TurnErrorRow } from './chat/timeline/TurnErrorRow';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -398,15 +398,12 @@ function ThreadPane({
 
   /** The words are the reason the open request is denied with. */
   const deny = (): void => {
-    if (denying === null) return;
-    const reason = text.trim();
-    void answerRequest(denying, { allow: false, ...(reason ? { reason } : {}) });
-    setText('');
+    if (denying !== undefined && denyWithWords(denying, text)) setText('');
   };
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    if (denying !== null) return deny();
+    if (denying !== undefined) return deny();
     setText('');
     void sendToBranch(chatId, branchId, trimmed).then((kept) => {
       if (!kept) setText((now) => (now === '' ? trimmed : `${trimmed}\n${now}`));
@@ -518,7 +515,7 @@ function ThreadPane({
             testID={`side-threads-composer-${branchId}`}
             value={text}
             onChangeText={setText}
-            placeholder={denying === null ? 'Message' : DENY_PLACEHOLDER}
+            placeholder={denying === undefined ? 'Message' : DENY_PLACEHOLDER}
             placeholderTextColor={colors.inkFaint}
             style={{
               flex: 1,
