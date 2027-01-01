@@ -81,7 +81,11 @@ export function RequestBody({ request }: { request: OpenRequest }): JSX.Element 
         <dl className="rq-details" data-testid="request-details">
           {details.map((d, i) => (
             <div key={i} data-kind={d.kind} data-boxed={BOXED.has(d.kind) || undefined}>
-              <dt>{d.given ? <code className="md-inline-code">{d.label}</code> : labelText(d)}</dt>
+              {d.label === '' ? null : (
+                <dt>
+                  {d.given ? <code className="md-inline-code">{d.label}</code> : labelText(d)}
+                </dt>
+              )}
               <dd>{BOXED.has(d.kind) ? <Boxed detail={d} /> : d.value}</dd>
             </div>
           ))}

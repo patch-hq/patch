@@ -45,9 +45,11 @@ function Boxed({ detail }: { detail: CardDetail }): React.ReactElement {
   const shown = all ? lines : lines.slice(0, CUT);
   return (
     <View testID="card-quote-row" style={{ gap: space.xs }}>
-      <Text style={{ ...typography.meta, color: colors.ink3 }}>
-        <Label detail={detail} />
-      </Text>
+      {detail.label === '' ? null : (
+        <Text style={{ ...typography.meta, color: colors.ink3 }}>
+          <Label detail={detail} />
+        </Text>
+      )}
       <View
         style={{
           padding: space.md,
