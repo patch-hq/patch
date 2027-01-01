@@ -1,4 +1,4 @@
-import type { OutsideAccess } from '@patch/wire';
+import type { OutsideAccess } from '@patch/wire/jobs';
 
 /** The two standings a job or subscription has on outside content: ask each time, or follow Agent access. */
 export const OUTSIDE_ACCESS_WORDS = { ask: 'Always ask', settings: 'Use my settings' } as const;
