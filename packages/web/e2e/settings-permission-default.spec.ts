@@ -10,7 +10,9 @@ test.describe('Settings → Agent access → Files and commands in new chats', (
   test('offers the modes a provider runs by name and writes the choice to the server', async ({
     page,
   }) => {
-    const server = await stubSettingsApi(page);
+    const server = await stubSettingsApi(page, {
+      secrets: { claude: [{ id: 'a1', label: 'main', connected: true }] },
+    });
     await page.goto(PAGE);
     const select = page.getByTestId('access-files-claude').locator('select');
     await expect(select).toHaveValue('auto');

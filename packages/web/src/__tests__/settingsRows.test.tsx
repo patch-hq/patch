@@ -1,6 +1,5 @@
 // The generic rows, one per kind of entry, drawn from the definition: what each
 // shows, when it writes, and what happens to a value that is out of range or refused.
-import { requirePreferences } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import type { SettingId } from '@patch/wire/settings';

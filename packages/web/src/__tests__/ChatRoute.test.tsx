@@ -109,14 +109,6 @@ function seedChat(
   useChatStore.setState((s) => ({ timelines: { ...s.timelines, [chatId]: timeline } }));
 }
 
-// The card's own Approve button. "Approve all outstanding" is only drawn when
-// the chat has more than one request outstanding (spec/14 § Permission
-// prompts), so a single-card test resolves through this.
-function clickApprove(card: HTMLElement = screen.getByTestId('permission')): void {
-  const [approveBtn] = card.querySelectorAll('button');
-  fireEvent.click(approveBtn!);
-}
-
 function renderChat(chatId: string, ws: Parameters<typeof ChatRoute>[0]['ws'] = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(

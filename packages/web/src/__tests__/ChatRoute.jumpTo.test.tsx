@@ -11,7 +11,6 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
-import { intersect } from './setup.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {

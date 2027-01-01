@@ -84,6 +84,7 @@ const request = {
   request: {
     tool: 'Screen control',
     args: {},
+    description: 'Use the apps, screen, mouse and keyboard on this computer.',
     access: {
       request: 'screen.use',
       group: 'screen',
