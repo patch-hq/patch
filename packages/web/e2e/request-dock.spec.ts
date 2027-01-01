@@ -380,3 +380,48 @@ test('files allowed for the chat offer Undo, which asks the server by the reques
   await page.getByTestId('record-undo').click();
   await expect.poll(() => asked.join()).toContain('/files?requestId=r0');
 });
+
+// What the real host sends for an agent's own tool: its `accessOf` output, copied from the host, with the arguments the
+// agent gave. No raw tool name may reach a person, in the card or in the levels menu.
+const HOST_CARDS = {
+  command: {
+    tool: 'Bash',
+    args: { command: 'pnpm test --filter=web', description: 'Run the web tests' },
+    description: 'Run the web tests',
+    access: { request: 'command.run', group: 'files', title: 'Run a command', details: [] },
+    levels: [{ level: 'chat', label: 'Let this chat use Bash', done: 'This chat can use Bash' }],
+  },
+  edit: {
+    tool: 'Edit',
+    args: {
+      file_path: '/home/me/projects/shop/src/cart.ts',
+      old_string: 'TAX = 0.175',
+      new_string: 'TAX = 0.2',
+    },
+    access: { request: 'edit.file', group: 'files', title: 'Change a file', details: [] },
+    levels: [{ level: 'chat', label: 'Let this chat use Edit', done: 'This chat can use Edit' }],
+  },
+  connected: {
+    tool: 'mcp__linear__create_issue',
+    args: { title: 'Refund button does nothing' },
+    access: { request: 'tool.use', group: 'files', title: 'Use a connected tool', details: [] },
+    levels: [
+      {
+        level: 'chat',
+        label: 'Let this chat use mcp__linear__create_issue',
+        done: 'This chat can use mcp__linear__create_issue',
+      },
+    ],
+  },
+};
+
+for (const [name, request] of Object.entries(HOST_CARDS)) {
+  test(`the host's own card for ${name} shows no raw tool name`, async ({ page }) => {
+    await ask(page, [request]);
+    await openCard(page);
+    await page.getByTestId('request-levels').click();
+    const words = await page.getByTestId('request-card').innerText();
+    await shot(page, `host-${name}`);
+    expect(words).not.toMatch(/\b(Bash|Edit|Write)\b|mcp__|Agent says|\bCommand\b/);
+  });
+}

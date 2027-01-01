@@ -408,7 +408,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     const server = preferencesServer(() => requirePreferences() as never);
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     loadShared({ settings: { outsideContent: 'ask' } });
-    renderSettings('/settings/agent');
+    renderSettings('/settings/agent-access');
     const select = (await screen.findByTestId('outside-content')) as HTMLSelectElement;
     expect(select.value).toBe('ask');
     fireEvent.change(select, { target: { value: 'settings' } });
