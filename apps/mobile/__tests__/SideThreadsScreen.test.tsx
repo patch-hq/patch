@@ -17,7 +17,14 @@ import {
 } from './testUtils/render';
 import { SideThreadsScreen } from '../src/components/SideThreadsScreen';
 import { laneOf } from '@patch/outbox';
-import { outbox, useChatStore, usePresenceStore, DRAFT_TAB_ID } from '@patch/client';
+import {
+  dockEntries,
+  outbox,
+  useChatStore,
+  useDeckStore,
+  usePresenceStore,
+  DRAFT_TAB_ID,
+} from '@patch/client';
 import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
 import { openSideThreadDraft, openExistingSideThread } from '../src/lib/sideThreadActions';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -375,7 +382,7 @@ describe('SideThreadsScreen', () => {
     expect(btn.props.disabled).toBe(true);
   });
 
-  it("a permission card renders for the branch's own question; Approve sends + clears it", async () => {
+  it("a request of the branch's own is in the thread's dock; Deny sends the words typed as its reason", async () => {
     seedBranches('c1', [
       {
         branchId: 'c1-b1',
@@ -394,23 +401,30 @@ describe('SideThreadsScreen', () => {
       seq: 1,
       branchId: 'c1-b1',
     });
+    useDeckStore.getState().arrived('c1::c1-b1', 'r1', dockEntries('c1', 'c1-b1'), false);
     openExistingSideThread('c1', 'c1-b1');
+    let now = 1_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     const r = renderRN(<SideThreadsScreen chatId="c1" />);
     await actAsync(flush);
+    now += 1_000;
 
-    expect(findAllHost(r.root, byTestId('side-threads-permission-card'))).toHaveLength(1);
-    actSync(() => findHost(r.root, byTestId('side-threads-permission-approve')).props.onPress());
+    expect(findAllHost(r.root, byTestId('request-card'))).toHaveLength(1);
+    const field = findHost(r.root, byTestId('side-threads-composer-c1-b1'));
+    expect(field.props.placeholder).toBe('Deny with a reason');
+    actSync(() => field.props.onChangeText('not that'));
+    actSync(() => findHost(r.root, byTestId('request-deny')).props.onPress());
     await vi.waitFor(() =>
       expect(wsMock.send).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'chat.permission_response',
           chatId: 'c1',
           requestId: 'r1',
-          approve: true,
+          approve: false,
+          reason: 'not that',
         }),
       ),
     );
-    expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
   });
 
   it("shows only the thread's own messages, not the parent messages the track inherits", async () => {

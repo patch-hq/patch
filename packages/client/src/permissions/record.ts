@@ -31,7 +31,9 @@ export interface RequestRecord {
    * `change` opens Agent access (or the job's page, for `job`); `undo` takes the level off the chat and is only offered
    * while the chat still has it (`inForce`).
    */
-  action?: { kind: 'change' | 'undo'; level: Level; group: Group; requestId?: string };
+  action?:
+    | { kind: 'change'; level: Level; group: Group }
+    | { kind: 'undo'; level: Level; group: Group; requestId?: string };
   /** What the agent was sent, for a request answered after its call had gone. */
   sent?: string;
 }

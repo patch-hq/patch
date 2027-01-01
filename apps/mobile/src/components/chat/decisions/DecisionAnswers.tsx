@@ -8,6 +8,7 @@ import { Check } from 'lucide-react-native';
 import { DECISION_NOTHING_TO_ADD, decisionLabels, formLeft, type DecisionView } from '@patch/wire';
 import { formOf, sendDecisionAnswer, useDeckStore } from '@patch/client';
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
+import { DockButton } from './DockButton';
 import { useJustShown } from './useJustShown';
 
 const NO_PICKS: readonly string[] = [];
@@ -36,20 +37,7 @@ export function DecisionAnswers({
   const press = (go: () => void) => () => {
     if (!off && ready()) go();
   };
-  const pill = {
-    minHeight: 48,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.divider,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    opacity: off ? 0.4 : 1,
-  };
   const label = { color: colors.ink, fontSize: 16, lineHeight: 22, fontFamily: fonts.bodyMedium };
-  const filled = { ...pill, backgroundColor: colors.leaf, borderColor: colors.leaf };
-
   const button = (
     testID: string,
     text: string,
@@ -57,21 +45,14 @@ export function DecisionAnswers({
     primary: boolean,
     on = true,
   ): React.ReactElement => (
-    <Pressable
+    <DockButton
       key={testID}
       testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: off || !on }}
+      text={text}
+      primary={primary}
       disabled={off || !on}
       onPress={press(onPress)}
-      style={{ ...(primary ? filled : pill), flex: 1, opacity: off || !on ? 0.4 : 1 }}
-    >
-      <Text
-        style={{ ...label, textAlign: 'center', color: primary ? colors.onAccent : colors.ink }}
-      >
-        {text}
-      </Text>
-    </Pressable>
+    />
   );
 
   const options = (card.options ?? []).map((opt, i) => {
