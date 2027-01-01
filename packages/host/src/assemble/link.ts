@@ -68,6 +68,7 @@ export interface LinkDeps {
   components: Opt<Admin, 'components'>;
   hostOps: Opt<Admin, 'hostOps'>;
   selfUpdate: Opt<Admin, 'selfUpdate'>;
+  folderTrust: Opt<Admin, 'folderTrust'>;
   hostStateStore: HostStateStore;
   recordImports: ReturnType<typeof createRecordImports>;
   remote: ReturnType<typeof createRemoteHost>;
@@ -181,6 +182,7 @@ export function assembleLink(d: LinkDeps) {
     components,
     hostOps,
     selfUpdate,
+    folderTrust: d.folderTrust,
   });
   const voiceFrames = createVoiceFrames({
     calls: d.calls,

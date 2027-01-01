@@ -22,6 +22,7 @@ import type { createVoiceLedger } from './audio/voiceLedger.js';
 import type { Harness } from './harness.js';
 import { claudeBackendEntry, describeHost as buildHostDescription } from './host.js';
 import type { HostSettings } from './hostSettings.js';
+import type { FolderTrust } from './folderTrust.js';
 import { patchToolDescriptions } from './mcp.js';
 import { SPECIAL_THREAD_IDS, specialThreadFolder } from './specialThreads.js';
 import type { HostEnv } from './hostEnv.js';
@@ -54,6 +55,7 @@ export interface HostDescriptionParts {
   elevenLabsPlan: () => PlanCredits | undefined;
   providerLimits: Pick<ProviderLimits, 'list'>;
   screenMode: () => ScreenMode;
+  folderTrust: Pick<FolderTrust, 'list'>;
 }
 
 export function createHostDescription(settings: HostSettings, parts: () => HostDescriptionParts) {
@@ -73,6 +75,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       gitSha: GIT_SHA,
       builtAt: BUILT_AT,
       ...p.selfUpdate.report(),
+      trustedFolders: p.folderTrust.list(),
       userEnv: p.hostEnv.state(),
       sandbox: p.sandbox(),
       permissionModeDefault: p.daemon.permissionMode.default(),

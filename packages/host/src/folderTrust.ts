@@ -74,6 +74,11 @@ export class FolderTrust {
     }
   }
 
+  /** The folders listed, as real paths, for Settings. */
+  list(): string[] {
+    return [...this.listed];
+  }
+
   isTrusted(folder: string): boolean {
     const real = realIfPresent(folder);
     return real !== undefined && this.grants(real) && !this.holds.held(upward(real));

@@ -4595,6 +4595,8 @@ export const HostInfoEvent = z
      */
     gitSha: z.string().min(1).optional(),
     builtAt: z.string().min(1).optional(),
+    /** The folders whose own settings, hooks, skills and instructions load here, as the host lists them (spec/04 § Folder trust). Absent from a host that does not report them. */
+    trustedFolders: z.array(z.string().min(1)).optional(),
     /** A newer host build is published for this host's os/arch. */
     updateAvailable: z.boolean(),
     /** A newer build is published but this host's artifact is still being built; it applies on its own when it lands. */
@@ -7603,6 +7605,29 @@ export const HostFolderRemoveEvent = z
   })
   .strict();
 export type HostFolderRemoveEvent = z.infer<typeof HostFolderRemoveEvent>;
+
+/**
+ * Surface → host: trust a folder on that host, so its own settings, hooks, skills and instructions load in every
+ * chat there (spec/04 § Folder trust). Only a person on an app sends it; an agent cannot.
+ */
+export const HostTrustedFolderAddEvent = z
+  .object({
+    type: z.literal('host.trusted_folder_add'),
+    ...hostIdField,
+    path: z.string().min(1),
+  })
+  .strict();
+export type HostTrustedFolderAddEvent = z.infer<typeof HostTrustedFolderAddEvent>;
+
+/** Surface → host: take a folder off that host's trusted list. */
+export const HostTrustedFolderRemoveEvent = z
+  .object({
+    type: z.literal('host.trusted_folder_remove'),
+    ...hostIdField,
+    path: z.string().min(1),
+  })
+  .strict();
+export type HostTrustedFolderRemoveEvent = z.infer<typeof HostTrustedFolderRemoveEvent>;
 
 /**
  * Surface → host: read every stored account's usage from Anthropic now,
@@ -12123,6 +12148,8 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'host.update',
   'host.folder_add',
   'host.folder_remove',
+  'host.trusted_folder_add',
+  'host.trusted_folder_remove',
   'host.claude_mcp_save',
   'host.claude_mcp_remove',
   'host.backend_add_account',
@@ -12253,6 +12280,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostClaudeMcpSaveEvent,
   HostClaudeMcpRemoveEvent,
   HostFolderRemoveEvent,
+  HostTrustedFolderAddEvent,
+  HostTrustedFolderRemoveEvent,
   ServerMoveProgressEvent,
   ServerMoveStartEvent,
   ServerEndpointEvent,
@@ -12635,6 +12664,8 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
+  'host.trusted_folder_add': HostTrustedFolderAddEvent,
+  'host.trusted_folder_remove': HostTrustedFolderRemoveEvent,
   'host.claude_mcp_save': HostClaudeMcpSaveEvent,
   'host.claude_mcp_remove': HostClaudeMcpRemoveEvent,
   'server.move.progress': ServerMoveProgressEvent,
@@ -13041,6 +13072,8 @@ export const EVENT_DIRECTIONS = {
   'host.claude_mcp_remove': SURFACE_TO_HOST,
   'host.claude_mcp_save': SURFACE_TO_HOST,
   'host.folder_remove': SURFACE_TO_HOST,
+  'host.trusted_folder_add': SURFACE_TO_HOST,
+  'host.trusted_folder_remove': SURFACE_TO_HOST,
   'server.move.progress': SERVER_TO_SURFACES,
   'server.move.start': SERVER_TO_HOST,
   'server.endpoint': SERVER_TO_HOST,

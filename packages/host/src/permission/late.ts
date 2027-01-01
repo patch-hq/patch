@@ -77,6 +77,7 @@ export class LateRuns {
     }
     if (!answer.approve) {
       tell({
+        requestId,
         title,
         outcome: 'denied',
         ran: 'no',
@@ -91,6 +92,7 @@ export class LateRuns {
       return;
     }
     const allowed = {
+      requestId,
       title,
       outcome: 'allowed',
       ...(level !== undefined ? { level } : {}),
@@ -127,6 +129,7 @@ export class LateRuns {
   ended(held: OpenRequest, finished: () => void): void {
     const { request, requestId } = held.ev;
     const line: PermissionLine = {
+      requestId,
       title: request.sensitive?.title ?? request.tool,
       outcome: 'allowed',
       ...(held.level !== undefined ? { level: held.level } : {}),

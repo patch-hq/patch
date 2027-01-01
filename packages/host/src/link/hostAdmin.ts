@@ -1,5 +1,6 @@
 // Frames a surface sends to administer this host: rename, settings, installs, accounts, components, folders, updates.
 
+import type { FolderTrust } from '../folderTrust.js';
 import type { HostInfoEvent, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { CODEX_BACKEND_ID, type CodexAccounts } from '../codexAccounts.js';
@@ -30,6 +31,7 @@ export interface HostAdminDeps {
   components: Pick<ComponentManager, 'install' | 'remove'>;
   hostOps: HostOps;
   selfUpdate: Pick<UpdateService, 'stage' | 'update'>;
+  folderTrust: Pick<FolderTrust, 'trust' | 'untrust'>;
 }
 
 type BackendFrame =
@@ -165,6 +167,22 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       } catch (err) {
         if (!(err instanceof HostOpError)) throw err;
         refuseHostOp(send, logger, event.type, err.code, err.message);
+      }
+    }),
+    // Only a person on an app sends these; the server refuses them from an agent (spec/04 § Folder trust).
+    ...rows(['host.trusted_folder_add', 'host.trusted_folder_remove'], (event, send) => {
+      try {
+        if (event.type === 'host.trusted_folder_add') deps.folderTrust.trust(event.path);
+        else if (!deps.folderTrust.untrust(event.path)) {
+          throw new HostOpError(
+            'folder_invalid',
+            `${event.type}: ${expandHome(event.path)} is not on the list of trusted folders on ${hostId}`,
+          );
+        }
+      } catch (err) {
+        if (err instanceof HostOpError)
+          refuseHostOp(send, logger, event.type, err.code, err.message);
+        else invalid(send, `${event.type}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }),
     ...rows(['host.folder_add', 'host.folder_remove'], (event, send) => {

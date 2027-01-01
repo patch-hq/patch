@@ -348,7 +348,10 @@ async function startHost(
     elevenLabsPlan: voice.plan,
     providerLimits,
     screenMode: () => hostStateStore.get().screenControl ?? 'ask',
+    folderTrust,
   }));
+  // A change to the list, from a person or from a card, is reported at once.
+  folderTrust.onChange(() => publishHost());
 
   /** Take the account default the server just sent, and tell the surfaces. */
   const setDefaultModel = (model: string): void => {
@@ -813,6 +816,7 @@ async function startHost(
   lifecycle.own('calls', 'edges', () => calls.close());
 
   linked = assembleLink({
+    folderTrust,
     calls,
     memories,
     patchHome: config.patchHome,

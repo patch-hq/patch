@@ -51,6 +51,8 @@ export interface HostDescriptionInput {
    */
   gitSha?: string | undefined;
   builtAt?: string | undefined;
+  /** The folders whose own config loads here (spec/04 § Folder trust). */
+  trustedFolders?: string[] | undefined;
   updateAvailable: boolean;
   /** A newer build is published but not yet built for this host. */
   updatePending?: boolean | undefined;
@@ -146,6 +148,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.builtAt !== undefined ? { builtAt: input.builtAt } : {}),
     callMoves: true,
     screenMode: input.screenMode,
+    ...(input.trustedFolders !== undefined ? { trustedFolders: input.trustedFolders } : {}),
     updateAvailable: input.updateAvailable,
     ...(input.updatePending ? { updatePending: true } : {}),
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),
