@@ -8,9 +8,15 @@ import { saidWords } from '../permission/words.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
 import type { RateLimiter } from '../rate-limit.js';
 import type { Run } from '../permission/kept.js';
-import { AIMED } from './aimed.js';
 import { callerOf } from './caller.js';
 import { Refusal, parse, parseCli } from './errors.js';
+
+/**
+ * Input to a screen or a page is aimed at the picture the agent looked at. Allowed late, it is not run: the
+ * picture is old by then, so the agent is told to ask again (`NOT_RUN.aimed`).
+ */
+export const AIMED =
+  /^\/internal\/(screen\/(act|mouse|keys|type)|browser\/(click|mouse|key|type|fill_form|select|upload|interact|dialog))$/;
 
 export interface RouteKitDeps {
   limiter: RateLimiter;
@@ -129,7 +135,7 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
     path: req.url,
     body: req.body,
     restricted,
-    ...(AIMED.has(entry) ? { aimed: true as const } : {}),
+    ...(AIMED.test(entry.path) ? { aimed: true as const } : {}),
   });
 
   const answer = async <D extends RouteDef>(

@@ -4,7 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { refusal } from '../chat/permissionPolicy.js';
 import type { PermissionResult } from './kept.js';
-import type { ChatPermissions, PermissionsHost } from './open.js';
+import type { Announcing } from './announce.js';
+import type { PermissionsHost } from './requests.js';
 
 export interface ToolAsk {
   /** `description` is the agent's own words. */
@@ -16,7 +17,7 @@ export interface ToolAsk {
 }
 
 export function askTool(
-  open: ChatPermissions,
+  open: Announcing,
   host: PermissionsHost,
   chatId: string,
   tool: string,

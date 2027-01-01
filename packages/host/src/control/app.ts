@@ -15,7 +15,7 @@ import { registerBackground } from './background.js';
 import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
 import { callerFromBearer } from './caller.js';
-import { isReplayBearer } from './replay.js';
+import { isReplayBearer } from './caller.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
 import type { ControlDeps } from './deps.js';

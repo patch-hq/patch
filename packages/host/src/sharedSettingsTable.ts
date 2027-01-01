@@ -184,7 +184,7 @@ function table(d: SharedSettingsDeps): Entry[] {
     {
       take: ['questionExpiry', 'questionExpirySeconds'],
       apply: () =>
-        daemon.permissions.setQuestionExpiry({
+        daemon.permissions.clock.set({
           enabled: s.questionExpiry,
           seconds: s.questionExpirySeconds,
         }),

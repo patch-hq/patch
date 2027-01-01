@@ -3,7 +3,7 @@
 // Runs the real session over a scripted `claude`.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';

@@ -1,7 +1,8 @@
 // Who is calling the control socket (spec/02 § Control IPC): the host user's own
 // CLI, holding `local.key`, or one chat's agent, holding that chat's token.
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { Socket } from 'node:net';
 import type { FastifyRequest } from 'fastify';
 import { HOST_CALLER_ID } from '@patch/wire';
 import { refuse } from './refusal.js';
@@ -102,4 +103,35 @@ export function askingChat(req: FastifyRequest): { chatId?: string } {
 export function callerId(req: FastifyRequest): string {
   const caller = callerOf(req);
   return caller.kind === 'chat' ? caller.chatId : HOST_CALLER_ID;
+}
+
+/** The one caller that is not on the socket: the host running a request a person allowed after its call had gone
+ * (`permission/late.ts`). Its bearer is made in memory for that one run, taken by it once, and honoured only on a
+ * request made in this process, so nothing that reaches the socket can use it. */
+const REPLAY_PREFIX = 'replay.';
+
+export const isReplayBearer = (bearer: string): boolean => bearer.startsWith(REPLAY_PREFIX);
+
+export class Replays {
+  private readonly pending = new Map<string, ControlCaller>();
+
+  /** A bearer for one request as `caller`. */
+  mint(caller: ControlCaller): string {
+    const bearer = `${REPLAY_PREFIX}${randomBytes(32).toString('base64url')}`;
+    this.pending.set(bearer, caller);
+    return bearer;
+  }
+
+  /** The caller the bearer was made for, once; undefined for anything that came in over a connection. */
+  take(bearer: string, req: FastifyRequest): ControlCaller | undefined {
+    if (req.raw.socket instanceof Socket) return undefined;
+    const caller = this.pending.get(bearer);
+    this.pending.delete(bearer);
+    return caller;
+  }
+
+  /** A run that was never sent leaves nothing behind. */
+  discard(bearer: string): void {
+    this.pending.delete(bearer);
+  }
 }

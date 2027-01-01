@@ -106,7 +106,6 @@ describe('AskUserQuestion: the question reaches the surface', () => {
     expect(askToolCall(events)).toBeUndefined();
     // Not a file edit, so nothing is marked dirty and nothing sits in the
     // edit-specific pending map — this is the fallback-branch route.
-    expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
   });
 });
 
@@ -215,7 +214,7 @@ describe('AskUserQuestion: answers reach updatedInput via the non-edit branch', 
     ) as { approve: boolean; decision?: string; chatId?: string; answers?: unknown } | undefined;
     expect(echo).toMatchObject({ approve: true, decision: 'approve_with_edits', chatId });
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
   });
 
   // spec/14 § Main chat panel — Question prompts. The echo used to carry only

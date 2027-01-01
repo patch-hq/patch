@@ -1,4 +1,4 @@
-import type { Replays } from './replay.js';
+import type { Replays } from './caller.js';
 import type { RateLimiter } from '../rate-limit.js';
 import type { ApprovalGate } from '../permission/gate.js';
 import type { AccountDeps } from './account.js';

@@ -1,4 +1,4 @@
-import { Replays } from '../../src/control/replay.js';
+import { Replays } from '../../src/control/caller.js';
 import { chatToken } from '../../src/control/caller.js';
 import type { ControlDeps } from '../../src/control/deps.js';
 import { testGate } from './gate.js';

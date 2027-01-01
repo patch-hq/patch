@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildControl } from '../src/control/app.js';
-import { Replays } from '../src/control/replay.js';
+import { Replays } from '../src/control/caller.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 
 let app: FastifyInstance | undefined;

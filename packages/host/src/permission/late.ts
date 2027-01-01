@@ -85,6 +85,17 @@ export class LateRuns {
       });
       return;
     }
+    // A restart found it under way: it may have run, and is not run again.
+    if (held.running) {
+      tell({
+        requestId,
+        title,
+        outcome: 'allowed',
+        ...(level !== undefined ? { level } : {}),
+        ran: 'unknown',
+      });
+      return;
+    }
     const { run } = held;
     if (!run) {
       this.d.cancel(requestId);
@@ -123,23 +134,5 @@ export class LateRuns {
     } catch {
       tell({ ...allowed, ran: 'unknown' });
     }
-  }
-
-  /** A request a restart found under way: it may have run, and is not run again. */
-  ended(held: OpenRequest, finished: () => void): void {
-    const { request, requestId } = held.ev;
-    const line: PermissionLine = {
-      requestId,
-      title: request.sensitive?.title ?? request.tool,
-      outcome: 'allowed',
-      ...(held.level !== undefined ? { level: held.level } : {}),
-      ran: 'unknown',
-    };
-    this.d.record(
-      held.heldBy,
-      `${PERMISSION_ID}${requestId}`,
-      permissionLineOf(line, lineText(this.d.render, line)),
-    );
-    finished();
   }
 }

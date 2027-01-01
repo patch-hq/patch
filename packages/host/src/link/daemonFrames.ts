@@ -181,7 +181,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
         logger.info({ chatId, decisionId }, 'decision already settled; answer ignored');
       }
     },
-    'chat.question_activity': (e) => daemon.permissions.noteQuestionActivity(e.chatId),
+    'chat.question_activity': (e) => daemon.permissions.clock.noteActivity(e.chatId),
     // Fire-and-forget from the server: a refusal (mid-turn) is logged and dropped.
     'chat.rotate_request': (e) => {
       try {

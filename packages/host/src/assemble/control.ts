@@ -1,4 +1,4 @@
-import type { Replays } from '../control/replay.js';
+import type { Replays } from '../control/caller.js';
 import { createAskOfCall } from '../calls/askOfCall.js';
 import { clipToBase64 } from '../calls/callAction.js';
 import type { ClipOutcome } from '../audio/server.js';

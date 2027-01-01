@@ -101,7 +101,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 10 });
+      daemon.permissions.clock.set({ enabled: true, seconds: 10 });
       await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
@@ -129,7 +129,7 @@ describe('the question-expiry setting drives the timer', () => {
     try {
       const { daemon, events, folder } = setup();
       editPrompts({ 'agent.question-expired': 'Keep going, {seconds}s passed.' });
-      daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 10 });
+      daemon.permissions.clock.set({ enabled: true, seconds: 10 });
       await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(11_000);
       expect(askResult(events)?.result).toBe('Keep going, 10s passed.');
@@ -150,7 +150,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.permissions.setQuestionExpiry({ enabled: false });
+      daemon.permissions.clock.set({ enabled: false });
       await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
@@ -175,7 +175,7 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
-      daemon.permissions.setQuestionExpiry({ enabled: false });
+      daemon.permissions.clock.set({ enabled: false });
       await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
 
@@ -217,14 +217,10 @@ describe('the question-expiry setting drives the timer', () => {
     const { daemon } = setup();
     // A clamp would leave the host running one number and Settings showing
     // another, with nothing reporting the difference.
-    expect(() => daemon.permissions.setQuestionExpiry({ seconds: 0 })).toThrow(
-      /between 5 and 3600/,
-    );
-    expect(() => daemon.permissions.setQuestionExpiry({ seconds: 99_999 })).toThrow(
-      /between 5 and 3600/,
-    );
-    expect(() => daemon.permissions.setQuestionExpiry({ seconds: 12.5 })).toThrow(/whole number/);
-    expect(daemon.permissions.questionExpirySetting()).toEqual({
+    expect(() => daemon.permissions.clock.set({ seconds: 0 })).toThrow(/between 5 and 3600/);
+    expect(() => daemon.permissions.clock.set({ seconds: 99_999 })).toThrow(/between 5 and 3600/);
+    expect(() => daemon.permissions.clock.set({ seconds: 12.5 })).toThrow(/whole number/);
+    expect(daemon.permissions.clock.current()).toEqual({
       enabled: true,
       seconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
     });
@@ -234,10 +230,10 @@ describe('the question-expiry setting drives the timer', () => {
     // Off is a switch, not an erase: turning it back on must not silently
     // revert a deliberately-chosen window to the default.
     const { daemon } = setup();
-    daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 300 });
-    daemon.permissions.setQuestionExpiry({ enabled: false });
-    expect(daemon.permissions.questionExpirySetting()).toEqual({ enabled: false, seconds: 300 });
-    daemon.permissions.setQuestionExpiry({ enabled: true });
-    expect(daemon.permissions.questionExpirySetting()).toEqual({ enabled: true, seconds: 300 });
+    daemon.permissions.clock.set({ enabled: true, seconds: 300 });
+    daemon.permissions.clock.set({ enabled: false });
+    expect(daemon.permissions.clock.current()).toEqual({ enabled: false, seconds: 300 });
+    daemon.permissions.clock.set({ enabled: true });
+    expect(daemon.permissions.clock.current()).toEqual({ enabled: true, seconds: 300 });
   });
 });

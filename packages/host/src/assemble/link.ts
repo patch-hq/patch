@@ -228,7 +228,7 @@ export function assembleLink(d: LinkDeps) {
         // A voice call stays on the chat it started on.
         const forSurfaceId = (event as { forSurfaceId?: string }).forSurfaceId;
         if (forSurfaceId !== undefined) {
-          daemon.permissions.noteFocus(forSurfaceId, event.chatId);
+          daemon.permissions.clock.noteFocus(forSurfaceId, event.chatId);
         }
         if (event.chatId !== null) daemon.lifecycle.reportSeen(event.chatId);
       },

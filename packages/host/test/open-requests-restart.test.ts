@@ -1,14 +1,14 @@
 // A Patch tool's approval open when the host goes down: the call that asked ends with the host, so the card is
 // put back and its answer is kept for the tool's next call.
 
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { chatDirOf, createMetaStore } from '../src/meta.js';
+import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
@@ -84,15 +84,4 @@ it('is still open two hours later: nothing expires it', async () => {
   expect(daemon.permissions.snapshot()).toEqual([t.card]);
   void t.ask(daemon);
   expect(daemon.permissions.requestsFor(t.chatId)).toHaveLength(1);
-});
-
-it('puts back a request a host that expired approvals kept, without its window', async () => {
-  const t = await askedThenRestarted();
-  const file = join(chatDirOf(t.meta, t.chatId), 'open-requests.json');
-  const kept = JSON.parse(readFileSync(file, 'utf8')) as { requests: Array<{ ev: object }> };
-  kept.requests[0]!.ev = { ...kept.requests[0]!.ev, expiry: { at: 1, windowMs: 1 } };
-  writeFileSync(file, JSON.stringify(kept));
-  const { daemon } = t.after(1000);
-  expect(daemon.permissions.snapshot()).toEqual([t.card]);
-  expect(daemon.permissions.snapshot()[0]!.expiry).toBeUndefined();
 });

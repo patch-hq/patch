@@ -82,7 +82,7 @@ import type { FastifyInstance } from 'fastify';
 import { ApprovalGate } from './permission/gate.js';
 import { LateRuns, lineText, PERMISSION_ID } from './permission/late.js';
 import { permissionLineOf } from '@patch/wire/access';
-import { Replays } from './control/replay.js';
+import { Replays } from './control/caller.js';
 import { OwedCancels } from './permission/owedCancels.js';
 import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
@@ -680,7 +680,7 @@ async function startHost(
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(settings.autoJobs);
-  daemon.permissions.setQuestionExpiry({
+  daemon.permissions.clock.set({
     enabled: settings.questionExpiry,
     seconds: settings.questionExpirySeconds,
   });
