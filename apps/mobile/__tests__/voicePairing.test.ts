@@ -15,7 +15,6 @@ vi.mock('../src/lib/deviceKey', async (orig) => ({
 vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 
 import { pairWithCode } from '../src/lib/pairing';
-import { helloFrame } from '../src/lib/hello';
 import { getRoute } from '../src/config';
 import { loadCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';

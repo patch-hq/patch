@@ -7,7 +7,6 @@ import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Application from 'expo-application';
-import { encodePairingUri } from '@patch/wire';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { FakeWebSocket, installFakeWebSocket, restoreWebSocket } from './testUtils/fakeWebSocket';
