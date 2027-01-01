@@ -17,11 +17,12 @@ import {
 
 /** An `end` of null is the default end. */
 export const changeTvBedtime: Subject = ({ body }) => {
+  const start = textField(body, 'start');
   const end = field(body, 'end');
   const to = end === null ? DEFAULT_BEDTIME_END : end;
   return need('device.show', {
     screen: 'TV',
-    shows: `Bedtime from ${field(body, 'start')} to ${to}`,
+    shows: start === undefined ? 'Move its bedtime' : `Bedtime from ${start} to ${to}`,
   });
 };
 

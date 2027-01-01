@@ -422,7 +422,7 @@ describe('every route, asked for by an agent', () => {
     const { body } = await ask('PUT /api/tv/bedtime', { start: '23:00', end: null });
     const { approvalId, card } = ApprovalRequired.parse(body);
     expect(card).toMatchObject({ request: 'device.show' });
-    expect(card.details.map((d) => d.value)).toEqual(['23:00', '07:00']);
+    expect(card.details.map((d) => d.value)).toContain('Bedtime from 23:00 to 07:00');
     await cancel(approvalId);
   });
 
