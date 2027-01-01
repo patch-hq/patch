@@ -146,7 +146,7 @@ export function RequestCard({
         <Text
           testID="request-title"
           accessibilityRole="header"
-          style={{ ...typography.rowTitle, fontSize: 17, lineHeight: 23, color: colors.ink }}
+          style={{ ...typography.rowTitle, color: colors.ink }}
         >
           {title}
         </Text>

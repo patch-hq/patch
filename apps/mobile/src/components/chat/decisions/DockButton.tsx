@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Pressable, Text } from 'react-native';
-import { fonts, radii, space, useTheme } from '../../../lib/theme';
+import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 
 export function DockButton({
   testID,
@@ -42,7 +42,7 @@ export function DockButton({
       <Text
         style={{
           textAlign: 'center',
-          fontSize: 16,
+          ...typography.body,
           lineHeight: 22,
           fontFamily: fonts.bodyMedium,
           color: primary ? colors.onAccent : colors.ink,

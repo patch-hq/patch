@@ -134,6 +134,7 @@ describe('Settings tab — the list', () => {
       'Tools (MCP)',
       'Notifications',
       'Agent',
+      'Agent access',
       'Chats',
       'Goals',
       'Jobs',

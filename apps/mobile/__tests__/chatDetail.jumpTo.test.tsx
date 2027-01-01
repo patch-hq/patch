@@ -236,7 +236,7 @@ describe('jump to a search hit', () => {
         chatId,
         seq,
         requestId: `r${seq}`,
-        request: { tool: 'Bash', args: { command: `ls ${seq}` } },
+        request: { tool: 'AskUserQuestion', args: { questions: [] } },
       } as never);
     }
     useChatStore.getState().resolvePermission(chatId, 'r3', 'approve');

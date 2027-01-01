@@ -105,7 +105,7 @@ export function RequestRecordCard({
   const record = requestRecord(entry);
   if (!record) return null;
   const { action } = record;
-  const body = { color: colors.ink2, fontSize: 15, lineHeight: 22, fontFamily: fonts.body };
+  const body = { color: colors.ink2, ...typography.body, lineHeight: 22, fontFamily: fonts.body };
   return (
     <RecordFrame kind={RECORD_KIND} title={record.title}>
       <Text testID="request-record-outcome" style={{ ...body, color: colors.ink }}>
