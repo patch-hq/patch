@@ -1505,6 +1505,46 @@ describe('chat voice glue', () => {
       ]);
     });
 
+    it('a direct call whose part arrives before its hang-up still gets its line, once every device has reported', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });
+      const chatId = await daemon.spawner.spawn({ folder });
+      const onPhone: CallRecord = {
+        callId: 'call-1',
+        kind: 'direct',
+        chatId,
+        state: 'live',
+        surfaceId: 'phone',
+        surfaceKind: 'mobile',
+        sessionId: null,
+        startedAt: at(0),
+        rev: 1,
+      };
+      const onWeb: CallRecord = { ...onPhone, surfaceId: 'web', surfaceKind: 'web', rev: 2 };
+      const lines = (): string[] =>
+        messages(events)
+          .map((m) => m.content)
+          .filter((c) => c.includes('Call ended'));
+      events.length = 0;
+      glue.directCallEnded(directPart(chatId, 'call-1', at(0), at(1)), 'call-1');
+      expect(lines()).toEqual([]);
+      openCalls.delete('call-1');
+      glue.callRecordChanged(onPhone, { ...onPhone, state: 'ended', rev: 2 });
+      expect(lines()).toHaveLength(1);
+
+      // Moved once: the first device's part alone does not write the line.
+      openCalls.add('call-2');
+      const second = (r: CallRecord): CallRecord => ({ ...r, callId: 'call-2' });
+      events.length = 0;
+      glue.callRecordChanged(second(onPhone), second(onWeb));
+      glue.directCallEnded(directPart(chatId, 'call-2', at(0), at(1)), 'call-2');
+      openCalls.delete('call-2');
+      glue.callRecordChanged(second(onWeb), { ...second(onWeb), state: 'ended', rev: 3 });
+      expect(lines()).toEqual([]);
+      glue.directCallEnded(directPart(chatId, 'call-2', at(1, 6), at(3)), 'call-2');
+      expect(lines()).toHaveLength(1);
+    });
+
     it('a paused call that is resumed says Call unpaused, and does not start again', async () => {
       const openCalls = new Set(['call-1']);
       const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });

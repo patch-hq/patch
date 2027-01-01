@@ -1030,6 +1030,8 @@ export function createChatVoice(deps: {
 
   /** The parts of each call still open, by call record: its line waits for the call to end. */
   const callParts = new Map<string, { parts: CallCosting[]; owed: number }>();
+  /** How many times each direct call has changed device: each device that held it reports a part. */
+  const directMoves = new Map<string, number>();
   /** Calls whose line is written, so a late part is reported rather than given a second line. */
   const linesWritten: string[] = [];
   /** Direct calls' reports already costed, by call and start: a device that lost the answer sends the same one again. */
@@ -1062,6 +1064,7 @@ export function createChatVoice(deps: {
 
   /** The call has ended and its last part is in: its one line. */
   function flushCall(callId: string): void {
+    directMoves.delete(callId);
     const entry = callParts.get(callId);
     if (entry === undefined) return;
     callParts.delete(callId);
@@ -1343,6 +1346,9 @@ export function createChatVoice(deps: {
         prev.surfaceId !== next.surfaceId
       ) {
         note(next.chatId, `Call moved to ${deviceWord(next.surfaceKind)}`);
+        if (next.kind === 'direct') {
+          directMoves.set(next.callId, (directMoves.get(next.callId) ?? 0) + 1);
+        }
       }
       if (prev?.state === 'paused' && (next.state === 'connecting' || next.state === 'live')) {
         note(next.chatId, 'Call unpaused');
@@ -1353,6 +1359,12 @@ export function createChatVoice(deps: {
         const last = prev?.sessionId ?? null;
         const parts = callParts.get(next.callId)?.parts ?? [];
         if (last === null || parts.some((p) => p.sessionId === last)) flushCall(next.callId);
+      }
+      // A direct call's device reports its part by another road than the hang-up, so the part can be first: the
+      // line is written here when every device that held the call has reported, else as the last part arrives.
+      if (next.state === 'ended' && next.kind === 'direct') {
+        const parts = callParts.get(next.callId)?.parts ?? [];
+        if (parts.length > (directMoves.get(next.callId) ?? 0)) flushCall(next.callId);
       }
     },
 

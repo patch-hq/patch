@@ -14,14 +14,16 @@ import { MenuButton } from './MenuButton.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 import { Toggle } from './Toggle.js';
-import { refreshArtifact } from '../lib/artifactRefresh.js';
 
 export function ArtifactShare({
   chatId,
   artifactId,
+  onEnded,
 }: {
   chatId: string;
   artifactId: string;
+  /** Turning a share off ends every link to the page, the open tab's own included. */
+  onEnded: () => void;
 }): JSX.Element {
   const linkDown = useLinkDown();
   const pushError = useUiStore((s) => s.pushError);
@@ -35,12 +37,7 @@ export function ArtifactShare({
     mutationFn: (shared: boolean) => api.setArtifactShare(chatId, artifactId, shared),
     onSuccess: (next) => {
       queryClient.setQueryData(key, next);
-      // Turning a share off ends every link to the page, the open tab's own included.
-      if (next.url === null) {
-        refreshArtifact(
-          `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}`,
-        );
-      }
+      if (next.url === null) onEnded();
     },
     onError: (e) => pushError(errorCopy.failed('share'), { detail: e as Error }),
   });

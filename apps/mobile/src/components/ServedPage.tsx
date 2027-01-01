@@ -6,9 +6,9 @@ import { AppState, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import {
   asksForLink,
-  keepPageScroll,
+  keepPagePlace,
   pageAskIn,
-  restorePageScroll,
+  restorePagePlace,
   usePageAsks,
   useRetryView,
 } from '@patch/client';
@@ -66,7 +66,7 @@ export function ServedPage({
     const asked = pageAskIn(said, tellPage);
     if (asked) ask(asked);
     if (asksForLink(said)) onReload();
-    keepPageScroll(url, said);
+    keepPagePlace(url, said);
   };
   return (
     <>
@@ -81,7 +81,7 @@ export function ServedPage({
         webView={webView}
         onMessage={onPageMessage}
         onLoad={() => {
-          const restore = restorePageScroll(url);
+          const restore = restorePagePlace(url);
           if (restore) tellPage(restore);
         }}
       />

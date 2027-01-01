@@ -89,7 +89,7 @@ function id(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),funct
 function keep(state){var s=JSON.stringify(state),no=!side.acts?'This link can only read the page.':!state||typeof state!=='object'?'The state must be an object.':s.length>${MAX_STATE_CHARS}?'The state is over ${MAX_STATE_CHARS} characters.':null;
 if(no!==null){console.error('artifact state refused',no);return Promise.reject(new Error(no))}
 localStorage.setItem('patch:state',s);return Promise.resolve()}
-function ask(text){if(!acts())return Promise.reject(new Error('Open this page in Patch to send this.'));var i=id(),s=localStorage.getItem('patch:state');
+function ask(text){if(!window.dispatchEvent(new CustomEvent('patch-act',{cancelable:true})))return Promise.resolve();if(!acts())return Promise.reject(new Error('Open this page in Patch to send this.'));var i=id(),s=localStorage.getItem('patch:state');
 if(s===shown)s=null;if(s!==null){shown=s;text+='\\nPage state: '+s}
 var p=new Promise(function(done,fail){asked[i]={done:done,fail:function(e){if(s!==null)shown=null;fail(e)}}});p.catch(function(e){console.error('artifact action not sent',e)});surface()({type:'patch:artifact-action',id:i,at:new Date().toISOString(),text:text});tell('sent',waiting());return p}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-action-answer'||!asked[d.id]||(e.source!==parent&&e.source!==window))return;var a=asked[d.id];delete asked[d.id];if(d.ok)a.done();else a.fail(new Error(d.error));tell('sent',waiting())});

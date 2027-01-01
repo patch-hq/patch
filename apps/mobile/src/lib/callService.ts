@@ -191,7 +191,11 @@ function releaseService(): void {
  */
 function onServiceAction(action: VoiceServiceAction): void {
   const store = useVoiceStore.getState();
-  if (!store.activeSession) return;
+  if (!store.activeSession) {
+    // Hung up from the notification or a headset while the call is still being placed.
+    if (store.callPlacing && (action === 'stop' || action === 'pause')) endVoiceCall();
+    return;
+  }
   switch (action) {
     case 'stop':
       endVoiceCall();

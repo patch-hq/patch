@@ -6,6 +6,7 @@ import type { CallRequest } from '@patch/wire/call-command';
 import { heldBy, type CallRecord } from '@patch/wire/call-model';
 import { createCallRecordSlice, createCallSurface, usePresenceStore } from '../src/index.js';
 import { changeFrames } from '../src/changes/frames.js';
+import { CALL_REACH_MS } from '../src/changes/kinds.js';
 import { wire } from './memory.js';
 
 const ME = 'me';
@@ -122,4 +123,60 @@ it('stops waiting on a call the server refuses to put it on', async () => {
   expect(s.getState().waiting).toBe(true);
   await refuse({ op: 'accept', callId: 'forged' });
   expect(s.getState().waiting).toBe(false);
+});
+
+const phone = () => {
+  const s = store();
+  const surface = createCallSurface({
+    surfaceId: () => ME,
+    surfaceKind: () => 'mobile',
+    store: () => s.getState(),
+  });
+  return { s, surface };
+};
+
+it('gives up a start that no link took in time, and never sends it later', async () => {
+  changeFrames.takesChanges(true);
+  usePresenceStore.setState({ connection: 'connecting' });
+  wire.sent.length = 0;
+  const { s, surface } = phone();
+  surface.request({ op: 'start', chatId: 'dead-link', kind: 'direct' });
+  await vi.advanceTimersByTimeAsync(CALL_REACH_MS - 100);
+  expect(s.getState().waiting).toBe(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(s.getState().waiting).toBe(false);
+  usePresenceStore.setState({ connection: 'connected' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(wire.sent).toEqual([]);
+});
+
+it('sends a start again when the link drops under it and comes back in time', async () => {
+  changeFrames.takesChanges(true);
+  usePresenceStore.setState({ connection: 'connected' });
+  wire.sent.length = 0;
+  const { s, surface } = phone();
+  surface.request({ op: 'start', chatId: 'blip', kind: 'direct' });
+  await vi.waitFor(() => expect(wire.sent).toHaveLength(1));
+  changeFrames.dropped();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(wire.sent).toHaveLength(2);
+  const [first, second] = wire.sent as { id: string }[];
+  expect(second!.id).toBe(first!.id);
+  changeFrames.result({ type: 'change.result', id: second!.id, outcome: 'done' });
+  await vi.advanceTimersByTimeAsync(CALL_REACH_MS);
+  expect(s.getState().waiting).toBe(true);
+});
+
+it('takes back a start the user hung up on before it left', async () => {
+  changeFrames.takesChanges(true);
+  usePresenceStore.setState({ connection: 'connecting' });
+  wire.sent.length = 0;
+  const { s, surface } = phone();
+  surface.request({ op: 'start', chatId: 'hung-up', kind: 'direct' });
+  await vi.advanceTimersByTimeAsync(100);
+  surface.giveUpStart();
+  expect(s.getState().waiting).toBe(false);
+  usePresenceStore.setState({ connection: 'connected' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(wire.sent).toEqual([]);
 });

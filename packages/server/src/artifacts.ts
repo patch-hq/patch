@@ -55,7 +55,7 @@ import {
 import { readArtifactStorage, registerArtifactStorageRoutes } from './artifact-storage.js';
 import { serveContent, type Content } from './http/content.js';
 import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
-import { SCROLL_SHIM } from './http/scroll-shim.js';
+import { PLACE_SHIM } from './http/place-shim.js';
 import { pageCors } from './http/page-cors.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
@@ -304,7 +304,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         base: artifactPath(chatId, artifactId),
         acts: writes,
       }) +
-      SCROLL_SHIM +
+      PLACE_SHIM +
       ARTIFACT_CHROME;
     return serveContent(reply, {
       body: injectIntoHead(readFileSync(file, 'utf8'), shim),

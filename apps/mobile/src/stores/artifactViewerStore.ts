@@ -1,5 +1,5 @@
 import { createAccountStore, lastUsed } from '@patch/client';
-import { fileKey, forgetServed } from '../lib/servedFile';
+import { fileKey, forgetServed, isRelayed } from '../lib/servedFile';
 import { closeViewers } from '../lib/openViewers';
 import type { ArtifactKey } from '../lib/pads';
 
@@ -61,9 +61,13 @@ export function artifactAddress(url: string): string {
   return url.split('?')[0] ?? url;
 }
 
-/** The agent republished `url`'s artifact: what is held of it is out of date. */
+/**
+ * The agent republished `url`'s artifact. A page on a direct route hears it from the server and
+ * reloads itself; one on a relayed route is a copy held here, with no server to hear from.
+ */
 export function refreshArtifactViewer(url: string): void {
   forgetServed(url);
+  if (!isRelayed()) return;
   const { pages, reload } = useArtifactViewerStore.getState();
   for (const p of pages) if (fileKey(p.url) === fileKey(url)) reload(p.id);
 }

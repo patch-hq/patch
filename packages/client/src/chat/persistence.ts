@@ -74,8 +74,8 @@ export interface ChatPlatform {
   persistence: ChatPersistence;
   /** Whether the chat is on screen right now. */
   isShown(chatId: string): boolean;
-  /** An artifact the chat republished is already open on screen: draw it again. */
-  artifactRepublished(url: string): void;
+  /** An artifact was republished: for a surface that holds copies of pages. An open page hears it from the server. */
+  artifactRepublished?(url: string): void;
 }
 
 export function chatPlatform(): ChatPlatform {

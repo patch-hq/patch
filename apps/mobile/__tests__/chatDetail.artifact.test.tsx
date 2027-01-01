@@ -8,7 +8,7 @@
 
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   renderRN,
   actSync,
@@ -35,6 +35,8 @@ import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { ArtifactViewerHost, __resetArtifactViewer } from '../src/components/ArtifactViewer';
 import { useArtifactViewerStore } from '../src/stores/artifactViewerStore';
 import { routerMock, __setLocalSearchParams } from './stubs/expo-router';
+import { setRoute } from '../src/config';
+import { __resetServedFiles } from '../src/lib/servedFile';
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 
 vi.mock('../src/api/rest', () => ({
@@ -76,6 +78,23 @@ const artifactEvent = (artifactId: string, title: string, seq: number, chatId = 
   path: `out/${artifactId}.html`,
   updatedAt: 1_700_000_000_000,
   seq,
+});
+
+/** Every page comes through the tunnel's fetch, as its text. */
+function onRelay(html = '<p>page</p>'): void {
+  setRoute({ kind: 'relay', relay: { url: 'wss://relay.test', channel: 'c', serverKey: 'k' } });
+  serveLinks(async () => new Response(html, { headers: { 'content-type': 'text/html' } }));
+}
+
+/** What the loaded pages show, once each has come through the tunnel. */
+async function shownPages(r: ReturnType<typeof renderRN>): Promise<unknown[]> {
+  for (let i = 0; i < 10; i++) await flush();
+  return findAllHost(r.root, byTestId('artifact-viewer-webview')).map((p) => p.props.source);
+}
+
+afterEach(() => {
+  __resetServedFiles();
+  setRoute({ kind: 'direct', url: DEFAULT_SERVER_URL });
 });
 
 beforeEach(async () => {
@@ -325,21 +344,28 @@ describe('Artifact card', () => {
     expect(hasText(findHost(r.root, byTestId('artifact-viewer-error')), 'HTTP 503')).toBe(true);
   });
 
-  it('republishing the artifact on show reloads the viewer; another artifact does not', async () => {
+  it('leaves a republished page to reload itself when it can hear from the server', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<Chat />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
     const before = findHost(r.root, byTestId('artifact-viewer-webview'));
-    actSync(() => useChatStore.getState().applyEvent(artifactEvent('a2', 'Other', 2)));
-    expect(findHost(r.root, byTestId('artifact-viewer-webview'))).toBe(before);
-    actSync(() => useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 3)));
+    actSync(() => useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 2)));
     await flush();
-    const after = findHost(r.root, byTestId('artifact-viewer-webview'));
-    expect(after).not.toBe(before);
-    expect(after.props.source.uri).toBe(
-      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
-    );
+    expect(findHost(r.root, byTestId('artifact-viewer-webview'))).toBe(before);
+  });
+
+  it('through a relay, republishing the artifact on show loads it again; another artifact does not', async () => {
+    onRelay('<p>first</p>');
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
+    const r = renderRN(<Chat />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    expect(await shownPages(r)).toEqual([{ html: '<p>first</p>' }]);
+    onRelay('<p>second</p>');
+    actSync(() => useChatStore.getState().applyEvent(artifactEvent('a2', 'Other', 2)));
+    expect(await shownPages(r)).toEqual([{ html: '<p>first</p>' }]);
+    actSync(() => useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 3)));
+    expect(await shownPages(r)).toEqual([{ html: '<p>second</p>' }]);
   });
 
   it('a page that loads again is told where it was scrolled to, and one never scrolled is not', async () => {
@@ -419,15 +445,17 @@ describe('Artifact card', () => {
       expect(pages(r)).toHaveLength(3);
     });
 
-    it('one republished while hidden is loaded again', async () => {
+    // On a direct route the page asks the server itself as it is shown again: packages/server/test/artifacts.test.ts.
+    it('through a relay, one republished while hidden shows the new version when opened again', async () => {
+      onRelay('<p>first</p>');
       const r = show(1);
       await openCard(r, 0);
-      const page = pages(r)[0]!;
+      expect(await shownPages(r)).toEqual([{ html: '<p>first</p>' }]);
       actSync(() => findHost(r.root, byTestId('artifact-viewer-close')).props.onPress());
+      onRelay('<p>second</p>');
       actSync(() => useChatStore.getState().applyEvent(artifactEvent('a1', 'Plan 1', 9)));
-      await flush();
-      expect(pages(r)).toHaveLength(1);
-      expect(pages(r)[0]).not.toBe(page);
+      await openCard(r, 0);
+      expect(await shownPages(r)).toEqual([{ html: '<p>second</p>' }]);
     });
 
     it('one the system took back is let go while hidden, and loaded again on show', async () => {
