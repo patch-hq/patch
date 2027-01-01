@@ -27,7 +27,7 @@ import {
 import { platformBase } from '../memory.js';
 
 const card: AccessCard = {
-  request: 'jobs.create',
+  request: 'job.create',
   group: 'patch',
   title: 'Create a hidden job',
   details: [{ label: 'Job', value: 'Nightly PR sweep', kind: 'text' }],
@@ -108,7 +108,7 @@ describe('openRequestOf', () => {
         levels: undefined,
         sensitive: {
           actionId: 'a',
-          area: 'jobs',
+          area: 'account',
           title: 'Create a job',
           details: card.details,
           canAlways: false,
@@ -169,7 +169,11 @@ describe('answering', () => {
   });
   let required: boolean;
   const sent = () =>
-    outbox.list().flatMap((e) => (e.kind === 'change' && e.name === 'chat.answer' ? [e.body] : []));
+    outbox
+      .list()
+      .flatMap((e) =>
+        e.kind === 'change' && e.name === 'chat.answer' ? [e.body as { requestId: string }] : [],
+      );
   const shown = (r: OpenRequest): OpenRequest => {
     cardShown(r.requestId, 0);
     return r;
