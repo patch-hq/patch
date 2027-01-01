@@ -153,6 +153,7 @@ interface NewChatDraftStore {
   order: string[];
   /** Start a draft, under `id` when the caller already named it (a page minting its id before it is on screen). */
   create(folder?: string, id?: string): string;
+  /** Edit a draft. Only new words move it to the front; a patch that changes nothing is not an edit. */
   update(
     id: string,
     patch: Partial<Pick<NewChatDraft, 'folder' | 'text' | 'model' | 'hostId'>>,
@@ -230,8 +231,10 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
     update(id, patch) {
       const cur = get().drafts[id];
       if (!cur) return;
+      const fields = Object.keys(patch) as (keyof typeof patch)[];
+      if (fields.every((field) => patch[field] === cur[field])) return;
       const next = { ...cur, ...patch, updatedAt: Date.now() };
-      replace(id, next, true);
+      replace(id, next, next.text !== cur.text);
       if (hasDraftText(next.text) || hasDraftText(cur.text) || sync.owes(id)) sync.owe(id);
     },
 

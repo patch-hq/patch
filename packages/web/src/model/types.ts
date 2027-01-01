@@ -116,8 +116,23 @@ export interface Scene {
   workspaces: Record<string, Workspace>;
 }
 
+/** What one close took from a workspace, and where it was. */
+export interface Closed {
+  subject: Ref;
+  /** In row order; `index` is the tab's place in the row before. */
+  tabs: { tab: BaseTab<Ref>; index: number }[];
+  /** The workspace's active tab at the time, closed with the rest or not. */
+  activeId: string;
+  /** The splits that closed whole. */
+  splits: Split<Pane>[];
+  /** Closing took the group away too. */
+  ownGroup: boolean;
+}
+
 export interface Layout extends Scene {
   history: History;
+  /** What reopening puts back, newest last. */
+  closed: Closed[];
 }
 
 export type Edge = 'left' | 'right' | 'top' | 'bottom';

@@ -667,7 +667,10 @@ classifier's denial: it refuses the call at once, tells the agent so, and raises
 no approval card — the denial shown in the transcript carries the classifier's own stated reason when the SDK gives one — this is the classifier's refusal and not a request, so nothing waits on a person. A goal follow-up turn is `origin: machine` but belongs to a person's chat, so it asks like a user turn unless the chat is hidden. On a turn the user started, someone can answer, so the call is put to them as an ordinary approval card — this is how an advance approval is honoured rather than refused. Other
 escalations under `auto` (a sensitive-file write, a question) still ask.
 
-`bypassPermissions` never prompts — every tool call runs immediately.
+`bypassPermissions` never prompts — every tool call runs immediately. Claude Code still stops a
+`Bash` command it takes for a dangerous removal, or cannot read, and hands it to the host: the host
+refuses it with Claude Code's reason and tells the agent to rewrite it so that it can be checked.
+Nobody is asked.
 `default`, `acceptEdits` and `plan` DO block a turn: a tool call needing a
 decision under that mode (e.g. `acceptEdits` still prompts for a Bash command,
 only file edits are pre-approved) is held until a `chat.permission_request`

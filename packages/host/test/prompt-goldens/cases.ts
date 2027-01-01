@@ -574,6 +574,9 @@ export function buildPromptGoldens(): Goldens {
   ].join('\n');
   g['denial.auto-bash'] = AUTO_BASH_DENIED_MESSAGE;
   g['denial.auto-bash.reason'] = autoBashDeniedMessage('Looks destructive.');
+  g['denial.bypass-bash'] = promptStore.render('denial.bypass-bash', {
+    reason: 'Dangerous rm operation',
+  });
   g['denial.subagent'] = SUBAGENT_PERMISSION_DENIED_MESSAGE;
   g['denial.approval-expired'] = PROMPT_CATALOGUE.get('denial.approval-expired').default;
   g['denial.question-superseded'] = QUESTION_SUPERSEDED_MESSAGE;

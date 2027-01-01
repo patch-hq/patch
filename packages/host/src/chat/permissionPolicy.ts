@@ -48,8 +48,9 @@ export interface PermissionCall {
 
 /**
  * A call that is refused outright instead of put to a person: a subagent's
- * (nobody can open its chat), and a Bash call auto mode's classifier would not
- * approve on a turn nobody is attending. Other tools still ask.
+ * (nobody can open its chat), a Bash call auto mode's classifier would not
+ * approve on a turn nobody is attending, and a Bash call Claude Code stops even
+ * in bypass, where the person chose never to be asked. Other tools still ask.
  */
 export function refusal(call: PermissionCall): { message: string; log: string } | null {
   if (call.subagent) {
@@ -62,6 +63,14 @@ export function refusal(call: PermissionCall): { message: string; log: string } 
     return {
       message: autoBashDeniedMessage(call.decisionReason),
       log: 'auto mode escalated Bash; denied without asking',
+    };
+  }
+  if (call.tool === 'Bash' && call.mode === 'bypassPermissions') {
+    return {
+      message: prompts.render('denial.bypass-bash', {
+        reason: call.decisionReason?.trim() || 'It gave no reason',
+      }),
+      log: 'Claude Code stopped Bash in bypass; denied without asking',
     };
   }
   return null;

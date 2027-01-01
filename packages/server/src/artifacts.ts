@@ -197,6 +197,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       } else {
         writeFileSync(join(dir, `${artifactId}.html`), html!, 'utf8');
         if (vouched) deps.library.published(chatId, artifactId);
+        deps.live.tell(chatId, artifactId, 'republished');
       }
     } catch (err) {
       deps.logger.error(
@@ -353,7 +354,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       isPage(chatId, artifactId) &&
       deps.library.standing(chatId, artifactId).version !== version
     ) {
-      stream.write('event: republished\ndata: {}\n\n');
+      tell('republished');
     }
     if (deps.live.data(chatId, artifactId).rev !== Number(req.query.rev)) tell('data');
     if (access.scope !== 'read') tell('saved');

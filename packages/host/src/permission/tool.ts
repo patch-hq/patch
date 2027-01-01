@@ -37,7 +37,7 @@ export function askTool(
     ...(decisionReason !== undefined ? { decisionReason } : {}),
   });
   if (refused) {
-    host.logger.warn({ chatId, tool }, refused.log);
+    host.logger.warn({ chatId, tool, decisionReason }, refused.log);
     return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
   }
   // Let through what the person let this chat do, unless outside content is behind the turn.

@@ -109,6 +109,7 @@ import { useTerminalStore } from './stores/terminalStore.js';
 import { isBarePath, persistOnChange } from './layout/boot.js';
 import { loadLayout, saveLayout } from './layout/persist.js';
 import { openPath, openRef, toggleRef } from './lib/open.js';
+import { newChatPath } from './lib/newChat.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useFilesUiStore } from './files/filesUiStore.js';
@@ -4918,6 +4919,14 @@ function recordingHandlers(): ShortcutHandlers {
     // real layoutStore actions, like `onVoiceHoldStart` below — an e2e spec
     // needs the chord to actually close/switch/split, not just confirm it
     // was recognised. Mirrors `AppShell.tsx`'s own wiring exactly.
+    onNewTab: () => {
+      record('newTab')();
+      openPath(newChatPath(), 'add');
+    },
+    onReopenTab: () => {
+      record('reopenTab')();
+      useLayoutStore.getState().reopen();
+    },
     onCloseTab: () => {
       record('closeTab')();
       void useLayoutStore.getState().closeTab(focusedTab(useLayoutStore.getState()).id);
