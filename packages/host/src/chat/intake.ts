@@ -91,7 +91,7 @@ export class Intake {
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.host.chatState.require(req.chatId);
     // Only the host's own record of a request's outcome is a Permission line, and only it holds such an id.
-    if (req.localId.startsWith(PERMISSION_ID) !== (req.started?.type === 'permission')) {
+    if ((req.localId ?? '').startsWith(PERMISSION_ID) !== (req.started?.type === 'permission')) {
       throw new Error(
         'A Permission line and its id belong together, and only the host writes them.',
       );

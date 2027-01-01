@@ -141,8 +141,8 @@ describe("an agent's own tool when its process is gone", () => {
   const ask = (t: Awaited<ReturnType<typeof setup>>, callId?: string) =>
     t.daemon.permissions.request(
       t.chatId,
-      'Bash',
-      { command: 'ls' },
+      'Edit',
+      { file_path: '/x', old_string: 'a', new_string: 'b' },
       'List',
       undefined,
       undefined,

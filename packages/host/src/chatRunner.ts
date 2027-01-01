@@ -1,4 +1,3 @@
-import { restrictedClaudeConfig } from './claudeSessionStore.js';
 import type { ChatFileRoots } from './chatFiles.js';
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
@@ -940,7 +939,7 @@ export class Daemon implements ChatContext {
     return {
       folder,
       // A restricted process keeps its config, and the tool results it saves, in a dir of its own: still the chat's work.
-      extraRoots: configDir ? [configDir, restrictedClaudeConfig.root(chatDir)] : [],
+      extraRoots: HARNESS_TRAITS[this.chatState.harnessOf(chatId)].ownDirs(chatDir),
       barred: (path, op) => reaches({ [op === 'write' ? 'changes' : 'opens']: [path] }, guard),
     };
   }
