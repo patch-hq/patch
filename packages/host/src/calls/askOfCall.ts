@@ -24,7 +24,7 @@ export function createAskOfCall(d: AskOfCallDeps) {
     asking: Asking,
   ): Promise<string> => {
     const viaServer = { sourceChatId, targetChatId, action };
-    if (asking.restricted || !mayOnRelated(sourceChatId, targetChatId, 'chat.voice', d.daemon)) {
+    if (asking.restricted || !mayOnRelated(sourceChatId, targetChatId, 'call.change', d.daemon)) {
       return await d.callActionViaServer(viaServer, asking);
     }
     const here = await runCallAction({ targetChatId, action }, d);

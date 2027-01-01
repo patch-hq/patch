@@ -72,7 +72,8 @@ export function codexMcpServers(
           ...opts.mcpServer,
           // Codex starts an MCP server with a short list of its own variables; this names one more to pass on.
           env_vars: ['PATCH_CHAT_BEARER'],
-          tool_timeout_sec: MCP_TOOL_TIMEOUT_MS / 1000,
+          // Whole seconds: the fraction of one is below what it reads.
+          tool_timeout_sec: Math.floor(MCP_TOOL_TIMEOUT_MS / 1000),
           enabled: true,
         },
       };

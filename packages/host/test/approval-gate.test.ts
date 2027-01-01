@@ -7,11 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import type { ChatPermissionRequestEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { Refusal } from '../src/control/refusal.js';
 import { createMetaStore } from '../src/meta.js';
-import { ApprovalNeeded, sensitiveIn, throwIfSensitive } from '../src/permission/asking.js';
+import { accessIn, ApprovalNeeded, throwIfNotAllowed } from '../src/permission/asking.js';
+import { stopCard, stopUse } from './helpers/accessCard.js';
 import { ApprovalGate } from '../src/permission/gate.js';
+import { LateRuns } from '../src/permission/late.js';
 import { OwedCancels } from '../src/permission/owedCancels.js';
 import { digestOf, type Work } from '../src/permission/work.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -52,8 +53,27 @@ async function setup() {
     cancels,
     isRestricted: () => restricted,
     turnSignal: (c) => d.turnControl.signalOf(c),
-    tell: (c, message) => void told.push(`${c}: ${message}`),
   });
+  /** What the host runs for a call that left: the same work again, holding the approval. */
+  const reruns: Array<{ approvalId: string; restricted: boolean }> = [];
+  let again: (approvalId: string) => Promise<unknown> = async () => undefined;
+  d.permissions.setLate(
+    new LateRuns({
+      inject: async ({ approvalId, restricted }) => {
+        reruns.push({ approvalId, restricted });
+        try {
+          return { status: 200, body: await again(approvalId) };
+        } catch (err) {
+          const refusal = err as Refusal;
+          return { status: refusal.status, body: refusal.body };
+        }
+      },
+      record: (c, localId, line) => void told.push(`${c}: ${localId}: ${line.body}`),
+      render: (id, slots) => `${id} ${JSON.stringify(slots)}`,
+      restrictedNow: () => restricted,
+      cancel: (approvalId) => cancels.cancel(approvalId),
+    }),
+  );
   const shown = () =>
     events.filter((e): e is ChatPermissionRequestEvent => e.type === 'chat.permission_request');
   return {
@@ -64,6 +84,8 @@ async function setup() {
     server,
     gate,
     told,
+    reruns,
+    rerun: (f: typeof again) => void (again = f),
     shown,
     restrict: () => void (restricted = true),
     card: async (n = 1): Promise<ChatPermissionRequestEvent> => {
@@ -79,7 +101,7 @@ async function setup() {
 }
 
 const work = (ran: string[], what = 'stop'): Work<string> => ({
-  uses: [{ action: 'computer.stop', subject: { computer: 'd1' } }],
+  uses: [stopUse],
   value: what,
   run: () => {
     ran.push(what);
@@ -113,9 +135,9 @@ describe('work an agent asks this host to do', () => {
     expect(ran).toEqual([]);
     expect(card).toMatchObject({
       chatId: t.chatId,
-      request: { tool: 'Restart Patch', sensitive: { actionId: 'computer.stop' } },
-      expiry: { windowMs: APPROVAL_ANSWER_TIMEOUT_MS },
+      request: { tool: 'Stop Patch on a computer', access: { request: 'computer.stop' } },
     });
+    expect(card.expiry).toBeUndefined();
     t.answer(card.requestId, 'approve');
     expect(await asked).toBe('did stop');
     expect(ran).toEqual(['stop']);
@@ -143,20 +165,20 @@ describe('work an agent asks this host to do', () => {
     expect(ran).toEqual([]);
   });
 
-  it('does not run when nobody answers within the hour, and the server is told the card is gone', async () => {
+  it('waits for as long as it takes, asks the server nothing more, and runs once it is answered', async () => {
     const t = await setup();
     vi.useFakeTimers();
     const ran: string[] = [];
-    const asked = refusal(t.gate.run(t.chatId, work(ran)));
-    await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS - 1000);
-    expect(t.shown()).toHaveLength(1);
+    const asked = t.gate.run(t.chatId, work(ran));
+    const { requestId } = await t.card();
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    expect(t.daemon.permissions.hasPending(t.chatId)).toBe(true);
     expect(t.server.cancelled).toEqual([]);
-    await vi.advanceTimersByTimeAsync(2000);
-    const { code, message } = await asked;
-    expect(code).toBe('approval_expired');
-    expect(message).toContain('timed out');
-    expect(t.server.cancelled).toEqual([t.shown()[0]!.requestId]);
+    expect(t.server.calls).toHaveLength(1);
     expect(ran).toEqual([]);
+    t.answer(requestId, 'approve');
+    expect(await asked).toBe('did stop');
+    expect(ran).toEqual(['stop']);
   });
 
   it('is cancelled when the chat is stopped with the card open, its turn over or not', async () => {
@@ -184,21 +206,50 @@ describe('work an agent asks this host to do', () => {
     expect(ran).toEqual([]);
   });
 
-  it('does not run for a caller that has gone, and the chat hears of the answer', async () => {
+  it('runs once for a caller that has gone, as the same chat, and tells the chat what came of it', async () => {
     const t = await setup();
     const left = new AbortController();
     const ran: string[] = [];
-    const asked = refusal(t.gate.run(t.chatId, work(ran), { left: left.signal }));
+    const run = { method: 'POST', path: '/x', body: { a: 1 }, restricted: false };
+    const asked = refusal(t.gate.run(t.chatId, work(ran), { left: left.signal, run: () => run }));
     const { requestId } = await t.card();
     left.abort();
+    expect((await asked).code).toBe('call_gone');
+    t.rerun((approvalId) => t.gate.run(t.chatId, work(ran), { approvalId }));
     t.answer(requestId, 'approve');
-    expect((await asked).code).toBe('approval_waiting');
-    expect(ran).toEqual([]);
-    expect(t.told).toHaveLength(1);
-    expect(t.told[0]).toContain('The person approved "Restart Patch"');
-    // Sent again as it was, it runs under the approval already given.
-    expect(await t.gate.run(t.chatId, work(ran))).toBe('did stop');
-    expect(t.shown()).toHaveLength(1);
+    await vi.waitFor(() => expect(t.told).toHaveLength(1));
+    expect(ran).toEqual(['stop']);
+    expect(t.reruns).toEqual([{ approvalId: requestId, restricted: false }]);
+    expect(t.told[0]).toContain(`permission:${requestId}`);
+    expect(t.told[0]).toContain('agent.permission-ran');
+    expect(t.daemon.permissions.snapshot()).toEqual([]);
+  });
+
+  it('has the host keep the restriction it was asked under, and add to it', async () => {
+    const t = await setup();
+    const left = new AbortController();
+    const run = { method: 'POST', path: '/x', body: {}, restricted: true };
+    const asked = refusal(t.gate.run(t.chatId, work([]), { left: left.signal, run: () => run }));
+    const { requestId } = await t.card();
+    left.abort();
+    await asked;
+    t.answer(requestId, 'approve');
+    await vi.waitFor(() => expect(t.reruns).toHaveLength(1));
+    expect(t.reruns[0]!.restricted).toBe(true);
+  });
+
+  it('adds to the restriction when the chat has become restricted since', async () => {
+    const t = await setup();
+    const left = new AbortController();
+    const run = { method: 'POST', path: '/x', body: {}, restricted: false };
+    const asked = refusal(t.gate.run(t.chatId, work([]), { left: left.signal, run: () => run }));
+    const { requestId } = await t.card();
+    left.abort();
+    await asked;
+    t.restrict();
+    t.answer(requestId, 'approve');
+    await vi.waitFor(() => expect(t.reruns).toHaveLength(1));
+    expect(t.reruns[0]!.restricted).toBe(true);
   });
 
   it('identical requests share one card and one of them runs', async () => {
@@ -315,14 +366,8 @@ describe('when the server cannot say yes', () => {
         body: {
           error: 'approval_required',
           approvalId: 'second',
-          expiresAt: Date.now() + 1000,
-          card: {
-            actionId: 'computer.stop',
-            area: 'computers',
-            title: 'Restart Patch',
-            details: [],
-            canAlways: true,
-          },
+          card: stopCard,
+          levels: [],
         },
       };
     };
@@ -363,7 +408,7 @@ describe('a request the server runs itself', () => {
         path: '/api/permissions/check',
         body: { uses: work([]).uses, ...asking },
       });
-      throwIfSensitive(sensitiveIn(answer));
+      throwIfNotAllowed(accessIn(answer));
       return 'relayed';
     });
     const { requestId } = await t.card();
@@ -376,77 +421,54 @@ describe('a request the server runs itself', () => {
     const body = {
       error: 'approval_required',
       approvalId: 'a',
-      expiresAt: 1,
-      card: {
-        actionId: 'computer.stop',
-        area: 'computers',
-        title: 'Restart Patch',
-        details: [],
-        canAlways: true,
-      },
+      card: stopCard,
+      levels: [],
     };
-    const needed = sensitiveIn({ status: 403, body });
-    expect(() => throwIfSensitive(needed)).toThrow(ApprovalNeeded);
-    expect(sensitiveIn({ status: 403, body: { error: 'forbidden' } })).toBeUndefined();
-    expect(sensitiveIn({ status: 200, body })).toBeUndefined();
-  });
-});
-
-describe('a caller that does not stay for the answer', () => {
-  const unattended = { left: AbortSignal.abort() };
-
-  it('is told at once, and its card waits for as long as it takes', async () => {
-    const t = await setup();
-    vi.useFakeTimers();
-    const ran: string[] = [];
-    const { code, message } = await refusal(t.gate.run(t.chatId, work(ran), unattended));
-    expect(code).toBe('approval_waiting');
-    expect(message).toContain('has been asked to approve "Restart Patch"');
-    const { requestId, expiry } = await t.card();
-    expect(expiry).toBeUndefined();
-
-    await vi.advanceTimersByTimeAsync(5 * APPROVAL_ANSWER_TIMEOUT_MS);
-    expect(t.daemon.permissions.hasPending(t.chatId)).toBe(true);
-    expect(t.server.cancelled).toEqual([]);
-    expect((await refusal(t.gate.run(t.chatId, work(ran), unattended))).code).toBe(
-      'approval_waiting',
-    );
-    expect(t.shown()).toHaveLength(1);
-
-    t.answer(requestId, 'approve');
-    expect(t.told).toHaveLength(1);
-    expect(await t.gate.run(t.chatId, work(ran), unattended)).toBe('did stop');
-    expect(ran).toEqual(['stop']);
+    const needed = accessIn({ status: 403, body });
+    expect(() => throwIfNotAllowed(needed)).toThrow(ApprovalNeeded);
+    expect(accessIn({ status: 403, body: { error: 'forbidden' } })).toBeUndefined();
+    expect(accessIn({ status: 200, body })).toBeUndefined();
   });
 });
 
 describe('a caller that has gone', () => {
-  it('has its chat told of a no as well', async () => {
-    const t = await setup();
+  const leave = async (t: Awaited<ReturnType<typeof setup>>, withRun: boolean) => {
     const left = new AbortController();
-    const asked = refusal(t.gate.run(t.chatId, work([]), { left: left.signal }));
+    const run = { method: 'POST', path: '/x', body: {}, restricted: false };
+    const asked = refusal(
+      t.gate.run(t.chatId, work([]), { left: left.signal, ...(withRun ? { run: () => run } : {}) }),
+    );
     const { requestId } = await t.card();
     left.abort();
+    expect((await asked).code).toBe('call_gone');
+    return requestId;
+  };
+
+  it('has its chat told of a no as well, and nothing runs', async () => {
+    const t = await setup();
+    const requestId = await leave(t, true);
     t.answer(requestId, 'deny');
-    expect((await asked).code).toBe('approval_waiting');
-    expect(t.told).toHaveLength(1);
-    expect(t.told[0]).toContain('said no');
+    await vi.waitFor(() => expect(t.told).toHaveLength(1));
+    expect(t.told[0]).toContain('agent.permission-denied');
+    expect(t.reruns).toEqual([]);
   });
 
-  it('is not spoken for while the same request waits again', async () => {
+  it('with nothing to run it by, ends the request and cancels the approval at once', async () => {
     const t = await setup();
-    const left = new AbortController();
-    const gone = refusal(t.gate.run(t.chatId, work([]), { left: left.signal }));
-    const { requestId } = await t.card();
-    left.abort();
-    await gone;
-    const again = t.gate.run(t.chatId, work([]));
-    await vi.waitFor(() => expect(t.server.calls).toHaveLength(2));
-    await new Promise((r) => setTimeout(r, 20));
-    t.answer(requestId, 'approve');
-    expect(await again).toBe('did stop');
+    const requestId = await leave(t, false);
+    expect(t.daemon.permissions.snapshot()).toEqual([]);
+    await vi.waitFor(() => expect(t.server.cancelled).toContain(requestId));
     expect(t.told).toEqual([]);
-    expect(t.shown()).toHaveLength(1);
+  });
+
+  it('is not run a second time when the person answers twice', async () => {
+    const t = await setup();
+    const requestId = await leave(t, true);
+    t.rerun(async () => 'done');
+    t.answer(requestId, 'approve');
+    t.daemon.permissions.respond({ requestId, decision: 'approve', fromApp: true });
+    await vi.waitFor(() => expect(t.told).toHaveLength(1));
+    expect(t.reruns).toHaveLength(1);
   });
 });
 

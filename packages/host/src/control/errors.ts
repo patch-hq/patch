@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { ChatNotFoundError } from '../chat/errors.js';
 import { AccountsRpcError, type ServerApiCall, type ServerApiRpc } from '../accountsClient.js';
 import { RemoteRelayError } from '../remote-relay.js';
-import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
+import { accessIn, throwIfNotAllowed } from '../permission/asking.js';
 import { Refusal, refuse } from './refusal.js';
 
 export { Refusal, refuse };
@@ -47,7 +47,7 @@ export async function askServer(serverApi: ServerApiRpc, call: ServerApiCall): P
     throw linkFailure(err, 502);
   }
   if (ans.status < 400) return ans.body;
-  throwIfSensitive(sensitiveIn(ans));
+  throwIfNotAllowed(accessIn(ans));
   const said = ans.body as { error?: unknown } | undefined;
   throw typeof said?.error === 'string'
     ? new Refusal(ans.status, said as Refusal['body'])

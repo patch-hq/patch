@@ -346,6 +346,26 @@ describe('POST /internal/view_file (view_file)', () => {
     }
   });
 
+  it("accepts a tool result a restricted process saved in the chat's own dir", async () => {
+    const { app, daemon, chatId } = await setup();
+    try {
+      const restricted = daemon.chatFileRoots(chatId)!.extraRoots[1]!;
+      expect(restricted.endsWith(join(chatId, 'claude-restricted'))).toBe(true);
+      const results = join(restricted, 'b0', 'projects', 'p', 's', 'tool-results');
+      mkdirSync(results, { recursive: true });
+      writeFileSync(join(results, 'out.png'), PNG_1X1);
+      const ok = await app.inject({
+        method: 'POST',
+        url: '/internal/view_file',
+        headers: chatAuth(chatId),
+        payload: { file_path: join(results, 'out.png') },
+      });
+      expect(ok.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("accepts a file under the chat's own config dir, but not a sibling chat's", async () => {
     const { app, daemon, chatId } = await setup();
     try {
@@ -451,7 +471,7 @@ describe('POST /internal/view_file (view_file)', () => {
       });
       expect(res.statusCode).toBe(403);
       expect(asked.map(({ uses }) => uses[0]?.subject)).toEqual([
-        { computer: 'd1', op: 'read', path: realpathSync(outside) },
+        { computer: 'd1', path: realpathSync(outside) },
       ]);
       expect(published).toHaveLength(0);
     } finally {
@@ -742,7 +762,7 @@ describe('POST /internal/link_file (link_file)', () => {
         symlinkSync(file, join(elsewhere, 'plain.md'));
         const res = await post(app, chatId, { file_path: join(elsewhere, 'plain.md') });
         expect(asked.map(({ uses }) => uses)).toEqual([
-          [{ action: 'computer.files', subject: { computer: 'd1', op: 'read', path: file } }],
+          [{ request: 'file.read', subject: { computer: 'd1', path: file } }],
         ]);
         expect(res.statusCode).toBe(person === 'approve' ? 200 : 403);
         expect(published).toHaveLength(person === 'approve' ? 1 : 0);

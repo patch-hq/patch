@@ -113,6 +113,8 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     ),
     ...meetingFrames(services),
     // Not a chat command: the control socket and agents' tools reach those, and only a person may trust.
+    // A person took back a level one answer gave (spec/10 § Asking a person); only the server sends it.
+    'chat.level_undo': (e) => daemon.permissions.levels.undo(e.chatId, e.requestId),
     'chat.trust_folder_request': (e, send) => {
       try {
         daemon.trustChatFolder(e.chatId);
@@ -179,7 +181,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
         logger.info({ chatId, decisionId }, 'decision already settled; answer ignored');
       }
     },
-    'chat.question_activity': (e) => daemon.permissions.noteQuestionActivity(e.chatId),
+    'chat.question_activity': (e) => daemon.permissions.clock.noteActivity(e.chatId),
     // Fire-and-forget from the server: a refusal (mid-turn) is logged and dropped.
     'chat.rotate_request': (e) => {
       try {
@@ -216,6 +218,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
         ...(e.chatId !== undefined ? { chatId: e.chatId } : {}),
         decision: e.decision ?? (e.approve ? 'approve' : 'deny'),
         fromApp: true,
+        ...(e.level !== undefined ? { level: e.level } : {}),
         ...(e.editedNewString !== undefined && e.editedNewString !== null
           ? { editedNewString: e.editedNewString }
           : {}),

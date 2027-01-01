@@ -78,7 +78,11 @@ import { CallStore } from './calls/callStore.js';
 import { ringOutcomeTurn } from './calls/ringOutcome.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
+import type { FastifyInstance } from 'fastify';
 import { ApprovalGate } from './permission/gate.js';
+import { LateRuns, lineText, PERMISSION_ID } from './permission/late.js';
+import { permissionLineOf } from '@patch/wire/access';
+import { Replays } from './control/caller.js';
 import { OwedCancels } from './permission/owedCancels.js';
 import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
@@ -300,7 +304,7 @@ async function startHost(
     autoUpdateHosts: () => settings.autoUpdateHosts,
     // A direct call's line runs on its device, so only its record says it is open.
     activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
-    tell: tellChat,
+    tell: tellUpdate,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -345,7 +349,10 @@ async function startHost(
     elevenLabsPlan: voice.plan,
     providerLimits,
     screenMode: () => hostStateStore.get().screenControl ?? 'ask',
+    folderTrust,
   }));
+  // A change to the list, from a person or from a card, is reported at once.
+  folderTrust.onChange(() => publishHost());
 
   /** Take the account default the server just sent, and tell the surfaces. */
   const setDefaultModel = (model: string): void => {
@@ -606,8 +613,42 @@ async function startHost(
     cancels: owedCancels,
     isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
     turnSignal: (chatId) => daemon.turnControl.signalOf(chatId),
-    tell: tellChat,
   });
+  const replays = new Replays();
+  /** Set once the control app is up: the late run is the only thing that calls it, and only after that. */
+  let controlApp: FastifyInstance | undefined;
+  daemon.permissions.setLate(
+    new LateRuns({
+      inject: async ({ chatId, restricted, approvalId }, run) => {
+        const bearer = replays.mint({
+          kind: 'chat',
+          chatId,
+          approvalId,
+          ...(restricted ? { restricted: true as const } : {}),
+        });
+        try {
+          const answer = await controlApp!.inject({
+            method: run.method as 'GET',
+            url: run.path,
+            headers: { authorization: `Bearer ${bearer}` },
+            ...(run.body !== undefined ? { payload: run.body as object } : {}),
+          });
+          const text = answer.body;
+          return {
+            status: answer.statusCode,
+            body: text === '' ? null : (JSON.parse(text) as unknown),
+          };
+        } finally {
+          replays.discard(bearer);
+        }
+      },
+      record: recordLine,
+      say: (chatId, localId, text) => tellChat(chatId, text, localId),
+      render: (id, slots) => prompts.render(id, slots),
+      restrictedNow: (chatId) => daemon.permissionMode.restrictedNow(chatId),
+      cancel: (approvalId) => owedCancels.cancel(approvalId),
+    }),
+  );
   voiceWiring.attach(daemon, gate);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
@@ -640,7 +681,7 @@ async function startHost(
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(settings.autoJobs);
-  daemon.permissions.setQuestionExpiry({
+  daemon.permissions.clock.set({
     enabled: settings.questionExpiry,
     seconds: settings.questionExpirySeconds,
   });
@@ -728,14 +769,50 @@ async function startHost(
     publish: () => publishHost(),
   });
 
-  /** What came of something a chat asked for and is no longer waiting on, told to it as a machine turn like a self-wake. */
-  function tellChat(chatId: string, message: string): void {
+  /** A line about a request, recorded as a turn Patch started; the id makes a second copy of it a no-op. */
+  function recordLine(
+    chatId: string,
+    localId: string,
+    line: ReturnType<typeof permissionLineOf>,
+  ): void {
     if (!daemon.startup.ensureLoaded(chatId)) {
       logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
       return;
     }
     daemon.intake
-      .sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' })
+      .sendInput({ chatId, message: line.body, localId, origin: 'machine', started: line })
+      .catch((err: Error) =>
+        logger.error(
+          { chatId, err: err.message },
+          'could not tell the chat what came of its request',
+        ),
+      );
+  }
+
+  /** The update a chat asked for has ended: its chat is told in the Permission line of a request, as a late run tells it. */
+  function tellUpdate(chatId: string, said: string, ran: boolean): void {
+    const requestId = `update-${randomUUID()}`;
+    const line = {
+      requestId,
+      title: 'Update Patch',
+      outcome: 'allowed' as const,
+      ...(ran ? { ran: 'yes' as const } : { ran: 'no' as const, reason: said }),
+    };
+    recordLine(
+      chatId,
+      `${PERMISSION_ID}${requestId}`,
+      permissionLineOf(line, lineText(prompts.render.bind(prompts), line, said)),
+    );
+  }
+
+  /** What came of something a chat asked for and is no longer waiting on, told to it as a machine turn like a self-wake. */
+  function tellChat(chatId: string, message: string, localId: string = randomUUID()): void {
+    if (!daemon.startup.ensureLoaded(chatId)) {
+      logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
+      return;
+    }
+    daemon.intake
+      .sendInput({ chatId, message, localId, origin: 'machine' })
       .catch((err: Error) =>
         logger.error(
           { chatId, err: err.message },
@@ -764,6 +841,7 @@ async function startHost(
   lifecycle.own('calls', 'edges', () => calls.close());
 
   linked = assembleLink({
+    folderTrust,
     calls,
     memories,
     patchHome: config.patchHome,
@@ -822,6 +900,7 @@ async function startHost(
   claude.start();
 
   const app = await assembleControl({
+    replays,
     socketPath: config.socketPath,
     patchHome: config.patchHome,
     logger,
@@ -850,6 +929,7 @@ async function startHost(
     chatVoice,
     onShutdown: (askedBy) => shutdownHook?.(askedBy),
   });
+  controlApp = app;
 
   // The speech stack, then the audio WSS.
   const speech = await voice.start();

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
-import { patchToolId, type PanelSource, type ScreenMode, type SensitiveCard } from '@patch/wire';
+import { patchToolId, type PanelSource, type ScreenMode } from '@patch/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachmentsDirFor } from '../src/chatMove.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -28,6 +28,7 @@ import type { SdkRunOptions } from '../src/sdkBackend.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
+import { stopCard } from './helpers/accessCard.js';
 import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
@@ -236,7 +237,7 @@ describe('the screen, under a restricted turn', () => {
           'Press "cmd+a", then "enter"',
           'Type "ab\\n"',
           'Type "ab\\n"',
-        ].map((change) => [{ action: 'computer.screen', subject: { computer: 'd1', change } }]),
+        ].map((change) => [{ request: 'screen.use', subject: { computer: 'd1', change } }]),
       );
       // The computer's own card, which a spoken yes answers and which covers later calls, is not used.
       expect(raised).not.toHaveBeenCalled();
@@ -311,19 +312,13 @@ describe('the screen, under a restricted turn', () => {
 });
 
 describe('the screen, under an ordinary turn', () => {
-  const sensitive: SensitiveCard = {
-    actionId: 'chat.change',
-    area: 'other-chats',
-    title: 'Change another chat',
-    details: [],
-    canAlways: false,
-  };
+  const sensitive = stopCard;
 
   it('reads but sends no input while a sensitive card waits, in this chat or another', async () => {
     const t = await setup();
     const other = await t.d.spawner.spawn({ folder: tmpdir() });
     for (const chat of [t.chatId, other]) {
-      void t.d.permissions.ask(chat, 'card', sensitive);
+      void t.d.permissions.ask(chat, 'card', { access: sensitive });
       for (const [path, body] of READS) {
         expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
       }
@@ -341,7 +336,7 @@ describe('the screen, under an ordinary turn', () => {
   it('stops at a sensitive card its own chat raises while it types', async () => {
     const t = await setup();
     t.typing.before = () => {
-      if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', sensitive);
+      if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', { access: sensitive });
     };
     const { status, body } = await t.call('/internal/screen/type', TYPE);
     expect([status, body.error]).toEqual([409, 'screen_card_waiting']);
@@ -369,9 +364,10 @@ describe('the TV’s bedtime', () => {
       expect((await t.call('/internal/screens', body)).status).toBe(200);
     }
     expect(t.asked.map(({ uses }) => uses)).toEqual(
-      [{ start: '21:00' }, { end: '07:00' }].map((subject) => [
-        { action: 'account.tv-bedtime', subject },
-      ]),
+      [
+        { screen: 'TV', shows: expect.stringContaining('Bedtime from 21:00') },
+        { screen: 'TV', shows: 'Move its bedtime' },
+      ].map((subject) => [{ request: 'device.show', subject }]),
     );
   });
 
@@ -390,7 +386,7 @@ describe('the screen, where the Patch app would have the input', () => {
     ['type', { text: 'a' }, 'Type "a"'],
   ] as const;
   const asks = (change: string) => [
-    { action: 'computer.screen', subject: { computer: 'd1', change, patch: true } },
+    { request: 'screen.use', subject: { computer: 'd1', change, patch: true } },
   ];
 
   it.each([false, true])('asks about every call (restricted: %s)', async (restricted) => {
@@ -486,8 +482,9 @@ describe('screens, timers and the phone', () => {
     expect(t.asked).toEqual([]);
     t.restrict(true);
     expect((await t.call(url, body)).status).toBe(200);
-    const subject = { method: 'POST', path: url, body: JSON.stringify(body, null, 2) };
-    expect(t.asked.map((a) => a.uses)).toEqual([[{ action: 'account.interface', subject }]]);
+    expect(t.asked.map((a) => a.uses)).toEqual([
+      [{ request: 'device.show', subject: { screen: 'Patch', shows: expect.any(String) } }],
+    ]);
     expect(t.sent.filter((s) => s === ran)).toHaveLength(2);
   });
 

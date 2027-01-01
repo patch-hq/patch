@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ScreenRequest } from '@patch/wire';
 import type { AccountsRpc, ServerApiRpc } from '../accountsClient.js';
-import { sensitiveIn, throwIfSensitive, type Asking } from '../permission/asking.js';
+import { accessIn, throwIfNotAllowed, type Asking } from '../permission/asking.js';
 import { bedtimeUse } from '../permission/uses.js';
 import type { ServerEventsClient } from '../serverEventsClient.js';
 import {
@@ -56,7 +56,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
       try {
         const ans = await attempt(async (asking) => {
           const answer = await deps.serverApi({ ...call, ...asking });
-          throwIfSensitive(sensitiveIn(answer));
+          throwIfNotAllowed(accessIn(answer));
           return answer;
         });
         return reply.code(ans.status).send(ans.body ?? '');
@@ -69,7 +69,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
     app,
     serverEventsRelay,
     asks(({ req, reply }) => ({
-      uses: [{ action: 'account.activity', subject: {} }],
+      uses: [{ request: 'chats.see', subject: { what: 'activity' } }],
       value: 'events',
       run: () => {
         const raw = reply.raw;

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { everyTimeOf, type SensitiveUse } from '@patch/wire';
+import { everyTimeOf, type Use } from '@patch/wire/access';
 import type { RouteDef, RouteParts, RouteResult } from '@patch/wire/control';
 import type { Asking } from '../permission/asking.js';
 import { spentFailure, type ApprovalGate } from '../permission/gate.js';
@@ -7,15 +7,21 @@ import { freely, type Work } from '../permission/work.js';
 import { saidWords } from '../permission/words.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
 import type { RateLimiter } from '../rate-limit.js';
+import type { Run } from '../permission/kept.js';
 import { callerOf } from './caller.js';
 import { Refusal, parse, parseCli } from './errors.js';
+
+/**
+ * Input to a screen or a page is aimed at the picture the agent looked at. Allowed late, it is not run: the
+ * picture is old by then, so the agent is told to ask again (`NOT_RUN.aimed`).
+ */
+export const AIMED =
+  /^\/internal\/(screen\/(act|mouse|keys|type)|browser\/(click|mouse|key|type|fill_form|select|upload|interact|dialog))$/;
 
 export interface RouteKitDeps {
   limiter: RateLimiter;
   gate: Pick<ApprovalGate, 'withApproval' | 'run'>;
   restriction: () => Pick<ChatPermissionMode, 'restrictedNow' | 'forRestrictedCaller'>;
-  /** Whether someone is there to answer a card the chat raises. */
-  isAttended: (chatId: string) => boolean;
 }
 
 type Ctx<D extends RouteDef> = RouteParts<D> & { req: FastifyRequest; reply: FastifyReply };
@@ -31,7 +37,7 @@ type Prepare<D extends RouteDef> = (
 
 interface ToolCall<D extends RouteDef> {
   /** What a restricted turn asks about, and any turn if it asks every time. Absent, the call as it was sent. */
-  use?: SensitiveUse;
+  use?: Use;
   /** This call reaches nothing beyond the calling chat and the items apps tied to it, so a restricted turn makes it unasked too. */
   own?: boolean;
   run: () => Answer<D>;
@@ -104,7 +110,7 @@ export function goneSignal(reply: FastifyReply): AbortSignal {
 export type RouteKit = ReturnType<typeof createRouteKit>;
 
 /** What every control route shares: its stance, rate limiting and registration from the contract. */
-export function createRouteKit({ limiter, gate, restriction, isAttended }: RouteKitDeps) {
+export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
   const toolWork = async <D extends RouteDef>(
     prepare: PrepareTool<D>,
     ctx: Ctx<D>,
@@ -115,37 +121,59 @@ export function createRouteKit({ limiter, gate, restriction, isAttended }: Route
     const asked = (restricted && !own) || (use !== undefined && everyTimeOf(use));
     if (caller.kind === 'host' || !asked) return freely(run);
     const { method, url: path } = ctx.req;
-    const asSent = { method, path, body: saidWords(ctx.body) };
+    const said = saidWords(ctx.body);
     return {
-      uses: [use ?? { action: 'account.interface', subject: asSent }],
+      // A route with nothing of its own to ask is a way of putting something in front of a person.
+      uses: [use ?? { request: 'device.show', subject: { screen: 'Patch', shows: said || path } }],
       value: { method, path, body: ctx.body },
       run,
     };
   };
 
+  /** The request as sent, kept with its card so the host can run it if the call that sent it goes. */
+  const runOf = <D extends RouteDef>(entry: D, { req }: Ctx<D>, restricted: boolean): Run => ({
+    method: req.method,
+    path: req.url,
+    body: req.body,
+    restricted,
+    ...(AIMED.test(entry.path) ? { aimed: true as const } : {}),
+  });
+
   const answer = async <D extends RouteDef>(
+    entry: D,
     stance: Stance<D>,
     ctx: Ctx<D>,
   ): Promise<RouteResult<D>> => {
     if (stance.kind === 'open') return stance.handle(ctx);
     const caller = callerOf(ctx.req);
-    // A turn nobody attends does not stay for an answer that may be hours away.
-    const left =
-      caller.kind === 'chat' && !isAttended(caller.chatId)
-        ? AbortSignal.abort()
-        : goneSignal(ctx.reply);
-    let approved = false;
+    const left = goneSignal(ctx.reply);
+    // The host running what was allowed holds the approval from the start, and spends it or fails.
+    const approvalId = caller.kind === 'chat' ? caller.approvalId : undefined;
+    let approved = approvalId !== undefined;
+    const run =
+      caller.kind === 'chat'
+        ? () =>
+            runOf(
+              entry,
+              ctx,
+              caller.restricted === true || restriction().restrictedNow(caller.chatId),
+            )
+        : undefined;
+    const options = { left, run, approvalId, onAsked: () => ctx.reply.raw.writeProcessing() };
     const attempt: Attempt = (send) =>
       caller.kind === 'host'
         ? send({})
-        : gate.withApproval(caller.chatId, send, { left, onApproved: () => (approved = true) });
+        : gate.withApproval(caller.chatId, send, {
+            ...options,
+            onApproved: () => (approved = true),
+          });
     try {
       if (stance.kind === 'server') return await stance.handle({ ...ctx, attempt });
       const work =
         stance.kind === 'asks'
           ? await stance.prepare({ ...ctx, attempt })
           : await toolWork(stance.prepare, ctx);
-      return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, { left }));
+      return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, options));
     } catch (err) {
       // Offline, the request never left and the approval still stands for the repeat.
       const offline = err instanceof Refusal && err.code === 'link_offline';
@@ -173,8 +201,8 @@ export function createRouteKit({ limiter, gate, restriction, isAttended }: Route
         } as Ctx<D>;
         const caller = req.controlCaller;
         return caller?.kind === 'chat' && caller.restricted
-          ? restriction().forRestrictedCaller(caller.chatId, () => answer(stance, ctx))
-          : answer(stance, ctx);
+          ? restriction().forRestrictedCaller(caller.chatId, () => answer(entry, stance, ctx))
+          : answer(entry, stance, ctx);
       },
     });
   };

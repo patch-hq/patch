@@ -84,6 +84,8 @@ export interface HarnessTraits {
   readonly prepareSession: (ctx: SessionContext) => Promise<void>;
   /** The private config dir the provider runs under for a chat, if it keeps one. */
   readonly configDir: (chatDir: string) => string | undefined;
+  /** Every dir under the chat's own that is the chat's own work: its config dir, and where a restricted process keeps its own. */
+  readonly ownDirs: (chatDir: string) => string[];
   /** Bytes of per-chat session data the provider keeps under the chat's dir; 0 when it keeps none there. */
   readonly sessionDataBytes: (chatDir: string) => Promise<number>;
   /** Removes that data and returns the bytes freed. Never touches the provider's settings or credentials. */
@@ -142,6 +144,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     turnRetrySafe: () => true,
     prepareSession: prepareClaudeSession,
     configDir: chatClaudeDir,
+    ownDirs: (chatDir) => [chatClaudeDir(chatDir), restrictedClaudeConfig.root(chatDir)],
     sessionDataBytes: claudeSessionDataBytes,
     clearSessionData: clearClaudeSessionData,
     restrictedConfig: restrictedClaudeConfig,
@@ -186,6 +189,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     // Codex keeps its threads in its own store; nothing to prepare.
     prepareSession: async () => {},
     configDir: () => undefined,
+    ownDirs: () => [],
     // It keeps its sessions in its own store, not under the chat's dir.
     sessionDataBytes: async () => 0,
     clearSessionData: async () => 0,
@@ -222,6 +226,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     turnRetrySafe: (err) => err instanceof AcpLimitError && err.retrySafe,
     prepareSession: async () => {},
     configDir: () => undefined,
+    ownDirs: () => [],
     // It keeps its sessions in its own store, not under the chat's dir.
     sessionDataBytes: async () => 0,
     clearSessionData: async () => 0,

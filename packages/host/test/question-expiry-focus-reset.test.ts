@@ -11,7 +11,6 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -76,7 +75,7 @@ describe('a question timer resets on chat.focus_change', () => {
       expect(response(events)).toBeUndefined();
 
       // the user opens the chat.
-      daemon.permissions.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
 
       const updates = expiryUpdates(events);
       expect(updates).toHaveLength(1);
@@ -102,11 +101,11 @@ describe('a question timer resets on chat.focus_change', () => {
       const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
-      daemon.permissions.noteFocus('surface-1', chatId); // gained: paused
+      daemon.permissions.clock.noteFocus('surface-1', chatId); // gained: paused
       await vi.advanceTimersByTimeAsync(WINDOW_MS * 2);
       expect(response(events)).toBeUndefined();
 
-      daemon.permissions.noteFocus('surface-1', null); // lost: runs again
+      daemon.permissions.clock.noteFocus('surface-1', null); // lost: runs again
       const updates = expiryUpdates(events);
       expect(updates).toHaveLength(2);
       expect(updates[1]!.expiry.paused).toBeUndefined();
@@ -128,13 +127,13 @@ describe('a question timer resets on chat.focus_change', () => {
       const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
-      daemon.permissions.noteFocus('surface-1', chatId);
-      daemon.permissions.noteFocus('surface-2', chatId);
-      daemon.permissions.noteFocus('surface-1', null);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-2', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', null);
       await vi.advanceTimersByTimeAsync(WINDOW_MS * 2);
       expect(response(events)).toBeUndefined();
 
-      daemon.permissions.noteFocus('surface-2', null);
+      daemon.permissions.clock.noteFocus('surface-2', null);
       await vi.advanceTimersByTimeAsync(WINDOW_MS + 1_000);
       expect(response(events)?.decision).toBe('deny');
     } finally {
@@ -146,7 +145,7 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.permissions.noteFocus('surface-1', 'chat-1'); // the user is already in the chat
+      daemon.permissions.clock.noteFocus('surface-1', 'chat-1'); // the user is already in the chat
       const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       expect(chatId).toBe('chat-1');
       await vi.advanceTimersByTimeAsync(50);
@@ -166,9 +165,9 @@ describe('a question timer resets on chat.focus_change', () => {
       const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
-      daemon.permissions.noteFocus('surface-1', chatId);
-      daemon.permissions.noteFocus('surface-1', chatId);
-      daemon.permissions.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
       expect(expiryUpdates(events)).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -189,7 +188,7 @@ describe('a question timer resets on chat.focus_change', () => {
       });
       await vi.advanceTimersByTimeAsync(50);
 
-      daemon.permissions.noteFocus('surface-1', chatA);
+      daemon.permissions.clock.noteFocus('surface-1', chatA);
       const updates = expiryUpdates(events);
       expect(updates).toHaveLength(1);
       expect(updates[0]?.chatId).toBe(chatA);
@@ -206,13 +205,13 @@ describe('a question timer resets on chat.focus_change', () => {
       const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
       await vi.advanceTimersByTimeAsync(50);
 
-      daemon.permissions.noteFocus('surface-1', chatId);
-      daemon.permissions.noteFocus('surface-1', null);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', null);
       expect(expiryUpdates(events)).toHaveLength(0);
 
-      // The approval's own fixed window still governs it, untouched.
-      await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
-      expect(response(events)?.decision).toBe('deny');
+      // It has no window to reset, and none to run out.
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+      expect(response(events)).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
@@ -222,11 +221,11 @@ describe('a question timer resets on chat.focus_change', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.permissions.setQuestionExpiry({ enabled: false });
+      daemon.permissions.clock.set({ enabled: false });
       const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(50);
 
-      expect(() => daemon.permissions.noteFocus('surface-1', chatId)).not.toThrow();
+      expect(() => daemon.permissions.clock.noteFocus('surface-1', chatId)).not.toThrow();
       expect(expiryUpdates(events)).toHaveLength(0);
     } finally {
       vi.useRealTimers();
@@ -244,7 +243,7 @@ describe('a question timer resets on chat.focus_change', () => {
       daemon.permissions.respond({ requestId, decision: 'deny' });
       await vi.advanceTimersByTimeAsync(10);
 
-      daemon.permissions.noteFocus('surface-1', chatId);
+      daemon.permissions.clock.noteFocus('surface-1', chatId);
       expect(expiryUpdates(events)).toHaveLength(0);
     } finally {
       vi.useRealTimers();
@@ -264,7 +263,7 @@ describe('a question timer resets on question activity', () => {
       for (let i = 0; i < 3; i++) {
         await vi.advanceTimersByTimeAsync(WINDOW_MS - 10_000);
         expect(response(events)).toBeUndefined();
-        daemon.permissions.noteQuestionActivity(chatId);
+        daemon.permissions.clock.noteActivity(chatId);
       }
       expect(expiryUpdates(events)).toHaveLength(3);
       expect(expiryUpdates(events)[0]).toMatchObject({ chatId, requestId });
@@ -278,6 +277,6 @@ describe('a question timer resets on question activity', () => {
 
   it('is a no-op when nothing is pending', () => {
     const { daemon } = setup();
-    expect(() => daemon.permissions.noteQuestionActivity('nope')).not.toThrow();
+    expect(() => daemon.permissions.clock.noteActivity('nope')).not.toThrow();
   });
 });

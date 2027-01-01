@@ -115,8 +115,8 @@ describe('serverAsk', () => {
     const p = expect(ask.searchChats('c1', 'q', undefined, {})).rejects.toMatchObject({
       status: 403,
     });
-    const sensitive = { error: 'sensitive_off', message: 'off' };
-    await deliver(search(idOf(sent[0]), 'c1', 'x', { sensitive }));
+    const access = { error: 'approval_signed_out', message: 'off' };
+    await deliver(search(idOf(sent[0]), 'c1', 'x', { access }));
     await p;
   });
 

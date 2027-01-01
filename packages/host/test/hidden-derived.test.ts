@@ -3,9 +3,10 @@ import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { stopCard } from './helpers/accessCard.js';
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import { LateRuns } from '../src/permission/late.js';
 import { Daemon } from '../src/chatRunner.js';
-import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { asServerSees } from './serverView.js';
@@ -137,7 +138,7 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
     expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 
-  it('an approval that expires unanswered re-hides it', async () => {
+  it('an approval nobody answers keeps it in view, however long it waits', async () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder, metaStore } = setup();
@@ -145,13 +146,85 @@ describe('a pending prompt shows a hidden chat until it settles', () => {
       await vi.advanceTimersByTimeAsync(50);
       expect(shown(events, chatId)).toBe(true);
 
-      await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
-      expect(shown(events, chatId)).toBe(false);
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+      expect(shown(events, chatId)).toBe(true);
+      expect(daemon.permissions.hasPending(chatId)).toBe(true);
       expect(metaStore.read(chatId)?.hidden).toBe(true);
-      expect(daemon.chatState.get(chatId)?.hiddenNotice).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a request of Patch waits on a person and shows a hidden chat', () => {
+  const card = stopCard;
+
+  it('shows the chat that asked, for as long as it waits, and re-hides it once it is answered', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    expect(shown(events, chatId)).toBe(false);
+    void daemon.permissions.ask(chatId, 'ap-1', { access: card });
+    await tick();
+    expect(shown(events, chatId)).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(shown(events, chatId)).toBe(true);
+
+    daemon.permissions.respond({ requestId: 'ap-1', decision: 'approve', fromApp: true });
+    await tick();
+    expect(shown(events, chatId)).toBe(false);
+  });
+
+  it('keeps the chat shown when the call that asked has gone, until the host has run what was allowed', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
+    const told: string[] = [];
+    let finish: (() => void) | undefined;
+    daemon.permissions.setLate(
+      new LateRuns({
+        inject: () =>
+          new Promise((resolve) => (finish = () => resolve({ status: 200, body: 'ok' }))),
+        say: () => undefined,
+        record: (_c, localId) => void told.push(localId),
+        render: (id) => id,
+        restrictedNow: () => false,
+        cancel: () => undefined,
+      }),
+    );
+    const left = new AbortController();
+    const run = { method: 'POST', path: '/x', body: {}, restricted: false };
+    void daemon.permissions.ask(chatId, 'ap-3', { access: card, run }, left.signal);
+    await tick();
+    expect(shown(events, chatId)).toBe(true);
+    left.abort();
+    await tick();
+    // Nobody is waiting on the call any more, and the person has not yet answered.
+    expect(daemon.permissions.hasPending(chatId)).toBe(true);
+    expect(shown(events, chatId)).toBe(true);
+
+    daemon.permissions.respond({ requestId: 'ap-3', decision: 'approve', fromApp: true });
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    finish!();
+    await vi.waitFor(() => expect(told).toEqual(['permission:ap-3']));
+  });
+
+  it('shows the hidden chat a subagent works for, since that is where the card is', async () => {
+    const { daemon, events, folder } = setup();
+    const parent = await daemon.spawner.spawn({ folder, hidden: true });
+    const helper = await daemon.spawner.spawn({
+      folder,
+      hidden: true,
+      subagent: { parentChatId: parent, label: 'helper' },
+    });
+    void daemon.permissions.ask(helper, 'ap-2', { access: card });
+    await tick();
+    expect(daemon.permissions.requestsFor(parent).map((r) => r.requestId)).toEqual(['ap-2']);
+    expect(shown(events, parent)).toBe(true);
   });
 });
 

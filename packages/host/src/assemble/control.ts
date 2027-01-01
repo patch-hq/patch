@@ -1,3 +1,4 @@
+import type { Replays } from '../control/caller.js';
 import { createAskOfCall } from '../calls/askOfCall.js';
 import { clipToBase64 } from '../calls/callAction.js';
 import type { ClipOutcome } from '../audio/server.js';
@@ -44,6 +45,7 @@ export interface ControlDeps {
   linked: ReturnType<typeof assembleLink>;
   remote: ReturnType<typeof createRemoteHost>;
   gate: ApprovalGate;
+  replays: Replays;
   serverAsk: ReturnType<typeof createServerAsk>;
   serverApiClient: ServerApiClient;
   audioServer: () => AudioServerHandle | undefined;
@@ -88,6 +90,7 @@ export async function assembleControl(d: ControlDeps) {
     }),
     daemon,
     gate: d.gate,
+    replays: d.replays,
     localKey,
     chatTokenFor: (chatId, restricted) => daemon.chatTokenFor(chatId, restricted),
     serverRefusal: d.serverRefusal,
