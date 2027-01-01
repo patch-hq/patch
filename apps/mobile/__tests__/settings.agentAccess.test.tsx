@@ -146,7 +146,8 @@ describe('Agent access (phone)', () => {
     const root = await open();
     await press(root, 'outside-content');
     await press(root, 'outside-content-option-settings');
-    await answerAlert('Allow');
+    expect(__getLastAlert()).toMatchObject({ title: 'Let webhooks start work without asking?' });
+    await answerAlert('Use my settings');
     expect(api.setPreferences).toHaveBeenCalledWith({ outsideContent: 'settings' });
   });
 

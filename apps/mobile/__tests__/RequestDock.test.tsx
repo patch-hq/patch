@@ -29,7 +29,7 @@ import {
   usePresenceStore,
   api as shared,
 } from '@patch/client';
-import type { DecisionView, WireEvent } from '@patch/wire';
+import { SCREEN_CONTROL_TOOL, type DecisionView, type WireEvent } from '@patch/wire';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
 import { routerMock } from './stubs/expo-router';
 
@@ -243,6 +243,9 @@ describe('a request in the dock', () => {
       ],
     } as never);
     ask('r1', {
+      tool: SCREEN_CONTROL_TOOL,
+      args: {},
+      description: 'Use the screen',
       access: { request: 'screen.use', group: 'screen', title: 'Use the screen', details: [] },
     });
     const r = shown();
