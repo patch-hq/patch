@@ -70,8 +70,7 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
           title: item.title,
           ...(url !== null ? { url } : {}),
           offline: task.offline,
-          ...(task.ended !== null ? { ended: task.ended } : {}),
-          ...(task.reason !== null ? { reason: task.reason } : {}),
+          ...(task.state === 'COMPLETED' ? { ended: task.ended } : {}),
         },
       },
     };

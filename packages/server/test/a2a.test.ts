@@ -20,7 +20,6 @@ const task = (over: Partial<ReadTask> = {}): ReadTask => ({
   round: 1,
   state: 'FAILED',
   ended: 'failed',
-  reason: 'No credit',
   offline: false,
   afterTurn: null,
   afterSeq: -1,
@@ -158,8 +157,6 @@ describe('the JSON-RPC route', () => {
       title: 'Bus game',
       url: 'https://patch.example/app/chats/c1',
       offline: false,
-      ended: 'failed',
-      reason: 'No credit',
     });
     // A client made from the standard's own definition sends its empty fields too.
     await rpc('ListTasks', {
@@ -174,4 +171,29 @@ describe('the JSON-RPC route', () => {
       limit: 50,
     });
   });
+
+  it.each([
+    ['COMPLETED', 'finished', { ended: 'finished' }],
+    ['COMPLETED', 'stopped', { ended: 'stopped' }],
+    ['CANCELED', 'canceled', {}],
+    ['WORKING', null, {}],
+  ] as const)(
+    'a %s task that ended %s says how only if it completed',
+    async (state, ended, says) => {
+      const { on, rpc } = rig();
+      pages.mockResolvedValue({
+        tasks: [task({ appId: on.id, state, ended })],
+        more: false,
+        total: 1,
+      });
+      const { body } = await rpc('ListTasks');
+      expect(body.result.tasks[0].metadata[CHAT_EXTENSION]).toEqual({
+        itemId: 't1',
+        title: 'Bus game',
+        url: 'https://patch.example/app/chats/c1',
+        offline: false,
+        ...says,
+      });
+    },
+  );
 });

@@ -13,8 +13,6 @@ export interface Round {
   state: RoundState;
   /** How it ended; null while it has not. */
   ended: RoundEnd | null;
-  /** Why it failed or is held up, in the provider's or computer's words. */
-  reason: string | null;
   /** Its chat's computer is away, so what it does now is not known. */
   offline: boolean;
   /** Where the round before ended: its last turn, seq and time. What is later belongs to this one. */
@@ -99,7 +97,6 @@ export function roundOf(last: Round | undefined, endedAt: number, seen: Seen): R
   const round: Round = {
     state: 'WORKING',
     ended: null,
-    reason: null,
     offline: false,
     afterTurn: live ? last.afterTurn : (last?.lastTurn ?? null),
     afterSeq: live ? last.afterSeq : (last?.through ?? -1),
@@ -109,10 +106,6 @@ export function roundOf(last: Round | undefined, endedAt: number, seen: Seen): R
     said: null,
   };
   if (work.said !== null && work.said > round.afterSeq) round.said = work.said;
-  const status = row?.chatStatus;
-  if (status?.state === 'failed' || status?.state === 'paused') {
-    round.reason = status.message ?? null;
-  }
   // A chat reads as at rest before its last messages are in the record. One first seen at rest, or put away, is not waited for.
   if (atRest && (last === undefined || isGone(row) || !behind)) {
     return {
@@ -125,6 +118,6 @@ export function roundOf(last: Round | undefined, endedAt: number, seen: Seen): R
   return {
     ...round,
     state: liveState(seen, live ? last.state : undefined),
-    offline: status?.away === 'offline',
+    offline: row?.chatStatus?.away === 'offline',
   };
 }

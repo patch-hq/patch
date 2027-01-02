@@ -174,8 +174,8 @@ The status follows the item's state (§ App items), not a reading of its own:
 | waits on the person, or on a usage limit they must lift | `INPUT_REQUIRED` |            |
 | ended, and the agent posted a result                    | `COMPLETED`      | `finished` |
 | came to rest without one                                | `COMPLETED`      | `stopped`  |
-| was stopped or archived while it worked                 | `CANCELED`       | `canceled` |
-| had its turn fail, or its computer go down in it        | `FAILED`         | `failed`   |
+| was stopped or archived while it worked                 | `CANCELED`       |            |
+| had its turn fail, or its computer go down in it        | `FAILED`         |            |
 | has its computer offline before the work ended          | as it last stood |            |
 
 A chat at rest without a result is `COMPLETED` because its turn ended as it should and nobody stopped it: `CANCELED` would say someone did, `FAILED` that something broke, and `INPUT_REQUIRED` that an answer is awaited. `ended: "stopped"` is how a client tells it from a result.
@@ -184,14 +184,13 @@ The status message is the last message the agent wrote in that round, in markdow
 
 **The extension.** The standard has no field for the rest. It is in the task's `metadata` under `https://patchhq.dev/a2a/chat/v1`, which the card declares, and which is also the address of its public page (`site/a2a/chat/v1/`). A change that breaks a reader is a new address.
 
-| Key       | Type    |                                                                                               |
-| --------- | ------- | --------------------------------------------------------------------------------------------- |
-| `itemId`  | string  | The app's own id for the item                                                                 |
-| `title`   | string  | The item's title, as the app gave it                                                          |
-| `url`     | string  | Opens the chat; absent on a server with no address of its own                                 |
-| `offline` | boolean | The chat's computer is offline, so the status is as it last stood and not known to hold       |
-| `ended`   | string  | `finished`, `stopped`, `canceled` or `failed`, as above; absent until the task has ended      |
-| `reason`  | string  | Why it failed or is held up, in the provider's or computer's words; absent when there is none |
+| Key       | Type    |                                                                                         |
+| --------- | ------- | --------------------------------------------------------------------------------------- |
+| `itemId`  | string  | The app's own id for the item                                                           |
+| `title`   | string  | The item's title, as the app gave it                                                    |
+| `url`     | string  | Opens the chat; absent on a server with no address of its own                           |
+| `offline` | boolean | The chat's computer is offline, so the status is as it last stood and not known to hold |
+| `ended`   | string  | `finished` or `stopped`, as above; only on a `COMPLETED` task                           |
 
 ## Stack
 

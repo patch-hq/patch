@@ -18,7 +18,7 @@ export const agentCard = (origin: string, version: string) => ({
       {
         uri: CHAT_EXTENSION,
         description:
-          "The chat a task is in: its title and address, the app's own id for it, how its work ended, and whether its computer is offline.",
+          "The chat a task is in: its title and address, the app's own id for it, whether completed work gave a result, and whether its computer is offline.",
         required: false,
       },
     ],

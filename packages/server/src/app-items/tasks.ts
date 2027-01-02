@@ -38,8 +38,7 @@ export interface TaskPage {
 const NO_RECORD: RecordedWork = { turn: null, said: null, through: -1 };
 
 /** Everything a task's status says but its message. */
-const standing = (t: StoredTask): string =>
-  JSON.stringify([t.taskId, t.state, t.ended, t.reason, t.offline]);
+const standing = (t: StoredTask): string => JSON.stringify([t.taskId, t.state, t.ended, t.offline]);
 
 export class AppTasks {
   /** Changes run one at a time, so each is worked out from the one before it. */

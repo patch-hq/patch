@@ -35,18 +35,15 @@
           <tr><td><code>title</code></td><td><code>string</code></td><td>The item's title, as the app gave it.</td></tr>
           <tr><td><code>url</code></td><td><code>string</code></td><td>Opens the chat. Absent when the server has no address of its own.</td></tr>
           <tr><td><code>offline</code></td><td><code>boolean</code></td><td>The chat's computer is offline. The status is as it last stood, and may no longer hold.</td></tr>
-          <tr><td><code>ended</code></td><td><code>string</code></td><td>How the work ended. Absent until the task has ended.</td></tr>
-          <tr><td><code>reason</code></td><td><code>string</code></td><td>Why it failed or is held up, in words. Absent when there is none.</td></tr>
+          <tr><td><code>ended</code></td><td><code>string</code></td><td>Whether completed work gave a result. Only on a task whose status is <code>TASK_STATE_COMPLETED</code>.</td></tr>
         </tbody>
       </table></div>
-      <h2>How work ended</h2>
+      <h2>How completed work ended</h2>
       <div class="scroll"><table>
-        <thead><tr><th>ended</th><th>Status</th><th>Meaning</th></tr></thead>
+        <thead><tr><th>ended</th><th>Meaning</th></tr></thead>
         <tbody>
-          <tr><td><code>finished</code></td><td><code>TASK_STATE_COMPLETED</code></td><td>The agent gave a result.</td></tr>
-          <tr><td><code>stopped</code></td><td><code>TASK_STATE_COMPLETED</code></td><td>The agent came to rest without giving a result.</td></tr>
-          <tr><td><code>canceled</code></td><td><code>TASK_STATE_CANCELED</code></td><td>Someone stopped it.</td></tr>
-          <tr><td><code>failed</code></td><td><code>TASK_STATE_FAILED</code></td><td>Something broke.</td></tr>
+          <tr><td><code>finished</code></td><td>The agent gave a result.</td></tr>
+          <tr><td><code>stopped</code></td><td>The agent came to rest without giving a result.</td></tr>
         </tbody>
       </table></div>
       <h2>Example</h2>

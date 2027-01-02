@@ -274,5 +274,6 @@ export const SCHEMA: Schema = {
     { version: 7, up: (db) => db.exec(NEEDS_YOU) },
     { version: 8, up: (db) => db.exec('ALTER TABLE needs_you DROP COLUMN pushed_at') },
     { version: 9, up: (db) => db.exec(APP_TASKS) },
+    { version: 10, up: (db) => db.exec('ALTER TABLE app_tasks DROP COLUMN reason') },
   ],
 };

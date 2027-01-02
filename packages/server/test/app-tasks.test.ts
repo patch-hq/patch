@@ -80,8 +80,8 @@ describe('roundOf', () => {
     ],
     [
       'failed',
-      seen('done', row('failed', {}, { message: 'No credit' }), work(1, 'failed')),
-      { state: 'FAILED', ended: 'failed', reason: 'No credit' },
+      seen('done', row('failed'), work(1, 'failed')),
+      { state: 'FAILED', ended: 'failed' },
     ],
     [
       'was cut off as its computer went down',
@@ -90,8 +90,8 @@ describe('roundOf', () => {
     ],
     [
       'is held by a limit until the person acts',
-      seen('done', row('paused', {}, { limit: {}, message: 'Limit' }), work(1, 'failed')),
-      { state: 'INPUT_REQUIRED', ended: null, reason: 'Limit' },
+      seen('done', row('paused', {}, { limit: {} }), work(1, 'failed')),
+      { state: 'INPUT_REQUIRED', ended: null },
     ],
     [
       'waits for a connection',
