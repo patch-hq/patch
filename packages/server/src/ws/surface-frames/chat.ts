@@ -16,6 +16,8 @@ import type { PresenceTracker } from '../../presence.js';
 import type { ServerQueue } from '../../server-queue.js';
 import type { TaskStore } from '../../tasks.js';
 import type { SensitiveAnswers } from '../../permissions/answers.js';
+import type { VoiceAnswers } from '../../permissions/voice-answers.js';
+import type { SurfaceCalls } from '../../voice/surface-calls.js';
 import type { HostPresence } from '../host-presence.js';
 import { applyTaskOp } from './stores.js';
 import { rows, sendControlError, type FrameTable, type Verdict } from './table.js';
@@ -46,6 +48,9 @@ export interface ChatFrameDeps {
   voiceTrustedDevices: () => readonly string[];
   /** Records the answer to a sensitive card before the host hears it (`permissions/answers.ts`). */
   sensitiveAnswers: SensitiveAnswers;
+  /** What a voice-only app may answer, judged when the answer arrives (`permissions/voice-answers.ts`). */
+  voiceAnswers: VoiceAnswers;
+  surfaceCalls: Pick<SurfaceCalls, 'chatsHeldBy'>;
   tasks?: Pick<TaskStore, 'apply'>;
 }
 
@@ -307,11 +312,26 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         : 'later';
     }),
     // `at` and `cause` are the host's echo of how a request ended: a surface cannot say it.
-    'chat.permission_response': async (
-      { notice, check, at: _at, cause: _cause, ...event },
-      conn,
-      log,
-    ) => {
+    'chat.permission_response': async (raw, conn, log) => {
+      // A voice-only app is judged on the whole frame, before anything is taken off it.
+      if (conn.surfaceKind === 'voice-app') {
+        const verdict = deps.voiceAnswers(raw, conn.surfaceId);
+        if (verdict !== null) {
+          log.warn(
+            {
+              surfaceId: conn.surfaceId,
+              chatId: raw.chatId,
+              requestId: raw.requestId,
+              decision: raw.decision,
+              why: verdict.why,
+            },
+            'voice-only app refused: an answer it may not give',
+          );
+          sendControlError(conn, 'forbidden', verdict.refused, raw.chatId);
+          return { refused: verdict.refused };
+        }
+      }
+      const { notice, check, at: _at, cause: _cause, ...event } = raw;
       if (notice !== undefined && event.chatId !== undefined && event.decision !== 'deny') {
         const row = await deps.chatState.open(event.chatId);
         const requests = await pendingRequests(deps.records, event.chatId, row);
@@ -359,6 +379,21 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'patch.send_to': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
     'patch.spawn': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
+    // A voice-only app keeps a question open only on the chat of a call it holds.
+    'chat.question_activity': (event, conn, log) => {
+      if (
+        conn.surfaceKind === 'voice-app' &&
+        !deps.surfaceCalls.chatsHeldBy(conn.surfaceId).has(event.chatId)
+      ) {
+        log.warn(
+          { surfaceId: conn.surfaceId, chatId: event.chatId },
+          'voice-only app refused: question activity on a chat it holds no call on',
+        );
+        sendControlError(conn, 'forbidden', 'This call is not on that chat.', event.chatId);
+        return { refused: 'This call is not on that chat.' };
+      }
+      return relayChatRequest(event, conn);
+    },
   };
 }
 

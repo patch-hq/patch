@@ -47,7 +47,7 @@ describe('what each kind of surface may put on the socket', () => {
     ['screen', 'srf-1', [SHELL, KEYS, ANSWER, RENAME]],
     ['terminal', 'srf-1', [SHELL, KEYS, MCP]],
     ['web', 'local-checks', [SHELL, KEYS, MCP]],
-    ['voice-app', 'srf-1', [SHELL, KEYS, ANSWER, RENAME, TYPED]],
+    ['voice-app', 'srf-1', [SHELL, KEYS, RENAME, TYPED]],
   ] as const)('%s %s is refused, bare or inside a change', async (kind, id, frames) => {
     for (const frame of frames) {
       const bare = await put(kind, id, frame);
@@ -96,7 +96,9 @@ describe('what each kind of surface may put on the socket', () => {
       'chat.focus_change',
       'call.command',
     ];
-    expect(putBy('voice-app').sort()).toEqual([...voice].sort());
+    // Patch Voice alone answers on its call: the card or question of the chat it is calling, judged when it arrives.
+    const answers = ['chat.permission_response', 'chat.question_activity'];
+    expect(putBy('voice-app').sort()).toEqual([...voice, ...answers].sort());
     expect(putBy('screen').sort()).toEqual([...voice, 'chat.history_request', 'chat.input'].sort());
     for (const kind of ['tv', 'voice-device'] as const) expect(putBy(kind)).toEqual([]);
   });

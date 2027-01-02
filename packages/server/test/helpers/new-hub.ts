@@ -26,7 +26,11 @@ export function newPieces(
     records: unused('records'),
     roster: unused('roster'),
     hostAsks: unused('hostAsks'),
-    permissions: { permissions: unused('permissions'), answers: () => 'pass' },
+    permissions: {
+      permissions: unused('permissions'),
+      answers: () => 'pass',
+      voiceAnswers: () => null,
+    },
     ...given,
   };
   const connections = new SurfaceConnections({ logger: deps.logger, presence: deps.presence });

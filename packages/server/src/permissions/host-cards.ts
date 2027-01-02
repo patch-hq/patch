@@ -6,11 +6,28 @@ import type { RequestId } from '@patch/wire/access';
 export class HostCards {
   private readonly open = new Map<
     string,
-    { hostId: string; chatId: string; request: RequestId | undefined }
+    { hostId: string; chatId: string; request: RequestId | undefined; question: boolean }
   >();
 
-  shown(hostId: string, requestId: string, chatId: string, request: RequestId | undefined): void {
-    this.open.set(requestId, { hostId, chatId, request });
+  /** `question`: the card is the agent's own `AskUserQuestion`, which is answered by choosing, not allowed. */
+  shown(
+    hostId: string,
+    requestId: string,
+    chatId: string,
+    request: RequestId | undefined,
+    question = false,
+  ): void {
+    this.open.set(requestId, { hostId, chatId, request, question });
+  }
+
+  /** The chat a card was shown for, or nothing for one the host has not shown this server. */
+  chatOf(requestId: string): string | undefined {
+    return this.open.get(requestId)?.chatId;
+  }
+
+  /** Whether the card is an `AskUserQuestion`. */
+  isQuestion(requestId: string): boolean {
+    return this.open.get(requestId)?.question === true;
   }
 
   settled(requestId: string): void {
