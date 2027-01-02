@@ -173,8 +173,8 @@ def jobs_menu():
 
 
 # --- an app and the agents it may use ---
-SCOPES = [('read', 'Read', ''), ('start', 'Start new ones', ''),
-          ('send', 'Send messages', 'They count as yours, so a yes from the app is your approval'), ('stop', 'Stop', '')]
+SCOPES = [('start', 'Give agents new tasks', ''), ('read', 'See how its tasks are going', 'Only tasks {app} sent, not your other chats'),
+          ('send', 'Answer agents’ questions', 'A yes from {app} counts as your approval'), ('stop', 'Stop its tasks', '')]
 ALL = ('read', 'start', 'send', 'stop')
 
 
@@ -183,15 +183,15 @@ def row(title, ctrl, sub=''):
     return f'<div class="set-row"><div class="set-row-text"><span class="set-row-title">{title}</span>{under}</div><div class="set-row-ctrl">{ctrl}</div></div>'
 
 
-def allowed(agents, can):
-    return ('<div class="scopes"><div class="scope-head set-row-title">Agents</div>' + ''.join(row(n, toggle(n, n in agents), a['about']) for n, a in AGENTS.items())
-            + '<div class="scope-head set-row-title">The app’s own tasks</div>' + ''.join(row(t, toggle(t, k in can), s) for k, t, s in SCOPES) + '</div>')
+def allowed(app, agents, can):
+    return (f'<div class="scopes"><div class="scope-head set-row-title">Agents {app} can use</div>' + ''.join(row(n, toggle(n, n in agents), a['about']) for n, a in AGENTS.items())
+            + '<div class="scope-head set-row-title">What ' + app + ' can do</div>' + ''.join(row(t, toggle(t, k in can), s.format(app=app)) for k, t, s in SCOPES) + '</div>')
 
 
 def ask(app, site, agents, can, moving=False):
     existing = ('<div class="ask-existing">' + row('Connect as', f'<select aria-label="Connect as"><option>{app}, already connected</option><option>New app</option></select>') + '</div>') if moving else ''
     ok = agents and can
-    return (f'<div class="ask-screen"><div class="signin-card ask"><h1 class="ask-title">Connect {app}?</h1><span class="set-sub">{site}</span>{existing}{allowed(agents, can)}'
+    return (f'<div class="ask-screen"><div class="signin-card ask"><h1 class="ask-title">Connect {app}?</h1><span class="set-sub">{site}</span>{existing}{allowed(app, agents, can)}'
             '<div class="ask-actions"><button type="button" class="btn btn-lg">Don’t allow</button>'
             f'<button type="button" class="btn btn-primary btn-lg"{"" if ok else " disabled"}>Allow</button></div></div></div>')
 
@@ -205,13 +205,13 @@ def apps(card):
 
 
 CHANGE = '<button type="button" class="btn btn-ghost">Change</button>'
-TODO = row('Planner', CHANGE, 'Developer, Buyer, Admin · Read, start, send, stop · Used 2m ago')
-NOTES = row('Notes', CHANGE, 'Developer · Read, start · Used yesterday')
+TODO = row('Planner', CHANGE, 'Developer, Buyer, Admin · Can give, see, answer and stop tasks · Used 2m ago')
+NOTES = row('Notes', CHANGE, 'Developer · Can give and see tasks · Used yesterday')
 
 
 def changing(old_key=False):
     key = '<div class="scopes">' + row('Old key', '<button type="button" class="btn btn-ghost btn-danger">Remove</button>', 'Used 2m ago') + '</div>' if old_key else ''
-    return ('<div class="set-row stack set-form"><span class="set-row-title">Planner</span>' + allowed(list(AGENTS), ALL) + key +
+    return ('<div class="set-row stack set-form"><span class="set-row-title">Planner</span>' + allowed('Planner', list(AGENTS), ALL) + key +
             '<div class="set-inline"><button type="button" class="btn btn-ghost btn-danger">Disconnect</button><span class="scope-gap"></span>'
             '<button type="button" class="btn">Cancel</button><button type="button" class="btn btn-primary">Save</button></div></div>')
 
