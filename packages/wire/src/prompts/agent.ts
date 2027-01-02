@@ -30,7 +30,7 @@ export const AGENT_ENTRIES: readonly PromptEntry[] = [
   agent({
     id: 'agent.tools-guidance',
     title: 'Patch tools guidance',
-    readBy: "Appended to the agent's system prompt on every turn",
+    readBy: "Appended to the agent's system prompt on every turn, except a subagent's",
     default: `# Patch tools
 
 You are running inside patch, which adds its own tools alongside the built-in
