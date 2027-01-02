@@ -138,11 +138,12 @@ export abstract class Announcing extends Requests {
         : {}),
       branchId: resolvedBranch,
     };
+    const restricted = this.host.permissionMode.restrictedNow(heldBy);
     const access = perm.access
       ? { access: perm.access }
       : perm.own === undefined
         ? accessOf(tool, {
-            restricted: this.host.permissionMode.restrictedNow(chatId),
+            restricted,
             hostId: this.host.opts.hostId,
             grantable: perm.grants !== undefined,
             ...(perm.family ? { family: perm.family } : {}),
@@ -158,6 +159,7 @@ export abstract class Announcing extends Requests {
       ...(perm.own ? { own: true as const } : {}),
       ...(perm.callId !== undefined ? { callId: perm.callId } : {}),
       ...(perm.grants !== undefined ? { grants: perm.grants } : {}),
+      ...(restricted ? { restricted: true as const } : {}),
       ...(perm.run !== undefined ? { run: perm.run } : {}),
       ...(window ? { expiredMessage: window.denyMessage } : {}),
     });

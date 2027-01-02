@@ -426,7 +426,7 @@ One rule decides what an agent may do in Patch. The server applies it, for its o
 2. Its own work is free: its chat and that chat's lineage.
 3. Anything else belongs to one group, and the group's setting answers: Off refuses, Ask puts a request in the chat, Allow runs it.
 
-A turn that outside content started, in a job or subscription set to Always ask, skips steps 2 and 3 and asks about everything (`08-triggers-and-jobs.md` § Outside content), except for three things in its lineage: it reads; it sends a message that goes marked as outside content's (`patch_send_to`, without a goal or the waking of an archived chat); and it stops a chat such a turn started, until anything else is sent to that chat. Off still refuses.
+A turn that outside content started, in a job or subscription set to Always ask, skips steps 2 and 3 and asks about everything its chat was not let do in such a turn (`08-triggers-and-jobs.md` § Outside content), except for three things in its lineage: it reads; it sends a message that goes marked as outside content's (`patch_send_to`, without a goal or the waking of an archived chat); and it stops a chat such a turn started, until anything else is sent to that chat. Off still refuses.
 
 The account setting `agentAccess` holds the groups, on one page, Settings → Agent access:
 
@@ -481,11 +481,11 @@ A request is the exact thing the agent asked for (the method, the path, the body
 
 **How far Allow reaches.** Allow once allows the request on the card. Where there are wider levels the server lists them on the request, and choosing one allows the request as well:
 
-| Level        | Offered on                                                                                         | What it does                                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `chat`       | every request but those of the `accounts` group                                                    | This chat and its subagents may use the group until the chat is deleted, or the person undoes it on the record |
-| `all-agents` | the same, from a turn that outside content did not start                                           | Sets the group's row (for the screen, that computer's) to Allow. It is undone there                            |
-| `job`        | a run of a job on Always ask, while the group's row is Allow (on Ask the job would only ask again) | Sets the job to Use my settings. It is undone on the job's page                                                |
+| Level        | Offered on                                                                                                                              | What it does                                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `chat`       | every request but those of the `accounts` group                                                                                         | This chat and its subagents may use the group until the chat is deleted, or the person undoes it on the record |
+| `all-agents` | the same, from a turn that outside content did not start                                                                                | Sets the group's row (for the screen, that computer's) to Allow. It is undone there                            |
+| `job`        | a run of a job on Always ask that a restricted turn did not write, while the group's row is Allow (on Ask the job would only ask again) | Sets the job to Use my settings. It is undone on the job's page                                                |
 
 A chat's level given on an ordinary turn does not count in one that outside content started; one given in such a turn counts in both. One request can need several things; an approval covers all of them or none, the first gives the title and the others are named under it, and the wider levels are offered only when all are in one group. Input to the Patch app itself (`02-host.md` § Screen control — The Patch app) has no wider level.
 

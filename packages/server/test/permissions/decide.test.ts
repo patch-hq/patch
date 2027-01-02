@@ -22,9 +22,9 @@ describe('decide', () => {
     }
   });
 
-  it('asks for what asks every time, and for work outside content started, whatever was allowed', () => {
+  it('asks for what asks every time, and for work outside content started that no level was given for', () => {
     for (const f of every.filter(
-      (f) => !f.own && f.setting !== 'off' && (f.every || f.restricted),
+      (f) => !f.own && f.setting !== 'off' && (f.every || (f.restricted && !f.level)),
     )) {
       expect(decide(f)).toBe('ask');
     }

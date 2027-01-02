@@ -76,6 +76,7 @@ export class Intake {
    * restricted too when a restricted turn wrote the panel.
    */
   private restrictedAs(req: SendInputOptions, state: ChatState): boolean {
+    if (!this.host.permissionMode.marksHold()) return false;
     if (isPersonsMessage(req) && req.retryOfSeq === undefined) return req.restricted === true;
     return (
       state.restricted === true ||

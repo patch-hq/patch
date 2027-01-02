@@ -59,6 +59,8 @@ const OpenRequest = z
     running: z.literal(true).optional(),
     /** What a level for this chat would grant (`levelKeyOf`): set when one is offered. */
     grants: z.string().min(1).optional(),
+    /** Outside content started the turn that asked. */
+    restricted: z.literal(true).optional(),
     /** The chat level the person chose with the answer. */
     level: Level.optional(),
   })

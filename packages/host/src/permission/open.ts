@@ -82,7 +82,7 @@ export class ChatPermissions extends Announcing {
       result.sessionAllow = true;
     }
     if (ans.level === 'chat' && result.approve && req.grants !== undefined)
-      this.levels.grant(req.heldBy, req.grants, requestId);
+      this.levels.grant(req.heldBy, req.grants, requestId, req.restricted === true);
     this.settle(req, result);
     if (editError) {
       this.host.logger.error(

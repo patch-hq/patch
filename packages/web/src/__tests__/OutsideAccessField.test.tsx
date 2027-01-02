@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { usePreferencesStore } from '@patch/client';
 import { api } from '../api/rest.js';
 import { OutsideAccessField } from '../routes/webhooks/OutsideAccessField.js';
 
@@ -24,6 +25,9 @@ function show(jobs: object[]): void {
   );
 }
 
+const account = (outsideContent: 'ask' | 'settings'): void =>
+  usePreferencesStore.setState({ preferences: { outsideContent } as never });
+beforeEach(() => account('ask'));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -38,6 +42,14 @@ describe('a job’s agent access', () => {
       'href',
       '/settings/agent-access',
     );
+  });
+
+  it('shows Use my settings, not to be changed here, while the account is on it', () => {
+    account('settings');
+    show([job({})]);
+    const seg = screen.getByTestId('job-outside-access');
+    expect(seg.querySelector('[aria-selected="true"]')).toHaveTextContent('Use my settings');
+    for (const button of seg.querySelectorAll('button')) expect(button).toBeDisabled();
   });
 
   it('saves the change at once', async () => {

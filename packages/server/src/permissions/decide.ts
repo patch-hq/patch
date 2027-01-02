@@ -11,7 +11,7 @@ export interface Facts {
   restricted: boolean;
   /** It asks whatever the group is set to. */
   every: boolean;
-  /** A person allowed this group to the asking chat. */
+  /** A person allowed this group to the asking chat, in a turn of this kind. */
   level: boolean;
 }
 
@@ -19,8 +19,8 @@ export interface Facts {
 export function decide({ setting, own, restricted, every, level }: Facts): Verdict {
   if (own) return 'allow';
   if (setting === 'off') return 'off';
-  if (every || restricted) return 'ask';
-  return setting === 'allow' || level ? 'allow' : 'ask';
+  if (every) return 'ask';
+  return level || (setting === 'allow' && !restricted) ? 'allow' : 'ask';
 }
 
 const STRICTEST: readonly Verdict[] = ['off', 'ask', 'allow'];

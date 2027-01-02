@@ -34,6 +34,8 @@ const Approval = z
     levels: z.array(LevelOffer),
     /** The job or subscription whose run asked, from the server's own record of the run. */
     job: z.string().optional(),
+    /** Outside content started the turn that asked. */
+    restricted: z.literal(true).optional(),
     state: z.enum(['waiting', 'approved', 'denied', 'used']),
     /** The app that approved it. */
     approvedBy: z.string().optional(),
@@ -43,7 +45,16 @@ export type Approval = z.infer<typeof Approval>;
 
 export type Asked = Pick<
   Approval,
-  'hostId' | 'chatId' | 'cardChatId' | 'lasts' | 'digest' | 'uses' | 'card' | 'levels' | 'job'
+  | 'hostId'
+  | 'chatId'
+  | 'cardChatId'
+  | 'lasts'
+  | 'digest'
+  | 'uses'
+  | 'card'
+  | 'levels'
+  | 'job'
+  | 'restricted'
 >;
 /** What a request must match to use an approval. */
 export type Spend = Pick<Approval, 'hostId' | 'chatId' | 'cardChatId' | 'digest'>;

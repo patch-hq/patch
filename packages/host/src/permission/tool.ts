@@ -30,12 +30,12 @@ export function askTool(
   decisionReason: string | undefined,
   { agentWords, fileChanges, callId, family }: ToolAsk = {},
 ): Promise<PermissionResult> {
-  // Let through what the person let this chat do, unless outside content is behind the turn.
+  const restricted = host.permissionMode.restrictedNow(chatId);
   const grants = levelKeyOf(tool, chatId, host, family);
   const shown = description ?? decisionReason;
   // The card the person would be shown, which a kept answer must have been given for.
   const card = accessOf(tool, {
-    restricted: host.permissionMode.restrictedNow(chatId),
+    restricted,
     hostId: host.opts.hostId,
     grantable: grants !== undefined,
     ...(family ? { family } : {}),
@@ -60,11 +60,7 @@ export function askTool(
     host.logger.warn({ chatId, tool, decisionReason }, refused.log);
     return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
   }
-  if (
-    grants !== undefined &&
-    open.levels.has(chatId, grants) &&
-    !host.permissionMode.restrictedNow(chatId)
-  ) {
+  if (grants !== undefined && open.levels.has(chatId, grants, restricted)) {
     return Promise.resolve({ approve: true, by: 'user' });
   }
   if (tool === 'Bash') {

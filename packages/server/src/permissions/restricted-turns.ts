@@ -1,5 +1,5 @@
 import type { WireEvent } from '@patch/wire';
-import { startsRestricted } from '../jobs/outside-access.js';
+import { carriesRestriction, startsRestricted } from '../jobs/outside-access.js';
 
 /**
  * Chats whose latest turn the server handed over as started by outside content (spec/08), so that a host
@@ -7,8 +7,11 @@ import { startsRestricted } from '../jobs/outside-access.js';
  * it starts, and of any from before this server started.
  */
 export class RestrictedTurns {
-  /** The job or subscription whose run started the turn, where the event says. */
-  private readonly chats = new Map<string, { job?: string }>();
+  /**
+   * The job or subscription whose run started the turn, where the event says. `marked`: the run carries a mark of
+   * its own, which no grant to the job lifts.
+   */
+  private readonly chats = new Map<string, { job?: string; marked: boolean }>();
   /** Chats such a turn started, until anything else is sent to them. */
   private readonly outsides = new Set<string>();
 
@@ -16,7 +19,8 @@ export class RestrictedTurns {
   delivered(event: WireEvent): void {
     if (event.type === 'patch.send_to') {
       // What a run of a job messages is a run of that job, so its requests count against the job's limit.
-      return this.set(event.targetChatId, event.restricted, this.jobOf(event.sourceChatId));
+      const from = this.chats.get(event.sourceChatId);
+      return this.set(event.targetChatId, event.restricted, from?.job, from?.marked);
     }
     if (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') return;
     if (event.chatId === undefined) return;
@@ -24,17 +28,24 @@ export class RestrictedTurns {
       event.chatId,
       startsRestricted(event),
       event.source?.kind === 'job' ? event.source.jobId : undefined,
+      carriesRestriction(event),
     );
   }
 
-  private set(chatId: string, restricted: boolean | undefined, job?: string): void {
-    if (restricted) this.chats.set(chatId, job === undefined ? {} : { job });
+  private set(chatId: string, restricted?: boolean, job?: string, marked = true): void {
+    if (restricted) this.chats.set(chatId, { ...(job === undefined ? {} : { job }), marked });
     else this.forget(chatId);
   }
 
   /** The job or subscription whose run is asking, when the server handed the chat its turn from one. */
   jobOf(chatId: string): string | undefined {
     return this.chats.get(chatId)?.job;
+  }
+
+  /** Whether setting that job to Use my settings would let its runs follow them. */
+  grantable(chatId: string): boolean {
+    const turn = this.chats.get(chatId);
+    return turn?.job !== undefined && !turn.marked;
   }
 
   started(chatId: string): void {
