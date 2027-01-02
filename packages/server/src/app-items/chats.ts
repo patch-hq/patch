@@ -9,10 +9,12 @@ import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js'
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
+import type { AppTasks } from './tasks.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
 
 export interface ItemChatsDeps {
   store: AppItemStore;
+  tasks: Pick<AppTasks, 'forget'>;
   registry: Registry;
   roster: Pick<Roster, 'get'>;
   hostLink: Pick<HostLink, 'send' | 'isOnline'>;
@@ -142,7 +144,7 @@ export class ItemChats {
   }
 
   private async run(app: StoredApp, item: StoredItem, ask: AppItemStart): Promise<void> {
-    const { store, roster, chatStarter } = this.o;
+    const { store, tasks, roster, chatStarter } = this.o;
     const { chatId } = item;
     const localId = `app-start-${item.ref}`;
     if (!(await roster.get(chatId))) {
@@ -161,7 +163,7 @@ export class ItemChats {
         throw new AppItemError(503, 'The host did not confirm the new chat. Ask again.');
       }
       if (typeof made === 'object') {
-        store.untie(app.id, item.id);
+        await tasks.forget(app.id, item.id, () => store.untie(app.id, item.id));
         throw new AppItemError(400, made.message);
       }
     }

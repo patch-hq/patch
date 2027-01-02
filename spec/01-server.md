@@ -127,7 +127,7 @@ After every change the server sends every connected surface `reports.state {open
 
 An app outside Patch can tie an item of its own (a task, an email, an order) to a chat, send the chat messages about it, and show what the agent posts back. The agent is told nothing about the app beyond the message it reads. An item belongs to one chat; a chat may hold items of any number, from any apps.
 
-- Connected apps. A person connects an app in Settings → Connected apps, giving a name, optionally an update address, whether it may send messages as the person, and whether it may start chats on the person's computers. Both are off unless chosen and fixed once it is connected. The app's key is shown once and kept only as a hash. It opens the `/api/app/…` routes and nothing else, and there only the app's own items. Removing the app ends its key and forgets its items; the chats are untouched. An agent may do each of these too, held to Agent access (`10-auth.md` § Agent access); from a shell it is `patch apps`. A host or a CLI sign-in on its own may not.
+- Connected apps. A person connects an app in Settings → Connected apps, giving a name, optionally an update address, whether it may send messages as the person, whether it may start chats on the person's computers, and whether it may read its chats over A2A (§ Reading chats over A2A). All are off unless chosen. The first two are fixed once it is connected; the last can be turned on or off at any time (`PATCH /api/apps/:id {usesA2a}`), with the same key and items, by the person alone. The app's key is shown once and kept only as a hash. It opens the `/api/app/…` routes and, where allowed, `/a2a`, and nothing else, and there only the app's own items. Removing the app ends its key and forgets its items; the chats are untouched. An agent may do each of these too, held to Agent access (`10-auth.md` § Agent access); from a shell it is `patch apps`. A host or a CLI sign-in on its own may not.
 - Tying. `PUT /api/app/items/:id {chatId, title, url?}` ties the app's item `:id` (the app's own id for it) to a chat, or changes one already tied, keeping its posts. An unknown chat is 404. `DELETE` unties it. A job can tie the item itself as it starts the chat (`08-triggers-and-jobs.md` § Action).
 - Starting a chat. `POST /api/app/items/:id/start {title, url?, message, host, folder, model?, permissionMode?, hidden?}` starts a chat for an item, sends it `message` as an automatic message, and answers with the item. An app that may not start chats is refused with 403. `model` left out is the account's default, and `permissionMode` left out is `auto`, as for a job, since a host's own default may stop on a question nobody is there to answer.
   - The item is tied to the new chat before anything is sent to the host, and is `active` from then on. An item that has a chat already is answered with it and nothing starts; asking again also finishes a start that was cut short.
@@ -142,6 +142,46 @@ An app outside Patch can tie an item of its own (a task, an email, an order) to 
 - Last message. `lastMessage {text, at}` is the latest message the agent wrote in the item's chat, in markdown, so the app can show why an agent stopped. It is on an item read alone and in the list. Tool calls, system lines and what a subagent said are not it. Past 4,000 characters it is cut and ends in an ellipsis. It is null when the agent has written nothing or the chat is gone, and `at` is null for a message whose host gave no time. The server reads the one message by index, never the chat's log, so an app may poll the list.
 - Updates. When an item gains a post, changes state, or has finished what it was last sent, the server POSTs `{type: "items.changed", items: [<id>…]}` to the app's update address, and once for every item when the server starts. The request carries nothing else and is not signed: the app reads the items with its key. One that is not answered 2xx is retried four times over about six minutes, and the last failure shows on the app's row in Settings.
 - Kept in the account's `app-items.json`, written atomically. When the file cannot be read, every call is refused with the reason and the file is left as it is.
+
+## Reading chats over A2A
+
+A connected app may read how the work in its items' chats stands through the open standard A2A 1.0 (https://a2a-protocol.org), so a client that knows nothing of Patch can do it with an address and a key. It is read only. The app API (§ App items) is unchanged by it.
+
+- Card. `GET /.well-known/agent-card.json` is public and names nobody's chats. It gives the JSON-RPC address (`<server>/a2a`), the sign-in (the app's key as a bearer token) and the extension below. A server with no public address answers 503.
+- Who may read. A wrong key is 401 and an app without the permission is 403, and neither gets anything else. An app sees the tasks of its own items only; another app's task is not found, as one that does not exist is.
+- Methods. `ListTasks` and `GetTask`. Push notification methods get the standard's "push notifications not supported" error and every other method its "unsupported operation" error. A request for a version other than 1.0 is refused, and one that names no version is from before 1.0.
+- Listing. Newest status first, 50 to a page and at most 100, with the standard's `contextId`, `status` and `statusTimestampAfter` filters. A status is never recorded with an earlier time than one before it, so an app catches up by asking for what changed at or after the latest time it has seen. It may be given that one again.
+- Changes. There is no new notice: `items.changed` to the app's update address is the signal to read again, and is sent once what it is about can be read here.
+- Kept in the account database, a row for each round, brought up to date as the chat changes. A read is a page of an index and never looks at the chats.
+
+The chat is the conversation (`contextId`). A round of work, from when the chat sets to work until it is at rest, is a task. One that has ended never changes or reopens: more work in the chat is a new task in the same conversation. The rounds from before this was kept are one task, the latest. Untying an item, or tying it to another chat, forgets its tasks. An item tied to a chat another item has too has tasks of its own there.
+
+The status follows the item's state (§ App items), not a reading of its own:
+
+| The chat                                                | Status           | `ended`    |
+| ------------------------------------------------------- | ---------------- | ---------- |
+| works, or will carry on by itself                       | `WORKING`        |            |
+| waits on the person, or on a usage limit they must lift | `INPUT_REQUIRED` |            |
+| ended, and the agent posted a result                    | `COMPLETED`      | `finished` |
+| came to rest without one                                | `COMPLETED`      | `stopped`  |
+| was stopped or archived while it worked                 | `CANCELED`       | `canceled` |
+| had its turn fail, or its computer go down in it        | `FAILED`         | `failed`   |
+| has its computer offline before the work ended          | as it last stood |            |
+
+A chat at rest without a result is `COMPLETED` because its turn ended as it should and nobody stopped it: `CANCELED` would say someone did, `FAILED` that something broke, and `INPUT_REQUIRED` that an answer is awaited. `ended: "stopped"` is how a client tells it from a result.
+
+The status message is the last message the agent wrote in that round, in markdown, cut as `lastMessage` is. The status time is when the status or that message last changed. A task ends only once the end of its turn is in the record, so its last message is never the one before.
+
+**The extension.** The standard has no field for the rest. It is in the task's `metadata` under `https://patchhq.dev/a2a/chat/v1`, which the card declares, and which is also the address of its public page (`site/a2a/chat/v1/`). A change that breaks a reader is a new address.
+
+| Key       | Type    |                                                                                               |
+| --------- | ------- | --------------------------------------------------------------------------------------------- |
+| `itemId`  | string  | The app's own id for the item                                                                 |
+| `title`   | string  | The item's title, as the app gave it                                                          |
+| `url`     | string  | Opens the chat; absent on a server with no address of its own                                 |
+| `offline` | boolean | The chat's computer is offline, so the status is as it last stood and not known to hold       |
+| `ended`   | string  | `finished`, `stopped`, `canceled` or `failed`, as above; absent until the task has ended      |
+| `reason`  | string  | Why it failed or is held up, in the provider's or computer's words; absent when there is none |
 
 ## Stack
 

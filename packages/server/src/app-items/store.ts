@@ -13,6 +13,7 @@ import {
   type AppItemTie,
   type AppPostBody,
   type ChatSummary,
+  type ConnectedAppChange,
   type ConnectedAppCreate,
 } from '@patch/wire';
 
@@ -28,6 +29,7 @@ const StoredApp = z.object({
   updateUrl: z.string().optional(),
   sendsAsUser: z.boolean().optional(),
   startsChats: z.boolean().optional(),
+  usesA2a: z.boolean().optional(),
   keyHash: z.string(),
   createdAt: z.number(),
   lastUsedAt: z.number().optional(),
@@ -141,6 +143,16 @@ export class AppItemStore {
     };
     this.write({ ...this.data, apps: [...apps, app] });
     return { app, key };
+  }
+
+  /** Changes what a connected app may do. Its key and items stay as they are. */
+  changeApp(id: string, change: ConnectedAppChange): StoredApp {
+    const { apps } = this.readable();
+    const held = apps.find((a) => a.id === id);
+    if (!held) throw new AppItemError(404, `no connected app ${id}`);
+    const app = { ...held, ...change };
+    this.write({ ...this.data, apps: apps.map((a) => (a === held ? app : a)) });
+    return app;
   }
 
   /** Ends the app's key and forgets its items. The chats are untouched. */

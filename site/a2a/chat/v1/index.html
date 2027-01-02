@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A2A chat extension, version 1</title>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href="https://patchhq.dev/a2a/chat/v1/" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <style>
+      main { max-width: 760px; margin: 0 auto; padding: 48px 20px; }
+      h2 { margin-top: 40px; }
+      .scroll { overflow-x: auto; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; }
+      td:nth-child(2) code { overflow-wrap: anywhere; }
+      pre { overflow-x: auto; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>A2A chat extension</h1>
+      <p>
+        An <a href="https://a2a-protocol.org">A2A</a> 1.0 extension for an agent whose tasks are rounds of work in a
+        chat. It adds what the standard has no field for. An agent that uses it declares this address in its card, and
+        puts an object under the same address in each task's <code>metadata</code>.
+      </p>
+      <p><code>https://patchhq.dev/a2a/chat/v1</code></p>
+      <h2>Keys</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Key</th><th>Type</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>itemId</code></td><td><code>string</code></td><td>The app's own id for the item the chat is about.</td></tr>
+          <tr><td><code>title</code></td><td><code>string</code></td><td>The item's title, as the app gave it.</td></tr>
+          <tr><td><code>url</code></td><td><code>string</code></td><td>Opens the chat. Absent when the server has no address of its own.</td></tr>
+          <tr><td><code>offline</code></td><td><code>boolean</code></td><td>The chat's computer is offline. The status is as it last stood, and may no longer hold.</td></tr>
+          <tr><td><code>ended</code></td><td><code>string</code></td><td>How the work ended. Absent until the task has ended.</td></tr>
+          <tr><td><code>reason</code></td><td><code>string</code></td><td>Why it failed or is held up, in words. Absent when there is none.</td></tr>
+        </tbody>
+      </table></div>
+      <h2>How work ended</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>ended</th><th>Status</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>finished</code></td><td><code>TASK_STATE_COMPLETED</code></td><td>The agent gave a result.</td></tr>
+          <tr><td><code>stopped</code></td><td><code>TASK_STATE_COMPLETED</code></td><td>The agent came to rest without giving a result.</td></tr>
+          <tr><td><code>canceled</code></td><td><code>TASK_STATE_CANCELED</code></td><td>Someone stopped it.</td></tr>
+          <tr><td><code>failed</code></td><td><code>TASK_STATE_FAILED</code></td><td>Something broke.</td></tr>
+        </tbody>
+      </table></div>
+      <h2>Example</h2>
+      <pre><code>{
+  "metadata": {
+    "https://patchhq.dev/a2a/chat/v1": {
+      "itemId": "42",
+      "title": "Book the ferry",
+      "url": "https://patch.example.com/app/chats/01ABC",
+      "offline": false,
+      "ended": "finished"
+    }
+  }
+}</code></pre>
+    </main>
+  </body>
+</html>

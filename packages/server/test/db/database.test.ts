@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Database, exitOnFatal } from '../../src/db/database.js';
 import { FIXTURE_MODULE, fixture } from './fixture.js';
-import { migratedDb, useTempDir } from './helpers.js';
+import { migratedDb, NEWER_VERSION, useTempDir } from './helpers.js';
 import { openReader } from '../../src/db/sqlite.js';
 
 const dir = useTempDir();
@@ -73,10 +73,10 @@ describe('Database', () => {
   });
 
   it('refuses to open on a startup failure and leaves no thread behind', async () => {
-    migratedDb(dir.file()).exec('PRAGMA user_version = 9');
+    migratedDb(dir.file()).exec(`PRAGMA user_version = ${NEWER_VERSION}`);
     await expect(
       Database.open({ path: dir.file(), modules: [FIXTURE_MODULE], onFatal: vi.fn() }),
-    ).rejects.toThrow('schema 9');
+    ).rejects.toThrow(`schema ${NEWER_VERSION}`);
   });
 
   it('refuses to open when only the readers fail', async () => {

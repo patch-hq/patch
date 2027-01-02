@@ -23,8 +23,9 @@ export function registerAppsCommands(program: Command): void {
         for (const a of res.apps) {
           const speaks = a.sendsAsUser === true ? '  sends as you' : '';
           const starts = a.startsChats === true ? '  starts chats' : '';
+          const reads = a.usesA2a === true ? '  reads over A2A' : '';
           emitText(
-            `${a.id}  ${a.name}  ${a.items} item${a.items === 1 ? '' : 's'}${speaks}${starts}`,
+            `${a.id}  ${a.name}  ${a.items} item${a.items === 1 ? '' : 's'}${speaks}${starts}${reads}`,
           );
           if (a.updateError !== undefined) emitText(`  last update failed: ${a.updateError}`);
         }
@@ -37,20 +38,27 @@ export function registerAppsCommands(program: Command): void {
     .option('--update-url <url>', 'where Patch tells the app that an item changed')
     .option('--sends-as-user', 'let the app send messages as your own')
     .option('--starts-chats', 'let the app start chats on your computers')
+    .option('--uses-a2a', 'let the app read its chats over A2A')
     .option('--json', 'JSON output')
     .action(
       async (
         name: string,
-        opts: CommonOpts & { updateUrl?: string; sendsAsUser?: boolean; startsChats?: boolean },
+        opts: CommonOpts & {
+          updateUrl?: string;
+          sendsAsUser?: boolean;
+          startsChats?: boolean;
+          usesA2a?: boolean;
+        },
       ) => {
         await run(opts, async () => {
           const t = getTransport({ ...opts, remote: true });
-          const { updateUrl, sendsAsUser, startsChats } = opts;
+          const { updateUrl, sendsAsUser, startsChats, usesA2a } = opts;
           const res = await t.post<{ app: ConnectedApp; key: string }>('/api/apps', {
             name,
             ...(updateUrl === undefined ? {} : { updateUrl }),
             ...(sendsAsUser === true ? { sendsAsUser } : {}),
             ...(startsChats === true ? { startsChats } : {}),
+            ...(usesA2a === true ? { usesA2a } : {}),
           });
           if (opts.json) emitJson(res);
           else emitText(res.key);

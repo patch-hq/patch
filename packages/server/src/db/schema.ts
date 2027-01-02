@@ -218,6 +218,32 @@ const NEEDS_YOU = `
   ) WITHOUT ROWID;
 `;
 
+/** The rounds of work in the chats of connected apps' items (spec/01 § Reading chats over A2A). `through` is set once one has ended. */
+const APP_TASKS = `
+  CREATE TABLE app_tasks (
+    task_id TEXT PRIMARY KEY,
+    app_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    ended TEXT,
+    reason TEXT,
+    offline INTEGER NOT NULL,
+    after_turn TEXT,
+    after_seq INTEGER NOT NULL,
+    after_at INTEGER NOT NULL,
+    last_turn TEXT,
+    through INTEGER,
+    said INTEGER,
+    status_at INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  CREATE UNIQUE INDEX app_tasks_by_item ON app_tasks (app_id, item_id, round);
+  CREATE INDEX app_tasks_by_time ON app_tasks (app_id, status_at, task_id);
+  CREATE INDEX app_tasks_by_state ON app_tasks (app_id, state, status_at, task_id);
+  CREATE INDEX app_tasks_by_chat ON app_tasks (app_id, chat_id, status_at, task_id);
+`;
+
 export const SCHEMA: Schema = {
   baselineVersion: 6,
   oldestVersion: 3,
@@ -247,5 +273,6 @@ export const SCHEMA: Schema = {
     },
     { version: 7, up: (db) => db.exec(NEEDS_YOU) },
     { version: 8, up: (db) => db.exec('ALTER TABLE needs_you DROP COLUMN pushed_at') },
+    { version: 9, up: (db) => db.exec(APP_TASKS) },
   ],
 };

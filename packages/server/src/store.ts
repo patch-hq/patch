@@ -20,8 +20,12 @@ const NEEDS_YOU_MODULE = moduleUrls(
   ['needs-you-ops'],
 )[0]!;
 
+const APP_TASKS_MODULE = moduleUrls(join(import.meta.dirname, 'app-items'), import.meta.filename, [
+  'tasks-ops',
+])[0]!;
+
 /** Every module a worker of the account database loads. */
-export const STORE_MODULES = [...RECORD_MODULES, SEARCH_MODULE, NEEDS_YOU_MODULE];
+export const STORE_MODULES = [...RECORD_MODULES, SEARCH_MODULE, NEEDS_YOU_MODULE, APP_TASKS_MODULE];
 
 export const DATABASE_FILE = 'patch.db';
 /** Where blob bodies live, under the account folder. */

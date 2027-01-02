@@ -272,6 +272,7 @@ describe('AppUpdates', () => {
     store.tie(app.id, 't1', { chatId: 'c1', title: 'Bus game' });
     const bodies: unknown[] = [];
     let ok = false;
+    let stands = false;
     const rows: ChatSummary[] = [];
     const updates = new AppUpdates({
       store,
@@ -280,6 +281,7 @@ describe('AppUpdates', () => {
       lookMs: 5,
       retryMs: [5, 5],
       subscriptions: { ofChat: () => [] },
+      tasks: { refresh: async () => stands, settled: async () => {} },
       roster: {
         get: async () => undefined,
         feedPosition: async () => 0,
@@ -290,7 +292,7 @@ describe('AppUpdates', () => {
         return new Response(null, { status: ok ? 204 : 500 });
       }) as typeof fetch,
     });
-    updates.start();
+    await updates.start();
     await vi.waitFor(() => expect(updates.errorOf(app.id)).toBe('answered 500'));
     ok = true;
     updates.changed(app.id, 't1');
@@ -314,6 +316,11 @@ describe('AppUpdates', () => {
     await vi.waitFor(() => expect(bodies.length).toBe(told + 3));
     look(3, 'idle');
     await vi.waitFor(() => expect(bodies.length).toBe(told + 4));
+    // The end of the work reaches the record after the chat reads as at rest.
+    await updates.chatWritten('c1');
+    stands = true;
+    await updates.chatWritten('c1');
+    await vi.waitFor(() => expect(bodies.length).toBe(told + 5));
     updates.stop();
   });
 });
@@ -540,6 +547,7 @@ describe('app item routes, an unexpected failure', () => {
       logger,
       store,
       updates: {} as AppUpdates,
+      tasks: {} as never,
       registry: {} as Registry,
       roster: { get: async () => undefined },
       records: { lastReply: async () => undefined },

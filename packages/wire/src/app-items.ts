@@ -199,9 +199,15 @@ export const ConnectedAppCreate = z
     sendsAsUser: z.boolean().optional(),
     /** The app may start chats on the person's computers, and stop the ones it started. */
     startsChats: z.boolean().optional(),
+    /** The app may read its items' chats over A2A. */
+    usesA2a: z.boolean().optional(),
   })
   .strict();
 export type ConnectedAppCreate = z.infer<typeof ConnectedAppCreate>;
+
+/** `PATCH /api/apps/:id`: what can be changed once an app is connected. */
+export const ConnectedAppChange = z.object({ usesA2a: z.boolean() }).strict();
+export type ConnectedAppChange = z.infer<typeof ConnectedAppChange>;
 
 /** A connected app as Settings shows it. The key is answered once, when it is made. */
 export const ConnectedApp = z.object({
@@ -210,6 +216,7 @@ export const ConnectedApp = z.object({
   updateUrl: z.string().optional(),
   sendsAsUser: z.boolean().optional(),
   startsChats: z.boolean().optional(),
+  usesA2a: z.boolean().optional(),
   createdAt: z.number(),
   lastUsedAt: z.number().optional(),
   items: z.number(),

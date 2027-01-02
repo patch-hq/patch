@@ -69,6 +69,7 @@ test('connect prints the key and nothing else; remove asks first', async () => {
     items: 1,
     sendsAsUser: true,
     startsChats: true,
+    usesA2a: true,
   };
   await withSetup(
     ({ url, method, body }) => {
@@ -86,12 +87,16 @@ test('connect prints the key and nothing else; remove asks first', async () => {
           'https://x.test/u',
           '--sends-as-user',
           '--starts-chats',
+          '--uses-a2a',
         ],
         env,
       );
       assert.equal(made.stdout.trim(), 'patchapp_k');
       const listed = await runCli(['apps', 'list'], env);
-      assert.match(listed.stdout, /a1 {2}To do {2}1 item {2}sends as you {2}starts chats\n/);
+      assert.match(
+        listed.stdout,
+        /a1 {2}To do {2}1 item {2}sends as you {2}starts chats {2}reads over A2A\n/,
+      );
       assert.notEqual((await runCli(['apps', 'remove', 'a1'], env)).code, 0);
       assert.equal((await runCli(['apps', 'remove', 'a1', '--yes'], env)).code, 0);
     },
@@ -100,7 +105,13 @@ test('connect prints the key and nothing else; remove asks first', async () => {
     [
       'POST',
       '/api/apps',
-      { name: 'To do', updateUrl: 'https://x.test/u', sendsAsUser: true, startsChats: true },
+      {
+        name: 'To do',
+        updateUrl: 'https://x.test/u',
+        sendsAsUser: true,
+        startsChats: true,
+        usesA2a: true,
+      },
     ],
     ['GET', '/api/apps', undefined],
     ['DELETE', '/api/apps/a1', undefined],

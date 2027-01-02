@@ -50,6 +50,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@a2a-js/sdk": "1.3.0",
     "@patch/host": "workspace:*",
     "@types/mustache": "^4.2.6",
     "@types/node-cron": "^3.0.11",
