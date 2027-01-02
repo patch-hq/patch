@@ -375,15 +375,9 @@ describe('checkVoiceFiles: a correctly signed release of the wrong shape is stil
   };
   const update = { runtimeVersion: 'voice-0.3.39', version: '0.3.2000' };
   const check =
-    (s = {}, u = {}) =>
+    (s = {}, u = {}, tag = 'dev-0.3.2000') =>
     () =>
-      checkVoiceFiles(
-        manifest,
-        'dev-0.3.2000',
-        'o/voice',
-        { ...sidecar, ...s },
-        { ...update, ...u },
-      );
+      checkVoiceFiles(manifest, tag, 'o/voice', { ...sidecar, ...s }, { ...update, ...u });
   it('accepts the right one', () =>
     expect(check()()).toMatchObject({ file: 'patch-voice-app-0.3.2000.apk' }));
   it('refuses Patch’s runtime', () =>
@@ -392,8 +386,10 @@ describe('checkVoiceFiles: a correctly signed release of the wrong shape is stil
     ));
   it('refuses another repository', () => expect(check({ repo: 'x/y' })).toThrow(/x\/y/));
   it('refuses another tag', () => expect(check({ tag: 'dev-0.3.1' })).toThrow(/dev-0.3.1/));
-  it('refuses a stable tag on a development release', () =>
-    expect(check({ tag: 'v0.3.2000' }, {}, 'dev-0.3.2000', {})).not.toThrow());
+  it('refuses a development release published under a stable tag', () =>
+    expect(check({}, {}, 'v0.3.2000')).toThrow(/tagged dev-0.3.2000, not v0.3.2000/));
+  it('takes a sidecar that says the other tag of the same version', () =>
+    expect(check({ tag: 'v0.3.2000' })).not.toThrow());
   it('refuses a file that is another version’s', () =>
     expect(check({ file: 'patch-voice-app-0.3.1.apk' })).toThrow(/names/));
   it('refuses a bundle for another runtime', () =>
