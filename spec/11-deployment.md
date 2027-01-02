@@ -623,7 +623,8 @@ the same bytes, the release key's and then the stable key's (`release/patch-stab
 The server and its install script pin the stable key (`STABLE_PUBLIC_KEY`,
 `isStableRelease`) and take only a release with both for a stable one. A build from before
 the pin reads the first and ignores the second (deploy.md § The stable key).
-Only a server on the stable channel and the server's install script ask whether a release
+Only a server on the stable channel, the server's install script and a desktop app with no
+server to follow (§ Version reporting, "Desktop update feed") ask whether a release
 is stable: everything else follows its server. The fixed-name copies a stable release adds for
 the website are not in the manifest, and servers do not mirror them.
 
@@ -1019,6 +1020,16 @@ is complete for, whether built for it or carried forward unchanged;
 `GET /api/desktop/status` answers `{ build, pending }`: `pending` while that
 release is older than the one the server runs and the app's own run is going,
 `failed` once that run ended without success. A publisher that omits `release` asserts nothing.
+
+An app that runs its own server has no one else's feed to follow: that server is the release the
+app carries. It reads the same files from the project's newest stable release on GitHub
+(`releases/latest/download/`) and takes only one signed as stable (§ Release verification).
+
+An app that cannot start never reaches the prompt that offers an update, and the fault may be one a
+newer build has fixed. So before it says why, it looks for a newer build, from the server it had
+reached or else from the project's stable release. When there is one it installs it and relaunches;
+when there is none, or the check fails, it shows the error and quits. The order matters: on a Mac
+the error box stops the app's network until it is answered.
 
 ## Desktop code signing
 
