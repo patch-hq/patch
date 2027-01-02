@@ -194,7 +194,7 @@ describe('TimerService', () => {
     svc.close();
   });
 
-  it('survives a restart: running timers keep their time, and a corrupt file stops the server', () => {
+  it('survives a restart: running timers keep their time, and a file that cannot be read starts with none', () => {
     const file = join(dir, 'timers.json');
     const a = make(file);
     a.handle({
@@ -213,7 +213,7 @@ describe('TimerService', () => {
     );
     b.close();
     writeFileSync(file, '{not json');
-    expect(() => make(file)).toThrow();
+    expect(make(file).list()).toEqual([]);
   });
 
   it('a ring still wakes surfaces, and is logged loudly, when the store cannot be written', () => {

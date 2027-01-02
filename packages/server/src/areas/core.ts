@@ -30,6 +30,7 @@ import { localAdminToken } from '../local-admin.js';
 import type { SealedStore } from '../sealed-store.js';
 import { openServerSecrets } from '../server-secrets.js';
 import { openStore, type Store } from '../store.js';
+import { OldChatLogs } from '../upgrades/old-chat-logs.js';
 import { SurfaceConnections } from './connections.js';
 
 const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
@@ -118,7 +119,12 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     now,
     ...(readers > 0 ? { readers } : {}),
   });
-  app.addHook('onClose', async () => store.close());
+  const oldChatLogs = new OldChatLogs(store, accountDir, log.child({ component: 'old-chats' }));
+  app.addHook('onListen', async () => oldChatLogs.start());
+  app.addHook('onClose', async () => {
+    await oldChatLogs.stop();
+    await store.close();
+  });
 
   const presence = new PresenceTracker();
   // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.

@@ -2,11 +2,10 @@
 // display page: it shows what Patch tells it to, and nothing else. Patch keeps
 // the state, not the screen: what a screen shows survives the screen
 // reloading, losing its network or the server restarting. The store is
-// persisted atomically (temp file + rename); a file that exists but cannot be
-// read stops the server loudly rather than silently blanking every screen.
+// persisted atomically (temp file + rename).
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
@@ -22,6 +21,7 @@ import {
   type ScreensRequestEvent,
   spokenTime,
 } from '@patch/wire';
+import { readSaved } from './saved-file.js';
 
 const StoreFile = z
   .object({
@@ -93,9 +93,8 @@ export class ScreenService {
 
   constructor(private readonly deps: ScreensDeps) {
     this.now = deps.now ?? Date.now;
-    if (deps.file && existsSync(deps.file)) {
-      // NO FALLBACK: a corrupt store throws here and the server will not start.
-      const stored = StoreFile.parse(JSON.parse(readFileSync(deps.file, 'utf8')));
+    const stored = deps.file && readSaved(deps.file, StoreFile, deps.logger);
+    if (stored) {
       for (const [id, s] of Object.entries(stored.screens)) {
         this.pages.set(id, s.pages);
         const last = s.pages[s.pages.length - 1];
@@ -104,7 +103,9 @@ export class ScreenService {
       this.cards = stored.cards;
       this.dropExpired();
     }
-    this.loadStates();
+    if (deps.statesFile) {
+      this.pageStates = readSaved(deps.statesFile, StatesFile, deps.logger) ?? {};
+    }
     this.arm();
   }
 
@@ -471,17 +472,6 @@ export class ScreenService {
     const screens: Record<string, { pages: ScreenPage[] }> = {};
     for (const [id, pages] of this.pages) if (known.has(id)) screens[id] = { pages };
     writeAtomic(file, JSON.stringify({ screens, cards: this.cards }));
-  }
-
-  /** Ticks on a page are not worth the server: an unreadable file is logged and starts empty. */
-  private loadStates(): void {
-    const file = this.deps.statesFile;
-    if (!file || !existsSync(file)) return;
-    try {
-      this.pageStates = StatesFile.parse(JSON.parse(readFileSync(file, 'utf8')));
-    } catch (err) {
-      this.deps.logger.error({ err, file }, 'screens: what pages saved could not be read; dropped');
-    }
   }
 
   private writeStates(): void {

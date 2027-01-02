@@ -2,16 +2,16 @@
 // the state, not the voice session: a conversation ends seconds after "set a
 // timer", and the timer must outlive it, survive a restart, and be readable
 // from any device or display. The store is persisted atomically (temp file +
-// rename); a file that exists but cannot be read stops the server loudly
-// rather than silently forgetting every timer.
+// rename).
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
 import { spokenClock, Timer, type TimersRequestEvent } from '@patch/wire';
 import { count } from '@patch/wire';
+import { readSaved } from './saved-file.js';
 
 const StoreFile = z.object({ timers: z.array(Timer) }).strict();
 
@@ -57,10 +57,7 @@ export class TimerService {
 
   constructor(private readonly deps: TimersDeps) {
     this.now = deps.now ?? Date.now;
-    if (deps.file && existsSync(deps.file)) {
-      // NO FALLBACK: a corrupt store throws here and the server will not start.
-      this.timers = StoreFile.parse(JSON.parse(readFileSync(deps.file, 'utf8'))).timers;
-    }
+    if (deps.file) this.timers = readSaved(deps.file, StoreFile, deps.logger)?.timers ?? [];
     for (const t of this.timers) this.arm(t);
   }
 

@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { writeJsonDurable } from './account-data.js';
 import { isLocalSurfaceId, newLocalAdminToken } from './local-admin.js';
+import { parseKnownKeys } from './saved-file.js';
 import type { SealedStore } from './sealed-store.js';
 import {
   ACCOUNT_SIGNING_KEY,
@@ -261,10 +262,7 @@ export class Registry {
       r.openSurfaceCredentials(Math.floor(Date.now() / 1000));
       return r;
     }
-    const raw = readFileSync(path, 'utf8');
-    // The Manager's home used to be recorded here; it is the chat row's host now.
-    const { managerHostId: _home, managerHandover: _handover, ...kept } = JSON.parse(raw);
-    const parsed = RegistryFile.parse(kept);
+    const parsed = parseKnownKeys(RegistryFile, JSON.parse(readFileSync(path, 'utf8')));
     const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
     registry.recordTerminals();

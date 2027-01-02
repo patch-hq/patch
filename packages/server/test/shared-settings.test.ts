@@ -246,22 +246,6 @@ describe('SharedSettingsService', () => {
     expect(() => service.update({ claudeSettingsJson: '' })).not.toThrow();
   });
 
-  it('starts on settings that chose one engine per DeepInfra model, as DeepInfra with that model', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        ttsBackend: 'deepinfra-orpheus',
-        deepinfraOrpheusVoice: 'tara',
-        deepinfraKokoroVoice: 'af_heart',
-      }),
-    );
-    const settings = make().changedEvent().settings;
-    expect(settings.ttsBackend).toBe('deepinfra');
-    expect(settings.deepinfraModel).toBe('canopylabs/orpheus-3b-0.1-ft');
-    expect(settings.deepinfraVoice).toBe('tara');
-    expect(settings).not.toHaveProperty('deepinfraKokoroVoice');
-  });
-
   it('starts on a settings file holding keys a release retired, and logs them', () => {
     writeFileSync(
       join(dir, 'settings.json'),
@@ -296,9 +280,31 @@ describe('SharedSettingsService', () => {
     expect(message).toContain('ignoring keys');
   });
 
-  it('refuses to start on a settings file with a key that is present and wrong', () => {
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 'yes' }));
-    expect(() => make()).toThrow(/not valid settings/);
+  it('starts on a settings file with a wrong value, which goes back to its default alone', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ cleanupPeriodDays: 'yes', experimentalTerminal: true }),
+    );
+    const settings = make().current();
+    expect(settings.cleanupPeriodDays).toBe(DEFAULT_SHARED_SETTINGS.cleanupPeriodDays);
+    expect(settings.experimentalTerminal).toBe(true);
+  });
+
+  it('a stored access level that cannot be read is asked about, and the others stand', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        agentAccess: { patch: 'off', accounts: 'off', browser: 'never', devices: 'allow' },
+        permissionModes: { claude: 'careful', codex: 'plan' },
+      }),
+    );
+    expect(make().current().permissionModes).toEqual({ claude: 'default', codex: 'plan' });
+    expect(make().current().agentAccess).toEqual({
+      patch: 'off',
+      accounts: 'off',
+      browser: 'ask',
+      devices: 'allow',
+    });
   });
 
   it('sends a connecting host the snapshot, without the web bot key', () => {
@@ -491,22 +497,6 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
   });
 
-  it('a file whose present settings are wrong stops the server, naming them and not the retired keys beside them', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        voiceConfig: {
-          ...DEFAULT_SHARED_SETTINGS.voiceConfig,
-          meeting: 'nobody',
-          call: { backend: 'local', layer: 'direct', handoff: 'auto' },
-        },
-        retiredSpeechSetting: 'Kore',
-      }),
-    );
-    expect(() => make()).toThrow(/meeting/);
-    expect(() => make()).not.toThrow(/retiredSpeechSetting|"call"/);
-  });
-
   it('never writes a secret in plaintext, and reads it back with the key', async () => {
     await service.addClaude(TOKEN_A, 'Work');
     service.setProviderKey('groq', GROQ);
@@ -673,55 +663,14 @@ describe('SharedSettingsService', () => {
     ]);
   });
 
-  describe('a settings file from before agent access', () => {
-    const stored = (over: Record<string, unknown>) => {
-      const { agentAccess: _a, permissionModes: _m, ...old } = DEFAULT_SHARED_SETTINGS;
-      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ ...old, ...over }));
-      writeFileSync(join(dir, 'always-allowed.json'), '{}');
-    };
-
-    it('becomes agentAccess and permissionModes, and the allowances file goes', () => {
-      stored({ sensitiveActions: 'always', permissionModeDefault: 'auto' });
-      const svc = make();
-      expect(svc.current().agentAccess).toEqual({ ...DEFAULT_AGENT_ACCESS, patch: 'allow' });
-      expect(svc.current().permissionModes).toEqual({
-        claude: 'auto',
-        codex: 'default',
-        acp: 'default',
-      });
-      expect(svc.current().sensitiveActions).toBe('always');
-      expect(existsSync(join(dir, 'always-allowed.json'))).toBe(false);
-    });
-
-    it('keeps Off off for accounts, and leaves the modes alone when none was stored', () => {
-      stored({ sensitiveActions: 'off' });
-      const svc = make();
-      expect(svc.current().agentAccess).toEqual({
-        ...DEFAULT_AGENT_ACCESS,
-        patch: 'off',
-        accounts: 'off',
-      });
-    });
-
-    it('runs once: a later start reads the new file, and a stop before the file was written starts again', () => {
-      stored({ sensitiveActions: 'off' });
-      make();
-      const written = readFileSync(join(dir, 'settings.json'), 'utf8');
-      writeFileSync(join(dir, 'always-allowed.json'), '{}');
-      expect(make().current().agentAccess.patch).toBe('off');
-      expect(readFileSync(join(dir, 'settings.json'), 'utf8')).toBe(written);
-      expect(existsSync(join(dir, 'always-allowed.json'))).toBe(true);
-    });
-
-    it('an app that writes sensitiveActions is told to update, and one that writes permissionModeDefault sets every provider', () => {
-      const svc = make();
-      expect(() => svc.update({ sensitiveActions: 'always' }, { person: true })).toThrow(/too old/);
-      svc.update({ permissionModeDefault: 'auto' }, { person: true });
-      expect(svc.current().permissionModes).toEqual({
-        claude: 'auto',
-        codex: 'default',
-        acp: 'default',
-      });
+  it('an app that writes sensitiveActions is told to update, and one that writes permissionModeDefault sets every provider', () => {
+    const svc = make();
+    expect(() => svc.update({ sensitiveActions: 'always' }, { person: true })).toThrow(/too old/);
+    svc.update({ permissionModeDefault: 'auto' }, { person: true });
+    expect(svc.current().permissionModes).toEqual({
+      claude: 'auto',
+      codex: 'default',
+      acp: 'default',
     });
   });
 

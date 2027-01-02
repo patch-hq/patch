@@ -209,10 +209,12 @@ describe('groups and access files', () => {
     expect(readdirSync(dir).filter((f) => f.includes('.tmp'))).toEqual([]);
   });
 
-  it('a groups file that cannot be read stops the boot', () => {
-    writeFileSync(join(dir, 'webhook-groups.json'), '{"groups": 3}');
-    expect(() => new GroupStore(dir, logger, () => 1)).toThrow(/not a groups file/);
-    writeFileSync(join(dir, 'webhook-groups.json'), 'nope');
-    expect(() => new GroupStore(dir, logger, () => 1)).toThrow();
+  it('a groups file that cannot be read starts with none, and one bad group goes alone', () => {
+    const file = join(dir, 'webhook-groups.json');
+    writeFileSync(file, 'nope');
+    expect(new GroupStore(dir, logger, () => 1).list()).toEqual([]);
+    const good = { id: 'g1', name: 'One', createdAt: 1 };
+    writeFileSync(file, JSON.stringify({ groups: [{ id: 'g0' }, good] }));
+    expect(new GroupStore(dir, logger, () => 1).list()).toEqual([good]);
   });
 });

@@ -48,7 +48,7 @@ import {
   type JobsChangeEvent,
   type JobsInterface,
 } from './types.js';
-import { webhookTarget } from '@patch/wire/jobs';
+import { JOB_ID_REGEX, webhookTarget } from '@patch/wire/jobs';
 import { assertValidJobId } from './logs.js';
 import {
   assertRecurrenceCanFire,
@@ -174,6 +174,10 @@ export class JobStore implements JobsInterface {
       const result = Job.safeParse(raw);
       if (!result.success) {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
+        continue;
+      }
+      if (!JOB_ID_REGEX.test(result.data.id)) {
+        this.logger.error({ path, id: result.data.id }, 'job: not a job id, skipping');
         continue;
       }
       this.cache.set(result.data.id, this.grants.apply(withoutRetired(result.data)));
