@@ -29,6 +29,8 @@ import type { Logger } from 'pino';
 
 export const ACCOUNTS_DIR = 'accounts';
 export const ACCOUNTS_FILE = 'accounts.json';
+/** How many of the upgrades this folder has had (upgrades/index.ts). */
+export const UPGRADES_FILE = 'upgrades.json';
 
 /**
  * What stays at the top of the data folder: the server's own files. A temp
@@ -52,6 +54,7 @@ export const SERVER_ENTRIES: ReadonlySet<string> = new Set([
   'issue-filer-state.json',
   ACCOUNTS_DIR,
   ACCOUNTS_FILE,
+  UPGRADES_FILE,
   'local-admin.token',
   'signin-requests.json',
   'voice-firmware-seen',
@@ -64,7 +67,7 @@ interface AccountsFile {
   accounts: Array<{ folder: string; accountId: string | null }>;
 }
 
-function isServerEntryName(name: string): boolean {
+export function isServerEntryName(name: string): boolean {
   if (SERVER_ENTRIES.has(name)) return true;
   for (const kept of SERVER_ENTRIES) {
     if (name.startsWith(`${kept}.`)) return true;
@@ -126,7 +129,7 @@ export function artifactsDirOf(accountDir: string): string {
 }
 
 /** The account id the registry holds, if it has one yet. */
-function registryAccountId(dataDir: string): string | null {
+export function registryAccountId(dataDir: string): string | null {
   const reg = readJson<{ account?: { accountId?: unknown } | null }>(
     join(dataDir, 'registry.json'),
     'registry.json',
@@ -135,7 +138,7 @@ function registryAccountId(dataDir: string): string | null {
   return typeof id === 'string' && id !== '' ? id : null;
 }
 
-function mintFolder(): string {
+export function mintFolder(): string {
   return randomBytes(6).toString('hex');
 }
 

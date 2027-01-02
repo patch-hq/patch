@@ -226,7 +226,7 @@ describe('JobStore', () => {
     const { mkdirSync } = await import('node:fs');
     mkdirSync(join(dir, 'jobs'), { recursive: true });
     const job = {
-      id: 'j_old_limit',
+      id: 'j_01M0CY6B5PY5H8Z0VN3679CMBG',
       name: 'old',
       enabled: true,
       trigger: { type: 'cron', expression: '*/5 * * * *' },
@@ -237,10 +237,14 @@ describe('JobStore', () => {
       createdAt: 1,
       updatedAt: 1,
     };
-    writeFileSync(join(dir, 'jobs', 'j_old_limit.json'), JSON.stringify(job), 'utf8');
+    writeFileSync(
+      join(dir, 'jobs', 'j_01M0CY6B5PY5H8Z0VN3679CMBG.json'),
+      JSON.stringify(job),
+      'utf8',
+    );
     const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     try {
-      const loaded = store.get('j_old_limit');
+      const loaded = store.get('j_01M0CY6B5PY5H8Z0VN3679CMBG');
       expect(loaded?.concurrency).toBe(1);
       expect(loaded).not.toHaveProperty('timeoutMinutes');
     } finally {
@@ -255,6 +259,23 @@ describe('JobStore', () => {
     const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     try {
       expect(store.list()).toEqual([]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('skips a file holding a job id no job can have', async () => {
+    const made = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    const job = made.create({
+      name: 'x',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'spawn', hostId: 'h1', folder: '/f', prompt: 'x' },
+    } as never);
+    await made.close();
+    writeFileSync(join(dir, 'jobs', 'odd.json'), JSON.stringify({ ...job, id: 'odd one' }));
+    const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    try {
+      expect(store.list().map((j) => j.id)).toEqual([job.id]);
     } finally {
       await store.close();
     }

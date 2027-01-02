@@ -2,19 +2,12 @@
 // groups). One small file, `<dataDir>/webhook-groups.json`, written atomically.
 // Membership is not here: an address carries the ids of the groups it is in.
 
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import { closeSync, fsyncSync, openSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
 import { WebhookGroup } from '@patch/wire/jobs';
+import { readSaved } from '../../saved-file.js';
 
 const File = z.object({ groups: z.array(WebhookGroup) }).strict();
 
@@ -28,13 +21,7 @@ export class GroupStore {
     private readonly nowMs: () => number,
   ) {
     this.path = join(dataDir, 'webhook-groups.json');
-    if (!existsSync(this.path)) return;
-    // The file is the only record of the groups: a file that cannot be read stops the boot, never reads as empty.
-    const parsed = File.safeParse(JSON.parse(readFileSync(this.path, 'utf8')));
-    if (!parsed.success) {
-      throw new Error(`${this.path} is not a groups file: ${parsed.error.message}`);
-    }
-    for (const g of parsed.data.groups) this.cache.set(g.id, g);
+    for (const g of readSaved(this.path, File, logger)?.groups ?? []) this.cache.set(g.id, g);
   }
 
   list(): WebhookGroup[] {

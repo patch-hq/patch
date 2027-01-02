@@ -7,6 +7,7 @@ import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
+import { pino } from 'pino';
 import {
   LOOP_LAG_ALERT_MS,
   LOOP_LAG_LOG_MS,
@@ -32,6 +33,7 @@ import { INTERNAL_TOKEN, openServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
 import { MoveService } from './server-move/service.js';
+import { upgradeDataFolder } from './upgrades/index.js';
 
 /** How the process ends; the real one is `process.exit`, a test's records the code. */
 export type ExitProcess = (code: number) => void;
@@ -175,6 +177,10 @@ export async function startServer(
     throw new ServerNotStarted(0);
   }
   if (boot.kind === 'refused') throw new MoveRefusal(boot.message);
+  if (boot.kind !== 'frozen') {
+    const log = pino(typeof logger === 'object' ? logger : { enabled: logger });
+    await upgradeDataFolder(config.dataDir, log.child({ component: 'upgrades' }));
+  }
   // The plain copies an earlier release reads stay beside the sealed ones, so it can be put back by hand.
   const secrets = openServerSecrets(config.dataDir);
   const relay = config.relayUrl ? new RelayService({ secrets, url: config.relayUrl }) : undefined;

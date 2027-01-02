@@ -1,21 +1,20 @@
 import { z } from 'zod';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   DEFAULT_SHARED_SETTINGS,
   EMPTY_SHARED_SECRETS,
-  migrateDeepInfraSettings,
   type ProviderKeyCheck,
   SharedSecrets,
   SharedSettings,
   ProviderKeyId,
   PROVIDERS,
-  permissionModeForProviders,
 } from '@patch/wire';
-import { agentAccessFromSensitiveActions, sensitiveActionsOf } from '@patch/wire/access';
+import { sensitiveActionsOf } from '@patch/wire/access';
 import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-auth';
 import { AccountStateTracker } from '../account-states.js';
 import { decrypt, encrypt, KeyMissing, obtainKey } from '../secrets-key/index.js';
+import { readSaved } from '../saved-file.js';
 import { SettingsError, type SharedSettingsOptions } from './types.js';
 
 /** Server-at-rest format. The identity key is intentionally not in the wire SharedSecrets schema. */
@@ -31,21 +30,6 @@ export function writeAtomic(path: string, text: string, mode?: number): void {
   renameSync(tmp, path);
 }
 
-/** Delete from `raw` every key `issues` says its schema does not have; returns their dotted paths. */
-function dropUnknownKeys(raw: unknown, issues: z.ZodIssue[]): string[] {
-  return issues.flatMap((issue) => {
-    if (issue.code !== 'unrecognized_keys') return [];
-    const holder = issue.path.reduce<Record<string | number, unknown>>(
-      (at, step) => at[step] as Record<string | number, unknown>,
-      raw as Record<string | number, unknown>,
-    );
-    return issue.keys.map((key) => {
-      delete holder[key];
-      return [...issue.path, key].join('.');
-    });
-  });
-}
-
 /** The settings older apps and hosts read, worked out from `agentAccess` and `permissionModes`: nothing else sets them. */
 const withDerived = (settings: SharedSettings): SharedSettings => ({
   ...settings,
@@ -55,31 +39,12 @@ const withDerived = (settings: SharedSettings): SharedSettings => ({
     settings.permissionModes['claude'] ?? DEFAULT_SHARED_SETTINGS.permissionModeDefault,
 });
 
-/**
- * A file from before `agentAccess` holds `sensitiveActions` and one `permissionModeDefault` for every
- * provider. Each becomes its successor, and the per-chat allowances file, which the new levels replace, goes.
- */
-function upgraded(
-  had: (key: string) => boolean,
-  read: Partial<SharedSettings>,
-): Partial<SharedSettings> {
-  return {
-    ...read,
-    ...(had('agentAccess')
-      ? {}
-      : { agentAccess: agentAccessFromSensitiveActions(read.sensitiveActions ?? 'ask') }),
-    ...(had('permissionModes') || read.permissionModeDefault === undefined
-      ? {}
-      : {
-          permissionModes: Object.fromEntries(
-            PROVIDERS.map(({ id }) => [
-              id,
-              permissionModeForProviders(read.permissionModeDefault!, [id]),
-            ]),
-          ),
-        }),
-  };
-}
+/** What a stored value that cannot be read becomes: for what agents may do, a question and never a yes. */
+const UNREADABLE: SharedSettings = {
+  ...DEFAULT_SHARED_SETTINGS,
+  permissionModes: Object.fromEntries(PROVIDERS.map(({ id }) => [id, 'default' as const])),
+  agentAccess: { patch: 'ask', accounts: 'ask', browser: 'ask', devices: 'ask' },
+};
 
 export class SettingsStore {
   settings: SharedSettings;
@@ -217,37 +182,13 @@ export class SettingsStore {
   }
 
   private loadSettings(): SharedSettings {
-    if (!existsSync(this.settingsPath)) return structuredClone(DEFAULT_SHARED_SETTINGS);
-    // A key the file lacks gains its default. A key that is present but wrong is a corrupt file, and
-    // that stops the server. A key this server does not have, at any depth, is one a release
-    // retired (or a newer release added): it is dropped and said in the log, never a reason to
-    // stop — a retired setting left in the file has crash-looped servers on upgrade.
-    const raw: unknown = migrateDeepInfraSettings(
-      JSON.parse(readFileSync(this.settingsPath, 'utf8')),
+    const stored = readSaved(
+      this.settingsPath,
+      SharedSettings.partial().strict(),
+      this.opts.logger,
+      UNREADABLE,
     );
-    const Stored = SharedSettings.partial().strict();
-    const unknown = dropUnknownKeys(raw, Stored.safeParse(raw).error?.issues ?? []);
-    if (unknown.length > 0) {
-      this.opts.logger?.warn(
-        { keys: unknown },
-        `shared settings: ignoring keys this server does not have in ${this.settingsPath}`,
-      );
-    }
-    const parsed = Stored.safeParse(raw);
-    if (!parsed.success) {
-      throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
-    }
-    const had = (key: string) => key in (raw as object);
-    const settings = withDerived({
-      ...structuredClone(DEFAULT_SHARED_SETTINGS),
-      ...upgraded(had, parsed.data),
-    });
-    if (!had('agentAccess') || !had('permissionModes')) {
-      // The new file is the only record that this ran: a stop before it runs it again, and one after does not.
-      writeAtomic(this.settingsPath, JSON.stringify(settings, null, 2));
-      rmSync(join(dirname(this.settingsPath), 'always-allowed.json'), { force: true });
-    }
-    return settings;
+    return withDerived({ ...structuredClone(DEFAULT_SHARED_SETTINGS), ...stored });
   }
 
   persist(opts: { secrets: boolean }): void {

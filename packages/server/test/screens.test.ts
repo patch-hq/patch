@@ -196,7 +196,7 @@ describe('ScreenService', () => {
     expect(svc.state('k1').pages).toHaveLength(0);
   });
 
-  it('survives a restart, forgets a revoked screen, and refuses to start on a corrupt file', () => {
+  it('survives a restart, forgets a revoked screen, and starts blank on a file that cannot be read', () => {
     const svc = make();
     ask(svc, { action: 'show', title: 'A', html: 'a' });
     const again = make();
@@ -210,7 +210,7 @@ describe('ScreenService', () => {
     expect(make().state('k1').pages).toHaveLength(0);
 
     writeFileSync(file, '{not json');
-    expect(() => make()).toThrow();
+    expect(make().state('k1').pages).toEqual([]);
   });
 
   describe('glance cards', () => {
