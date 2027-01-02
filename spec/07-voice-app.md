@@ -535,6 +535,8 @@ A host restart is the one drop the host cannot hold a session across. A release 
 
 A voice device's conversation is one audio connection (`16-voice-device.md`), so it ends when the host or server restarts. The device's control link redials by itself after the restart (jittered, backing off to 30 seconds), and the next wake word opens a new conversation. An update does not cut a device conversation either, since it holds the host's update the same way. Bringing the app to the foreground does not dial. Only the user starts another call.
 
+A call is never kept for a device that is not there. Each time a host states a call, and each time a device's last connection closes, the server tells the host of any call whose device has no connection. A call with no line of its own to the host (a direct call, or a voice agent call not dialled yet) is then lost, and ends with the resume window unless its device returns. So a call whose device left before the call had a record, or while the host or the server was away, neither holds an update nor starts by itself when the device next connects.
+
 ### Ending a call
 
 A call can be hung up while it is still being placed, from the call panel, the notification or a headset: the start is taken back, and if its host opens the call after all, it is told to end it.

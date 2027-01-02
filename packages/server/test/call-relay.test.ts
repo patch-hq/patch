@@ -23,6 +23,7 @@ function relay(path: string, onRingEnded?: (r: CallRecord) => void) {
   const toHost: Array<{ hostId: string; event: WireEvent }> = [];
   const error = vi.fn();
   const r = new CallRelay({
+    isConnected: () => true,
     ...(onRingEnded ? { onRingEnded } : {}),
     logger: { error, warn: vi.fn(), info: vi.fn() } as never,
     sendToAll: (e) => sent.push(e),

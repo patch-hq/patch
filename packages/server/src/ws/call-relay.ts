@@ -25,6 +25,8 @@ export interface CallRelayDeps {
   onRingEnded?(record: CallRecord): void;
   /** Send to a host as `surfaceId`; false when no link to it is up. */
   sendToHost(hostId: string, surfaceId: string, event: WireEvent): boolean;
+  /** Whether a surface has a connection open now. */
+  isConnected(surfaceId: string): boolean;
   /** The host a chat lives on. */
   hostOfChat(chatId: string): Promise<string | undefined>;
   /** A surface asked for a call to go to a chat (`CallSwitcher`). */
@@ -159,6 +161,7 @@ export class CallRelay {
     this.sets.set(toHostId, applyCallRecord(this.sets.get(toHostId) ?? EMPTY_CALL_SET, record));
     this.changed();
     this.d.sendToAll({ type: 'call.record', record });
+    this.tellGone(toHostId);
     if (from !== null && from.hostId !== toHostId) this.release(from.hostId, record.callId);
   }
 
@@ -222,6 +225,7 @@ export class CallRelay {
       );
       this.d.sendToAll(this.snapshot());
       this.changed();
+      this.tellGone(hostId);
       return;
     }
     if (!this.runs(hostId, event.record)) return;
@@ -229,6 +233,7 @@ export class CallRelay {
     this.sets.set(hostId, applyCallRecord(known, event.record));
     this.changed();
     this.d.sendToAll(event);
+    this.tellGone(hostId);
     if (before?.state === 'ringing' && event.record.state !== 'ringing') {
       this.d.onRingEnded?.(event.record);
     }
@@ -306,10 +311,24 @@ export class CallRelay {
 
   /** A surface's last connection closed: the hosts holding its calls are told. */
   surfaceGone(surfaceId: string): void {
-    for (const [hostId, set] of this.sets) {
-      if (Object.values(set.calls).some((r) => r.surfaceId === surfaceId)) {
-        this.d.sendToHost(hostId, 'server', { type: 'call.surface_gone', surfaceId });
-      }
+    for (const hostId of this.sets.keys()) this.tellGone(hostId, surfaceId);
+  }
+
+  /**
+   * Tell a host which of its calls are on a surface with no connection. Asked each time the host
+   * states a call as well as when a surface leaves: one that left before its call had a record, or
+   * while the host or this server was away, is found here and would never leave again.
+   */
+  private tellGone(hostId: string, only?: string): void {
+    const holders = new Set(
+      Object.values(this.sets.get(hostId)?.calls ?? {})
+        .filter((r) => r.state === 'connecting' || r.state === 'live')
+        .flatMap((r) => (r.surfaceId === null ? [] : [r.surfaceId])),
+    );
+    for (const surfaceId of holders) {
+      if (only !== undefined && surfaceId !== only) continue;
+      if (this.d.isConnected(surfaceId)) continue;
+      this.d.sendToHost(hostId, 'server', { type: 'call.surface_gone', surfaceId });
     }
   }
 }
