@@ -4,6 +4,9 @@ import json, pathlib, re
 H = pathlib.Path(__file__).parent
 read = lambda n: re.sub(r'<!--.*?-->', '', (H / f'_src/{n}.html').read_text(), flags=re.S)
 JOBS, JOB, SETTINGS = read('jobs'), read('job-more'), read('connected-apps')
+ACCESS = read('agent-access').replace('<p class="set-note" data-testid="access-screens-load">Loading…</p>',
+                                      '<div class="set-row"><div class="set-row-text"><span class="set-row-title">Laptop</span></div><div class="set-row-ctrl"><span class="select"><select aria-label="Laptop"><option>Ask</option></select></span></div></div>')
+ACCESS = ACCESS.replace('<a href="/app/settings" class="nav-row ', '<a href="#" class="nav-row">Agents</a><a href="/app/settings" class="nav-row ', 1)
 SITE = 'https://patch.example.com/agents/'
 
 
@@ -17,11 +20,15 @@ DOTS = icon('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circl
 BACK = icon('<path d="m15 18-6-6 6-6"/>', 22)
 COPY = icon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>')
 
+BOT = icon('<path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>')
+MARK = '<span class="sg">Suggestion</span>'
+HOSTS = ['Home server', 'Laptop']
+
 # One shape for every agent: what the page, the phone and the approval page show of it.
 AGENTS = {
     'Developer': dict(about='Builds and fixes apps', skill='None', where=('projects', '~/projects', 'Home server'), model='Opus',
                       text='Plan the work, build it as the project’s rules say, test it, and follow it until it is live.',
-                      mode='Never ask', n='1', now='1 working, 3 waiting', last='2m ago'),
+                      mode='Never ask', n='1', now='1 working, 3 queued', last='2m ago'),
     'Buyer': dict(about='Finds things to buy and compares them', skill='buy', where=('projects', '~/projects', 'Home server'), model='Opus',
                   text='', mode='Auto', n='1', now='1 needs you', last='1h ago'),
     'Admin': dict(about='Does errands and paperwork', skill='None', where=('projects', '~/projects', 'Laptop'), model='Opus',
@@ -35,6 +42,10 @@ def shell(tab, main, nav='agents'):
     html = JOBS[:a] + main + JOBS[b:]
     html = html.replace('class="nav-row active" data-testid="nav-jobs"', 'class="nav-row%s" data-testid="nav-jobs"' % (' active' if nav == 'jobs' else ''))
     html = html.replace('<a href="/app/settings" class="nav-row ', '<a href="#" class="nav-row%s">Agents</a><a href="/app/settings" class="nav-row ' % (' active' if nav == 'agents' else ''), 1)
+    a = html.index('title="Jobs">Jobs</span>')
+    if nav == 'agents':
+        i = html.rindex('<svg', 0, a)
+        html = html[:i] + BOT + html[html.index('</svg>', i) + 6:]
     return html.replace('title="Jobs">Jobs</span>', f'title="{tab}">{tab}</span>', 1)
 
 
@@ -52,6 +63,12 @@ def pick(name, grey='', side=''):
             f'<span class="jf-pick-path">{grey}</span><span class="ag-side">{side}</span>{DOWN}</button>')
 
 
+def runs_on(where):
+    """The computer, then the folder on it: the same row wherever something is run."""
+    host, folder = (where[2], pick(where[0], where[1])) if where else (None, pick('Choose a folder'))
+    return field('Runs on', f'<div class="ag-where">{select("Computer", HOSTS, host)}{folder}</div>')
+
+
 def prompt(text, values=False):
     a = JOB.index('<div class="prompt-editor"')
     box = JOB[a:JOB.index('</section>', a)].removesuffix('</div></div>').replace('Do the task you are given.', text)
@@ -67,8 +84,9 @@ def section(title, body):
     return f'<section class="jf-section"><h2>{title}</h2>{body}</section>'
 
 
-def bar(*left, delete=True):
-    end = '<span class="je-bar-gap"></span><button type="button" class="btn btn-danger btn-lg">Delete</button>' if delete else ''
+def bar(*left, delete=True, open_menu=False):
+    menu = '<div class="menu" role="menu"><button type="button" class="menu-item">Duplicate</button><button type="button" class="menu-item danger">Delete</button></div>' if open_menu else ''
+    end = f'<span class="je-bar-gap"></span>{MARK}<span class="ag-more">{menu}<button type="button" class="icon-btn" aria-label="More actions">{DOTS}</button></span>' if delete else ''
     return '<div class="je-bar">' + ''.join(left) + end + '</div></form>'
 
 
@@ -77,22 +95,20 @@ CREATE = '<button type="button" class="btn btn-primary btn-lg">Create</button>'
 CHAT = '<button type="button" class="btn btn-lg">New chat</button>'
 
 
-def editor(name, a, new=False, tools='All on'):
+def editor(name, a, new=False, tools='All on', open_menu=False):
     slug = name.lower()
-    address = ('' if new else field('Address', f'<div class="ag-copy"><input class="jf-input jf-mono" aria-label="Address" readonly value="{SITE}{slug}">'
-                                    f'<button type="button" class="btn btn-lg">{COPY}Copy</button></div>'))
+    address = '' if new else field('Address', f'<div class="ag-copy"><span class="jf-mono">{SITE}{slug}</span><button type="button" class="icon-btn" aria-label="Copy address" title="Copy">{COPY}</button></div>')
     top = '' if new else f'<div class="ag-head">{seg(["Settings", "Tasks"], "Settings")}</div>'
-    where = pick(a['where'][0], a['where'][1], a['where'][2]) if a['where'] else pick('Choose a folder')
     body = (f'<div class="jf-title"><input class="jf-name" placeholder="Name" aria-label="Name" value="{name}"></div>{top}'
             + '<section class="jf-section">' + field('What it does', f'<input class="jf-input" aria-label="What it does" value="{a["about"]}">') + address + '</section>'
             + section('How it works', field('Model', pick(a['model']))
                       + field('Permissions', select('Permissions', ['Auto', 'Ask first', 'Allow edits', 'Never ask', 'Plan only'], a['mode']))
                       + field('Tools', pick(tools)))
-            + section('For apps and jobs', field('Folder', where)
+            + section('For apps and jobs', runs_on(a['where'])
                       + field('Tasks', f'<div class="jf-inline"><span class="jf-unit">Run</span><input class="jf-input jf-num" aria-label="Tasks at a time" type="number" min="1" placeholder="Any" value="{a["n"]}"><span class="jf-unit">at a time</span></div>'))
             + section('Instructions', field('Skill', select('Skill', ['None', 'buy', 'review'], a['skill'])) + f'<div class="jf-row jf-wide"><div class="jf-ctl">{prompt(a["text"])}</div></div>'))
-    return ('<main class="je"><form><header class="je-head"></header><div class="je-body jf">' + body + '</div>' +
-            (bar(CREATE, delete=False) if new else bar(SAVE, CHAT)))+ '</main>'
+    return ('<main class="je"><form><div class="je-body jf">' + body + '</div>' +
+            (bar(CREATE, delete=False) if new else bar(SAVE, CHAT, open_menu=open_menu)))+ '</main>'
 
 
 def toolbar(button):
@@ -114,20 +130,20 @@ AGENT_LIST = f'<main class="jl-page">{toolbar("New agent")}<section>{agent_rows(
 EMPTY = ('<main class="jl-page"><div class="ag-empty"><span>No agents</span>'
          '<a class="btn btn-primary btn-lg" href="#">New agent</a></div></main>')
 
-TASKS = [('Fix the login page on phones', 'Planner', 'Working', '', '2m ago'), ('Add dark mode to the reader', 'Planner', 'Waiting', '', '5m ago'),
-         ('Update the map tiles', 'Notes', 'Waiting', '', '9m ago'), ('Speed up search', 'Planner', 'Needs you', 'wait', '1h ago'),
+TASKS = [('Fix the login page on phones', 'Planner', 'Working', '', '2m ago'), ('Add dark mode to the reader', 'Planner', 'Queued', '', '5m ago'),
+         ('Update the map tiles', 'Notes', 'Queued', '', '9m ago'), ('Speed up search', 'Planner', 'Needs you', 'wait', '1h ago'),
          ('Export to CSV', 'Planner', 'Done', '', '3h ago'), ('Move the photos', 'Notes', 'Failed', 'bad', 'Yesterday'), ('Rename the tabs', 'Planner', 'Stopped', '', 'Yesterday')]
 
 
 def tasks_page():
     rows = ''.join(f'<li class="jr"><span class="jr-name"><a class="jr-link" href="#">{t}</a></span><span class="jr-what ag-app">{app}</span>'
                    f'<span class="jr-when ag-state {tone}">{state}</span><span class="jr-last">{at}</span></li>' for t, app, state, tone, at in TASKS)
-    return ('<main class="je"><header class="je-head"></header><div class="je-body jf ag-body"><div class="jf-title"><div class="jf-name">Developer</div></div>'
+    return ('<main class="je"><div class="je-body jf ag-body"><div class="jf-title"><div class="jf-name">Developer</div></div>'
             f'<div class="ag-head">{seg(["Settings", "Tasks"], "Tasks")}</div><ul class="jl ag-tasks" style="margin-top:18px">{rows}</ul></div></main>')
 
 
-TOOLS = [('Built-in tools', [('Read', 'Reads a file', 1), ('Edit', 'Changes a file', 1), ('Bash', 'Runs a command', 1), ('WebSearch', 'Searches the web', 1)]),
-         ('Patch tools', [('patch_spawn', 'Starts a chat', 0), ('patch_send_to', 'Sends a message to another chat', 0), ('patch_decide', 'Asks you with a card', 1)])]
+TOOLS = [('Built-in tools', [('Read', 'Read a file', 1), ('Edit', 'Change a file', 1), ('Bash', 'Run a command', 1), ('WebSearch', 'Search the web', 1)]),
+         ('Patch tools', [('patch_spawn', 'Start a chat', 0), ('patch_send_to', 'Send a message to another chat', 0), ('patch_decide', 'Ask you with a card', 1)])]
 
 
 def toggle(label, on, off=''):
@@ -139,28 +155,35 @@ def tools_panel():
     groups = ''
     for title, rows in TOOLS:
         groups += f'<section class="tools-group"><h3 class="tools-group-title">{title}</h3><ul class="tools-list">' + ''.join(
-            f'<li class="tool-row"><div class="tool-row-main"><div class="tool-row-head"><code class="tool-row-name">{n}</code>{toggle(n, on)}</div>'
-            f'<p class="tool-row-desc">{d}</p></div></li>' for n, d, on in rows) + '</ul></section>'
-    return ('<section class="tools-sidebar" style="width:340px" aria-label="Tools"><div class="tools-sidebar-head"><h2 class="tools-sidebar-title">Tools</h2>'
+            f'<li class="tool-row"><div class="tool-row-main"><div class="tool-row-head"><span class="tool-row-name ag-tool">{d}</span>{toggle(d, on)}</div>'
+            f'<p class="tool-row-desc jf-mono">{n}</p></div></li>' for n, d, on in rows) + '</ul></section>'
+    return ('<section class="tools-sidebar" style="width:340px" aria-label="Tools"><div class="tools-sidebar-head"><h2 class="tools-sidebar-title">Tools</h2>' + MARK +
             f'<button type="button" class="icon-btn tools-sidebar-close" aria-label="Close Tools">{icon("<path d=%sM18 6 6 18M6 6l12 12%s/>" % (chr(34), chr(34)))}</button></div>'
             f'<div class="tools-scroll">{groups}</div></section>')
 
 
-def job_form():
-    """The real job form with an agent doing the work: what the agent already says is not asked again."""
+JOB_KINDS = {
+    'Agent': ('Package updates', lambda: field('Agent', select('Agent', list(AGENTS))) + runs_on(DEV_PLACE) + field('Chat', select('Chat', ['New chat each run', 'Same chat every run'])),
+              lambda: section('Message', f'<div class="jf-row jf-wide"><div class="jf-ctl">{prompt("Check for updates to the packages and make them.", True)}</div></div>')),
+    'Chat': ('Weekly spend', lambda: field('Chat', select('Chat', ['New chat each run', 'Same chat every run', 'Existing chat…'])) + runs_on(('bus', '~/projects/bus', 'Laptop')) + field('Model', pick('Opus')),
+             lambda: section('Instructions', field('Skill', select('Skill', ['None', 'buy'])) + f'<div class="jf-row jf-wide"><div class="jf-ctl">{prompt("Work out what I spent last week.", True)}</div></div>')),
+    'Script': ('Back up photos', lambda: runs_on(('photos', '~/photos', 'Home server'))
+               + '<div class="jf-box ag-script"><div class="ag-script-head">Script</div><pre>./backup.sh --to archive</pre></div>', lambda: ''),
+}
+DEV_PLACE = AGENTS['Developer']['where']
+
+
+def job_form(kind):
+    """The real job form. Where it runs is the same row whatever the job does."""
+    name, rows, after = JOB_KINDS[kind]
     a, b = JOB.index('<main'), JOB.index('</main>') + 7
-    main = JOB[a:b].replace('value="Weekly spend"', 'value="Package updates"')
+    main = JOB[a:b].replace('value="Weekly spend"', f'value="{name}"').replace('<header class="je-head"></header>', '')
     i = main.index('data-testid="group-action"')
     s = main.rindex('<section', 0, i)
-    e = main.index('data-testid="job-more"')
-    e = main.rindex('<section', 0, e)
-    what = section('What', field('Do', seg(['Agent', 'Chat', 'Script'], 'Agent')) + field('Agent', select('Agent', list(AGENTS))) + field('Folder', pick('The agent’s own', '~/projects', 'Home server'))
-                   + field('Chat', select('Chat', ['New chat each run', 'Same chat every run'])))
-    ask = section('Message', f'<div class="jf-row jf-wide"><div class="jf-ctl">{prompt("Check for updates to the packages and make them.", True)}</div></div>')
-    main = main[:s] + what + ask + main[e:]
+    e = main.rindex('<section', 0, main.index('data-testid="job-more"'))
+    main = main[:s] + section('What', field('Do', seg(['Agent', 'Chat', 'Script'], kind)) + rows()) + after() + main[e:]
     more = main.index('<div data-testid="more-body">')
-    end = main.index('</section>', more)
-    main = main[:more] + main[end:]
+    main = main[:more] + main[main.index('</section>', more):]
     return main.replace('aria-expanded="true" data-testid="job-more-toggle"', 'aria-expanded="false" data-testid="job-more-toggle"')
 
 
@@ -173,9 +196,13 @@ def jobs_menu():
 
 
 # --- an app and the agents it may use ---
-SCOPES = [('start', 'Give agents new tasks', ''), ('read', 'See how its tasks are going', 'Only tasks {app} sent, not your other chats'),
-          ('send', 'Answer agents’ questions', 'A yes from {app} counts as your approval'), ('stop', 'Stop its tasks', '')]
-ALL = ('read', 'start', 'send', 'stop')
+# The one list of permissions: key, scope name, words, what it means for an app, for an agent.
+TASKS_LIST = [('start', 'tasks:start', 'Give agents tasks', '', ''), ('read', 'tasks:read', 'See how tasks are going', 'Only tasks {app} sent', ''),
+              ('answer', 'tasks:answer', 'Answer agents’ questions', '', ''), ('approve', 'tasks:approve', 'Approve what agents ask to do', 'A yes from {app} counts as yours', 'Only you, or an app you allow'),
+              ('stop', 'tasks:stop', 'Stop tasks', '', '')]
+PATCH_LIST = [('patch:change', 'Change jobs and settings', 'Ask'), ('accounts:change', 'Change accounts, keys and devices', 'Ask'),
+              ('browser:use', 'Use my signed-in browser', 'Allow'), ('devices:use', 'Use my phone, speakers and TV', 'Allow')]
+ALL = ('start', 'read', 'answer', 'stop')
 
 
 def row(title, ctrl, sub=''):
@@ -185,13 +212,12 @@ def row(title, ctrl, sub=''):
 
 def allowed(app, agents, can):
     return (f'<div class="scopes"><div class="scope-head set-row-title">Agents {app} can use</div>' + ''.join(row(n, toggle(n, n in agents), a['about']) for n, a in AGENTS.items())
-            + '<div class="scope-head set-row-title">What ' + app + ' can do</div>' + ''.join(row(t, toggle(t, k in can), s.format(app=app)) for k, t, s in SCOPES) + '</div>')
+            + '<div class="scope-head set-row-title">What ' + app + ' can do</div>' + ''.join(row(t + (MARK if k == 'approve' else ''), toggle(t, k in can), s.format(app=app)) for k, _, t, s, _a in TASKS_LIST) + '</div>')
 
 
-def ask(app, site, agents, can, moving=False):
-    existing = ('<div class="ask-existing">' + row('Connect as', f'<select aria-label="Connect as"><option>{app}, already connected</option><option>New app</option></select>') + '</div>') if moving else ''
+def ask(app, site, agents, can):
     ok = agents and can
-    return (f'<div class="ask-screen"><div class="signin-card ask"><h1 class="ask-title">Connect {app}?</h1><span class="set-sub">{site}</span>{existing}{allowed(app, agents, can)}'
+    return (f'<div class="ask-screen"><div class="signin-card ask"><h1 class="ask-title">Connect {app}?</h1><span class="set-sub">{site}</span>{allowed(app, agents, can)}'
             '<div class="ask-actions"><button type="button" class="btn btn-lg">Don’t allow</button>'
             f'<button type="button" class="btn btn-primary btn-lg"{"" if ok else " disabled"}>Allow</button></div></div></div>')
 
@@ -201,17 +227,45 @@ def apps(card):
     b = SETTINGS.index('</section>', a)
     html = SETTINGS[:a] + '<h2 class="set-label">Apps</h2><div class="set-card">' + card + '</div>' + SETTINGS[b:]
     html = html.replace('<a href="/app/settings" class="nav-row ', '<a href="#" class="nav-row">Agents</a><a href="/app/settings" class="nav-row ', 1)
-    return re.sub(r'(data-testid="settings-intro">)[^<]*', r'\1Apps that can send your agents tasks.', html)
+    return settings_nav(re.sub(r'(data-testid="settings-intro">)[^<]*', r'\1Apps that can send your agents tasks.', html))
+
+
+def settings_nav(html):
+    return html.replace('data-testid="settings-nav-agent"><span>Agent</span>', f'data-testid="settings-nav-agent"><span>Chat defaults</span>{MARK}')
+
+
+def level(label, on):
+    return select(label, ['Off', 'Ask', 'Allow'], on)
+
+
+def access():
+    """Settings, Agent access: the same list, with Ask as a third answer."""
+    never = '<span class="set-sub">Never</span>'
+    tasks = ''.join(row(t + (MARK if k == 'approve' else ''), never if k == 'approve' else level(t, 'Ask'), s) for k, _, t, _app, s in TASKS_LIST)
+    rest = ''.join(row(t, level(t, on)) for _, t, on in PATCH_LIST)
+    group = lambda title, body: f'<section class="set-group"><h2 class="set-label">{title}</h2><div class="set-card ag-levels">{body}</div></section>'
+    a = ACCESS.index('<section class="set-group"><h2 class="set-label">Agents can</h2>')
+    b = ACCESS.index('<section class="set-group"><h2 class="set-label">Use the screen')
+    webhooks = row('Work started by webhooks', select('Work started by webhooks', ['Always ask', 'Use my settings']))
+    return settings_nav(ACCESS[:a] + group('Tasks in other chats', tasks) + group('The rest of Patch', rest + webhooks) + ACCESS[b:])
+
+
+def one_list():
+    head = '<div class="ol-row ol-head"><span>Permission</span><span>An app</span><span>An agent</span></div>'
+    line = lambda scope, t, app, agent: f'<div class="ol-row"><div><div class="ol-name">{t}</div><div class="ol-scope">{scope}</div></div><div data-who="An app">{app}</div><div data-who="An agent">{agent}</div></div>'
+    none = '<span class="ol-none">Not offered</span>'
+    rows = ''.join(line(sc, t + (MARK if k == 'approve' else ''), toggle(t, k in ALL), '<span class="ol-none">Never</span>' if k == 'approve' else level(t, 'Ask')) for k, sc, t, *_ in TASKS_LIST)
+    rows += ''.join(line(sc, t, none, level(t, on)) for sc, t, on in PATCH_LIST)
+    return f'<main class="ways"><h1>One list of permissions for apps and agents</h1><div class="ol">{head}{rows}</div></main>'
 
 
 CHANGE = '<button type="button" class="btn btn-ghost">Change</button>'
-TODO = row('Planner', CHANGE, 'Developer, Buyer, Admin · Can give, see, answer and stop tasks · Used 2m ago')
-NOTES = row('Notes', CHANGE, 'Developer · Can give and see tasks · Used yesterday')
+TODO = row('Planner', CHANGE, 'Developer, Buyer, Admin · Used 2m ago')
+NOTES = row('Notes', CHANGE, 'Developer · Used yesterday')
 
 
-def changing(old_key=False):
-    key = '<div class="scopes">' + row('Old key', '<button type="button" class="btn btn-ghost btn-danger">Remove</button>', 'Used 2m ago') + '</div>' if old_key else ''
-    return ('<div class="set-row stack set-form"><span class="set-row-title">Planner</span>' + allowed('Planner', list(AGENTS), ALL) + key +
+def changing():
+    return ('<div class="set-row stack set-form"><span class="set-row-title">Planner</span>' + allowed('Planner', list(AGENTS), ALL) +
             '<div class="set-inline"><button type="button" class="btn btn-ghost btn-danger">Disconnect</button><span class="scope-gap"></span>'
             '<button type="button" class="btn">Cancel</button><button type="button" class="btn btn-primary">Save</button></div></div>')
 
@@ -231,7 +285,7 @@ WAYS = [
      ('Its own', 'Its own, always', 'Its own', 'Its own', 'Its own'),
      'With @ in a chat it may run on another computer, where it cannot see the chat’s files. An agent that never asks runs that way from any chat.'),
     ('B', 'The agent decides how, the place decides where', 'Recommended',
-     ('Its own', 'The chat’s with @. Its own for an app or a job', 'Its own, or the chat’s if it has none', 'Its own, but never more than the chat allows', 'Its own, without any the chat has off'),
+     ('Its own', 'The chat’s with @, the job’s in a job, its own for an app', 'Its own, or the chat’s if it has none', 'Its own, but never more than the chat allows', 'Its own, without any the chat has off'),
      'One agent works in any folder. Started from a chat, by you or by another agent, it can only do what that chat may do without asking. Anything more it asks for in its answer.'),
     ('C', 'The place decides everything but the instructions', '',
      ('Its own', 'The chat’s with @. Chosen for each app and each job', 'The chat’s, the app’s or the job’s', 'The chat’s, the app’s or the job’s', 'The chat’s, the app’s or the job’s'),
@@ -256,7 +310,7 @@ def app_places():
         out += row(name, toggle(name, on), AGENTS[name]['about'])
         if on:
             sel = lambda label, options: row(label, f'<select aria-label="{label}">' + ''.join(f'<option>{o}</option>' for o in options) + '</select>')
-            out += '<div class="ask-place">' + sel('Folder', ['~/projects, Home server']) + sel('Model', ['Opus']) + sel('Permissions', ['Never ask']) + sel('Tools', ['All on']) + '</div>'
+            out += '<div class="ask-place">' + sel('Computer', ['Home server']) + sel('Folder', ['~/projects']) + sel('Model', ['Opus']) + sel('Permissions', ['Never ask']) + sel('Tools', ['All on']) + '</div>'
     return ('<div class="ask-screen"><div class="signin-card ask"><h1 class="ask-title">Connect Notes?</h1><span class="set-sub">notes.example.com</span>'
             f'<div class="scopes"><div class="scope-head set-row-title">Agents</div>{out}</div>'
             '<div class="ask-actions"><button type="button" class="btn btn-lg">Don’t allow</button><button type="button" class="btn btn-primary btn-lg">Allow</button></div></div></div>')
@@ -303,12 +357,12 @@ def at_picked():
     return chat_page(quiet(draft(html, f'@Developer fix the login page {DRAFT}')))
 
 
-def at_chat(reply=''):
+def at_chat(reply='', state='Done'):
     """The person's message, the agent's row, and what the chat says once it has the answer."""
     html = AT['run'].replace('<p>run the job</p>', f'<p><button type="button" class="msg-skill-chip">{icon(AT_ICON, 15)}Developer</button> fix the login page {DRAFT}</p>')
     html = html.replace('resume job', ASKED).replace('Agents · Running', 'Developer · Running')
     if reply:
-        html = html.replace('Developer · Running', 'Developer · Done').replace('data-state="working"', 'data-state="done"')
+        html = html.replace('Developer · Running', f'Developer · {state}').replace('data-state="working"', 'data-state="%s"' % ('done' if state == 'Done' else 'asks'))
         html = re.sub(r'<div class="delegate-actions">[\s\S]*?</div>', '', html, count=1)
         html = re.sub(r'<div class="agent-row"[\s\S]*?</button></div>', '', html, count=1)
         html = once(r'(?=</div></section><div class="chat-foot">)', f'<div class="msg msg-assistant"><div class="content md"><p>{reply}</p></div></div>', html)
@@ -332,16 +386,22 @@ def phone_editor(name):
     p = lambda t, g='': f'<div class="pg-c"><span>{t}</span><span class="g">{g}</span>{DOWN}</div>'
     segs = '<div class="pg-seg"><button class="on">Settings</button><button>Tasks</button></div>'
     return phone(f'<div class="pg-head"><button class="pg-back" aria-label="Back">{BACK}</button><h1>{name}</h1></div>{segs}<div class="pg-body">'
-                 + f('What it does', f'<div class="pg-c">{a["about"]}</div>') + f('Address', f'<div class="pg-c"><span class="mono">{SITE}{name.lower()}</span>{COPY}</div>')
+                 + f('What it does', f'<div class="pg-c">{a["about"]}</div>') + f('Address', f'<div class="pg-copy"><span class="mono">{SITE}{name.lower()}</span>{COPY}</div>')
                  + '<h2>How it works</h2>' + f('Model', p(a['model'])) + f('Permissions', p(a['mode'])) + f('Tools', p('All on'))
-                 + '<h2>For apps and jobs</h2>' + f('Folder', p(a['where'][1], a['where'][2])) + f('Tasks at a time', f'<div class="pg-c">{a["n"]}</div>')
+                 + '<h2>For apps and jobs</h2>' + f('Runs on', p(a['where'][2]) + p(a['where'][1])) + f('Tasks at a time', f'<div class="pg-c">{a["n"]}</div>')
                  + '<h2>Instructions</h2>' + f('Skill', p(a['skill'])) + f('Prompt', f'<div class="pg-c tall">{a["text"]}</div>')
                  + '</div><div class="pg-foot"><button class="go">Save</button><button>New chat</button></div>')
 
 
 def phone_tasks():
-    rows = ''.join(f'<div class="pg-row"><div class="t"><span>{t}</span><span>{at}</span></div><div class="s {tone}">{state}</div></div>' for t, _, state, tone, at in TASKS)
+    rows = ''.join(f'<div class="pg-row"><div class="t"><span>{t}</span><span>{at}</span></div><div class="s {tone}">{state}<span class="app">{app}</span></div></div>' for t, app, state, tone, at in TASKS)
     return phone(f'<div class="pg-head"><button class="pg-back" aria-label="Back">{BACK}</button><h1>Developer</h1></div><div class="pg-seg"><button>Settings</button><button class="on">Tasks</button></div><div class="pg-body">{rows}</div>')
+
+
+def phone_access():
+    card = lambda rows: '<div class="pg-levels">' + ''.join(f'<div><span>{t}</span><span class="g">{v}{DOWN if v != "Never" else ""}</span></div>' for t, v in rows) + '</div>'
+    return phone(f'<div class="pg-head"><button class="pg-back" aria-label="Back">{BACK}</button><h1>Agent access</h1></div><div class="pg-body"><h2>Tasks in other chats</h2>'
+                 + card([(t, 'Never' if k == 'approve' else 'Ask') for k, _, t, *_ in TASKS_LIST]) + '<h2>The rest of Patch</h2>' + card([(t, on) for _, t, on in PATCH_LIST]) + '</div>')
 
 
 def phone_chat(field, menu='', stream=''):
@@ -365,22 +425,37 @@ def phone_said(text):
     return f'<div class="p-agent"><p>{text}</p></div>'
 
 
+ASKS = 'Needs an answer'
 BLANK = dict(about='', skill='None', where=None, model='Default', text='', mode='Auto', n='')
 DEV = AGENTS['Developer']
 WEB, OTHER, PHONE = ('real.css', 'proposal.css'), ('other.css',), ('phone.css', 'phone-proposal.css')
+COMPARED = json.loads((H / 'changes.json').read_text())
+
+
+def changes():
+    out = ''
+    for c in COMPARED:
+        pics = ''.join(f'<figure><figcaption>{w}</figcaption><img src="changes/{c["id"]}-{w.lower()}.png" alt="{c["title"]}, {w.lower()}"></figure>' for w in ('Before', 'After') if c.get(w.lower()))
+        out += f'<section class="chg"><h2>{c["title"]}</h2><span class="chg-why">{c["why"]}</span><div class="chg-pair">{pics}</div></section>'
+    return f'<main class="ways"><h1>What changed</h1>{out}</main>'
+
+
 SCREENS = [
     ('index', 'Question: who decides what', WEB, ways()),
+    ('one-list', 'Question: one list of permissions', WEB, one_list()),
+    ('changes', 'What changed: before and after', WEB, changes()),
     ('way-c', 'What C adds when an app connects', WEB, app_places()),
     ('at-type', 'In a chat: type @', WEB, at_menu('@', list(AGENTS))),
     ('at-none', 'In a chat: no such agent', WEB, at_menu('@plumb', [])),
     ('at-picked', 'In a chat: agent picked', WEB, at_picked()),
     ('at-running', 'In a chat: the agent at work', WEB, at_chat()),
     ('at-done', 'In a chat: its answer', WEB, at_chat(ANSWER)),
-    ('at-question', 'In a chat: it has a question', WEB, at_chat(QUESTION)),
+    ('at-question', 'In a chat: it has a question', WEB, at_chat(QUESTION, ASKS)),
     ('agents', 'Agents', WEB, shell('Agents', AGENT_LIST)),
     ('developer', 'Developer', WEB, shell('Developer', editor('Developer', DEV))),
     ('buyer', 'Buyer', WEB, shell('Buyer', editor('Buyer', AGENTS['Buyer']))),
     ('admin', 'Admin', WEB, shell('Admin', editor('Admin', AGENTS['Admin']))),
+    ('agent-menu', 'Deleting an agent', WEB, shell('Developer', editor('Developer', DEV, open_menu=True))),
     ('tasks', 'Tasks sent to an agent', WEB, shell('Developer', tasks_page())),
     ('tools', 'Choosing an agent’s tools', WEB, shell('Developer', f'<div class="ag-pair">{editor("Developer", DEV, tools="2 off")}{tools_panel()}</div>')),
     ('new', 'New agent', WEB, shell('New agent', editor('', BLANK, new=True))),
@@ -388,19 +463,22 @@ SCREENS = [
     ('first-1', 'First time 1: in another app, not Patch', OTHER, OTHER_ADD),
     ('first-2', 'First time 2: Patch asks you', WEB, ask('Notes', 'notes.example.com', ['Developer'], ALL)),
     ('first-3', 'First time 3: in that app, send a task', OTHER, OTHER_SEND),
-    ('job-agent', 'A job that runs an agent', WEB, shell('Package updates', job_form(), 'jobs')),
+    ('job-agent', 'A job that runs an agent', WEB, shell('Package updates', job_form('Agent'), 'jobs')),
+    ('job-chat', 'A job that runs a chat', WEB, shell('Weekly spend', job_form('Chat'), 'jobs')),
+    ('job-script', 'A job that runs a script', WEB, shell('Back up photos', job_form('Script'), 'jobs')),
     ('job-menu', 'Making an agent from a job', WEB, shell('Jobs', jobs_menu(), 'jobs')),
-    ('moving', 'An app moving off its old key', WEB, ask('Planner', 'planner.example.com', list(AGENTS), ALL, True)),
     ('apps', 'Connected apps', WEB, apps(TODO + NOTES)),
-    ('change', 'Changing or disconnecting an app', WEB, apps(changing(True) + NOTES)),
-    ('no-apps', 'No apps connected', WEB, apps('<div class="set-row"><span class="set-sub">No apps connected</span></div>')),
+    ('change', 'Changing or disconnecting an app', WEB, apps(changing() + NOTES)),
+    ('access', 'Agent access', WEB, access()),
+    ('no-apps', 'No apps connected', WEB, apps(row('No apps connected', '<a class="btn" href="#">Agents</a>', 'To connect one, copy an agent’s address into the app'))),
     ('phone-agents', 'Phone: agents', PHONE, phone_list()),
     ('phone-developer', 'Phone: an agent', PHONE, phone_editor('Developer')),
     ('phone-tasks', 'Phone: tasks', PHONE, phone_tasks()),
+    ('phone-access', 'Phone: agent access', PHONE, phone_access()),
     ('phone-at', 'Phone: type @', PHONE, phone_chat('<span class="txt">@</span>', PHONE_MENU)),
     ('phone-running', 'Phone: the agent at work', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run('Running'))),
     ('phone-done', 'Phone: its answer', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run('Done') + phone_said(ANSWER))),
-    ('phone-question', 'Phone: it has a question', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run('Done') + phone_said(QUESTION))),
+    ('phone-question', 'Phone: it has a question', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run(ASKS) + phone_said(QUESTION))),
 ]
 for sid, name, css, body in SCREENS:
     links = ''.join(f'<link rel="stylesheet" href="{c}">' for c in css)

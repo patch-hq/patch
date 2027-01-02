@@ -6,6 +6,16 @@
    "path": "index.html"
   },
   {
+   "id": "one-list",
+   "name": "Question: one list of permissions",
+   "path": "one-list.html"
+  },
+  {
+   "id": "changes",
+   "name": "What changed: before and after",
+   "path": "changes.html"
+  },
+  {
    "id": "way-c",
    "name": "What C adds when an app connects",
    "path": "way-c.html"
@@ -61,6 +71,11 @@
    "path": "admin.html"
   },
   {
+   "id": "agent-menu",
+   "name": "Deleting an agent",
+   "path": "agent-menu.html"
+  },
+  {
    "id": "tasks",
    "name": "Tasks sent to an agent",
    "path": "tasks.html"
@@ -101,14 +116,19 @@
    "path": "job-agent.html"
   },
   {
+   "id": "job-chat",
+   "name": "A job that runs a chat",
+   "path": "job-chat.html"
+  },
+  {
+   "id": "job-script",
+   "name": "A job that runs a script",
+   "path": "job-script.html"
+  },
+  {
    "id": "job-menu",
    "name": "Making an agent from a job",
    "path": "job-menu.html"
-  },
-  {
-   "id": "moving",
-   "name": "An app moving off its old key",
-   "path": "moving.html"
   },
   {
    "id": "apps",
@@ -119,6 +139,11 @@
    "id": "change",
    "name": "Changing or disconnecting an app",
    "path": "change.html"
+  },
+  {
+   "id": "access",
+   "name": "Agent access",
+   "path": "access.html"
   },
   {
    "id": "no-apps",
@@ -139,6 +164,11 @@
    "id": "phone-tasks",
    "name": "Phone: tasks",
    "path": "phone-tasks.html"
+  },
+  {
+   "id": "phone-access",
+   "name": "Phone: agent access",
+   "path": "phone-access.html"
   },
   {
    "id": "phone-at",

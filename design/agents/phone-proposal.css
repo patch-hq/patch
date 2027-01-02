@@ -39,3 +39,9 @@
 .pg-agent { margin: 0; }
 .p-tools .p-send { margin-left: auto; }
 .pg-agent .t span:last-child { margin-left: 0; color: inherit; font-weight: 500; font-size: 16px; white-space: normal; }
+.pg-copy { display: flex; align-items: flex-start; gap: 12px; padding: 4px 0; font-size: 15px; overflow-wrap: anywhere; } .pg-copy svg { flex: none; margin: 2px 0 0 auto; }
+.pg-f .pg-c + .pg-c { margin-top: 8px; }
+.pg-row .s .app::before { content: ' · '; } .pg-row .s .app { color: var(--ink3); }
+.pg-levels { background: var(--paper-raised); border: 1px solid var(--line-soft); border-radius: 12px; padding: 0 14px; }
+.pg-levels > div { display: flex; align-items: center; gap: 12px; min-height: 52px; font-size: 16px; } .pg-levels > div + div { border-top: 1px solid var(--line-soft); }
+.pg-levels .g { margin-left: auto; color: var(--ink3); font-size: 15px; display: flex; align-items: center; gap: 6px; }

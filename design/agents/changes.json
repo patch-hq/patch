@@ -1,0 +1,197 @@
+[
+ {
+  "id": "access",
+  "title": "Agent access",
+  "why": "Tom’s note: the same list, with Ask",
+  "before": [
+   "access-old.html",
+   ".set-head, .set-group:nth-of-type(1)"
+  ],
+  "after": [
+   "access.html",
+   ".set-head, .set-group:nth-of-type(-n+2)"
+  ]
+ },
+ {
+  "id": "connect",
+  "title": "Connecting an app",
+  "why": "Tom’s note, and a suggestion: approving is its own switch, and starts off",
+  "before": [
+   "first-2.html",
+   ".signin-card"
+  ],
+  "after": [
+   "first-2.html",
+   ".signin-card"
+  ]
+ },
+ {
+  "id": "change",
+  "title": "Changing an app",
+  "why": "Tom’s note: no old key",
+  "before": [
+   "change.html",
+   ".set-card"
+  ],
+  "after": [
+   "change.html",
+   ".set-card"
+  ]
+ },
+ {
+  "id": "job",
+  "title": "Where a job runs",
+  "why": "Tom’s note: computer, then folder, for all three kinds",
+  "before": [
+   "job-agent.html",
+   ".je-body > .jf-section:nth-of-type(2)"
+  ],
+  "after": [
+   "job-agent.html",
+   ".je-body > .jf-section:nth-of-type(2)"
+  ]
+ },
+ {
+  "id": "agent",
+  "title": "An agent",
+  "why": "Fixes: address as plain text, computer then folder, its own icon, no empty band. Suggestion: Delete in a menu",
+  "before": [
+   "developer.html",
+   ".pane-tab.shown, .je, .je-bar"
+  ],
+  "after": [
+   "agent-menu.html",
+   ".pane-tab.shown, .je, .je-bar"
+  ]
+ },
+ {
+  "id": "question",
+  "title": "When an agent needs an answer",
+  "why": "Fix",
+  "before": [
+   "at-question.html",
+   ".msg"
+  ],
+  "after": [
+   "at-question.html",
+   ".msg"
+  ]
+ },
+ {
+  "id": "tasks",
+  "title": "Tasks",
+  "why": "Fix: Queued, not Waiting",
+  "before": [
+   "tasks.html",
+   ".ag-tasks"
+  ],
+  "after": [
+   "tasks.html",
+   ".ag-tasks"
+  ]
+ },
+ {
+  "id": "list",
+  "title": "Agents",
+  "why": "Fix: queued, and its own icon",
+  "before": [
+   "agents.html",
+   ".pane-tab.shown, .jl-page > section"
+  ],
+  "after": [
+   "agents.html",
+   ".pane-tab.shown, .jl-page > section"
+  ]
+ },
+ {
+  "id": "apps",
+  "title": "Connected apps",
+  "why": "Fix: agents and last use, the rest under Change",
+  "before": [
+   "apps.html",
+   ".set-card"
+  ],
+  "after": [
+   "apps.html",
+   ".set-card"
+  ]
+ },
+ {
+  "id": "no-apps",
+  "title": "No apps connected",
+  "why": "Fix: says how to connect one",
+  "before": [
+   "no-apps.html",
+   ".set-card"
+  ],
+  "after": [
+   "no-apps.html",
+   ".set-card"
+  ]
+ },
+ {
+  "id": "tools",
+  "title": "Tools",
+  "why": "Suggestion: what it does first, its name second",
+  "before": [
+   "tools.html",
+   ".tools-sidebar"
+  ],
+  "after": [
+   "tools.html",
+   ".tools-sidebar"
+  ]
+ },
+ {
+  "id": "nav",
+  "title": "Settings menu",
+  "why": "Suggestion: Agent becomes Chat defaults",
+  "before": [
+   "apps.html",
+   "[data-testid^=\"settings-nav-\"]"
+  ],
+  "after": [
+   "apps.html",
+   "[data-testid^=\"settings-nav-\"]"
+  ]
+ },
+ {
+  "id": "phone-agent",
+  "title": "Phone: an agent",
+  "why": "Fix: address as plain text, computer then folder",
+  "before": [
+   "phone-developer.html",
+   ".screen"
+  ],
+  "after": [
+   "phone-developer.html",
+   ".screen"
+  ]
+ },
+ {
+  "id": "phone-tasks",
+  "title": "Phone: tasks",
+  "why": "Fix: Queued, and which app sent each one",
+  "before": [
+   "phone-tasks.html",
+   ".pg-body"
+  ],
+  "after": [
+   "phone-tasks.html",
+   ".pg-body"
+  ]
+ },
+ {
+  "id": "phone-question",
+  "title": "Phone: when an agent needs an answer",
+  "why": "Fix",
+  "before": [
+   "phone-question.html",
+   ".p-stream > :not(.spacer)"
+  ],
+  "after": [
+   "phone-question.html",
+   ".p-stream > :not(.spacer)"
+  ]
+ }
+]
