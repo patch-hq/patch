@@ -14,7 +14,10 @@ export class RestrictedTurns {
 
   /** Everything sent to a host: only what starts a turn counts. */
   delivered(event: WireEvent): void {
-    if (event.type === 'patch.send_to') return this.set(event.targetChatId, event.restricted);
+    if (event.type === 'patch.send_to') {
+      // What a run of a job messages is a run of that job, so its requests count against the job's limit.
+      return this.set(event.targetChatId, event.restricted, this.jobOf(event.sourceChatId));
+    }
     if (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') return;
     if (event.chatId === undefined) return;
     this.set(
