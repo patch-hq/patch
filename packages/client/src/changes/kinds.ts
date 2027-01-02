@@ -28,6 +28,7 @@ import { ApiError } from '../rest/request.js';
 import { TRY_LATER_CODES } from '../delivery/tryLater.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { changeFrames, HostBack } from './frames.js';
+import { spawnOutcome } from './spawnOutcome.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
 
@@ -176,7 +177,8 @@ export const changeKinds = {
   /**
    * A command for a call: done when the server has handed it to the call's host. Now or never, so an away host
    * refuses it. Starting or answering is given CALL_REACH_MS from the press, whatever the link does and across a
-   * restart of the app: past that the person has stopped waiting, and a call must not open by itself.
+   * restart of the app: past that the person has stopped waiting, and a call must not open by itself. A start on a chat
+   * still being made waits for it, in the same time; if the chat is not made, its own line says why and the call ends quietly.
    */
   'call.command': kind<CallCommandEvent & { askedAt?: number }>({
     lane: (b) => `call/${b.callId ?? b.chatId ?? b.requestId}`,
@@ -191,10 +193,18 @@ export const changeKinds = {
             Math.max(0, (askedAt ?? 0) + CALL_REACH_MS - Date.now()),
           )
         : undefined;
+      const inTime = AbortSignal.any([signal, late.signal]);
       try {
+        if (b.op === 'start' && b.chatId !== undefined) {
+          const chat = await spawnOutcome(b.chatId, inTime);
+          if (!chat.ok) {
+            callStartRefused.emit();
+            return;
+          }
+        }
         for (;;) {
           try {
-            await frame(id, b, AbortSignal.any([signal, late.signal]), { live: true });
+            await frame(id, b, inTime, { live: true });
             return;
           } catch (e) {
             if (!opens || !(e instanceof TryLater) || signal.aborted || late.signal.aborted) {

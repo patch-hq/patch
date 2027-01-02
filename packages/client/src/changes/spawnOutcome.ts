@@ -9,9 +9,9 @@ export type SpawnOutcome =
 const spawnIn = (chatId: string) =>
   outbox.inLane(chatId).find((e) => e.kind === 'change' && e.name === 'chat.spawn');
 
-/** Resolves when the chat's spawn change was sent (the server holds or has the chat), failed, or was discarded. */
-export function spawnOutcome(chatId: string): Promise<SpawnOutcome> {
-  return new Promise((resolve) => {
+/** Resolves when the chat's spawn change was sent (the server holds or has the chat), failed, or was discarded; rejects with the signal's reason if it aborts first. */
+export function spawnOutcome(chatId: string, signal?: AbortSignal): Promise<SpawnOutcome> {
+  return new Promise((resolve, reject) => {
     const entry = spawnIn(chatId);
     if (entry === undefined) {
       resolve({ ok: true });
@@ -26,7 +26,20 @@ export function spawnOutcome(chatId: string): Promise<SpawnOutcome> {
       });
       return;
     }
-    const off = outbox.subscribe((change) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const off = (): void => {
+      unsubscribe();
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onAbort = (): void => {
+      off();
+      reject(signal!.reason);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const unsubscribe = outbox.subscribe((change) => {
       if (change.type === 'failed' && change.entry.localId === entry.localId) {
         off();
         const { failure } = change.entry;

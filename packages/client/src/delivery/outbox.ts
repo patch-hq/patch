@@ -14,7 +14,7 @@ import {
   type OutboxTurn,
   phaseOf,
 } from '@patch/outbox';
-import { againOnNewConnection } from '../rest/hold.js';
+import { againOnNewConnection, isNotReached } from '../rest/hold.js';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { TRY_LATER_CODES } from './tryLater.js';
@@ -118,6 +118,8 @@ export const outbox = new Outbox({
         }
         if (alreadyDeleted(entry)) return;
       }
+      // Nobody refused it, and a change is safe to send twice.
+      if (isNotReached(e)) throw new TryLater('link');
       throw e instanceof TryLater
         ? e
         : asOutboxFailure(e, entry.name === 'chat.spawn' ? 'spawn' : 'host');
