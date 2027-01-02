@@ -132,7 +132,10 @@ const accessChange = (path: string, value: unknown, now: SharedSettings): Use[] 
 
 /** The person's own to decide, as the table says: who a call's microphone opens for, and where Patch Voice connects. */
 export const changeSettings: Subject = ({ body }, look) => {
-  const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
+  // Every value is on the card, so each is read by its name.
+  const changes = isRecord(body)
+    ? Object.keys(body).map((path): [string, unknown] => [path, field(body, path)])
+    : [];
   const now = look.settings();
   const address = field(body, 'voiceAppAddress') ?? '';
   const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
