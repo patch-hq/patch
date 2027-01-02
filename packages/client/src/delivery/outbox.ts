@@ -14,6 +14,7 @@ import {
   type OutboxTurn,
   phaseOf,
 } from '@patch/outbox';
+import { againOnNewConnection } from '../rest/hold.js';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { TRY_LATER_CODES } from './tryLater.js';
@@ -102,7 +103,10 @@ export const outbox = new Outbox({
       | undefined;
     if (!kind) throw new Error(`unknown change ${entry.name}`);
     try {
-      const answer = await kind.send(entry.body, signal, entry.localId);
+      const answer = await againOnNewConnection(
+        (attempt) => kind.send(entry.body, attempt, entry.localId),
+        signal,
+      );
       changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
     } catch (e) {
       // The server's own not-found code, never a bare 404: a proxy answers those, and must not drop a chat.

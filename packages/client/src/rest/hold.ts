@@ -101,3 +101,25 @@ export function watchConnection(on: { replaced(): void; rerouted(): void }): () 
   ];
   return () => stops.forEach((stop) => stop());
 }
+
+/**
+ * Runs `send`, and again in its place whenever the connection it began on may be dead: what was on that connection
+ * may never be answered. Only for what does no harm sent twice.
+ */
+export async function againOnNewConnection<T>(
+  send: (signal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  for (;;) {
+    const moved = new AbortController();
+    const cut = (): void => moved.abort();
+    const stop = watchConnection({ replaced: cut, rerouted: cut });
+    try {
+      return await send(AbortSignal.any([signal, moved.signal]));
+    } catch (e) {
+      if (signal.aborted || !moved.signal.aborted) throw e;
+    } finally {
+      stop();
+    }
+  }
+}
