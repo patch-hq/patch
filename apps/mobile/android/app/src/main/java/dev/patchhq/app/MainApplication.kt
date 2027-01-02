@@ -25,6 +25,7 @@ class MainApplication : Application(), ReactApplication {
           add(PatchVoiceAudioServicePackage())
           add(PatchSharePackage())
           add(PatchPastePackage())
+          add(ModalKeyboardPackage())
           add(PatchCrashPackage())
           add(PatchLogPackage())
           add(PatchReadyChipPackage())
