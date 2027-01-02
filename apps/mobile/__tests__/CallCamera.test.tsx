@@ -5,7 +5,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { previewBox } from '@patch/wire/audio';
-import { actSync, byTestId, findHost, queryHost, renderRN } from './testUtils/render';
+import { actSync, byTestId, findHost, queryHost, renderRN, update } from './testUtils/render';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 
@@ -51,6 +51,7 @@ function drag(r: ReturnType<typeof renderRN>, dx: number, dy: number): void {
 }
 
 beforeEach(() => {
+  cameraViews.mounted = 0;
   __setSafeAreaInsets({ bottom: 24 });
   useVoiceStore.setState({
     activeSession: { sessionId: 's', chatId: 'c', audioUrl: '/a', startedAt: 0 },
@@ -92,6 +93,29 @@ describe('the floating self-preview', () => {
     const s = style(r);
     expect(s.top + s.height).toBeLessThanOrEqual(WINDOW.height - COMPOSER_CLEARANCE);
     expect(s.top).toBeGreaterThan(300);
+  });
+
+  it('moves up when the room kept at the foot grows, with no new layout of its own', () => {
+    const r = mount();
+    layout(r);
+    drag(r, 0, 900);
+    update(r, <CallCamera clearance={400} />);
+    const s = style(r);
+    expect(s.top + s.height).toBeLessThanOrEqual(WINDOW.height - 400);
+  });
+
+  it('folds to its chip where the picture does not fit, and comes back', () => {
+    const r = mount();
+    layout(r);
+    const whole = style(r).height;
+    update(r, <CallCamera clearance={WINDOW.height - 60} />);
+    const s = style(r);
+    expect(s.top + s.height).toBeLessThanOrEqual(60);
+    expect(queryHost(r.root, byTestId('call-camera-chip'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('call-camera-preview-flip'))).toBeNull();
+    update(r, <CallCamera />);
+    expect(style(r).height).toBe(whole);
+    expect(cameraViews.mounted).toBe(1);
   });
 
   it('keeps one responder through a drag, so the release is the same gesture as the move', () => {
