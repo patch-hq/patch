@@ -150,7 +150,7 @@ thread, switching tracks, snoozing, pinning, reordering a queued turn, answering
 a permission prompt, saving a file from the editor pane — belong to the surfaces
 that render them (`03-wire-protocol.md` § Surface events). The CLI reads a
 transcript (`chats history`) and attaches to one (`chats attach`), where a
-permission prompt appears and is answered inline.
+permission prompt appears and is answered inline, but only for an agent's own ordinary request (a command, a file change, opening a site, a connected tool, a plan), and only to allow it once or deny it. Trusting a folder, the screen, any level of Allow, and any request the server does not recognise are a person's app's to answer (`10-auth.md` § Callers).
 
 ## Completeness
 

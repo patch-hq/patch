@@ -6,7 +6,7 @@
 // host that `patch_list_chats` just named must not read as `chat_not_found`.
 
 import type { ApprovalRequired, Refusal as Refused } from '@patch/wire/access';
-import { throwIfNotAllowed } from './permission/asking.js';
+import { accessOf, throwIfNotAllowed } from './permission/asking.js';
 
 /** How long the calling host waits for the owning host's answer. */
 export const REMOTE_RELAY_TIMEOUT_MS = 15_000;
@@ -32,7 +32,7 @@ export interface Relayed {
 /** Returns `answer`, or throws what the owning host refused with. */
 export function throwIfRefused(answer: Relayed, refusedWithoutReason: string): void {
   if (answer.ok) return;
-  throwIfNotAllowed(answer.access);
+  throwIfNotAllowed(accessOf(answer));
   throw new RemoteRelayError(
     answer.error?.code ?? 'sdk_error',
     answer.error?.message ?? refusedWithoutReason,

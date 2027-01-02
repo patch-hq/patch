@@ -2,6 +2,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import type { ChatPermissionRequestEvent } from '@patch/wire';
+import type { AccessCard } from '@patch/wire/access';
 import type { ReleaseCause } from '../turnControl.js';
 import { chatDirOf } from '../meta.js';
 import type { ChatPart } from '../chat/context.js';
@@ -9,15 +10,13 @@ import { ASK_USER_QUESTION } from '../chat/permissionPolicy.js';
 import type { PermissionAnswer } from './answer.js';
 import {
   isOwn,
+  needsApp,
   readOpenRequests,
   writeOpenRequests,
   type OpenRequest,
   type PermissionResult,
 } from './kept.js';
 import { QuestionClock } from './question.js';
-
-/** How long an answer kept for a fresh turn waits for its call. */
-const CARRIED_MS = 60 * 60 * 1000;
 
 export type PermissionsHost = ChatPart<
   | 'turnControl'
@@ -34,6 +33,18 @@ export type PermissionsHost = ChatPart<
 
 export type Request = OpenRequest;
 
+/** What a call is shown as and asks to run: its input, its description and its card. */
+export interface Shown {
+  args: Record<string, unknown>;
+  description: string | undefined;
+  access: AccessCard | undefined;
+}
+
+const sameShown = (request: ChatPermissionRequestEvent['request'], shown: Shown): boolean =>
+  isDeepStrictEqual(request.args, shown.args) &&
+  request.description === shown.description &&
+  isDeepStrictEqual(request.access, shown.access);
+
 export const asArgs = (args: unknown): Record<string, unknown> =>
   args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
 
@@ -42,6 +53,9 @@ export abstract class Requests {
   protected readonly requests = new Map<string, Request>();
   /** Asked of this host's person and of nobody's call: not kept for a restart, which asks again when it matters. */
   protected readonly transient = new Set<string>();
+
+  /** The kept allowances whose fresh turn is under way: the end of that turn ends them. */
+  protected readonly awaitingTurn = new Set<string>();
 
   /** What waits on each request: the call that asked, and any identical ones the server gave the same id. */
   protected readonly calls = new Map<string, Array<(result: PermissionResult) => void>>();
@@ -84,6 +98,13 @@ export abstract class Requests {
     return this.openOn(chatId).length > 0;
   }
 
+  /** Whether an answer is kept on `chatId` for a call that has not asked for it. */
+  hasKept(chatId: string): boolean {
+    return [...this.requests.values()].some(
+      (r) => r.ev.chatId === chatId && r.answer !== undefined,
+    );
+  }
+
   /** When each request outstanding on `chatId` was asked. */
   pendingSince(chatId: string): number[] {
     return this.openOn(chatId).map((r) => r.since);
@@ -100,11 +121,13 @@ export abstract class Requests {
 
   /**
    * The approvals outstanding on `chatId` that a spoken yes or no may answer, oldest first: not a question,
-   * which neither answers, nor a sensitive action, which only the person in an app does.
+   * which neither answers, nor anything that needs the person in an app: a sensitive action, trust for a folder.
    */
   approvalsFor(chatId: string): ChatPermissionRequestEvent[] {
     return this.openOn(chatId)
-      .filter((held) => held.ev.request.tool !== ASK_USER_QUESTION && !isOwn(held))
+      .filter(
+        (held) => held.ev.request.tool !== ASK_USER_QUESTION && !isOwn(held) && !needsApp(held),
+      )
       .map((held) => held.ev);
   }
 
@@ -125,6 +148,7 @@ export abstract class Requests {
   restore(chatId: string): void {
     for (const held of readOpenRequests(chatDirOf(this.host.metaStore, chatId))) {
       this.requests.set(held.ev.requestId, held);
+      if (held.carried !== undefined) this.awaitingTurn.add(held.ev.requestId);
       if (held.answer) this.settle(held, held.answer);
       else this.hold(held);
     }
@@ -170,15 +194,16 @@ export abstract class Requests {
   }
 
   /**
-   * A call asking again for the request the last host kept for it: its answer if it has one, else it waits on
-   * it. An agent's process repeats its own id for the call; a call of a Patch tool has none, and is the same
-   * when it is for the same tool.
+   * A call asking again for the request the last host kept for it: its answer if it has one, else it waits on it.
+   * It is the same call only when everything the person was shown and everything that will run is the same: the
+   * tool, its input, its description and card, and the call's own id. An answer kept for a fresh turn (its process
+   * was ended) is for a call of a new process, so its id is the one thing that cannot match. Anything else asks.
    */
   reAsk(
     chatId: string,
     tool: string,
     callId: string | undefined,
-    args: Record<string, unknown>,
+    shown: Shown,
     branchId: string = this.host.events.branchIdFor(chatId),
   ): Promise<PermissionResult> | undefined {
     const again = [...this.requests.values()].find(
@@ -188,7 +213,8 @@ export abstract class Requests {
         r.ev.branchId === branchId &&
         r.ev.request.tool === tool &&
         !isOwn(r) &&
-        (r.carried !== undefined ? this.carriedFor(r, args) : r.callId === callId),
+        (r.carried !== undefined || r.callId === callId) &&
+        sameShown(r.ev.request, shown),
     );
     if (!again) return undefined;
     if (again.answer) {
@@ -199,15 +225,19 @@ export abstract class Requests {
   }
 
   /**
-   * An answer kept for a fresh turn (the process that asked was ended) is for the call the fresh turn makes with the
-   * same input, within the hour: it is a new process, so the call has a new id.
+   * The turn an allowance was kept for has ended: a call it did not make is not the one the person allowed. What
+   * `restore` found waits for the next turn to end, for the one it was kept for began before the restart.
    */
-  private carriedFor(r: Request, args: Record<string, unknown>): boolean {
-    return (
-      r.answer !== undefined &&
-      this.host.now() - (r.carried ?? 0) < CARRIED_MS &&
-      isDeepStrictEqual(r.ev.request.args, args)
-    );
+  turnEnded(chatId: string, branchId: string): void {
+    let any = false;
+    for (const r of [...this.requests.values()]) {
+      if (r.carried === undefined || r.ev.chatId !== chatId || r.ev.branchId !== branchId) continue;
+      if (!this.awaitingTurn.has(r.ev.requestId)) continue;
+      this.requests.delete(r.ev.requestId);
+      this.awaitingTurn.delete(r.ev.requestId);
+      any = true;
+    }
+    if (any) this.persist(chatId);
   }
 
   /** The answer to a request an agent's call asked of the last host has been had, or never will be. */

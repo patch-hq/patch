@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { refusal } from '../chat/permissionPolicy.js';
 import type { PermissionResult } from './kept.js';
 import type { Announcing } from './announce.js';
-import { levelKeyOf, type Family } from './access.js';
+import { accessOf, levelKeyOf, type Family } from './access.js';
 import type { PermissionsHost } from './requests.js';
 
 export interface ToolAsk {
@@ -30,7 +30,23 @@ export function askTool(
   decisionReason: string | undefined,
   { agentWords, fileChanges, callId, family }: ToolAsk = {},
 ): Promise<PermissionResult> {
-  const again = open.reAsk(chatId, tool, callId, args, branchId);
+  // Let through what the person let this chat do, unless outside content is behind the turn.
+  const grants = levelKeyOf(tool, chatId, host, family);
+  const shown = description ?? decisionReason;
+  // The card the person would be shown, which a kept answer must have been given for.
+  const card = accessOf(tool, {
+    restricted: host.permissionMode.restrictedNow(chatId),
+    hostId: host.opts.hostId,
+    grantable: grants !== undefined,
+    ...(family ? { family } : {}),
+  });
+  const again = open.reAsk(
+    chatId,
+    tool,
+    callId,
+    { args, description: shown, access: card?.access },
+    branchId,
+  );
   if (again) return again;
   const mode = host.permissionMode.running(chatId, branchId);
   const refused = refusal({
@@ -44,8 +60,6 @@ export function askTool(
     host.logger.warn({ chatId, tool, decisionReason }, refused.log);
     return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
   }
-  // Let through what the person let this chat do, unless outside content is behind the turn.
-  const grants = levelKeyOf(tool, chatId, host, family);
   if (
     grants !== undefined &&
     open.levels.has(chatId, grants) &&
@@ -66,7 +80,7 @@ export function askTool(
       tool,
       args,
       // The SDK's own reason is the only explanation for a card nobody expected.
-      description: description ?? decisionReason,
+      description: shown,
       ...(agentWords ? { agentWords } : {}),
       ...(fileChanges ? { fileChanges } : {}),
       ...(callId !== undefined ? { callId } : {}),

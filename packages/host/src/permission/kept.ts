@@ -4,7 +4,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { ChatPermissionRequestEvent, PermissionDecisionBy } from '@patch/wire';
-import { Level } from '@patch/wire/access';
+import { Level, REQUESTS } from '@patch/wire/access';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 
 const PermissionResult = z
@@ -89,3 +89,9 @@ export function writeOpenRequests(chatDir: string, requests: readonly OpenReques
 /** A request of Patch's own. One kept by a host from before `own` has its card on the request. */
 export const isOwn = ({ own, ev }: Pick<OpenRequest, 'own' | 'ev'>): boolean =>
   own === true || ev.request.sensitive !== undefined;
+
+/** Only a person in an app answers it: what the wire says is not an agent's own tool call, which a terminal or a voice may allow. */
+export const needsApp = ({ ev }: Pick<OpenRequest, 'ev'>): boolean => {
+  const kind = ev.request.access?.request;
+  return kind !== undefined && !REQUESTS[kind].byTerminal;
+};

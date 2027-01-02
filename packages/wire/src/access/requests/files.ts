@@ -11,7 +11,7 @@ import { request, str, strict } from '../define.js';
  * identity for a connected tool, never by a name.
  */
 const asked = { tool: str };
-const family = { group: 'files', reach: 'chat', subject: strict(asked) } as const;
+const family = { group: 'files', reach: 'chat', subject: strict(asked), byTerminal: true } as const;
 
 export const FILE_REQUESTS = {
   'command.run': request({ ...family, allows: 'run commands', title: 'Run a command' }),
@@ -20,6 +20,7 @@ export const FILE_REQUESTS = {
   'tool.use': request({
     group: 'files',
     reach: 'chat',
+    byTerminal: true,
     /** `server` is the connected tool as a person knows it ("Linear"), `tool` what it was asked to do ("Linear: create issue"). */
     subject: strict({ tool: str, server: str }),
     allows: (s) => `use ${s.server}`,
@@ -28,6 +29,7 @@ export const FILE_REQUESTS = {
   'plan.start': request({
     group: 'files',
     allows: '',
+    byTerminal: true,
     title: 'Start on this plan',
     buttons: { yes: 'Start', no: 'Keep planning' },
     subject: strict({}),

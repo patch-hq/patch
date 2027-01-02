@@ -11,7 +11,7 @@ import {
   type ScreenMode,
   type SharedSettings,
 } from '@patch/wire';
-import { ACCESS_SETTINGS, SETTING_GROUPS } from '@patch/wire/access';
+import { ACCESS_SETTINGS, SETTING_GROUPS, type Level } from '@patch/wire/access';
 
 export interface Now {
   settings: SharedSettings;
@@ -64,6 +64,10 @@ export const screenModeWidens: Widening = ({ body, params }, { screenMode }) =>
   rank(SCREEN_MODES_LEAST_FIRST, screenMode(params['hostId'] ?? '') ?? 'enabled');
 
 const SCREEN_MODES_LEAST_FIRST: readonly string[] = [...SCREEN_MODES].reverse();
+
+/** An answer at a level that changes a setting (all agents, a job), which needs the check whatever the request is. */
+export const levelWidens = (level: Level | undefined): boolean =>
+  level === 'all-agents' || level === 'job';
 
 /** Letting a job or subscription use the account's settings. */
 export const grantsJob: Widening = ({ body }) => field(body, 'full') === true;

@@ -130,9 +130,11 @@ export class Approvals {
     }
   }
 
-  /** The chat went away: nothing asked on its card, or answered, counts. */
-  forgetChat(cardChatId: string): void {
-    for (const a of [...this.byId.values()]) if (a.cardChatId === cardChatId) this.drop(a.id);
+  /** The chat ended: nothing asked on its card, or answered, counts. Returns what was open, for the host and the apps to be told. */
+  forgetChat(cardChatId: string): Approval[] {
+    const forgotten = [...this.byId.values()].filter((a) => a.cardChatId === cardChatId);
+    for (const a of forgotten) this.drop(a.id);
+    return forgotten;
   }
 
   /** The card went away on the computer that asked: nothing given to it, or later answered on it, counts. Said twice, it is said once. */

@@ -68,6 +68,36 @@ describe('a request allowed for the chat', () => {
     expect(card(d, chatId).request.levels?.map((l) => l.level)).toEqual(['chat']);
   });
 
+  it('refuses a level the request was not offered, and leaves the card open', async () => {
+    const { d, chatId } = await start();
+    void ask(d, chatId, 'mcp__linear__create_issue');
+    expect(card(d, chatId).request.levels).toEqual([]);
+    expect(() => allowChat(d, chatId)).toThrow(/not offered/);
+    expect(d.permissions.hasPending(chatId)).toBe(true);
+    expect(d.permissions.levels.has(chatId, 'tool.use:id-linear-1')).toBe(false);
+    // The same card allowed once, with no level, is answered.
+    d.permissions.respond({
+      requestId: card(d, chatId).requestId,
+      decision: 'approve',
+      fromApp: true,
+    });
+    expect(d.permissions.hasPending(chatId)).toBe(false);
+  });
+
+  it('refuses the wider level on a card that offers only this chat', async () => {
+    const { d, chatId } = await start();
+    void ask(d, chatId);
+    expect(() =>
+      d.permissions.respond({
+        requestId: card(d, chatId).requestId,
+        decision: 'approve',
+        level: 'all-agents',
+        fromApp: true,
+      }),
+    ).toThrow(/not offered/);
+    expect(d.permissions.hasPending(chatId)).toBe(true);
+  });
+
   it('is not asked again for a tool of that family, and is for any other', async () => {
     const { d, chatId } = await start();
     const first = ask(d, chatId);

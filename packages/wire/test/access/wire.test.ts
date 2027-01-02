@@ -138,3 +138,23 @@ describe('the check a host makes', () => {
     expect(CheckBody.safeParse({ ...body, approved: true }).success).toBe(false);
   });
 });
+
+describe('what an agent sent that the request has no words for', () => {
+  const names = { chat: () => 'T', computer: () => 'H', account: () => undefined };
+  const shownOf = (sent: Record<string, string>) => cardOf(uses, names, { sent }).details;
+
+  it('is shown as the agent’s words, set apart, under a label that cannot pass for Patch’s', () => {
+    expect(shownOf({ 'Seen by': 'Only you' })).toContainEqual({
+      label: 'Sent: Seen by',
+      value: 'Only you',
+      kind: 'quote',
+    });
+  });
+
+  it('is never left out because its value appears in what is shown', () => {
+    const details = cardOf(uses, names, { sent: { admin: 'true', chat: 'T' } }).details;
+    expect(details.map((d) => d.label)).toEqual(
+      expect.arrayContaining(['Sent: admin', 'Sent: chat']),
+    );
+  });
+});

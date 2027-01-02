@@ -3,7 +3,7 @@
 // Runs the real session over a scripted `claude`.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -96,7 +96,7 @@ describe('an answer after the credential has lapsed', () => {
     await until(() => daemon.chatState.get(chatId)?.activity === 'running', 'the turn to start');
     const left = new AbortController();
     const call = daemon.permissions.ask(chatId, 'ap-1', { access: card, run }, left.signal);
-    return { daemon, chatId, told, ran, call, lines, said };
+    return { daemon, folder, chatId, told, ran, call, lines, said };
   }
 
   it('ends the process and runs the request at once, its call gone', async () => {
@@ -141,7 +141,6 @@ describe('an answer after the credential has lapsed', () => {
       outcome: 'allowed',
       ran: 'no',
     });
-    await until(() => daemon.chatState.get(chatId)?.activity === 'idle', 'the turn to end');
     void first;
     // The fresh turn makes the call again, with a new id of its own.
     expect(
@@ -156,6 +155,33 @@ describe('an answer after the credential has lapsed', () => {
     // Used once: the same call again asks.
     void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
       callId: 'c3',
+    });
+    expect(daemon.permissions.requestsFor(chatId).some((r) => r.request.tool === 'Edit')).toBe(
+      true,
+    );
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+
+  it('ends the kept allowance when the fresh turn ends, so a later call asks', async () => {
+    const { daemon, folder, chatId, lines } = await asked(60_000);
+    void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c1',
+    });
+    const card = daemon.permissions.requestsFor(chatId).find((r) => r.request.tool === 'Edit')!;
+    clock.now += 3_600_000;
+    daemon.permissions.respond({ requestId: card.requestId, decision: 'approve', fromApp: true });
+    await until(() => lines.length > 0, 'the fresh turn to be told');
+    // The line is a fake here, so the fresh turn is a message sent by hand.
+    void daemon.intake.sendInput({ chatId, message: 'again', localId: 'D2', fromUser: true });
+    await sleep(500);
+    expect(daemon.permissions.hasKept(chatId)).toBe(true);
+    writeFileSync(join(folder, 'release-hello'), '');
+    writeFileSync(join(folder, 'release-again'), '');
+    await until(() => !daemon.permissions.hasKept(chatId), 'the fresh turn to end it');
+    // Nothing is kept for a later turn, however little time has passed: no timer decides it.
+    expect(daemon.permissions.hasKept(chatId)).toBe(false);
+    void daemon.permissions.request(chatId, 'Edit', args, 'edit', undefined, undefined, {
+      callId: 'c2',
     });
     expect(daemon.permissions.requestsFor(chatId).some((r) => r.request.tool === 'Edit')).toBe(
       true,
