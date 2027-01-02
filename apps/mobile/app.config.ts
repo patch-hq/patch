@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.40',
+  version: '0.3.41',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -288,7 +288,8 @@ const config: ExpoConfig = {
   // bundle (spec/07 § Voice-only app). An installed Patch Voice is on 0.3.38 and must not be
   // offered this bundle, which has no voice screens: it is on another runtime from here on.
   // 0.3.40: a call hung up while Android is still taking it is hung up when it arrives (TelecomCall.kt); native only.
-  runtimeVersion: '0.3.40',
+  // 0.3.41: a sheet opens with the keyboard up when a field in it has the focus (ModalKeyboardPackage.kt); native only.
+  runtimeVersion: '0.3.41',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -409,6 +410,7 @@ const config: ExpoConfig = {
     './plugins/withConnectionService',
     './plugins/withShareIntent',
     './plugins/withImagePaste',
+    ['./plugins/withNativePackage', 'ModalKeyboardPackage'],
     './plugins/withCrashCapture',
     './plugins/withDeveloperLog',
     './plugins/withReadyChip',

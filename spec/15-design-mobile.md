@@ -248,6 +248,7 @@ The chat's goal (`04-chats-and-folders.md` § Goals; `14-design-web.md` § Goal)
 
 - The head reads `Goal`, `2 of 5 done` (left out with one step) and a bin that clears it. Under it are web's outline, marks and review line, at 14px, opened at the step being worked on.
 - Return adds a line; delete on an empty line removes it; tapping a mark ticks it. While a line is being edited, two arrows above the keyboard move it out and in.
+- With no goal yet, it opens with the cursor in its one empty line and the keyboard up. A chat's existing goal opens with the keyboard down.
 - What is typed is sent once, when the sheet closes, and is kept on the phone until then. An edit the app was closed on is sent when its chat is next opened.
 - "Add to goal" in the send button's menu, as on web.
 
