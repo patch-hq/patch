@@ -140,4 +140,6 @@ export const ListTasksParams = z.object({
   includeArtifacts: z.boolean().default(false),
 });
 
+export const SubscribeToTaskParams = z.object({ id: z.string().min(1) });
+
 export const GetTaskParams = z.object({ id: z.string().min(1), historyLength });

@@ -12,6 +12,7 @@ import { accountFolder } from './helpers/store.js';
 const silent = pino({ level: 'silent' });
 let publicUrl = '';
 const pages = vi.fn();
+const watches = vi.fn();
 const task = (over: Partial<ReadTask> = {}): ReadTask => ({
   taskId: 'k1',
   appId: 'a',
@@ -42,7 +43,7 @@ function rig() {
   const app = Fastify();
   registerA2aRoutes(app, {
     store,
-    tasks: { get: async () => null, page: pages },
+    tasks: { get: async () => null, page: pages, watch: watches },
     publicUrl: () => publicUrl,
     version: '1.2.3',
     logger: silent,
@@ -63,11 +64,12 @@ function rig() {
   };
   const rpc = (method: string, params: object = {}, headers?: Record<string, string>) =>
     post(JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }), headers);
-  return { app, on, offKey, post, rpc };
+  return { app, on, key, offKey, post, rpc };
 }
 
 beforeEach(() => {
   publicUrl = 'https://patch.example/';
+  watches.mockReset().mockResolvedValue(null);
   pages.mockReset().mockResolvedValue({ tasks: [], more: false, total: 0 });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -174,6 +176,52 @@ describe('the JSON-RPC route', () => {
       after: { at: Date.UTC(2027, 0, 2), taskId: 'k1' },
       limit: 50,
     });
+  });
+
+  it('streams a task and then what changes, with the result ahead of the end', async () => {
+    const { app, on, key } = rig();
+    const now = { appId: on.id, state: 'WORKING', ended: null, message: 'Starting' } as const;
+    const result = { id: 'p1', at: 1, about: 'Bus game', happened: 'It is built', needs: null };
+    const stop = vi.fn();
+    watches.mockImplementation(async (_app, _id, tell) => {
+      setImmediate(() => {
+        tell(task({ ...now, message: 'Halfway' }));
+        tell(task({ ...now, state: 'COMPLETED', ended: 'finished', result }));
+      });
+      return { task: task(now), stop };
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: RPC_PATH,
+      payload: { jsonrpc: '2.0', id: 's', method: 'SubscribeToTask', params: { id: 'k1' } },
+      headers: { 'a2a-version': '1.0', authorization: `Bearer ${key}` },
+    });
+    expect(res.headers['content-type']).toBe('text/event-stream');
+    const events = res.body
+      .split('\n\n')
+      .filter((e) => e.startsWith('data: '))
+      .map((e) => JSON.parse(e.slice(6)));
+    const about = { taskId: 'k1', contextId: 'c1' };
+    expect(events).toMatchObject([
+      { jsonrpc: '2.0', id: 's', result: { task: { id: 'k1', artifacts: [] } } },
+      { result: { statusUpdate: { ...about, status: { state: 'TASK_STATE_WORKING' } } } },
+      { result: { artifactUpdate: { ...about, artifact: { artifactId: 'p1' }, lastChunk: true } } },
+      { result: { statusUpdate: { ...about, status: { state: 'TASK_STATE_COMPLETED' } } } },
+    ]);
+    expect(events).toHaveLength(4);
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it('refuses a stream for a task that is not there or has ended, as plain JSON-RPC', async () => {
+    const { rpc } = rig();
+    const stop = vi.fn();
+    const missing = await rpc('SubscribeToTask', { id: 'none' });
+    expect(missing.body.error.code).toBe(-32001);
+    watches.mockResolvedValue({ task: task(), stop });
+    const ended = await rpc('SubscribeToTask', { id: 'k1' });
+    expect(ended.body.error.code).toBe(-32004);
+    expect(ended.headers['content-type']).toMatch('application/json');
+    expect(stop).toHaveBeenCalled();
   });
 
   it('gives the result as an artifact when asked, and none for work that has none', async () => {
