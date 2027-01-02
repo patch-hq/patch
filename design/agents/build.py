@@ -85,9 +85,10 @@ def editor(name, a, new=False, tools='All on'):
     where = pick(a['where'][0], a['where'][1], a['where'][2]) if a['where'] else pick('Choose a folder')
     body = (f'<div class="jf-title"><input class="jf-name" placeholder="Name" aria-label="Name" value="{name}"></div>{top}'
             + '<section class="jf-section">' + field('What it does', f'<input class="jf-input" aria-label="What it does" value="{a["about"]}">') + address + '</section>'
-            + section('Work', field('Folder', where) + field('Model', pick(a['model']))
+            + section('How it works', field('Model', pick(a['model']))
                       + field('Permissions', select('Permissions', ['Auto', 'Ask first', 'Allow edits', 'Never ask', 'Plan only'], a['mode']))
-                      + field('Tools', pick(tools))
+                      + field('Tools', pick(tools)))
+            + section('For apps and jobs', field('Folder', where)
                       + field('Tasks', f'<div class="jf-inline"><span class="jf-unit">Run</span><input class="jf-input jf-num" aria-label="Tasks at a time" type="number" min="1" placeholder="Any" value="{a["n"]}"><span class="jf-unit">at a time</span></div>'))
             + section('Instructions', field('Skill', select('Skill', ['None', 'buy', 'review'], a['skill'])) + f'<div class="jf-row jf-wide"><div class="jf-ctl">{prompt(a["text"])}</div></div>'))
     return ('<main class="je"><form><header class="je-head"></header><div class="je-body jf">' + body + '</div>' +
@@ -153,7 +154,7 @@ def job_form():
     s = main.rindex('<section', 0, i)
     e = main.index('data-testid="job-more"')
     e = main.rindex('<section', 0, e)
-    what = section('What', field('Do', seg(['Agent', 'Chat', 'Script'], 'Agent')) + field('Agent', select('Agent', list(AGENTS)))
+    what = section('What', field('Do', seg(['Agent', 'Chat', 'Script'], 'Agent')) + field('Agent', select('Agent', list(AGENTS))) + field('Folder', pick('The agent’s own', '~/projects', 'Home server'))
                    + field('Chat', select('Chat', ['New chat each run', 'Same chat every run'])))
     ask = section('Message', f'<div class="jf-row jf-wide"><div class="jf-ctl">{prompt("Check for updates to the packages and make them.", True)}</div></div>')
     main = main[:s] + what + ask + main[e:]
@@ -223,6 +224,97 @@ OTHER_SEND = ('<div class="o"><h1>Developer</h1><div class="msg me">Fix the logi
               '<div class="r"><input aria-label="Message" placeholder="Message"><button type="button">Send</button></div></div>')
 
 
+# --- who decides what: the open question, as three ways to answer it ---
+PARTS = ('Instructions', 'Computer and folder', 'Model', 'Permissions', 'Tools')
+WAYS = [
+    ('A', 'The agent decides everything', '',
+     ('Its own', 'Its own, always', 'Its own', 'Its own', 'Its own'),
+     'With @ in a chat it may run on another computer, where it cannot see the chat’s files. An agent that never asks runs that way from any chat.'),
+    ('B', 'The agent decides how, the place decides where', 'Recommended',
+     ('Its own', 'The chat’s with @. Its own for an app or a job', 'Its own, or the chat’s if it has none', 'Its own, but never more than the chat allows', 'Its own, without any the chat has off'),
+     'One agent works in any folder. Started from a chat, by you or by another agent, it can only do what that chat may do without asking. Anything more it asks for in its answer.'),
+    ('C', 'The place decides everything but the instructions', '',
+     ('Its own', 'The chat’s with @. Chosen for each app and each job', 'The chat’s, the app’s or the job’s', 'The chat’s, the app’s or the job’s', 'The chat’s, the app’s or the job’s'),
+     'The agent is little more than a skill, and you choose these again for every app and job that uses it.'),
+]
+
+
+def ways():
+    cards = ''
+    for key, title, mark, answers, result in WAYS:
+        rows = ''.join(f'<dt>{p}</dt><dd>{t}</dd>' for p, t in zip(PARTS, answers))
+        cards += (f'<section class="way{" best" if mark else ""}"><h2><span>{key}</span>{title}</h2>' + (f'<span class="way-mark">{mark}</span>' if mark else '')
+                  + f'<dl>{rows}</dl><p>{result}</p></section>')
+    return f'<main class="ways"><h1>What does an agent decide, and what does the place it runs in decide?</h1><div class="ways-row">{cards}</div></main>'
+
+
+def app_places():
+    """Way C, where it shows most: connecting an app asks for everything the agent does not say."""
+    out = ''
+    for name in ('Developer', 'Buyer'):
+        on = name == 'Developer'
+        out += row(name, toggle(name, on), AGENTS[name]['about'])
+        if on:
+            sel = lambda label, options: row(label, f'<select aria-label="{label}">' + ''.join(f'<option>{o}</option>' for o in options) + '</select>')
+            out += '<div class="ask-place">' + sel('Folder', ['~/projects, Home server']) + sel('Model', ['Opus']) + sel('Permissions', ['Never ask']) + sel('Tools', ['All on']) + '</div>'
+    return ('<div class="ask-screen"><div class="signin-card ask"><h1 class="ask-title">Connect Notes?</h1><span class="set-sub">notes.example.com</span>'
+            f'<div class="scopes"><div class="scope-head set-row-title">Agents</div>{out}</div>'
+            '<div class="ask-actions"><button type="button" class="btn btn-lg">Don’t allow</button><button type="button" class="btn btn-primary btn-lg">Allow</button></div></div></div>')
+
+
+# --- an agent in a chat ---
+AT = {n: re.sub(r'<script[\s\S]*?</script>', '', read(f'at-{n}')) for n in ('menu', 'chip', 'run')}
+AT_ICON = '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>'
+DRAFT, ASKED = 'so it fits a phone', 'Fix the login page so it fits a phone'
+ANSWER = 'Developer fixed it. The sign-in button was wider than the screen, so it now takes the page’s width. The tests pass and the change is on a branch.'
+QUESTION = 'Developer needs a decision before it can finish. On a small phone the sign-in button can go under the logo, or the logo can shrink to make room. Which would you like?'
+
+
+def once(pattern, repl, text):
+    out, n = re.subn(pattern, lambda _m: repl, text, count=1)
+    assert n == 1, pattern
+    return out
+
+
+def chat_page(html):
+    html = html.replace('delegate-fixture', 'Login page').replace('style="height: 46px; overflow-y: hidden;"', '').replace('Choose a model…', 'Opus')
+    return html.replace('<a href="/app/settings" class="nav-row ', '<a href="#" class="nav-row">Agents</a><a href="/app/settings" class="nav-row ', 1)
+
+
+def draft(html, text):
+    return once(r'(<textarea class="composer-input"[^>]*>)</textarea>', '<textarea class="composer-input" rows="1" aria-label="Message"' + (' data-chips="true"' if 'mirror' in html else '') + f'>{text}</textarea>', html)
+
+
+def at_menu(text, names):
+    rows = ''.join(f'<button type="button" role="option" class="composer-skill-option{" active" if i == 0 else ""}"><span class="composer-skill-option-row">'
+                   f'<span class="composer-skill-slash" aria-hidden="true">@</span>{n}</span><span class="composer-skill-desc">{AGENTS[n]["about"]}</span></button>' for i, n in enumerate(names))
+    html = once(r'(?<=role="listbox">)<button[\s\S]*?</button>(?=</div></div>)', rows or '<p class="composer-skill-empty">No matching agent</p>', AT['menu'])
+    return chat_page(quiet(draft(html, text)))
+
+
+def quiet(html):
+    """The chat before the agent was asked: nothing said, nothing running."""
+    html = re.sub(r'<div class="msg msg-user has-edit"[\s\S]*?(?=</div></section><div class="chat-foot">)', '', html, count=1)
+    return re.sub(r'<div class="agent-row"[\s\S]*?</button></div>', '', html, count=1)
+
+
+def at_picked():
+    html = once(r'<span>Tidy up </span>[\s\S]*?<span> then stop</span>', f'<span class="composer-chip">@Developer</span><span> fix the login page {DRAFT}</span>', AT['chip'])
+    return chat_page(quiet(draft(html, f'@Developer fix the login page {DRAFT}')))
+
+
+def at_chat(reply=''):
+    """The person's message, the agent's row, and what the chat says once it has the answer."""
+    html = AT['run'].replace('<p>run the job</p>', f'<p><button type="button" class="msg-skill-chip">{icon(AT_ICON, 15)}Developer</button> fix the login page {DRAFT}</p>')
+    html = html.replace('resume job', ASKED).replace('Agents · Running', 'Developer · Running')
+    if reply:
+        html = html.replace('Developer · Running', 'Developer · Done').replace('data-state="working"', 'data-state="done"')
+        html = re.sub(r'<div class="delegate-actions">[\s\S]*?</div>', '', html, count=1)
+        html = re.sub(r'<div class="agent-row"[\s\S]*?</button></div>', '', html, count=1)
+        html = once(r'(?=</div></section><div class="chat-foot">)', f'<div class="msg msg-assistant"><div class="content md"><p>{reply}</p></div></div>', html)
+    return chat_page(html)
+
+
 # --- the phone app ---
 def phone(body):
     return f'<div class="screen">{body}</div>'
@@ -241,7 +333,8 @@ def phone_editor(name):
     segs = '<div class="pg-seg"><button class="on">Settings</button><button>Tasks</button></div>'
     return phone(f'<div class="pg-head"><button class="pg-back" aria-label="Back">{BACK}</button><h1>{name}</h1></div>{segs}<div class="pg-body">'
                  + f('What it does', f'<div class="pg-c">{a["about"]}</div>') + f('Address', f'<div class="pg-c"><span class="mono">{SITE}{name.lower()}</span>{COPY}</div>')
-                 + '<h2>Work</h2>' + f('Folder', p(a['where'][1], a['where'][2])) + f('Model', p(a['model'])) + f('Permissions', p(a['mode'])) + f('Tools', p('All on')) + f('Tasks at a time', f'<div class="pg-c">{a["n"]}</div>')
+                 + '<h2>How it works</h2>' + f('Model', p(a['model'])) + f('Permissions', p(a['mode'])) + f('Tools', p('All on'))
+                 + '<h2>For apps and jobs</h2>' + f('Folder', p(a['where'][1], a['where'][2])) + f('Tasks at a time', f'<div class="pg-c">{a["n"]}</div>')
                  + '<h2>Instructions</h2>' + f('Skill', p(a['skill'])) + f('Prompt', f'<div class="pg-c tall">{a["text"]}</div>')
                  + '</div><div class="pg-foot"><button class="go">Save</button><button>New chat</button></div>')
 
@@ -251,11 +344,40 @@ def phone_tasks():
     return phone(f'<div class="pg-head"><button class="pg-back" aria-label="Back">{BACK}</button><h1>Developer</h1></div><div class="pg-seg"><button>Settings</button><button class="on">Tasks</button></div><div class="pg-body">{rows}</div>')
 
 
+def phone_chat(field, menu='', stream=''):
+    top = (f'<div class="p-head"><button class="back" aria-label="Back">{BACK}</button><div class="titles"><div class="folder">projects · Home server</div>'
+           '<div class="title">Login page</div></div></div>')
+    comp = (f'<div class="p-comp">{menu}<div class="p-input">{icon("<path d=%sM5 12h14M12 5v14%s/>" % (chr(34), chr(34)), 20)}{field}</div>'
+            f'<div class="p-tools"><span class="p-model">Opus</span><span class="p-send">{icon("<path d=%sm5 12 7-7 7 7M12 19V5%s/>" % (chr(34), chr(34)), 18)}</span></div></div>')
+    return phone(f'{top}<div class="p-stream"><div class="spacer"></div>{stream}</div>{comp}')
+
+
+PHONE_MENU = '<div class="f-menu">' + ''.join(f'<div class="f-row"><div class="tx"><div class="nm">@{n}</div><div class="dir">{a["about"]}</div></div></div>' for n, a in AGENTS.items()) + '</div>'
+PHONE_ASK = f'<div class="p-user"><div class="b"><span class="f-pill">{icon(AT_ICON, 15)}Developer</span> fix the login page {DRAFT}</div></div>'
+PHONE_IDLE = '<span class="ph">Message</span>'
+
+
+def phone_run(state):
+    return f'<div class="pg-row pg-agent"><div class="t"><span>{ASKED}</span></div><div class="s">Developer · {state}</div></div>'
+
+
+def phone_said(text):
+    return f'<div class="p-agent"><p>{text}</p></div>'
+
+
 BLANK = dict(about='', skill='None', where=None, model='Default', text='', mode='Auto', n='')
 DEV = AGENTS['Developer']
 WEB, OTHER, PHONE = ('real.css', 'proposal.css'), ('other.css',), ('phone.css', 'phone-proposal.css')
 SCREENS = [
-    ('index', 'Agents', WEB, shell('Agents', AGENT_LIST)),
+    ('index', 'Question: who decides what', WEB, ways()),
+    ('way-c', 'What C adds when an app connects', WEB, app_places()),
+    ('at-type', 'In a chat: type @', WEB, at_menu('@', list(AGENTS))),
+    ('at-none', 'In a chat: no such agent', WEB, at_menu('@plumb', [])),
+    ('at-picked', 'In a chat: agent picked', WEB, at_picked()),
+    ('at-running', 'In a chat: the agent at work', WEB, at_chat()),
+    ('at-done', 'In a chat: its answer', WEB, at_chat(ANSWER)),
+    ('at-question', 'In a chat: it has a question', WEB, at_chat(QUESTION)),
+    ('agents', 'Agents', WEB, shell('Agents', AGENT_LIST)),
     ('developer', 'Developer', WEB, shell('Developer', editor('Developer', DEV))),
     ('buyer', 'Buyer', WEB, shell('Buyer', editor('Buyer', AGENTS['Buyer']))),
     ('admin', 'Admin', WEB, shell('Admin', editor('Admin', AGENTS['Admin']))),
@@ -263,9 +385,9 @@ SCREENS = [
     ('tools', 'Choosing an agent’s tools', WEB, shell('Developer', f'<div class="ag-pair">{editor("Developer", DEV, tools="2 off")}{tools_panel()}</div>')),
     ('new', 'New agent', WEB, shell('New agent', editor('', BLANK, new=True))),
     ('empty', 'No agents', WEB, shell('Agents', EMPTY)),
-    ('first-1', 'First time 1: another app, add the address', OTHER, OTHER_ADD),
+    ('first-1', 'First time 1: in another app, not Patch', OTHER, OTHER_ADD),
     ('first-2', 'First time 2: Patch asks you', WEB, ask('Notes', 'notes.example.com', ['Developer'], ALL)),
-    ('first-3', 'First time 3: another app, send a task', OTHER, OTHER_SEND),
+    ('first-3', 'First time 3: in that app, send a task', OTHER, OTHER_SEND),
     ('job-agent', 'A job that runs an agent', WEB, shell('Package updates', job_form(), 'jobs')),
     ('job-menu', 'Making an agent from a job', WEB, shell('Jobs', jobs_menu(), 'jobs')),
     ('moving', 'An app moving off its old key', WEB, ask('Planner', 'planner.example.com', list(AGENTS), ALL, True)),
@@ -275,6 +397,10 @@ SCREENS = [
     ('phone-agents', 'Phone: agents', PHONE, phone_list()),
     ('phone-developer', 'Phone: an agent', PHONE, phone_editor('Developer')),
     ('phone-tasks', 'Phone: tasks', PHONE, phone_tasks()),
+    ('phone-at', 'Phone: type @', PHONE, phone_chat('<span class="txt">@</span>', PHONE_MENU)),
+    ('phone-running', 'Phone: the agent at work', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run('Running'))),
+    ('phone-done', 'Phone: its answer', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run('Done') + phone_said(ANSWER))),
+    ('phone-question', 'Phone: it has a question', PHONE, phone_chat(PHONE_IDLE, stream=PHONE_ASK + phone_run('Done') + phone_said(QUESTION))),
 ]
 for sid, name, css, body in SCREENS:
     links = ''.join(f'<link rel="stylesheet" href="{c}">' for c in css)

@@ -2,8 +2,48 @@
  "screens": [
   {
    "id": "index",
-   "name": "Agents",
+   "name": "Question: who decides what",
    "path": "index.html"
+  },
+  {
+   "id": "way-c",
+   "name": "What C adds when an app connects",
+   "path": "way-c.html"
+  },
+  {
+   "id": "at-type",
+   "name": "In a chat: type @",
+   "path": "at-type.html"
+  },
+  {
+   "id": "at-none",
+   "name": "In a chat: no such agent",
+   "path": "at-none.html"
+  },
+  {
+   "id": "at-picked",
+   "name": "In a chat: agent picked",
+   "path": "at-picked.html"
+  },
+  {
+   "id": "at-running",
+   "name": "In a chat: the agent at work",
+   "path": "at-running.html"
+  },
+  {
+   "id": "at-done",
+   "name": "In a chat: its answer",
+   "path": "at-done.html"
+  },
+  {
+   "id": "at-question",
+   "name": "In a chat: it has a question",
+   "path": "at-question.html"
+  },
+  {
+   "id": "agents",
+   "name": "Agents",
+   "path": "agents.html"
   },
   {
    "id": "developer",
@@ -42,7 +82,7 @@
   },
   {
    "id": "first-1",
-   "name": "First time 1: another app, add the address",
+   "name": "First time 1: in another app, not Patch",
    "path": "first-1.html"
   },
   {
@@ -52,7 +92,7 @@
   },
   {
    "id": "first-3",
-   "name": "First time 3: another app, send a task",
+   "name": "First time 3: in that app, send a task",
    "path": "first-3.html"
   },
   {
@@ -99,6 +139,26 @@
    "id": "phone-tasks",
    "name": "Phone: tasks",
    "path": "phone-tasks.html"
+  },
+  {
+   "id": "phone-at",
+   "name": "Phone: type @",
+   "path": "phone-at.html"
+  },
+  {
+   "id": "phone-running",
+   "name": "Phone: the agent at work",
+   "path": "phone-running.html"
+  },
+  {
+   "id": "phone-done",
+   "name": "Phone: its answer",
+   "path": "phone-done.html"
+  },
+  {
+   "id": "phone-question",
+   "name": "Phone: it has a question",
+   "path": "phone-question.html"
   }
  ]
 }

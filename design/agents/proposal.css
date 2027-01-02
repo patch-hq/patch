@@ -48,3 +48,18 @@
 .jf-pick .jf-pick-path { flex: 0 1 auto; }
 .jf-pick .ag-side { margin-left: 0; }
 .jf-pick > svg { margin-left: auto; }
+
+.ways { height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 32px; background: var(--bg-panel); color: var(--ink); }
+.ways h1 { font: 500 26px/1.3 var(--font-display); margin: 0 auto 24px; max-width: 1180px; }
+.ways-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 1180px; margin: 0 auto; align-items: stretch; }
+.way { background: var(--bg-elevated); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; }
+.way.best { border-color: var(--accent); }
+.way h2 { font-size: 18px; line-height: 1.35; margin: 0; font-weight: 600; display: flex; gap: 10px; }
+.way h2 span { color: var(--ink-3); }
+.way-mark { color: var(--accent); font-weight: 500; font-size: 15px; margin-top: 6px; }
+.way dl { margin: 18px 0 0; } .way dt { color: var(--ink-3); font-size: 14px; } .way dd { margin: 2px 0 14px; font-size: 16px; line-height: 1.4; }
+.way p { margin: auto 0 0; padding-top: 14px; border-top: 1px solid var(--line-soft); font-size: 15px; line-height: 1.5; }
+.ask-place { padding-left: 20px; } .ask-place select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+@media (max-width: 900px) { .ways { padding: 20px 16px; } .ways-row { grid-template-columns: minmax(0, 1fr); } .ways h1 { font-size: 22px; } }
+.tool-icon[data-state='done'] .tool-icon-dot { background: var(--accent); animation: none; }
+@media (max-width: 760px) { .chat-stream-content { padding-left: 12px; padding-right: 12px; } }
