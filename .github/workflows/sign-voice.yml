@@ -31,8 +31,12 @@ on:
         description: The patch-hq/patch-voice release.yml run to sign (the newest successful one on main if empty)
         type: string
         required: false
-  # Voice is signed within minutes of its build. GitHub's schedule is best effort; the manual
+  # GitHub's schedule is best effort, and here it starts a 15-minute job only every few hours. So each
+  # finished Patch release, of which there are many a day, looks for a Voice build as well. The manual
   # dispatch above is the way to do it now.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   schedule:
     - cron: '*/15 * * * *'
 
