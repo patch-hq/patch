@@ -198,6 +198,8 @@ jobs:
         with:
           artifact-ids: ${{ needs.verify.outputs.artifact }}
           path: in
+          # Downloaded by id, files would go under a folder named for the artifact.
+          merge-multiple: true
       - name: Sign the APK with the app key, and the release with the release keys
         env:
           KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
@@ -296,6 +298,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
           path: signed
+          merge-multiple: true
       - name: Tag the verified commit and publish the signed release to Patch Voice's repository
         env:
           GH_TOKEN: ${{ secrets.VOICE_RELEASE_TOKEN }}
