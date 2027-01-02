@@ -31,8 +31,9 @@ export const FRAMES = {
   'chat.history_request': ['account', 'screen'],
   // A screen's only where the owner trusts whoever speaks to it (`speaksForOwner`).
   'chat.input': ['account', 'screen'],
-  'chat.permission_response': ['account'],
-  'chat.question_activity': ['account'],
+  // A voice-only app's is cut to the chat of a call it holds, a plain card or a question, and no level (`permissions/voice-answers.ts`).
+  'chat.permission_response': ['account', 'voice'],
+  'chat.question_activity': ['account', 'voice'],
   'chat.spawn_request': ['account'],
   'chat.fork_request': ['account'],
   'chat.side_request': ['account'],

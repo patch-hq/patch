@@ -50,7 +50,7 @@ export interface WsHubDeps {
   /** The shared devices the owner has said trust everyone; none when absent. */
   voiceTrustedDevices?: () => readonly string[];
   /** Who may do what (`permissions/`): the calls an agent asks to move, and the answers people give. */
-  permissions: Pick<PermissionsArea, 'permissions' | 'answers'>;
+  permissions: Pick<PermissionsArea, 'permissions' | 'answers' | 'voiceAnswers'>;
   /** Every live timer, sent in every greeting so a surface that reconnects is current. */
   timersSnapshot?: () => WireEvent;
   /** The glance cards held now, sent in the greeting (spec/16 § Glance cards). */

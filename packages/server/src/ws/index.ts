@@ -140,6 +140,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     composerDrafts: deps.composerDrafts,
     voiceTrustedDevices: deps.voiceTrustedDevices ?? (() => []),
     sensitiveAnswers: deps.permissions.answers,
+    voiceAnswers: deps.permissions.voiceAnswers,
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { CheckedDecision } from '@patch/wire';
+import { requestCard, type CheckedDecision } from '@patch/wire';
 import type { Subject } from '../check/subject.js';
 import { personsApp } from '../caller/caller.js';
 import { chatsMoved } from '../permissions/ended-chats.js';
@@ -16,6 +16,7 @@ import {
 } from '../permissions/answers.js';
 import type { Level } from '@patch/wire/access';
 import { Approvals } from '../permissions/approvals.js';
+import { voiceAnswers, type VoiceAnswers } from '../permissions/voice-answers.js';
 import { Permissions } from '../permissions/permit.js';
 import { RestrictedTurns } from '../permissions/restricted-turns.js';
 import { registerPermissionRoutes } from '../permissions/routes.js';
@@ -28,6 +29,8 @@ export interface PermissionsArea {
   levels: Levels;
   /** What a person answered on a card, taken before it goes to the host. */
   answers: SensitiveAnswers;
+  /** Whether a voice-only app may give this answer: the chat of a call it holds, a plain card or a question, and nothing wider. */
+  voiceAnswers: VoiceAnswers;
   /** How a job is set to use the account's settings, and whether its runs always ask, once jobs are open. */
   bindJobs: (
     grant: (jobId: string) => void,
@@ -60,7 +63,13 @@ export function buildPermissionsArea(
   hostLink.onHostStatus((hostId, status) => status === 'online' && hostCards.forgetHost(hostId));
   hostLink.onEvent((event, hostId) => {
     if (event.type === 'chat.permission_request' && hostId !== null) {
-      hostCards.shown(hostId, event.requestId, event.chatId, event.request.access?.request);
+      hostCards.shown(
+        hostId,
+        event.requestId,
+        event.chatId,
+        event.request.access?.request,
+        requestCard(event.request) === 'question',
+      );
     }
     if (event.type === 'chat.permission_response') hostCards.settled(event.requestId);
     if (event.type === 'chat.turn_ended') approvals.endLasting(event.chatId, { keepOpen: true });
@@ -120,6 +129,11 @@ export function buildPermissionsArea(
   return {
     permissions,
     levels,
+    voiceAnswers: voiceAnswers({
+      heldBy: (surfaceId) => core.connections.surfaceCalls.chatsHeldBy(surfaceId),
+      approvals,
+      hostCards,
+    }),
     bindJobs: (grant, alwaysAsks) => {
       grantJob = grant;
       asks = alwaysAsks;
