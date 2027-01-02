@@ -178,6 +178,7 @@ const CALL_KT = [
   'PcmPlayer.kt',
   'PatchCallSoundsModule.kt',
   'TelecomCall.kt',
+  'CallRegistrations.kt',
   'CallAudio.kt',
   'OutputWatch.kt',
   'CallMediaButton.kt',
@@ -197,6 +198,7 @@ const CALL_TESTS_KT = [
   'CallAudioTest.kt',
   'CallFramesTest.kt',
   'CallNotificationTextTest.kt',
+  'CallRegistrationsTest.kt',
   'IncomingRingsTest.kt',
   'PlaybackLeadInTest.kt',
 ].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')]);
