@@ -31,6 +31,8 @@ import { errorCopy } from '@patch/wire';
 
 /** The room kept above the system navigation bar for the composer, which every chat screen ends in. */
 export const COMPOSER_CLEARANCE = 96;
+/** The preview's height when only its chip fits. */
+const FOLDED_HEIGHT = 28;
 /** A touch that moves less than this is a tap, not a drag. */
 const TAP_SLOP = 8;
 
@@ -50,7 +52,10 @@ export function CallCamera({
 function CameraPreview({ clearance }: { clearance: number }): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
   const sharpness = usePreference((p) => p.videoSharpness ?? 'low');
-  const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
+  const [window, setWindow] = React.useState<{ width: number; height: number } | null>(null);
+  // The room kept at the foot changes with no layout of its own here (a card comes up on the call screen).
+  const area =
+    window === null ? null : { ...window, height: Math.max(0, window.height - clearance) };
   const [corner, setCorner] = React.useState<PreviewCorner>('top-right');
   const [size, setSize] = React.useState<PreviewSize>('small');
   const [drag, setDrag] = React.useState<{ dx: number; dy: number } | null>(null);
@@ -160,7 +165,10 @@ function CameraPreview({ clearance }: { clearance: number }): React.ReactElement
 
   if (video === null) return null;
 
-  const box = area === null ? null : previewBox(area.width, size);
+  const whole = area === null ? null : previewBox(area.width, size);
+  // With no room for the picture (the keyboard is up under a card) only its chip stays, and the camera goes on.
+  const folded = area !== null && whole !== null && area.height < whole.height + 2 * space.sm;
+  const box = whole !== null && folded ? { width: whole.width, height: FOLDED_HEIGHT } : whole;
   const origin = area === null || box === null ? null : previewOrigin(corner, area, box, space.sm);
   layoutNow.current = { area, box, origin };
   const left = origin === null ? 0 : origin.x + (drag?.dx ?? 0);
@@ -172,7 +180,7 @@ function CameraPreview({ clearance }: { clearance: number }): React.ReactElement
       pointerEvents="box-none"
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
-        setArea({ width, height: Math.max(0, height - clearance) });
+        setWindow({ width, height });
       }}
       style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
     >
@@ -219,26 +227,28 @@ function CameraPreview({ clearance }: { clearance: number }): React.ReactElement
               Camera on
             </Text>
           </View>
-          <Pressable
-            testID="call-camera-preview-flip"
-            onPress={flipCallCamera}
-            accessibilityRole="button"
-            accessibilityLabel="Switch camera"
-            hitSlop={6}
-            style={{
-              position: 'absolute',
-              right: space.xs,
-              bottom: space.xs,
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: fixed.stripButton,
-            }}
-          >
-            <SwitchCamera size={18} color={fixed.stripOn} />
-          </Pressable>
+          {folded ? null : (
+            <Pressable
+              testID="call-camera-preview-flip"
+              onPress={flipCallCamera}
+              accessibilityRole="button"
+              accessibilityLabel="Switch camera"
+              hitSlop={6}
+              style={{
+                position: 'absolute',
+                right: space.xs,
+                bottom: space.xs,
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: fixed.stripButton,
+              }}
+            >
+              <SwitchCamera size={18} color={fixed.stripOn} />
+            </Pressable>
+          )}
         </View>
       )}
     </View>
