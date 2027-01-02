@@ -1,7 +1,10 @@
-// Call strip (spec/15 § Voice states — Voice call). While a call runs, one
+// Call strip (spec/15 § Voice states — Voice call). From the press that places a call, one
 // strip is pinned to the top of EVERY screen:
 //
 //   [status] Chat title  1:23   [mute] [output] [hands-free] [camera] [pause] [end]
+//
+// While it connects it is a turning ring, the title and End. On the call's own chat, whose
+// header names it, the title is left out.
 //
 // Hands-free (experimental Voice calls switch) flips the open call between its
 // two modes; the chat's ⋯ menu only starts a call. The output button shows where
@@ -35,7 +38,7 @@ import {
   type CallTint,
 } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
-import { useVoiceStore } from '../stores/voiceStore';
+import { callChatId, useVoiceStore } from '../stores/voiceStore';
 import { usePopover } from './ui/Popover';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
 import { useChatStore, useExperimental, useNow } from '@patch/client';
@@ -52,7 +55,7 @@ import { callChatHref, onCallScreen } from '../lib/appProfile';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';
-import { StatusIcon } from './CallParts';
+import { ConnectingRing, StatusIcon } from './CallParts';
 import { Spinner } from './ui/Spinner';
 
 const BUTTON = 32;
@@ -138,17 +141,18 @@ export function CallStrip(): React.ReactElement | null {
   const direct = useVoiceStore((s) => s.callDirect);
   const video = useVoiceStore((s) => s.callVideo);
   const warning = useVoiceStore((s) => s.callCostWarning);
-  const row = useChatStore((s) => (session ? s.chats[session.chatId] : undefined));
+  const chatId = useVoiceStore(callChatId);
+  const row = useChatStore((s) => (chatId !== null ? s.chats[chatId] : undefined));
   const switched = useVoiceStore((s) => s.callSwitchedTo);
   const switchedRow = useChatStore((s) => (switched ? s.chats[switched.chatId] : undefined));
   const experimental = useExperimental('experimentalCalls');
   const [detailOpen, setDetailOpen] = React.useState(false);
   const now = useNow(session !== null && connectedAt !== null);
 
-  if (!session) return null;
+  if (chatId === null) return null;
 
   const failed = error !== null;
-  const onCallChat = onCallScreen(pathname, session.chatId);
+  const onCallChat = onCallScreen(pathname, chatId);
   const view = callBarView({
     connecting: phase === 'connecting',
     reconnecting: reconnectingSince !== null && !failed,
@@ -159,7 +163,8 @@ export function CallStrip(): React.ReactElement | null {
     onCallChat,
     switchedTo: switched === null ? null : callChatName(switched.chatId, switchedRow),
   });
-  const title = callChatName(session.chatId, row);
+  const connecting = view.tint === 'live' && (session === null || phase === 'connecting');
+  const title = callChatName(chatId, row);
   const tint = TINTS(colors)[view.tint];
   const note = direct?.status.failure ?? null;
   const warningText = warning === null ? null : costWarningText(warning);
@@ -189,19 +194,13 @@ export function CallStrip(): React.ReactElement | null {
           paddingVertical: 6,
         }}
       >
-        <StatusIcon icon={view.statusIcon} />
+        {connecting ? <ConnectingRing /> : <StatusIcon icon={view.statusIcon} />}
         {onCallChat ? (
-          <Text
-            testID="call-title"
-            numberOfLines={1}
-            style={{ ...textStyle, flex: 1, minWidth: 96, color: colors.ink2 }}
-          >
-            {title}
-          </Text>
+          <View style={{ flex: 1 }} />
         ) : (
           <Pressable
             testID="call-title"
-            onPress={() => router.navigate(callChatHref(session.chatId))}
+            onPress={() => router.navigate(callChatHref(chatId))}
             accessibilityRole="link"
             accessibilityLabel={`Go to ${title}`}
             style={{ flex: 1, minWidth: 96 }}
@@ -265,7 +264,7 @@ export function CallStrip(): React.ReactElement | null {
               icon={Play}
               onPress={() => void resumeVoiceCall()}
             />
-          ) : view.tint === 'live' ? (
+          ) : view.tint === 'live' && !connecting ? (
             <>
               <Round
                 testID="call-mute"

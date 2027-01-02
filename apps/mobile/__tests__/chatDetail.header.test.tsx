@@ -387,21 +387,25 @@ describe('chat-detail header', () => {
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('the header call button is lit on a call on this chat, and pressing it ends the call', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    useVoiceStore.setState({
-      activeSession: { callId: 'k1', sessionId: 's', chatId: 'c1', audioUrl: '', startedAt: 1 },
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    const btn = findHost(r.root, byTestId('chat-call'));
-    expect(btn.props.accessibilityLabel).toBe('End call');
-    expect(btn.props.accessibilityState).toEqual({ selected: true });
-    btn.props.onPress();
-    expect(endVoiceCallMock).toHaveBeenCalled();
-    expect(startCallMock).not.toHaveBeenCalled();
-  });
+  it.each([
+    [
+      'up',
+      {
+        activeSession: { callId: 'k1', sessionId: 's', chatId: 'c1', audioUrl: '', startedAt: 1 },
+      },
+    ],
+    ['being placed', { callPlacing: 'c1' }],
+  ])(
+    'the header has no call button while a call on this chat is %s: the strip has End',
+    (_n, st) => {
+      seedChat('c1');
+      __setLocalSearchParams({ chatId: 'c1' });
+      useActiveChatStore.getState().setActiveChat('c1');
+      useVoiceStore.setState(st);
+      const r = renderRN(<ChatDetailScreen />);
+      expect(queryHost(r.root, byTestId('chat-call'))).toBeNull();
+    },
+  );
 
   it('while a call is live on another chat the header call button offers to switch it here', () => {
     seedChat('c1');

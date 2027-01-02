@@ -47,7 +47,7 @@ useVoiceStore.subscribe((s) => {
   syncCallSoundLoop(
     'connecting',
     outputsReady(s.callOutputs) &&
-      ((s.callPlacing && s.activeSession === null) ||
+      ((s.callPlacing !== null && s.activeSession === null) ||
         (placing && !reconnecting && s.callPhase === 'connecting')),
   );
   syncCallSoundLoop('reconnecting', reconnecting);
@@ -170,8 +170,8 @@ useChatStore.subscribe(renderService);
 useVoiceStore.subscribe((st, prev) => {
   if (
     st.activeSession === null &&
-    !st.callPlacing &&
-    (prev.activeSession !== null || prev.callPlacing)
+    st.callPlacing === null &&
+    (prev.activeSession !== null || prev.callPlacing !== null)
   )
     releaseService();
 });
@@ -193,7 +193,7 @@ function onServiceAction(action: VoiceServiceAction): void {
   const store = useVoiceStore.getState();
   if (!store.activeSession) {
     // Hung up from the notification or a headset while the call is still being placed.
-    if (store.callPlacing && (action === 'stop' || action === 'pause')) endVoiceCall();
+    if (store.callPlacing !== null && (action === 'stop' || action === 'pause')) endVoiceCall();
     return;
   }
   switch (action) {

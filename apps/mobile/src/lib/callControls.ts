@@ -16,7 +16,7 @@ import { useVoiceStore, type PauseReason } from '../stores/voiceStore';
 export function endVoiceCall(): void {
   const st = useVoiceStore.getState();
   // Still being placed: there is no call to end yet, so the asking stops.
-  if (st.activeSession === null && st.callPlacing) {
+  if (st.activeSession === null && st.callPlacing !== null) {
     callSurface.giveUpStart();
     void playCallSound('ended');
     return;

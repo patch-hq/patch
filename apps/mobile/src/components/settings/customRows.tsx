@@ -50,10 +50,10 @@ import {
   PhoneRow,
   ReleaseChannel,
   ShareCrashReports,
-  UpdatesHosts,
   UpdatesStatus,
   UpdaterLog,
 } from './VersionSection';
+import { UpdatesHosts } from './UpdatesHosts';
 import { VoiceAgent } from './VoiceAgentSection';
 import { VoiceDevicesRows } from './devices/VoiceDevices';
 import { VoiceOnlyAppSection } from './VoiceOnlyAppSection';

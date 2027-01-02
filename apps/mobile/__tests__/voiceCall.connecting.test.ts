@@ -200,7 +200,7 @@ describe('connecting → failed after the timeout', () => {
     await flush();
     expect(looping('connecting')).toBe(true);
     useVoiceStore.getState().applyCallRecord(callRecord('c1', { state: 'ended' }), SELF);
-    expect(useVoiceStore.getState().callPlacing).toBe(false);
+    expect(useVoiceStore.getState().callPlacing).toBeNull();
     expect(looping('connecting')).toBe(false);
     expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
     expect(useVoiceStore.getState().callOutputs).toBeNull();
@@ -213,9 +213,9 @@ describe('connecting → failed after the timeout', () => {
     callSurface.apply({ record: callRecord('c1', { ...ring, callId: 'r1' }) });
     startVoiceCall('c1', 'call', { answers: 'r1' });
     await flush();
-    expect(useVoiceStore.getState().callPlacing).toBe(true);
+    expect(useVoiceStore.getState().callPlacing).toBe('c1');
     callSurface.apply({ record: callRecord('c1', { ...theirs, callId: 'r1', rev: 2 }) });
-    expect(useVoiceStore.getState().callPlacing).toBe(false);
+    expect(useVoiceStore.getState().callPlacing).toBeNull();
     expect(looping('connecting')).toBe(false);
     expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
 
@@ -223,7 +223,7 @@ describe('connecting → failed after the timeout', () => {
     vi.mocked(startVoiceAudioService).mockClear();
     startVoiceCall('c1', 'call', { answers: 'r1' });
     await flush();
-    expect(useVoiceStore.getState().callPlacing).toBe(false);
+    expect(useVoiceStore.getState().callPlacing).toBeNull();
     expect(startVoiceAudioService).not.toHaveBeenCalled();
   });
 

@@ -166,8 +166,8 @@ interface VoiceState extends CallStore {
   /** When the current pause began, and how long earlier pauses lasted: the strip's timer stops while paused. */
   callPausedAt: number | null;
   callPausedMs: number;
-  /** A call this phone has asked for that the host has not yet told it of: the connecting sound plays from the press. */
-  callPlacing: boolean;
+  /** The chat this phone has asked for a call on, until the host tells it of the call: the strip and the connecting sound are up from the press. */
+  callPlacing: string | null;
   /** Set on a direct call: no voice agent and no session; speech runs on this phone. */
   callDirect: DirectCallBarState | null;
   /** What the call has cost so far, as the host last said; null until it has (spec/07 § Call cost). */
@@ -205,7 +205,7 @@ interface VoiceState extends CallStore {
   setCallAddressWord(w: string | null): void;
   setCallEngine(e: string | null): void;
   setCallDirect(d: DirectCallBarState | null): void;
-  setCallPlacing(placing: boolean): void;
+  setCallPlacing(chatId: string): void;
   setDirectStatus(status: DirectCallStatus): void;
 }
 
@@ -244,7 +244,7 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
           ...PER_CALL,
           callDirect: null,
           callCost: null,
-          callPlacing: false,
+          callPlacing: null,
         };
   }
   const fresh = prev?.callId !== held.callId;
@@ -253,7 +253,7 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
   const { paused } = facts;
   return {
     calls,
-    callPlacing: false,
+    callPlacing: null,
     activeSession: {
       callId: held.callId,
       sessionId: fresh ? '' : prev.sessionId,
@@ -282,12 +282,17 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
   };
 }
 
+/** The chat this phone's call is on, from the press that placed it. */
+export function callChatId(s: Pick<VoiceState, 'activeSession' | 'callPlacing'>): string | null {
+  return s.activeSession?.chatId ?? s.callPlacing;
+}
+
 export { callUpOnChat, remoteCallsOf } from '@patch/wire/call-model';
 
 export const useVoiceStore = createAccountStore<VoiceState>((set, get) => ({
   ...createCallRecordSlice<VoiceState>(set, get, {
     view: viewOf,
-    refused: () => ({ callPlacing: false }),
+    refused: () => ({ callPlacing: null }),
     notice: (s) => s.callSwitchedTo,
     clearNotice: () => ({ callSwitchedTo: null }),
   }),
@@ -317,7 +322,7 @@ export const useVoiceStore = createAccountStore<VoiceState>((set, get) => ({
   callPausedAt: null,
   callPausedMs: 0,
   callDirect: null,
-  callPlacing: false,
+  callPlacing: null,
   callCost: null,
   callVideo: null,
   callCostWarning: null,
@@ -429,8 +434,8 @@ export const useVoiceStore = createAccountStore<VoiceState>((set, get) => ({
   setCallDirect(d) {
     set({ callDirect: d });
   },
-  setCallPlacing(placing) {
-    set({ callPlacing: placing });
+  setCallPlacing(chatId) {
+    set({ callPlacing: chatId });
   },
   setDirectStatus(status) {
     set((st) => (st.callDirect ? { callDirect: { ...st.callDirect, status } } : {}));
