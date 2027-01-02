@@ -56,9 +56,10 @@ export function buildPermissionsArea(
   const hostCards = new HostCards();
   hostLink.watchSent?.((event) => restrictedTurns.delivered(event));
   // A card answered after the turn that asked is for the turn the answer starts.
-  hostLink.onEvent((event) => {
-    if (event.type === 'chat.permission_request') {
-      hostCards.shown(event.requestId, event.chatId, event.request.access?.request);
+  hostLink.onHostStatus((hostId, status) => status === 'offline' && hostCards.forgetHost(hostId));
+  hostLink.onEvent((event, hostId) => {
+    if (event.type === 'chat.permission_request' && hostId !== null) {
+      hostCards.shown(hostId, event.requestId, event.chatId, event.request.access?.request);
     }
     if (event.type === 'chat.permission_response') hostCards.settled(event.requestId);
     if (event.type === 'chat.turn_ended') approvals.endLasting(event.chatId, { keepOpen: true });
