@@ -327,6 +327,42 @@ describe('voice-app answers', () => {
     });
   });
 
+  // The app sends an answer as a `change` and waits for this: without it a refused card stays greyed with no reason.
+  it('is told what became of an answer it sent as a change, taken or refused', async () => {
+    await callOn('called');
+    await ask('r1', 'called');
+    await ask('r2', 'other');
+    const v = await open(voice);
+    const answer = (id: string, chatId: string, requestId: string): void =>
+      v.send({
+        type: 'change',
+        id,
+        event: {
+          type: 'chat.permission_response',
+          chatId,
+          requestId,
+          approve: true,
+          decision: 'approve',
+        },
+      });
+    try {
+      answer('c1', 'called', 'r1');
+      answer('c2', 'other', 'r2');
+      await v.settle();
+      expect(v.seen.filter((e) => e['type'] === 'change.result')).toEqual([
+        { type: 'change.result', id: 'c1', outcome: 'done' },
+        {
+          type: 'change.result',
+          id: 'c2',
+          outcome: 'refused',
+          message: 'This call is not on that chat.',
+        },
+      ]);
+    } finally {
+      v.ws.close();
+    }
+  });
+
   it('keeps a question open only on the chat of its call', async () => {
     await callOn('called');
     const v = await open(voice);

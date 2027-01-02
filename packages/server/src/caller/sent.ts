@@ -78,6 +78,8 @@ const SHARED: Cuts = {
     records: event.records.map(callRecord),
   }),
   'call.record': ({ type, record }) => ({ type, record: callRecord(record) }),
+  // The answer to a change it sent itself: without it a refused one waits for ever.
+  'change.result': only('id', 'outcome', 'message'),
   'call.ack': only('requestId'),
   'call.refused': only('callId', 'chatId', 'message'),
   'call.surface_gone': only('surfaceId'),
@@ -105,7 +107,6 @@ const SCREEN: Cuts = {
   ),
   'chat.state': screenRow,
   'chat.speak': only('callId', 'chatId', 'message'),
-  'change.result': only('id', 'outcome', 'message'),
   'settings.changed': (event) => ({
     ...pick(event, ['type', 'version']),
     settings: screenSettings(event.settings),
