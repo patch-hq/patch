@@ -246,7 +246,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs, appItems);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const artifacts = buildArtifactsArea(app, core, settings);
-  const { hub, serverQueue } = buildHubArea(app, opts, core, {
+  const { hub, serverQueue, lostChats } = buildHubArea(app, opts, core, {
     settings,
     drafts,
     devices,
@@ -294,6 +294,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
   });
   const scheduling = buildJobsArea(app, opts, core, {
+    lostChats,
     jobs,
     settings,
     permissions,

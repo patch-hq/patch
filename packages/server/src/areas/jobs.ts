@@ -30,6 +30,7 @@ import { WebhookService } from '../jobs/webhook/service.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
+import type { LostChats } from '../lost-chats.js';
 import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
@@ -83,11 +84,12 @@ export function buildJobsArea(
     settings: SharedSettingsService;
     permissions: PermissionsArea;
     tieAppItem: AppItemsArea['tieAppItem'];
+    lostChats: Pick<LostChats, 'nextSeq'>;
   },
 ): JobsArea {
   const { log, registry, accountDir, secret, idGenerator, notificationLog, chatState, hostLink } =
     core;
-  const { jobs, settings, permissions } = deps;
+  const { jobs, settings, permissions, lostChats } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
 
@@ -128,7 +130,7 @@ export function buildJobsArea(
         await Promise.all(
           chatIds.map(async (id) => {
             await chatState.open(id);
-            return [id, await core.store.records.nextSeq(id)] as const;
+            return [id, await lostChats.nextSeq(id)] as const;
           }),
         ),
       ),

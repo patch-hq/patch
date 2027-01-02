@@ -34,6 +34,7 @@ export interface HubArea {
   hub: WsHub;
   hostHealth: HostHealthTracker;
   serverQueue: ServerQueue;
+  lostChats: LostChats;
 }
 
 /**
@@ -348,5 +349,5 @@ export function buildHubArea(
     detachEventsBridge();
   });
 
-  return { hub, hostHealth, serverQueue };
+  return { hub, hostHealth, serverQueue, lostChats };
 }

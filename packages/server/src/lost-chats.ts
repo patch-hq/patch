@@ -25,10 +25,18 @@ export class LostChats {
     },
   ) {}
 
+  /**
+   * The seq the chat's next entry takes: past what the record holds and past any entry given out here that is
+   * still on its way to the record. A host told to number on from the record alone would collide with it.
+   */
+  async nextSeq(chatId: string): Promise<number> {
+    const next = await this.deps.records.nextSeq(chatId);
+    return Math.max(next, (this.given.get(chatId) ?? -1) + 1);
+  }
+
   /** The entry that says, in the chat, that `message` was not delivered. */
   async entry({ chatId, localId, text }: LostMessage): Promise<ChatErrorEvent> {
-    const next = await this.deps.records.nextSeq(chatId);
-    const seq = Math.max(next, (this.given.get(chatId) ?? -1) + 1);
+    const seq = await this.nextSeq(chatId);
     this.given.set(chatId, seq);
     return {
       type: 'chat.error',
