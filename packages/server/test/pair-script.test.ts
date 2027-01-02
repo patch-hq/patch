@@ -81,18 +81,23 @@ describe('pairNewSurface', () => {
       }),
     });
 
-  it('pairs no second app, and says how: from an app, or by --recover, which does', async () => {
-    const opts = { dataDir: dir, publicUrl: 'https://patch.example.com' };
-    const first = await redeem((await pairNewSurface(opts)).nonce, 'device-1');
-    const { credential } = (await first.json()) as { credential: string };
-    const me = async () =>
+  const paired = async (nonce: string, deviceId: string) => {
+    const { credential } = (await (await redeem(nonce, deviceId)).json()) as { credential: string };
+    return async () =>
       (await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${credential}` } }))
         .status;
-    await expect(pairNewSurface(opts)).rejects.toThrow(
-      /approve it from an app that is already signed in\. .*--recover: it takes every device and computer off/,
-    );
-    expect(await me()).toBe(200);
+  };
 
+  it('pairs another app once the administrator vouches, and leaves the first signed in', async () => {
+    const opts = { dataDir: dir, publicUrl: 'https://patch.example.com', administrator };
+    const first = await paired((await pairNewSurface(opts)).nonce, 'device-1');
+    const second = await paired((await pairNewSurface(opts)).nonce, 'device-2');
+    expect([await first(), await second()]).toEqual([200, 200]);
+  });
+
+  it('recovery takes every app off the account, then pairs one', async () => {
+    const opts = { dataDir: dir, publicUrl: 'https://patch.example.com' };
+    const me = await paired((await pairNewSurface(opts)).nonce, 'device-1');
     jobs.create({
       name: 'theirs\u202e\u001b[2J',
       trigger: { type: 'webhook', check: { type: 'none' } },

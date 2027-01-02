@@ -4,10 +4,10 @@
 //
 //   patch-server pair [--url https://patch.example.com] [--recover] [--json]
 //
-// It pairs the account's first app; after that a new device is approved from an
-// app that is signed in. `--recover` is for a person who can use none of theirs:
-// it takes every device and computer off the account, then pairs one app. It asks
-// for the machine's administrator (`administrator.ts`), through sudo unless run by root.
+// Once the account has had an app, pairing another from here asks for the machine's
+// administrator (`administrator.ts`), through sudo unless run by root. `--recover` does too,
+// and is for an account someone else may hold: it takes every device and computer off it, then
+// pairs one app.
 //
 // Run through the launcher (`<home>/current/patch-server pair`), which loads
 // server.env first, so PATCH_PUBLIC_URL and the data directory are the running
