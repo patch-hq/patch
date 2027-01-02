@@ -152,6 +152,7 @@ describe('a tool’s rate limit', () => {
 /** Arguments for the tools that need some to make their request. */
 const ARGS: Record<string, object> = {
   patch_ask_human: { task: 't' },
+  patch_call: { message: 'why' },
   patch_loop: { every: '1h' },
 };
 const tools = (
