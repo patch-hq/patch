@@ -72,7 +72,7 @@ export interface NewChatModeRow {
 }
 
 /** The mode a provider's new chats start in when none is set: Auto where it has one, else Ask first. */
-const startMode = (provider: string): PermissionMode =>
+export const startMode = (provider: string): PermissionMode =>
   permissionModesForProviders([provider]).includes('auto') ? 'auto' : 'default';
 
 /** Files and commands in new chats: a row for each provider that is connected, with the modes it can run. */
