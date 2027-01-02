@@ -161,7 +161,7 @@ describe('answering', () => {
   const checkState = (required: boolean): CheckState => ({
     protocol: CHECK_PROTOCOL,
     required,
-    setUp: true,
+    setUp: false,
     broken: false,
     enrolled: true,
     devices: [],

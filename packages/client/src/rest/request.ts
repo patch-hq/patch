@@ -14,7 +14,7 @@ import {
   sendRenewing,
 } from '@patch/wire';
 import { deviceChecker } from '../check/checker.js';
-import { askToBeAllowed, proofHeader, proveRoute } from '../check/flow.js';
+import { proofHeader, proveRoute } from '../check/flow.js';
 import { routeWhat, stopWords, type CheckStop } from '../check/words.js';
 import { requestProof } from '../lib/deviceProof.js';
 import {
@@ -64,7 +64,6 @@ export class CheckStopped extends Error {
 
 const REFUSED_AS: Record<string, CheckStop> = {
   check_failed: 'failed',
-  check_unknown_device: 'unknown-device',
   check_unreadable: 'unreadable',
 };
 
@@ -77,7 +76,6 @@ async function checked<T>(
   const refused = async (e: unknown): Promise<never> => {
     const stop = e instanceof ApiError ? REFUSED_AS[e.code] : undefined;
     if (!stop) throw e;
-    if (stop === 'unknown-device') void askToBeAllowed();
     throw new CheckStopped(stop);
   };
   let first: unknown;
@@ -92,10 +90,7 @@ async function checked<T>(
     first = challenge.data;
   }
   const proved = await proveRoute(first as CheckChallenge, routeWhat(path));
-  if (!proved.ok) {
-    if (proved.stop === 'unknown-device') void askToBeAllowed();
-    throw new CheckStopped(proved.stop);
-  }
+  if (!proved.ok) throw new CheckStopped(proved.stop);
   try {
     return await run({ ...init, headers: { ...init.headers, ...proofHeader(proved.proof!) } });
   } catch (e) {
@@ -159,7 +154,6 @@ const WHOLE_SENTENCE: ReadonlySet<string> = new Set([
   'manager_home',
   'manager_folder',
   'check_failed',
-  'check_unknown_device',
   'check_unreadable',
 ]);
 

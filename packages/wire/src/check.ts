@@ -17,12 +17,7 @@ export const CHECK_KINDS = ['p256', 'ed25519', 'webauthn'] as const;
 export const CheckKind = z.enum(CHECK_KINDS);
 export type CheckKind = z.infer<typeof CheckKind>;
 
-export const CHECK_ERRORS = [
-  'check_required',
-  'check_failed',
-  'check_unknown_device',
-  'check_unreadable',
-] as const;
+export const CHECK_ERRORS = ['check_required', 'check_failed', 'check_unreadable'] as const;
 export type CheckError = (typeof CHECK_ERRORS)[number];
 
 /** What a WebAuthn ceremony returned, as the browser's `toJSON()` gives it. The library reads it. */
@@ -49,18 +44,15 @@ export const CheckedDecision = z.enum(['approve', 'approve_with_session_allow'])
 export type CheckedDecision = z.infer<typeof CheckedDecision>;
 
 /** `POST /api/check/challenge`. */
-export const CheckChallengeBody = z.discriminatedUnion('for', [
-  z
-    .object({
-      for: z.literal('answer'),
-      requestId: z.string().min(1),
-      decision: CheckedDecision,
-      /** The wider level chosen, which the proof is bound to: one made for once does not allow all agents. */
-      level: Level.optional(),
-    })
-    .strict(),
-  z.object({ for: z.literal('join') }).strict(),
-]);
+export const CheckChallengeBody = z
+  .object({
+    for: z.literal('answer'),
+    requestId: z.string().min(1),
+    decision: CheckedDecision,
+    /** The wider level chosen, which the proof is bound to: one made for once does not allow all agents. */
+    level: Level.optional(),
+  })
+  .strict();
 export type CheckChallengeBody = z.infer<typeof CheckChallengeBody>;
 
 export const CheckChallenge = z
@@ -94,10 +86,6 @@ export const CheckRefusal = z
   .strict();
 export type CheckRefusal = z.infer<typeof CheckRefusal>;
 
-/** `POST /api/check/requests`: a device that is not set up asks to be allowed to approve. */
-export const CheckRequestBody = z.object({ proof: CheckProof }).strict();
-export type CheckRequestBody = z.infer<typeof CheckRequestBody>;
-
 export const CheckDevice = z
   .object({
     surfaceId: z.string().min(1),
@@ -108,25 +96,22 @@ export const CheckDevice = z
   .strict();
 export type CheckDevice = z.infer<typeof CheckDevice>;
 
-export const CheckPendingRequest = z
-  .object({ id: z.string().min(1), label: z.string(), kind: CheckKind, expiresAt: z.number() })
-  .strict();
-export type CheckPendingRequest = z.infer<typeof CheckPendingRequest>;
-
 /** `GET /api/check/state`. */
 export const CheckState = z
   .object({
     protocol: z.literal(CHECK_PROTOCOL),
     required: z.boolean(),
-    setUp: z.boolean(),
+    /** Always false: an app from before every device set itself up asks another device when it is true. */
+    setUp: z.literal(false),
     broken: z.boolean(),
     /** This device has a check key. */
     enrolled: z.boolean(),
     devices: z.array(CheckDevice),
-    requests: z.array(CheckPendingRequest),
+    /** Always empty, for those same apps. */
+    requests: z.tuple([]),
   })
   .strict();
 export type CheckState = z.infer<typeof CheckState>;
 
+/** Retired with `check.device_requested`. */
 export const CHECK_OUTCOMES = ['allowed', 'denied', 'expired'] as const;
-export type CheckOutcome = (typeof CHECK_OUTCOMES)[number];

@@ -230,7 +230,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   registerCheckRoutes(app, {
     ...check,
     registry: core.registry,
-    connections: core.connections,
     answerSubject: permissions.answerSubject,
     now: core.now,
     ...(opts.administrator ? { administrator: opts.administrator } : {}),

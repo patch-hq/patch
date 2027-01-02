@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { generateUserKeypair } from '@patch/auth';
 import { askAdministrator } from '../../src/administrator.js';
-import { CHECK_HEADER, type CheckChallenge, type WireEvent } from '@patch/wire';
+import { CHECK_HEADER, type CheckChallenge } from '@patch/wire';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../../src/local-admin.js';
 import { callerRig } from '../helpers/caller-rig.js';
 import { ed25519Device, p256Device, type SoftDevice } from './devices.js';
@@ -140,7 +141,6 @@ describe('the check on routes', () => {
     );
     expect(res.statusCode).toBe(200);
     expect(await state()).toMatchObject({
-      setUp: true,
       enrolled: true,
       devices: [{ surfaceId: 'phone', kind: 'p256' }],
     });
@@ -201,20 +201,19 @@ describe('the check on routes', () => {
     expect(res.json().error).toBe('check_failed');
   });
 
-  it('does not let a second device set itself up, and does not use the answer of one account on another', async () => {
+  it('sets a second device up as it approves, asking nothing of the first', async () => {
     await computerUse(true);
     await hostReports('ask');
     await checked(phone, p256Device(), 'PATCH', '/api/settings/shared', accessBody('always'), true);
-    const res = await checked(
-      web,
-      ed25519Device(),
-      'PATCH',
-      '/api/settings/shared',
-      everything,
-      true,
-    );
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error).toBe('check_unknown_device');
+    // What an app that would ask another device goes by.
+    expect(await state(web)).toMatchObject({ setUp: false, enrolled: false, requests: [] });
+    const laptop = ed25519Device();
+    const res = await checked(web, laptop, 'PATCH', '/api/settings/shared', everything, true);
+    expect(res.statusCode).toBe(200);
+    expect((await state()).devices).toMatchObject([
+      { surfaceId: 'phone', kind: 'p256' },
+      { surfaceId: 'laptop', kind: 'ed25519' },
+    ]);
   });
 
   it('does not need the check when the call is from a host', async () => {
@@ -229,99 +228,6 @@ describe('the check on routes', () => {
 /** Wider than `accessBody('always')`, so it needs the check after it has been set. */
 const everything = { agentAccess: { ...accessBody('always').agentAccess, accounts: 'allow' } };
 
-describe('a new device asking to be allowed', () => {
-  const setUpPhone = async () => {
-    await computerUse(true);
-    await hostReports('ask');
-    const device = p256Device();
-    await checked(phone, device, 'PATCH', '/api/settings/shared', accessBody('always'), true);
-    return device;
-  };
-  const ask = async (device: SoftDevice) => {
-    const c = await call(web, 'POST', '/api/check/challenge', { for: 'join' });
-    expect(c.json().required).toBe(true);
-    return call(web, 'POST', '/api/check/requests', {
-      proof: proofFor(c.json(), device, true),
-    });
-  };
-
-  it('is allowed by a device that can check, and from then on can check itself', async () => {
-    const phoneKey = await setUpPhone();
-    const sent: WireEvent[] = [];
-    rig.connections.sendToAll = ((e: WireEvent) => void sent.push(e)) as never;
-    const laptop = ed25519Device();
-    const asked = await ask(laptop);
-    expect(asked.statusCode).toBe(200);
-    expect(sent).toMatchObject([
-      { type: 'check.device_requested', label: 'laptop', kind: 'ed25519' },
-    ]);
-    expect((await state()).requests).toHaveLength(1);
-    const { id } = asked.json();
-    expect((await call(phone, 'POST', `/api/check/requests/${id}/allow`)).statusCode).toBe(403);
-    const allowed = await checked(phone, phoneKey, 'POST', `/api/check/requests/${id}/allow`, {});
-    expect(allowed.statusCode).toBe(200);
-    expect(sent.at(-1)).toMatchObject({ type: 'check.device_resolved', id, outcome: 'allowed' });
-    expect((await state(web)).enrolled).toBe(true);
-    expect((await state()).requests).toEqual([]);
-  });
-
-  it('is shown by the name the server holds, not one it gives now, with hidden characters marked', async () => {
-    await setUpPhone();
-    const odd = await rig.surface('web', 'Pixel\u202e');
-    const c = await call(odd, 'POST', '/api/check/challenge', { for: 'join' });
-    const proof = proofFor(c.json(), ed25519Device(), true);
-    const named = { label: 'Phone', proof };
-    expect((await call(odd, 'POST', '/api/check/requests', named)).statusCode).toBe(400);
-    expect((await call(odd, 'POST', '/api/check/requests', { proof })).statusCode).toBe(200);
-    expect((await state()).requests).toMatchObject([{ label: 'Pixel‹U+202E›' }]);
-  });
-
-  it('is denied without the check, and never becomes a device', async () => {
-    await setUpPhone();
-    const asked = await ask(ed25519Device());
-    const denied = await call(phone, 'POST', `/api/check/requests/${asked.json().id}/deny`);
-    expect(denied.statusCode).toBe(200);
-    expect((await state(web)).enrolled).toBe(false);
-    expect(
-      (await call(phone, 'POST', `/api/check/requests/${asked.json().id}/deny`)).statusCode,
-    ).toBe(404);
-  });
-
-  it('is refused with a key it cannot sign with', async () => {
-    await setUpPhone();
-    const c = await call(web, 'POST', '/api/check/challenge', { for: 'join' });
-    const claimed = ed25519Device();
-    const res = await call(web, 'POST', '/api/check/requests', {
-      proof: { ...proofFor(c.json(), ed25519Device(), true), publicKey: claimed.publicKey },
-    });
-    expect(res.statusCode).toBe(403);
-  });
-
-  it('holds one place for a device, and refuses the twenty-first waiting', async () => {
-    await setUpPhone();
-    await ask(ed25519Device());
-    expect((await ask(ed25519Device())).statusCode).toBe(200);
-    expect((await state()).requests.map((r: { label: string }) => r.label)).toEqual(['laptop']);
-    const codes: number[] = [];
-    for (let i = 0; i < 21; i++) {
-      const other = await rig.surface('web', `w${i}`);
-      const c = await call(other, 'POST', '/api/check/challenge', { for: 'join' });
-      const res = await call(other, 'POST', '/api/check/requests', {
-        proof: proofFor(c.json(), ed25519Device(), true),
-      });
-      codes.push(res.statusCode);
-    }
-    expect(codes.filter((c) => c === 200)).toHaveLength(19);
-    expect(codes.at(-1)).toBe(429);
-  });
-
-  it('is turned away by a bad body', async () => {
-    await setUpPhone();
-    expect((await call(web, 'POST', '/api/check/requests', { proof: {} })).statusCode).toBe(400);
-    expect((await call(web, 'POST', '/api/check/challenge', { for: 'x' })).statusCode).toBe(400);
-  });
-});
-
 describe('the challenge for an answer', () => {
   it('says not required when the check is off, and not found when nothing waits', async () => {
     const off = await call(phone, 'POST', '/api/check/challenge', {
@@ -333,7 +239,7 @@ describe('the challenge for an answer', () => {
   });
 });
 
-describe('the reset', () => {
+describe('the administrator', () => {
   const administrator = {
     dir: mkdtempSync(join(tmpdir(), 'patch-administrator-')),
     uid: process.getuid!(),
@@ -361,23 +267,18 @@ describe('the reset', () => {
     const res = await reset('not a code');
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe('needs_administrator');
-    expect((await state()).setUp).toBe(true);
+    expect((await state()).devices).toHaveLength(1);
   });
 
-  it('forgets every device when the administrator vouches, once, and lets the next one set itself up', async () => {
+  it('resets every device when the administrator vouches, once, and lets one set itself up again', async () => {
     await rig.close();
     rig = await callerRig({ administrator });
     phone = await rig.surface('mobile', 'phone');
     web = await rig.surface('web', 'laptop');
     await setUp();
-    const c = await call(web, 'POST', '/api/check/challenge', { for: 'join' });
-    await call(web, 'POST', '/api/check/requests', {
-      proof: proofFor(c.json(), ed25519Device(), true),
-    });
-    expect((await state()).requests).toHaveLength(1);
     const code = askAdministrator(administrator);
     expect((await reset(code)).statusCode).toBe(200);
-    expect(await state()).toMatchObject({ setUp: false, devices: [], requests: [] });
+    expect(await state()).toMatchObject({ enrolled: false, devices: [] });
     expect((await reset(code)).statusCode).toBe(403);
     const res = await checked(
       phone,
@@ -389,5 +290,39 @@ describe('the reset', () => {
     );
     expect(res.statusCode).toBe(200);
     expect((await state()).devices).toMatchObject([{ kind: 'ed25519' }]);
+  });
+
+  it('recovers the account onto one app, which can then approve', async () => {
+    await rig.close();
+    rig = await callerRig({ administrator });
+    phone = await rig.surface('mobile', 'phone');
+    await setUp();
+    const recovered = await rig.app.inject({
+      method: 'POST',
+      url: '/api/auth/local/recover',
+      headers: { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(rig.dataDir) },
+      payload: { code: askAdministrator(administrator) },
+    });
+    const paired = await rig.app.inject({
+      method: 'POST',
+      url: '/api/auth/pair/complete',
+      payload: {
+        nonce: recovered.json().nonce,
+        devicePublicKey: generateUserKeypair().publicKey,
+        clientType: 'surface-mobile',
+        deviceId: 'new-phone',
+      },
+    });
+    phone = { authorization: `Bearer ${paired.json().credential}` };
+    await hostReports('ask');
+    const res = await checked(
+      phone,
+      p256Device(),
+      'PATCH',
+      '/api/settings/shared',
+      everything,
+      true,
+    );
+    expect(res.statusCode).toBe(200);
   });
 });

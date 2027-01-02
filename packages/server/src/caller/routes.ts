@@ -460,9 +460,6 @@ export const ROUTES = {
   // Settings, accounts and provider keys
   'GET /api/check/state': asItsOwnSurface(['person']),
   'POST /api/check/challenge': asItsOwnSurface(['person']),
-  'POST /api/check/requests': asItsOwnSurface(['person']),
-  'POST /api/check/requests/:id/allow': checked(asItsOwnSurface(['person'])),
-  'POST /api/check/requests/:id/deny': asItsOwnSurface(['person']),
   'POST /api/check/reset': 'local',
   'GET /api/memories': agent(['account', 'host'], sees('The memories')),
   'GET /api/memories/:id': agent(['account', 'host'], sees('A memory')),
