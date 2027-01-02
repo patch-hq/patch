@@ -122,6 +122,19 @@ describe('Agent access (phone)', () => {
     expect(api.setScreenMode).toHaveBeenCalledWith('h1', 'ask');
   });
 
+  it('says so when no computer has screen control, and why one could not be checked', async () => {
+    vi.mocked(api.computerUse).mockResolvedValue({
+      hosts: [{ hostId: 'h2', name: 'Server' }],
+    } as never);
+    expect(hasText(await open(), 'No computer has screen control')).toBe(true);
+    vi.mocked(api.computerUse).mockResolvedValue({
+      hosts: [{ hostId: 'h2', name: 'Server', error: 'It did not answer' }],
+    } as never);
+    expect(hasText(findHost(await open(), byTestId('access-screen-h2')), 'It did not answer')).toBe(
+      true,
+    );
+  });
+
   it('sets the mode new chats start in for a provider', async () => {
     const root = await open();
     await press(root, 'access-files-mode-claude');

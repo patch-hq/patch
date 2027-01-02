@@ -133,7 +133,9 @@ describe('an agent', () => {
       const asked = w.server(agent, 'PATCH', '/api/settings', changes);
       const { request } = await w.app.answers('deny');
       expect(request.levels ?? []).toEqual([]);
-      expect(JSON.stringify(request.access)).toContain('Allow');
+      const shown = request.access.details.map((d) => `${d.label}: ${d.value}`);
+      for (const row of ['Control Patch', 'Change accounts, keys and devices'])
+        expect(shown).toContain(`Setting: ${row}: Allow`);
       expect((await asked.answer).body['error']).toBe('approval_denied');
       expect(await setting()).toMatchObject({ agentAccess: { patch: 'ask' } });
     }
