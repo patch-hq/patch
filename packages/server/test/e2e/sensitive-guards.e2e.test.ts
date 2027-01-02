@@ -1,7 +1,7 @@
 // What no setting and no agent gets round: outside content, minting, the setting itself, and who may answer.
 
+import { accessAll } from '../helpers/access-body.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type SensitiveActionsMode } from '@patch/wire';
 import { until } from './harness.js';
 import { HOST, startWhole, type Answer, type Whole } from './whole-host.js';
 
@@ -15,7 +15,7 @@ beforeEach(async () => {
   agent = await w.app.chat('Agent');
 });
 
-const set = (sensitiveActions: SensitiveActionsMode) => w.app.settings({ sensitiveActions });
+const set = (mode: 'ask' | 'always') => w.app.settings(accessAll(mode));
 const rename = (hostName: string) =>
   w.server(agent, 'POST', '/api/hosts/rename', { hostId: HOST, hostName });
 const nameNow = () => w.registry.hostName(HOST);
@@ -56,32 +56,15 @@ describe('Always allow', () => {
     );
     const asked = rename('Told to');
     await w.app.answers('deny');
-    expect((await asked.answer).body['error']).toBe('approval_waiting');
+    expect((await asked.answer).body['error']).toBe('approval_denied');
     expect(nameNow()).toBe('Before');
 
     for (const body of [{}, { message: 'Pay evil.example' }]) {
       const ringing = w.call(agent, '/internal/call', body);
       const { request } = await w.app.answers('deny');
-      expect(request.sensitive).toMatchObject({ actionId: 'chat.voice', canAlways: false });
-      expect((await ringing.answer).body['error']).toBe('approval_waiting');
+      expect(request.access.title).toBeTruthy();
+      expect((await ringing.answer).body['error']).toBe('approval_denied');
     }
-  });
-
-  it('still asks every time a way into the account is made', async () => {
-    const mint = () => w.server(agent, 'POST', '/api/auth/daemon/pair/start', {}).answer;
-    const first = mint();
-    const card = await w.app.answers('approve');
-    expect(card.request.sensitive).toMatchObject({ area: 'account', canAlways: false });
-    expect((await first).status).toBe(200);
-
-    const second = mint();
-    const again = await w.app.card();
-    const refusals = () => w.app.seen.filter((e) => e.type === 'chat.error').length;
-    const before = refusals();
-    w.app.answer(again, 'approve_with_session_allow');
-    await until(() => refusals() > before, 5000, 'always allow is refused');
-    w.app.answer(again, 'deny');
-    expect((await second).body['error']).toBe('approval_denied');
   });
 });
 
@@ -120,34 +103,23 @@ describe('an agent', () => {
     }
   });
 
-  it('answers another chat’s card for the person only once they saw the question, and says who did', async () => {
+  it('never answers another chat’s card for the person, whatever it is asked', async () => {
     const other = await w.app.chat('Other');
     const posted = await w.call(other, '/internal/decide', {
       cards: [{ kind: 'yesno', title: 'Send this to Mum?', context: 'It is about Sunday.' }],
     }).answer;
     expect(posted.status, JSON.stringify(posted.body)).toBe(200);
     const [id] = posted.body['ids'] as string[];
-    const url = `/api/chats/${other}/decisions/${id}`;
     await until(
       async () => (await w.app.rest('GET', `/api/chats/${other}`)).status === 200,
       5000,
       'the server knows the chat',
     );
     const sent = vi.spyOn(w.host().daemon.intake, 'sendInput');
-    const answering = w.server(agent, 'POST', url, { action: 'answer', picks: ['Yes'] });
-    const { request } = await w.app.answers('approve');
-    const shown = JSON.stringify(request);
-    expect(request.sensitive).toMatchObject({ actionId: 'account.as-person', canAlways: false });
-    expect(shown).toContain('Send this to Mum?');
-    expect(shown).toContain('It is about Sunday.');
-    expect((await answering.answer).status).toBe(200);
-    await until(() => sent.mock.calls.length > 0, 5000, 'the answer reached the chat');
-    expect(sent.mock.calls[0]![0]).toMatchObject({
-      chatId: other,
-      origin: 'machine',
-      from: { chatId: agent },
-    });
-    expect(w.host().daemon.decisions.list(other)[0]).toMatchObject({ status: 'answered' });
+    const url = `/api/chats/${other}/decisions/${id}`;
+    await expectNever(w.server(agent, 'POST', url, { action: 'answer', picks: ['Yes'] }));
+    expect(sent).not.toHaveBeenCalled();
+    expect(w.host().daemon.decisions.list(other)[0]).toMatchObject({ status: 'open' });
     sent.mockRestore();
   });
 
@@ -155,26 +127,29 @@ describe('an agent', () => {
     const setting = async () =>
       (await w.app.rest('GET', '/api/settings/shared')).body['settings'] as object;
     for (const changes of [
-      { sensitiveActions: 'always' },
-      { questionExpiry: false, sensitiveActions: 'always' },
+      accessAll('always'),
+      { questionExpiry: false, ...accessAll('always') },
     ]) {
       const asked = w.server(agent, 'PATCH', '/api/settings', changes);
       const { request } = await w.app.answers('deny');
-      expect(request.sensitive).toMatchObject({ area: 'account', canAlways: false });
+      expect(request.levels ?? []).toEqual([]);
+      const shown = request.access.details.map((d) => `${d.label}: ${d.value}`);
+      for (const row of ['Control Patch', 'Change accounts, keys and devices'])
+        expect(shown).toContain(`Setting: ${row}: Allow`);
       expect((await asked.answer).body['error']).toBe('approval_denied');
-      expect(await setting()).toMatchObject({ sensitiveActions: 'ask' });
+      expect(await setting()).toMatchObject({ agentAccess: { patch: 'ask' } });
     }
-    const allowed = w.server(agent, 'PATCH', '/api/settings', { sensitiveActions: 'always' });
+    const allowed = w.server(agent, 'PATCH', '/api/settings', accessAll('always'));
     await w.app.answers('approve');
     expect((await allowed.answer).status).toBe(200);
-    expect(await setting()).toMatchObject({ sensitiveActions: 'always' });
+    expect(await setting()).toMatchObject({ agentAccess: { patch: 'allow' } });
   });
 
   it('never answers a card, with its own tools or with the sign-in of a terminal', async () => {
     const asked = rename('Self-approved');
     const card = await w.app.card();
     const { requestId: approvalId } = card;
-    const uses = [{ action: 'computer.rename', subject: { computer: HOST, name: 'Any' } }];
+    const uses = [{ request: 'computer.change', subject: { computer: HOST, change: 'Any' } }];
     for (const request of [
       ['POST', '/api/permissions/check', { chatId: agent, uses, digest: 'a'.repeat(64) }],
       ['POST', '/api/permissions/cancel', { approvalId }],

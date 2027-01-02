@@ -41,8 +41,8 @@ export const handingOut = (daemon: Pick<Daemon, 'chatFileRoots' | 'hostId'>) => 
       ? []
       : [
           {
-            action: 'computer.files' as const,
-            subject: { computer: daemon.hostId, op, path: realPath },
+            request: op === 'write' ? ('file.write' as const) : ('file.read' as const),
+            subject: { computer: daemon.hostId, path: realPath },
           },
         ],
     file: { realPath, dev, ino },

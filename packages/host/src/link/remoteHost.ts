@@ -13,7 +13,7 @@ import { REMOTE_SPAWN_TIMEOUT_MS, type RemoteSpawnRequest } from '../remote-spaw
 import type { ServerAsks } from '../server-asks.js';
 import { webBotAuthFromServer } from '../webBotAuth.js';
 import type { CallAction } from '../calls/callAction.js';
-import { throwIfSensitive, type Asking } from '../permission/asking.js';
+import { accessOf, throwIfNotAllowed, type Asking } from '../permission/asking.js';
 
 export interface RemoteHostDeps {
   asks: ServerAsks;
@@ -130,7 +130,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
         },
       });
       if (answer.ok && answer.chatId !== undefined) return { chatId: answer.chatId };
-      throwIfSensitive(answer.sensitive);
+      throwIfNotAllowed(accessOf(answer));
       throw new RemoteSpawnError(
         answer.error?.code ?? 'sdk_error',
         `${where} refused: ${

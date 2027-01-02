@@ -407,7 +407,7 @@ describe('Host ChatRunner', () => {
     const requestId = daemon.permissions.inject(chatId, 'Bash', 'rm -rf build');
     expect(requestId).toBeDefined();
     // Pending request is discoverable for the focused chat (spoken-yes/no lookup).
-    expect(daemon.permissions.pendingFor(chatId)).toBe(requestId);
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(requestId);
     events.length = 0;
     // Spoken "yes" → host resolves it.
     daemon.permissions.respond({ requestId: requestId!, decision: 'approve' });
@@ -418,7 +418,7 @@ describe('Host ChatRunner', () => {
     expect((echo as { decision?: string }).decision).toBe('approve');
     expect((echo as { approve?: boolean }).approve).toBe(true);
     // Request is genuinely cleared, not re-surfaced.
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
     // Chat settled out of awaiting-permission.
     const lastState = [...events].reverse().find((e) => e.type === 'chat.state');
     expect((lastState as { activity?: string } | undefined)?.activity).not.toBe(
@@ -2575,7 +2575,7 @@ describe('Host ChatRunner', () => {
   // deterministically in test/queue.test.ts, which already owns the
   // gated-backend harness for exercising queue-drain timing precisely.
 
-  describe('permission envelopes: computeEditInfo / dirtyFilePaths / substituteEditedNewString', () => {
+  describe('permission envelopes: computeEditInfo / substituteEditedNewString', () => {
     it('a non-edit tool (Bash) carries no proposedDiff and is not tracked as a dirty file', async () => {
       const { daemon, sdk, events, folder } = setup();
       sdk.enqueue([
@@ -2590,13 +2590,12 @@ describe('Host ChatRunner', () => {
         | { request: { proposedDiff?: string } }
         | undefined;
       expect(permEv?.request.proposedDiff).toBeUndefined();
-      expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
       // Still resolvable via the request map, and the
       // chat stays awaiting-permission until then (hasPending's
       // second loop).
       expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
       daemon.permissions.respond({ requestId: 'p-bash', decision: 'deny' });
-      expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+      expect(daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBeUndefined();
     });
 
     /** Answer a real gated request with an edit and return what the SDK is handed back. */
@@ -2609,7 +2608,7 @@ describe('Host ChatRunner', () => {
     ): Promise<Record<string, unknown> | undefined> {
       const gated = daemon.permissions.request(chatId, tool, args, undefined);
       daemon.permissions.respond({
-        requestId: daemon.permissions.pendingFor(chatId)!,
+        requestId: daemon.permissions.requestsFor(chatId).at(-1)!.requestId,
         decision: 'approve_with_edits',
         editedNewString,
       });
@@ -2631,9 +2630,6 @@ describe('Host ChatRunner', () => {
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
       await settle();
-      const dirty = daemon.permissions.dirtyFilePaths(chatId);
-      expect(dirty.size).toBe(1);
-      expect([...dirty][0]).toContain('src/a.ts');
       daemon.permissions.respond({ requestId: 'p-edit', decision: 'deny' });
       const updated = await editedInput(
         daemon,
@@ -2643,7 +2639,6 @@ describe('Host ChatRunner', () => {
         'z',
       );
       expect(updated?.new_string).toBe('z');
-      expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
     });
 
     // spec/03 § Answering with content: an empty `editedNewString` is a real
@@ -2690,12 +2685,11 @@ describe('Host ChatRunner', () => {
           },
         },
       ]);
-      const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
+      await daemon.spawner.spawn({ folder, prompt: 'go' });
       await settle();
       events.length = 0;
       daemon.permissions.respond({ requestId: 'p-edit-plain', decision: 'approve' });
       expect(events.some((e) => e.type === 'chat.tool_call')).toBe(false);
-      expect(daemon.permissions.dirtyFilePaths(chatId).size).toBe(0);
     });
 
     it('Write tool: computes a diff and substitutes content via approve_with_edits', async () => {
@@ -2756,25 +2750,6 @@ describe('Host ChatRunner', () => {
         'a=3',
       );
       expect(updated?.new_source).toBe('a=3');
-    });
-
-    it('Edit tool with an absolute file_path is used as-is (no join with the chat folder)', async () => {
-      const { daemon, sdk, folder } = setup();
-      sdk.enqueue([
-        {
-          type: 'permission',
-          permission: {
-            requestId: 'p-abs',
-            tool: 'Edit',
-            args: { file_path: '/tmp/abs-file.ts', old_string: 'x', new_string: 'y' },
-            description: 'edit abs',
-          },
-        },
-      ]);
-      const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await settle();
-      const dirty = [...daemon.permissions.dirtyFilePaths(chatId)];
-      expect(dirty).toEqual(['/tmp/abs-file.ts']);
     });
   });
 
@@ -3859,33 +3834,6 @@ describe('Host ChatRunner', () => {
       releaseGate?.();
       await p;
       expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    });
-  });
-
-  describe('resolveAbsForChat: a chat folder stored with a trailing slash', () => {
-    it('joins without doubling the slash', async () => {
-      const { daemon, sdk, events, folder } = setup();
-      const chatId = await daemon.spawner.spawn({ folder });
-      // Force the chat's stored folder to carry a trailing slash.
-      const state = daemon.chatState.get(chatId)!;
-      state.folder = `${folder}/`;
-      sdk.enqueue([
-        {
-          type: 'permission',
-          permission: {
-            requestId: 'p-trail',
-            tool: 'Edit',
-            args: { file_path: 'a.ts', old_string: 'x', new_string: 'y' },
-            description: 'edit',
-          },
-        },
-      ]);
-      await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await settle();
-      void events;
-      const dirty = [...daemon.permissions.dirtyFilePaths(chatId)];
-      expect(dirty).toEqual([`${folder}/a.ts`]);
-      expect(dirty[0]).not.toContain('//a.ts');
     });
   });
 

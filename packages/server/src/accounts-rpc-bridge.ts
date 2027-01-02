@@ -6,15 +6,9 @@
 // chat is refused, since an older host does not say whose it is.
 
 import type { Logger } from 'pino';
-import {
-  needsPerson,
-  PatchAccountsRequestEvent,
-  type ApprovalRequired,
-  type SensitiveRefusal,
-  type WireEvent,
-} from '@patch/wire';
+import { needsPerson, PatchAccountsRequestEvent, type WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
-import { wordsFor } from './permissions/answer.js';
+import { accessFields, wordsFor } from './permissions/answer.js';
 import type { Permissions } from './permissions/permit.js';
 import { named, use } from './permissions/stance.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
@@ -80,7 +74,7 @@ export function attachAccountsRpcBridge(opts: AttachAccountsBridgeOptions): () =
     const send = (
       answer:
         | { ok: true; result: unknown }
-        | { ok: false; error: ReplyError; sensitive?: ApprovalRequired | SensitiveRefusal },
+        | ({ ok: false; error: ReplyError } & Partial<ReturnType<typeof accessFields>>),
     ) =>
       void link.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'patch.accounts.response',
@@ -107,14 +101,14 @@ export function attachAccountsRpcBridge(opts: AttachAccountsBridgeOptions): () =
     void permissions
       .permit({
         asker: { hostId: fromHostId, chatId, approvalId, restricted },
-        uses: [use('account.accounts', { backend: backendId, change: says })],
+        uses: [use('ai-account.change', { backend: backendId, change: says })],
         runs: { op, accountIds: req.accountIds, strategy: req.strategy },
       })
       .then((permission) => {
         if (!permission.ok) {
           const { refusal: sensitive } = permission;
           const error = { code: 'forbidden', message: wordsFor(sensitive) };
-          return send({ ok: false, error, sensitive });
+          return send({ ok: false, error, ...accessFields(sensitive) });
         }
         run();
         send({ ok: true, result: accountsView(shared) });

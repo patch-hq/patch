@@ -1,6 +1,6 @@
 // How a voice call reaches the account's chats: one lookup, one delivery path, per-call voice, the Manager's voice tools. The Daemon is attached later.
 
-import { sensitiveIn, throwIfSensitive, type Asking } from './permission/asking.js';
+import { accessIn, throwIfNotAllowed, type Asking } from './permission/asking.js';
 import type { ApprovalGate } from './permission/gate.js';
 import { bedtimeUse } from './permission/uses.js';
 import { archiveCancelledNote, type ArchiveCancelled } from '@patch/wire';
@@ -246,7 +246,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
           chatId: MANAGER_CHAT_ID,
           ...asking,
         });
-        throwIfSensitive(sensitiveIn(answer));
+        throwIfNotAllowed(accessIn(answer));
         return answer;
       });
       if (ans.status < 200 || ans.status >= 300) {

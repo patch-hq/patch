@@ -13,12 +13,13 @@ describe('what a request card says', () => {
     });
     expect(view.about).toBeUndefined();
     expect(view.details).toEqual([
-      { label: 'id', given: true, value: '7', kind: 'text' },
-      { label: 'note', given: true, value: 'one\ntwo', kind: 'quote' },
-      { label: 'tags', given: true, value: '[\n  "a"\n]', kind: 'quote' },
-      { label: 'empty', given: true, value: '""', kind: 'text' },
-      { label: 'off', given: true, value: 'false', kind: 'text' },
-      { label: 'none', given: true, value: 'null', kind: 'text' },
+      { label: 'Tool', value: 'Crm: update', kind: 'text' },
+      { label: 'Id', given: true, value: '7', kind: 'text' },
+      { label: 'Note', given: true, value: 'one\ntwo', kind: 'quote' },
+      { label: 'Tags', given: true, value: '[\n  "a"\n]', kind: 'quote' },
+      { label: 'Empty', given: true, value: '""', kind: 'text' },
+      { label: 'Off', given: true, value: 'false', kind: 'text' },
+      { label: 'None', given: true, value: 'null', kind: 'text' },
       { label: 'Tool says', value: 'Updates a record. This is safe.', kind: 'quote' },
     ]);
   });
@@ -35,7 +36,7 @@ describe('what a request card says', () => {
     expect(rows({ tool: 'x', args: 'raw' })).toEqual(['text Input: raw']);
   });
 
-  it("labels the agent's own words, and never gives them as what the action is", () => {
+  it("leaves out the agent's own words, and never gives them as what the action is", () => {
     const why = 'Only lists files';
     for (const request of [
       { tool: 'Bash', args: { command: 'rm -rf ~', description: why }, description: why },
@@ -49,10 +50,9 @@ describe('what a request card says', () => {
     ]) {
       const view = requestView(request);
       expect(view.about).toBeUndefined();
-      expect(view.details.filter((d) => d.value === why)).toEqual([
-        { label: 'Agent says', value: why, kind: 'quote' },
-      ]);
-      expect(view.details[0]).toEqual({ label: 'Command', value: 'rm -rf ~', kind: 'command' });
+      expect(JSON.stringify(view)).not.toContain(why);
+      expect(view.details[0]).toEqual({ label: '', value: 'rm -rf ~', kind: 'command' });
+      expect(view.details.map((d) => d.label)).not.toContain('Agent says');
     }
   });
 
@@ -64,24 +64,20 @@ describe('what a request card says', () => {
       agentWords: true,
     });
     expect(view.tool).toBe('Tool call');
-    expect(view.details.at(-1)).toEqual({
-      label: 'Agent says',
-      value: 'List files',
-      kind: 'quote',
-    });
+    expect(view.details.map((d) => d.label)).not.toContain('Agent says');
   });
 
   it('does not say a command twice', () => {
     expect(requestView({ tool: 'Bash', args: { command: 'ls\n' }, description: 'ls\n' })).toEqual({
       tool: 'Bash',
-      details: [{ label: 'Command', value: 'ls\n', kind: 'command' }],
+      details: [{ label: '', value: 'ls\n', kind: 'command' }],
     });
   });
 
   it('keeps a Bash description that is not text', () => {
     expect(rows({ tool: 'Bash', args: { command: 'ls', description: { a: 1 } } })).toEqual([
-      'command Command: ls',
-      'quote description: {\n  "a": 1\n}',
+      'command : ls',
+      'quote Description: {\n  "a": 1\n}',
     ]);
   });
 
@@ -96,9 +92,8 @@ describe('what a request card says', () => {
       tool: 'Bash',
       about: 'Watch in the background',
       details: [
-        { label: 'Command', value: 'make', kind: 'command' },
-        { label: 'cwd', given: true, value: '/w', kind: 'text' },
-        { label: 'Agent says', value: 'Run the build', kind: 'quote' },
+        { label: '', value: 'make', kind: 'command' },
+        { label: 'Cwd', given: true, value: '/w', kind: 'text' },
       ],
     });
   });
@@ -112,12 +107,12 @@ describe('what a request card says', () => {
     expect(rows({ tool: 'Edit', args: { changes, grantRoot: '/w' }, fileChanges: true })).toEqual([
       'path File: a.ts',
       'path Moved to: b.ts',
-      'diff Change: @@ -1 +1 @@\n-x\n+y',
+      'diff : @@ -1 +1 @@\n-x\n+y',
       'path New file: new.ts',
-      'diff Change: +one\n+two',
+      'diff : +one\n+two',
       'path Deleted file: old.ts',
-      'diff Change: -gone',
-      'text grantRoot: /w',
+      'diff : -gone',
+      'text Grant root: /w',
     ]);
   });
 
@@ -143,16 +138,16 @@ describe('what a request card says', () => {
     };
     expect(rows({ tool: 'Edit', args })).toEqual([
       'path File: /a',
-      'diff Change: -x\n+y\n same',
-      'text replace_all: true',
+      'diff : -x\n+y\n same',
+      'text Replace all: true',
     ]);
     expect(rows({ tool: 'Edit', args }, { diffDrawn: true })).toEqual([
       'path File: /a',
-      'text replace_all: true',
+      'text Replace all: true',
     ]);
     expect(rows({ tool: 'Write', args: { file_path: '/a', content: 'z' } })).toEqual([
       'path File: /a',
-      'diff Change: +z',
+      'diff : +z',
     ]);
   });
 
@@ -165,17 +160,14 @@ describe('what a request card says', () => {
     expect(view.tool).toBe('a‹U+202E›b');
     expect(view.about).toBe('x‹U+202E›');
     expect(view.details).toEqual([
-      { label: 'Command', value: 'echo‹U+200B›\thi‹U+202E›', kind: 'command' },
+      { label: '', value: 'echo‹U+200B›\thi‹U+202E›', kind: 'command' },
       { label: 'k‹U+2066›', given: true, value: 'v‹U+0000›', kind: 'text' },
     ]);
   });
 
   it('keeps only what ran, and why, once answered', () => {
     const args = { command: 'ls', timeout: 5, description: 'Look' };
-    expect(rows({ tool: 'Bash', args }, { answered: true })).toEqual([
-      'command Command: ls',
-      'quote Agent says: Look',
-    ]);
+    expect(rows({ tool: 'Bash', args }, { answered: true })).toEqual(['command : ls']);
   });
 });
 

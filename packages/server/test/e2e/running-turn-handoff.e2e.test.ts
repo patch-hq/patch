@@ -41,6 +41,7 @@ function stubBrowser(): BrowserManager {
     isHandedOff: (t: string) => handed.has(t),
     redactedUrl: () => 'http://example.invalid/',
     ownerOf: () => undefined,
+    usersPlace: () => undefined,
     driverOf: () => 'agent',
     setDriver: noop,
     latestTabOwnedBy: () => undefined,

@@ -613,6 +613,8 @@ describe('the host-addressed surface set is enumerable, so the gate can be compl
         'host.folder_remove',
         'host.rename',
         'host.settings',
+        'host.trusted_folder_add',
+        'host.trusted_folder_remove',
         'host.update',
         'host.voice_catalog_refresh',
         'patch.folders.browse.request',

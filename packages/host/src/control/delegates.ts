@@ -98,7 +98,7 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
       const chatId = callerChat(req);
       const isOwn = daemon.delegates.parentOf(id) === chatId;
       return {
-        uses: isOwn ? onChat(req, id, daemon, { action: 'chat.stop', subject: { chat: id } }) : [],
+        uses: isOwn ? onChat(req, id, daemon, { request: 'chat.stop', subject: { chat: id } }) : [],
         value: { id },
         run: async () => ({ ok: true, stopped: await daemon.delegates.stop(chatId, id) }),
       };

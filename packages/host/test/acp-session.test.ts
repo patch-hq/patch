@@ -145,6 +145,7 @@ describe('an ACP session', () => {
         args: { command: 'ls' },
         description: 'List files',
         agentWords: true,
+        family: 'command.run',
         callId: 'tool-1',
       },
     ]);

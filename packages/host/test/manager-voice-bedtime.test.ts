@@ -18,7 +18,12 @@ it('asks a person to move the TV’s bedtime, and nobody to read it', async () =
   await wiring.managerVoice.quick('tv_limits', {});
   expect(gate.asked).toEqual([]);
   await wiring.managerVoice.quick('tv_limits', { start: '23:30' }).catch(() => undefined);
-  const uses = [{ action: 'account.tv-bedtime', subject: { start: '23:30' } }];
+  const uses = [
+    {
+      request: 'device.show',
+      subject: { screen: 'TV', shows: expect.stringContaining('Bedtime from 23:30') },
+    },
+  ];
   expect(gate.asked).toEqual([{ chatId: MANAGER_CHAT_ID, uses }]);
   expect(screens).toHaveBeenCalledTimes(1);
 });

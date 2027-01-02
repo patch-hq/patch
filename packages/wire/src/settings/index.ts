@@ -12,6 +12,7 @@ export {
 export {
   appliesTo,
   choiceOptions,
+  describeChange,
   describeValue,
   entriesOf,
   hintOf,

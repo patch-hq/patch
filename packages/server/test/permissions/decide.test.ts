@@ -1,59 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { SENSITIVE_ACTIONS_MODES } from '@patch/wire';
+import { ACCESS_SETTINGS } from '@patch/wire/access';
 import { decide, decideAll, type Facts } from '../../src/permissions/decide.js';
 
 const bools = [false, true];
-const every: Facts[] = SENSITIVE_ACTIONS_MODES.flatMap((mode) =>
-  bools.flatMap((everyTime) =>
+const every: Facts[] = ACCESS_SETTINGS.flatMap((setting) =>
+  bools.flatMap((own) =>
     bools.flatMap((restricted) =>
-      bools.flatMap((allowed) =>
-        bools.map((inLineage) => ({ mode, everyTime, restricted, allowed, inLineage })),
-      ),
+      bools.flatMap((every) => bools.map((level) => ({ setting, own, restricted, every, level }))),
     ),
   ),
 );
 
 describe('decide', () => {
-  it('always lets a chat reach its own lineage', () => {
-    for (const f of every.filter((f) => f.inLineage)) expect(decide(f)).toBe('allow');
+  it('always lets a chat do its own work, whatever is set', () => {
+    for (const f of every.filter((f) => f.own)) expect(decide(f)).toBe('allow');
   });
 
-  it('refuses everything else when Off, an always-allowed chat included', () => {
-    for (const f of every.filter((f) => !f.inLineage && f.mode === 'off')) {
+  it('refuses everything else when Off, a level given to the chat included', () => {
+    for (const f of every.filter((f) => !f.own && f.setting === 'off')) {
       expect(decide(f)).toBe('off');
     }
   });
 
-  it('asks for what asks every time, and for work outside content started, whatever was always allowed', () => {
-    const held = every.filter(
-      (f) => !f.inLineage && f.mode !== 'off' && (f.everyTime || f.restricted),
-    );
-    expect(held).toHaveLength(12);
-    for (const f of held) expect(decide(f)).toBe('ask');
+  it('asks for what asks every time, and for work outside content started that no level was given for', () => {
+    for (const f of every.filter(
+      (f) => !f.own && f.setting !== 'off' && (f.every || (f.restricted && !f.level)),
+    )) {
+      expect(decide(f)).toBe('ask');
+    }
   });
 
-  it.each([
-    ['ask', false, 'ask'],
-    ['ask', true, 'allow'],
-    ['always', false, 'allow'],
-    ['always', true, 'allow'],
-  ] as const)('an ordinary action under %s, chat allowed %s: %s', (mode, allowed, verdict) => {
-    expect(decide({ mode, allowed, everyTime: false, restricted: false, inLineage: false })).toBe(
-      verdict,
-    );
+  it('otherwise allows under Allow or a level, and asks under Ask', () => {
+    const rest = every.filter((f) => !f.own && f.setting !== 'off' && !f.every && !f.restricted);
+    for (const f of rest)
+      expect(decide(f)).toBe(f.setting === 'allow' || f.level ? 'allow' : 'ask');
   });
 
-  it('answers a request as its strictest part', () => {
-    const part = (over: Partial<Facts>): Facts => ({
-      mode: 'ask',
-      everyTime: false,
-      restricted: false,
-      allowed: false,
-      inLineage: false,
-      ...over,
-    });
-    expect(decideAll([part({ allowed: true }), part({})])).toBe('ask');
-    expect(decideAll([part({ inLineage: true }), part({ mode: 'off' })])).toBe('off');
-    expect(decideAll([part({ allowed: true }), part({ inLineage: true })])).toBe('allow');
+  it('answers a request that needs several things as its strictest part', () => {
+    const base = { own: false, restricted: false, every: false, level: false };
+    const allow: Facts = { ...base, setting: 'allow' };
+    const ask: Facts = { ...base, setting: 'ask' };
+    const off: Facts = { ...base, setting: 'off' };
+    expect(decideAll([allow, allow])).toBe('allow');
+    expect(decideAll([allow, ask])).toBe('ask');
+    expect(decideAll([ask, off, allow])).toBe('off');
   });
 });

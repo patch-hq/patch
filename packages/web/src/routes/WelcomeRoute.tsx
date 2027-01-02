@@ -14,6 +14,7 @@
 import {
   anyProviderConnected,
   saveSettings,
+  startMode,
   usePreference,
   usePreferencesStore,
   usePresenceStore,
@@ -406,8 +407,21 @@ function useJustInstalled(installing: boolean, failed: boolean): boolean {
 }
 
 function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const value = usePreference((p) => p.permissionModeDefault);
+  const modeByProvider = usePreference((p) => p.permissionModes);
   const connectedIds = useConnectedProviderIds();
+  // One choice covers every connected provider's new chats; with none connected yet (the
+  // step is shown before an AI is), it is every provider's, so the choice is not lost.
+  const covered = connectedIds.length > 0 ? connectedIds : PROVIDERS.map((p) => p.id as string);
+  const first = covered[0] ?? '';
+  // What a new chat really starts in until a mode is picked, not what would read well.
+  const value = modeByProvider[first] ?? startMode(first);
+  const write = (mode: PermissionMode): Promise<boolean> =>
+    saveSettings('permission mode', {
+      permissionModes: {
+        ...modeByProvider,
+        ...Object.fromEntries(covered.map((id) => [id, mode])),
+      },
+    });
   // Only what the connected providers can run, each described by what it does.
   // A stored default none of them can run (`auto` with only Codex) is moved to
   // `default`, which every provider runs, so the step never shows a choice
@@ -416,7 +430,7 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
   const shown = permissionModeForProviders(value, connectedIds);
   useEffect(() => {
     if (shown !== value) {
-      void saveSettings('permission mode', { permissionModeDefault: shown });
+      void write(shown);
     }
   }, [shown, value]);
   return (
@@ -431,9 +445,7 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
             title={permissionModeLabel(m)}
             hint={permissionModeHint(m, connectedIds)}
             warn={PERMISSION_MODE_COPY[m].warns}
-            onPick={() =>
-              void saveSettings('permission mode', { permissionModeDefault: m as PermissionMode })
-            }
+            onPick={() => void write(m as PermissionMode)}
           />
         ))}
       </div>

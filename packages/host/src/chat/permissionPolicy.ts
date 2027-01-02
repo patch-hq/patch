@@ -7,14 +7,6 @@ export const ASK_USER_QUESTION = 'AskUserQuestion';
 
 export type PermissionDecision = NonNullable<ChatPermissionResponseEvent['decision']>;
 
-/**
- * How long an unanswered tool approval holds the turn open. Not part of the
- * question setting: an unattended job can be handed an approval card nobody
- * will see, and this is what frees it. Longer than a question's window because
- * someone who is there is likelier to approve a call than answer a question.
- */
-export const APPROVAL_ANSWER_TIMEOUT_MS = 60 * 60 * 1000;
-
 /** What the agent is told when a question expires: a function of the window, since the window is a host setting. */
 export function questionExpiredMessage(seconds: number, store: PromptStore = prompts): string {
   return store.render('agent.question-expired', { seconds: String(seconds) });
@@ -35,9 +27,6 @@ export function autoBashDeniedMessage(reason?: string, store: PromptStore = prom
 
 /** A `patch_agent` child that needs a decision is told to hand it up: its parent makes those, not the user. */
 export const SUBAGENT_PERMISSION_DENIED_MESSAGE = defaultOf('denial.subagent');
-
-/** An approval expired. Not a refusal. */
-export const APPROVAL_EXPIRED_MESSAGE = defaultOf('denial.approval-expired');
 
 /** The user sent a message instead of answering a question; that message is the answer. */
 export const QUESTION_SUPERSEDED_MESSAGE = defaultOf('denial.question-superseded');
@@ -97,15 +86,9 @@ export interface AnswerWindow {
   denyMessage: string;
 }
 
-/** How long a request gets and what the agent is told when it runs out; null for a question on a host with expiry off. */
+/** How long a question gets and what the agent is told when it runs out. No other request has a window, and a question on a host with expiry off has none. */
 export function answerWindow(tool: string, setting: QuestionExpirySetting): AnswerWindow | null {
-  if (tool !== ASK_USER_QUESTION) {
-    return {
-      timeoutMs: APPROVAL_ANSWER_TIMEOUT_MS,
-      denyMessage: prompts.text('denial.approval-expired'),
-    };
-  }
-  if (!setting.enabled) return null;
+  if (tool !== ASK_USER_QUESTION || !setting.enabled) return null;
   return {
     timeoutMs: setting.seconds * 1000,
     denyMessage: questionExpiredMessage(setting.seconds),

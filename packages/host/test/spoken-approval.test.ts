@@ -88,8 +88,8 @@ describe('approvalInWords', () => {
     const args = { command: 'rm -rf build', description: 'Tidy up' };
     expect(approvalInWords(ev(args, 'Tidy up'))).toEqual({
       requestId: 'r1',
-      request: 'use Bash. rm -rf build. Agent says: Tidy up',
-      question: 'Your agent wants to use Bash. rm -rf build. Agent says: Tidy up',
+      request: 'use Bash. rm -rf build',
+      question: 'Your agent wants to use Bash. rm -rf build',
       whole: true,
       agentToldAll: true,
     });
@@ -109,16 +109,14 @@ describe('approvalInWords', () => {
 
   test('a call that starts while a request waits is told all of it, in its card’s words', () => {
     const args = { command: 'rm -rf build', description: 'Tidy up' };
-    expect(waitingQuestion(ev(args, 'Tidy up').request)).toBe(
-      'May it run Bash? Command: rm -rf build. Agent says: Tidy up',
-    );
+    expect(waitingQuestion(ev(args, 'Tidy up').request)).toBe('May it run Bash? rm -rf build');
     expect(waitingQuestion(ev(undefined).request)).toBe('May it run Bash?');
   });
 
   test('a question names every argument, says a character is hidden, and says when there is more', () => {
     const said = (args: unknown) => approvalInWords(ev(args));
     expect(said({ command: 'ls \u202e.', timeout: 5 })).toMatchObject({
-      question: 'Your agent wants to use Bash. ls hidden character .. argument timeout: 5',
+      question: 'Your agent wants to use Bash. ls hidden character .. argument Timeout: 5',
       whole: false,
     });
     expect(said({ command: 'ls', timeout: 5, any: 'x' }).whole).toBe(true);

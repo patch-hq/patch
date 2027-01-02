@@ -10,6 +10,7 @@ import {
   type CheckState,
   type CheckedDecision,
 } from '@patch/wire';
+import type { Level } from '@patch/wire/access';
 import { ApiError } from '../rest/request.js';
 import { api } from '../rest/endpoints/index.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -91,6 +92,7 @@ export async function proveAnswer(
   requestId: string,
   decision: CheckedDecision,
   what: string,
+  level?: Level,
 ): Promise<Checked> {
   if ((await protocolKnown()) < CHECK_PROTOCOL) return { ok: true };
   const state = await refreshCheckState();
@@ -100,7 +102,7 @@ export async function proveAnswer(
   const waits = notAllowed(state);
   if (waits) return stop(waits);
   const challenge = await api
-    .checkChallenge({ for: 'answer', requestId, decision })
+    .checkChallenge({ for: 'answer', requestId, decision, ...(level ? { level } : {}) })
     .catch((e: unknown) => {
       if (e instanceof ApiError && e.code === 'not_found') return 'ended' as const;
       throw e;

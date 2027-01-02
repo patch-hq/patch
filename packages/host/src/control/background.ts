@@ -1,3 +1,4 @@
+import { timerUse } from '../permission/uses.js';
 import type { FastifyInstance } from 'fastify';
 import { spokenTime } from '@patch/wire';
 import type { TimerRequest } from '@patch/wire';
@@ -160,6 +161,7 @@ export function registerBackground(
     app,
     timers,
     switchedOn(({ body }) => ({
+      ...timerUse(body),
       run: async () => {
         try {
           return { message: await deps.timers(body) };

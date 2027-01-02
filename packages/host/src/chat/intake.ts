@@ -1,3 +1,5 @@
+import { askFolderTrust } from '../permission/folderCard.js';
+import { PERMISSION_ID } from '../permission/late.js';
 import { type MaybeAsync } from '../session/maybeAsync.js';
 import { SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
 import { parseLeadingGoal } from '../goalCommand.js';
@@ -17,6 +19,7 @@ export type IntakeHost = ChatPart<
   | 'chatLog'
   | 'delegates'
   | 'folderTrust'
+  | 'permissions'
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
@@ -73,6 +76,7 @@ export class Intake {
    * restricted too when a restricted turn wrote the panel.
    */
   private restrictedAs(req: SendInputOptions, state: ChatState): boolean {
+    if (!this.host.permissionMode.marksHold()) return false;
     if (isPersonsMessage(req) && req.retryOfSeq === undefined) return req.restricted === true;
     return (
       state.restricted === true ||
@@ -85,8 +89,33 @@ export class Intake {
     return this.host.chatEvents.branchIdFor(chatId);
   }
 
+  /** The folder-trust cards raised and not yet answered, by chat. */
+  private readonly trusting = new Map<string, Promise<void>>();
+
+  private askTrust(chatId: string): void {
+    if (this.trusting.has(chatId)) return;
+    const asked = askFolderTrust(this.host.permissions, this.host, chatId);
+    const done = asked.finally(() => {
+      if (this.trusting.get(chatId) === done) this.trusting.delete(chatId);
+    });
+    this.trusting.set(chatId, done);
+    // A failure reaches whoever starts the turn, which awaits it; it is not also an unhandled rejection here.
+    done.catch(() => undefined);
+  }
+
+  /** Resolves once no folder-trust card of the chat waits: what starts a turn awaits it. */
+  async trustDecided(chatId: string): Promise<void> {
+    await this.trusting.get(chatId);
+  }
+
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.host.chatState.require(req.chatId);
+    // Only the host's own record of a request's outcome is a Permission line, and only it holds such an id.
+    if ((req.localId ?? '').startsWith(PERMISSION_ID) !== (req.started?.type === 'permission')) {
+      throw new Error(
+        'A Permission line and its id belong together, and only the host writes them.',
+      );
+    }
     if (this.host.lifecycle.movingOut.has(req.chatId)) {
       throw new Error('This chat is moving to another host; send it again once it has arrived.');
     }
@@ -115,8 +144,15 @@ export class Intake {
     if (req.restricted !== true) this.host.permissionMode.givenOtherWork(req.chatId);
     req.restricted = this.restrictedAs(req, state);
     this.host.delegates.rearm(req.chatId);
+    const person = req.fromUser === true && isPersonsMessage(req);
+    // A message sent while the card waits is Not now: that is settled before it cancels the card as it answers.
+    if (person && this.trusting.has(req.chatId))
+      void askFolderTrust(this.host.permissions, this.host, req.chatId);
     const released =
       req.deliver === undefined ? this.host.admission.answerQuestions(req) : undefined;
+    // A person's message into a folder nobody has decided about raises the card, after this message has answered what it answers: it must not cancel its own card. The message is taken now; its turn
+    // starts once the card is answered (`trustDecided`), for nothing that handles a frame may wait for a person.
+    if (person) this.askTrust(req.chatId);
     // `/goal` is Patch's, not Claude Code's: a person's turn still leading with it sets the goal
     // and sends only the text after it.
     if (isPersonsMessage(req)) {

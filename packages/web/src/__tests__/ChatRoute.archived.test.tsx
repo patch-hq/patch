@@ -161,7 +161,7 @@ describe('ChatRoute — main states', () => {
     expect(screen.queryByTestId('archived-banner')).toBeNull();
   });
 
-  it('awaiting permission: the approval card names the tool', () => {
+  it('awaiting permission: the dock names the tool', () => {
     seed('active', 'awaiting-permission');
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
@@ -172,8 +172,7 @@ describe('ChatRoute — main states', () => {
     });
     renderChat();
     hasShell();
-    expect(screen.getByTestId('permission')).toBeInTheDocument();
-    expect(screen.getByTestId('permission-command')).toHaveTextContent('ls');
+    expect(screen.getByTestId('decision-dock')).toHaveTextContent('Bash');
   });
 
   it('archived: banner with the way back, composer still present', () => {

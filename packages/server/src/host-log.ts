@@ -3,18 +3,11 @@
 
 import type { Refused } from './caller/caller.js';
 import type { Logger } from 'pino';
-import {
-  HOST_CALLER_ID,
-  pickHost,
-  type ApprovalRequired,
-  type ChatErrorCode,
-  type SensitiveRefusal,
-  type WireEvent,
-} from '@patch/wire';
+import { HOST_CALLER_ID, pickHost, type ChatErrorCode, type WireEvent } from '@patch/wire';
 import type { Roster } from './roster.js';
 import type { HostFilesClient } from './host-files-routes.js';
 import type { HostLink } from './host-link.js';
-import { wordsFor } from './permissions/answer.js';
+import { accessFields, wordsFor } from './permissions/answer.js';
 import type { Permissions } from './permissions/permit.js';
 import { readsLogOf } from './permissions/subjects/computers.js';
 import type { Registry } from './registry.js';
@@ -32,11 +25,10 @@ export interface HostLogDeps {
 
 export type HostLogOutcome =
   | { ok: true; result: { hostId: string; path: string; lines: string[] } }
-  | {
+  | ({
       ok: false;
       error: { code: ChatErrorCode; message: string };
-      sensitive?: ApprovalRequired | SensitiveRefusal;
-    };
+    } & Partial<ReturnType<typeof accessFields>>);
 
 const fail = (code: ChatErrorCode, message: string): HostLogOutcome & { ok: false } => ({
   ok: false,
@@ -127,7 +119,7 @@ export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
       });
       if (!permission.ok) {
         const { refusal } = permission;
-        return { ...fail('forbidden', wordsFor(refusal)), sensitive: refusal };
+        return { ...fail('forbidden', wordsFor(refusal)), ...accessFields(refusal) };
       }
     }
     return readHostLog(deps, hostId, lines);

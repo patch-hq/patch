@@ -37,7 +37,6 @@ import { voiceHandoffReminder } from '../../src/chat/prompt.js';
 import { joinAppended } from '../../src/chat/appendedPrompt.js';
 import { buildHookAdviceBlock } from '../../src/chat/agentResponseHooks.js';
 import {
-  APPROVAL_EXPIRED_MESSAGE,
   AUTO_BASH_DENIED_MESSAGE,
   PERMISSION_STOPPED_MESSAGE,
   QUESTION_CANCELLED_MESSAGE,
@@ -578,7 +577,6 @@ export function buildPromptGoldens(): Goldens {
     reason: 'Dangerous rm operation',
   });
   g['denial.subagent'] = SUBAGENT_PERMISSION_DENIED_MESSAGE;
-  g['denial.approval-expired'] = APPROVAL_EXPIRED_MESSAGE;
   g['denial.question-superseded'] = QUESTION_SUPERSEDED_MESSAGE;
   g['denial.permission-stopped'] = PERMISSION_STOPPED_MESSAGE;
   g['denial.question-cancelled'] = QUESTION_CANCELLED_MESSAGE;

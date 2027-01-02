@@ -2,6 +2,7 @@
 // makes the message; the app signs its bytes unchanged and sends the proof back.
 
 import { z } from 'zod';
+import { Level } from './access/group.js';
 
 /** The wire protocol an app must speak to check itself. Below it the server asks nothing, and above it refuses an answer with no proof. */
 export const CHECK_PROTOCOL = 34;
@@ -50,7 +51,13 @@ export type CheckedDecision = z.infer<typeof CheckedDecision>;
 /** `POST /api/check/challenge`. */
 export const CheckChallengeBody = z.discriminatedUnion('for', [
   z
-    .object({ for: z.literal('answer'), requestId: z.string().min(1), decision: CheckedDecision })
+    .object({
+      for: z.literal('answer'),
+      requestId: z.string().min(1),
+      decision: CheckedDecision,
+      /** The wider level chosen, which the proof is bound to: one made for once does not allow all agents. */
+      level: Level.optional(),
+    })
     .strict(),
   z.object({ for: z.literal('join') }).strict(),
 ]);

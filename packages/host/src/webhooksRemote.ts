@@ -4,7 +4,7 @@
 // error the calling chat is told.
 
 import type { PatchWebhooksOp, PatchWebhooksResponseEvent } from '@patch/wire';
-import { throwIfSensitive, type Asking } from './permission/asking.js';
+import { accessOf, throwIfNotAllowed, type Asking } from './permission/asking.js';
 import type { ServerAsks } from './server-asks.js';
 
 /** The server refused, with a code the tool's caller can act on. */
@@ -48,7 +48,7 @@ export class RemoteWebhooks implements WebhooksClient {
       },
     });
     if (answer.ok) return answer.result;
-    throwIfSensitive(answer.sensitive);
+    throwIfNotAllowed(accessOf(answer));
     const e = answer.error ?? { code: 'internal' as const, message: 'webhooks response error' };
     throw new WebhooksError(e.code, e.message);
   }

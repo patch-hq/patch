@@ -6,7 +6,13 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { ContextMenu, type ContextMenuAnchor } from '../../components/ContextMenu.js';
 import { openRef } from '../../lib/open.js';
-import { combineViews, outsideAccessLabel, useChatRowsOf } from '@patch/client';
+import {
+  OUTSIDE_ACCESS_WORDS,
+  combineViews,
+  outsideAccessLabel,
+  useChatRowsOf,
+  useOutsideSetByAccount,
+} from '@patch/client';
 import { LoadState } from '../../components/LoadState.js';
 import { useQueryView } from '../../lib/useQueryView.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
@@ -54,6 +60,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
   const { groups } = useGroupList();
   const subscriptions = subs.data?.subscriptions ?? [];
   const subChats = useChatRowsOf(subscriptions.map((s) => s.chatId));
+  const setByAccount = useOutsideSetByAccount();
   const [menu, setMenu] = useState<{ row: Row; anchor: ContextMenuAnchor } | null>(null);
   const unsubscribe = useWebhookWrite('remove', (id: string) => api.unsubscribeWebhook(id));
   const setAccess = useWebhookWrite('save', (v: { id: string; full: boolean }) =>
@@ -121,7 +128,9 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
           <div className="wh-w-top">
             <span className="wh-w-name">{r.name}</span>
             <Tag>{r.kind}</Tag>
-            {r.access ? <Tag>{outsideAccessLabel(r.access.granted)}</Tag> : null}
+            {r.access ? (
+              <Tag>{outsideAccessLabel(setByAccount ? 'granted' : r.access.granted)}</Tag>
+            ) : null}
             <span className="wh-sp" />
             <button
               type="button"
@@ -163,11 +172,13 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
                       icon: null,
                       run: () => openRef({ kind: 'job', jobId: menu.row.id }),
                     },
-                ...(menu.row.access
+                ...(menu.row.access && !setByAccount
                   ? [
                       {
                         id: 'access',
-                        label: menu.row.access.granted ? 'Restrict' : 'Give full access',
+                        label: menu.row.access.granted
+                          ? OUTSIDE_ACCESS_WORDS.ask
+                          : OUTSIDE_ACCESS_WORDS.settings,
                         icon: null,
                         run: () =>
                           setAccess.mutate({

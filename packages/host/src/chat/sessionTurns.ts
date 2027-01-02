@@ -460,6 +460,16 @@ export class SessionTurns {
     await this.registry.closeChat(chatId, reason);
   }
 
+  /** The process a chat's branch asked from has a credential that will not see a turn out. */
+  credentialLapsed(chatId: string, branchId: string): boolean {
+    return this.registry.get(chatId, branchId)?.credentialLapsed() ?? false;
+  }
+
+  /** End the process of one branch, and the turn it was on with it. */
+  async endProcess(chatId: string, branchId: string, reason: CloseReason): Promise<void> {
+    await this.registry.close(chatId, branchId, reason);
+  }
+
   async closeAll(reason: CloseReason): Promise<void> {
     await this.registry.closeAll(reason);
   }
@@ -691,6 +701,8 @@ export class SessionTurns {
       chatId,
       ledger,
       admit: async () => {
+        // A message taken into a folder nobody has decided about waits for the person's answer here, not where it was taken.
+        await host.intake.trustDecided(chatId);
         const go = await runner.admit();
         // Stopped while it was asked: nothing is left to start.
         if (go !== undefined && ledger.in('accepted').length === 0) {
@@ -782,6 +794,7 @@ export class SessionTurns {
       output: (output) => this.output(chatId, turns, (output as ClaudeOutput).envelopes),
       settle: () => this.settle(chatId, turns),
       died: async (entries, exit) => {
+        this.host.permissions.processGone(chatId, turns.branchId);
         // What the agent had begun is carried on by a new process. A turn it opened itself had no message to
         // carry on: with its process gone it has said all it will, so it ends, and the chat is at rest.
         if (entries.length > 0) await this.endOpenTurn(turns, new TurnContinuedError());
@@ -986,6 +999,7 @@ export class SessionTurns {
     if (loop === undefined) return false;
     turns.loop = undefined;
     const { chatId } = loop.run;
+    this.host.permissions.turnEnded(chatId, turns.branchId);
     if (await loop.finish(err)) {
       try {
         this.host.opts.onTurnCommitted?.(chatId);

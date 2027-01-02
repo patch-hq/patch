@@ -2,11 +2,11 @@
 // what runs are the same value.
 
 import { createHash } from 'node:crypto';
-import type { SensitiveUse } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 
 export interface Work<T> {
   /** What needs a person's leave. Empty when the caller may always do it. */
-  uses: SensitiveUse[];
+  uses: Use[];
   /** Everything that decides what `run` does, resolved: real paths, defaults filled in. */
   value: unknown;
   /** Runs once, from what was resolved. Its check that nothing moved since is its own first step. */

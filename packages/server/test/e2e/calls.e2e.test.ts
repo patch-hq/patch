@@ -3,6 +3,7 @@
 // host has no audio sessions here, so the calls are direct ones, and an agent's
 // ringing call.
 
+import { accessBody } from '../helpers/access-body.js';
 import { describe, it, expect, afterEach } from 'vitest';
 import type { CallRecord } from '@patch/wire';
 import { WireTestClient } from '@patch/wire/test-client';
@@ -280,7 +281,7 @@ describe('e2e: calls', () => {
           method: 'PATCH',
           url: '/api/settings/shared',
           headers: { authorization: `Bearer ${await s.host.mintSurface('srf-call-a')}` },
-          payload: { sensitiveActions: 'always' },
+          payload: accessBody('always'),
         });
         expect(res.statusCode).toBeLessThan(300);
       };

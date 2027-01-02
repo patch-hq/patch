@@ -9,7 +9,7 @@ import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
 import { type SdkRunOptions } from '../sdkBackend.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import type { ChatPart } from './context.js';
-import type { PermissionResult } from './permissions.js';
+import type { PermissionResult } from '../permission/open.js';
 import { joinAppended } from './appendedPrompt.js';
 import { prompts } from '../promptStore.js';
 import type { TurnCapture } from '../context/capture.js';
@@ -73,7 +73,7 @@ export interface OptionsSubject {
   capture?: ((input: TurnCapture) => void) | undefined;
 }
 
-/** Put the agent's call to the user. An approval nobody answered is explained in a message where the refusal itself cannot carry it. */
+/** Put the agent's call to the user. A question nobody answered is explained in a message where the refusal itself cannot carry it. */
 async function askPerson(
   host: SdkOptionsHost,
   subject: OptionsSubject,

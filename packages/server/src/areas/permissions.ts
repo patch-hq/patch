@@ -3,9 +3,18 @@ import type { FastifyInstance } from 'fastify';
 import type { CheckedDecision } from '@patch/wire';
 import type { Subject } from '../check/subject.js';
 import { personsApp } from '../caller/caller.js';
-import { Allowances } from '../permissions/allowances.js';
+import { chatsMoved } from '../permissions/ended-chats.js';
+import { HostCards } from '../permissions/host-cards.js';
+import { Levels } from '../permissions/levels.js';
 import type { CheckGate } from '../check/gate.js';
-import { answerSubject, sensitiveAnswers, type SensitiveAnswers } from '../permissions/answers.js';
+import { levelWidens } from '../check/widens.js';
+import {
+  answerSubject,
+  sensitiveAnswers,
+  type LevelEffects,
+  type SensitiveAnswers,
+} from '../permissions/answers.js';
+import type { Level } from '@patch/wire/access';
 import { Approvals } from '../permissions/approvals.js';
 import { Permissions } from '../permissions/permit.js';
 import { RestrictedTurns } from '../permissions/restricted-turns.js';
@@ -16,11 +25,20 @@ import type { CoreArea } from './core.js';
 
 export interface PermissionsArea {
   permissions: Permissions;
-  allowances: Allowances;
+  levels: Levels;
   /** What a person answered on a card, taken before it goes to the host. */
   answers: SensitiveAnswers;
+  /** How a job is set to use the account's settings, and whether its runs always ask, once jobs are open. */
+  bindJobs: (
+    grant: (jobId: string) => void,
+    alwaysAsks: (jobId: string | undefined, marked: boolean) => boolean,
+  ) => void;
   /** What the device check signs when this waiting card is approved. */
-  answerSubject: (requestId: string, decision: CheckedDecision) => Subject | undefined;
+  answerSubject: (
+    requestId: string,
+    decision: CheckedDecision,
+    level: Level | undefined,
+  ) => Subject | undefined;
 }
 
 /** The one answer to "may this chat's agent do this?", and what it is decided from. */
@@ -30,47 +48,97 @@ export function buildPermissionsArea(
   settings: SharedSettingsService,
   gate: CheckGate,
 ): PermissionsArea {
-  const { registry, accountDir, chatState, hostLink, now } = core;
+  const { registry, accountDir, chatState, hostLink } = core;
   const log = core.log.child({ component: 'permissions' });
-  const allowances = new Allowances(join(accountDir, 'always-allowed.json'), log);
-  const approvals = new Approvals(join(accountDir, 'approvals'), now, log);
+  const levels = new Levels(join(accountDir, 'chat-levels.json'), log);
+  const approvals = new Approvals(join(accountDir, 'approvals'), log);
   const restrictedTurns = new RestrictedTurns();
+  const hostCards = new HostCards();
   hostLink.watchSent?.((event) => restrictedTurns.delivered(event));
-  // A card answered after the turn that asked is for the turn the answer starts.
-  hostLink.onEvent((event) => {
+  // Until it is back an answer for a card of a host that is away is still known, and waits for it; what the host no longer
+  // holds when it is back is forgotten, and the cards it does hold are shown again.
+  hostLink.onHostStatus((hostId, status) => status === 'online' && hostCards.forgetHost(hostId));
+  hostLink.onEvent((event, hostId) => {
+    if (event.type === 'chat.permission_request' && hostId !== null) {
+      hostCards.shown(hostId, event.requestId, event.chatId, event.request.access?.request);
+    }
+    if (event.type === 'chat.permission_response') hostCards.settled(event.requestId);
     if (event.type === 'chat.turn_ended') approvals.endLasting(event.chatId, { keepOpen: true });
   });
+  let grantJob: ((jobId: string) => void) | undefined;
+  let asks: ((jobId: string | undefined, marked: boolean) => boolean) | undefined;
+  const effects: LevelEffects = {
+    allAgents: (group) =>
+      settings.update(
+        { agentAccess: { ...settings.current().agentAccess, [group]: 'allow' } },
+        { person: true },
+      ),
+    job: (jobId) => {
+      if (!grantJob) throw new Error('a job was answered for before jobs were open');
+      grantJob(jobId);
+    },
+  };
   const appOf = (surfaceId: string) => personsApp(registry, surfaceId);
   const permissions = new Permissions({
-    mode: () => settings.current().sensitiveActions,
-    outsideContent: () => settings.current().outsideContent,
+    setting: (group) => settings.current().agentAccess[group],
+    alwaysAsks: (jobId, marked) => {
+      if (!asks) throw new Error('a run was asked about before jobs were open');
+      return asks(jobId, marked);
+    },
     chats: chatState,
     protocolOf: (hostId) => hostLink.protocolOf(hostId),
     computerName: (hostId) => registry.hostName(hostId),
     accountName: settings.accountName,
     personsApp: appOf,
-    allowances,
+    levels,
     approvals,
     restrictedTurns,
     promptText: promptTextFrom(() => settings.current().promptOverrides),
   });
-  const unwatch = chatState.onSectionsMoved((moved) => {
-    for (const { chatId, status } of moved) {
-      if (status !== 'active') approvals.endLasting(chatId, { keepOpen: false });
-      if (status !== 'deleted') continue;
-      allowances.forget(chatId);
-      restrictedTurns.forget(chatId);
-    }
-  });
+  const unwatch = chatState.onSectionsMoved((moved) =>
+    chatsMoved(
+      {
+        approvals,
+        hostCards,
+        levels,
+        restrictedTurns,
+        toHost: (hostId, event) => void hostLink.sendTo(hostId, '_server', event),
+        toApps: (event) => core.connections.sendToAll(event),
+      },
+      moved,
+    ),
+  );
   app.addHook('onClose', async () => unwatch());
-  registerPermissionRoutes(app, { registry, chats: chatState, permissions, allowances, approvals });
+  registerPermissionRoutes(app, {
+    registry,
+    permissions,
+    levels,
+    approvals,
+    hostOf: async (chatId) => (await chatState.open(chatId))?.hostId,
+    sendToHost: (hostId, event) => hostLink.sendTo(hostId, '_server', event),
+  });
   return {
     permissions,
-    allowances,
-    answers: sensitiveAnswers({ approvals, allowances, personsApp: appOf, gate, log }),
-    answerSubject: (requestId, decision) => {
+    levels,
+    bindJobs: (grant, alwaysAsks) => {
+      grantJob = grant;
+      asks = alwaysAsks;
+    },
+    answers: sensitiveAnswers({
+      approvals,
+      levels,
+      effects,
+      personsApp: appOf,
+      hostCards,
+      gate,
+      log,
+    }),
+    answerSubject: (requestId, decision, level) => {
       const open = approvals.waiting(requestId);
-      return open && answerSubject(open, decision);
+      if (open) return answerSubject(open, decision, level);
+      return approvals.has(requestId) || !levelWidens(level)
+        ? undefined
+        : answerSubject({ id: requestId, digest: '', card: null }, decision, level);
     },
   };
 }

@@ -306,7 +306,12 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         ? undefined
         : 'later';
     }),
-    'chat.permission_response': async ({ notice, check, ...event }, conn, log) => {
+    // `at` and `cause` are the host's echo of how a request ended: a surface cannot say it.
+    'chat.permission_response': async (
+      { notice, check, at: _at, cause: _cause, ...event },
+      conn,
+      log,
+    ) => {
       if (notice !== undefined && event.chatId !== undefined && event.decision !== 'deny') {
         const row = await deps.chatState.open(event.chatId);
         const requests = await pendingRequests(deps.records, event.chatId, row);

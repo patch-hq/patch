@@ -1,12 +1,14 @@
-import type { Area, PermissionAllowances } from '@patch/wire';
+import type { ChatLevels, Group } from '@patch/wire/access';
 import { request } from '../request.js';
 
-/** Sensitive actions (spec/10 § Callers): what each chat is always allowed. */
+/** What each chat holds at its own level (spec/10 § Agent access). */
 export const permissionsApi = {
-  permissionAllowances: () => request<PermissionAllowances>('/api/permissions/allowances'),
-  removePermissionAllowance: (chatId: string, area: Area) =>
+  chatLevels: (chatId: string) =>
+    request<ChatLevels>(`/api/permissions/chats/${encodeURIComponent(chatId)}`),
+  // The host's own groups are undone by the request that gave the level; the server sends it on to that host.
+  undoChatLevel: (chatId: string, group: Group, requestId?: string) =>
     request<void>(
-      `/api/permissions/allowances/${encodeURIComponent(chatId)}/${encodeURIComponent(area)}`,
+      `/api/permissions/chats/${encodeURIComponent(chatId)}/${encodeURIComponent(group)}${requestId === undefined ? '' : `?requestId=${encodeURIComponent(requestId)}`}`,
       { method: 'DELETE' },
     ),
 };

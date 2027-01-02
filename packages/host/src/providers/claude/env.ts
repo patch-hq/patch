@@ -9,8 +9,13 @@ import { MCP_CONNECT_WAIT_MS } from '../../mcpSupervisor.js';
 import type { SettingSource } from '@anthropic-ai/claude-agent-sdk';
 import { SdkRunOptions } from '../../sdkBackend.js';
 
-/** A little over the longest a `patch` tool waits on a person: a browser hand-off, or an approval. */
-export const MCP_TOOL_TIMEOUT_MS = 3_660_000;
+/**
+ * How long a tool call of Patch's may take: as long as the longest a CLI honours, because a request for a
+ * person's leave never expires and the agent stays paused on it. It is `setTimeout`'s own ceiling (2^31-1 ms,
+ * 24.8 days): past it a timer fires at once. Claude Code honoured it, and Codex honoured it and more, when
+ * each was asked for a silent call (spec/02 § Asking a person).
+ */
+export const MCP_TOOL_TIMEOUT_MS = 2_147_483_647;
 
 /**
  * A server a chat gets beside `patch`: a stdio child of its own, or (once the

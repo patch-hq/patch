@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
-import { ApprovalRequired, type ActionId } from '@patch/wire';
+import { ApprovalRequired } from '@patch/wire/access';
+
+type ActionId = string;
 import { deviceLog } from '@patch/wire/control';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
@@ -73,7 +75,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   /** The server's half: it asks for leave, and runs what comes with it. */
   const decided = <T>(asking: Asking, answer: T): T => {
     if (asking.approvalId === undefined) {
-      const use = { action: 'chat.voice', subject: { chat: 'T', what: 'w' } } as const;
+      const use = { request: 'call.change', subject: { chat: 'T', change: 'w' } } as const;
       throw new ApprovalNeeded(ApprovalRequired.parse(asksFor('a1', use)));
     }
     ran++;
@@ -118,7 +120,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   ) => a.inject({ method, url, headers, ...(payload ? { payload } : {}) });
   return {
     daemon: d,
-    asked: () => gate.asked.map(({ uses }) => uses.map((u) => u.action)),
+    asked: () => gate.asked.map(({ uses }) => uses.map((u) => u.request)),
     parent,
     me,
     child,
@@ -161,7 +163,7 @@ const NAMING_A_CHAT: Array<
   ),
   ['GET', '/internal/files/T', undefined, 'chat.read'],
   ['GET', '/internal/diag/resume/T', undefined, 'chat.read'],
-  ['POST', '/internal/call', { chatId: 'T' }, 'chat.voice'],
+  ['POST', '/internal/call', { chatId: 'T' }, 'call.change'],
 ];
 
 const TOOLS_OF_A_CHAT = new Set(['/internal/call']);
@@ -297,7 +299,7 @@ describe('a route that names a chat', () => {
     const source = join(t.outside, 'clip.wav');
     const res = await t.call(chatAuth(t.me), 'POST', '/internal/play_call_audio', { source });
     expect(res.statusCode).toBe(403);
-    expect(t.asked()).toEqual([['computer.files']]);
+    expect(t.asked()).toEqual([['file.read']]);
   });
 
   it('plays nothing from this computer’s own network', async () => {
@@ -337,7 +339,7 @@ describe('the folders chats used lately', () => {
     const no = await setup();
     const refused = await no.call(chatAuth(no.me), 'GET', '/chats/folders');
     expect(refused.statusCode).toBe(403);
-    expect(no.asked()).toEqual([['chat.list']]);
+    expect(no.asked()).toEqual([['chats.see']]);
     const own = await no.call(HOST, 'GET', '/chats/folders');
     expect(own.json().recents.sort()).toEqual([no.folder, no.outside].sort());
     const yes = await setup('approve');
@@ -369,13 +371,13 @@ describe('a chat starting a chat', () => {
     [
       'a wider mode',
       () => ({ permissionMode: 'bypassPermissions' }),
-      'start.wider-mode',
+      'chat.start',
       { permissionMode: 'bypassPermissions' },
     ],
     [
       'a folder outside its own',
       (t) => ({ folder: t.outside }),
-      'start.outside-folder',
+      'chat.start',
       { permissionMode: 'acceptEdits' },
     ],
   ])('needs leave for %s, and has what was allowed', async (_, asking, needs, made) => {
@@ -404,7 +406,7 @@ describe('a chat starting a chat', () => {
     const t = await setup();
     const res = await spawn(t, t.me, { folder: t.folder, hidden: true });
     expect(res.statusCode).toBe(403);
-    expect(t.asked()).toEqual([['start.hidden']]);
+    expect(t.asked()).toEqual([['chat.start']]);
   });
 
   it('passes a person’s own spawn through as asked', async () => {
@@ -435,7 +437,7 @@ describe('a start on the sub-agent and watch routes', () => {
       timeoutSec: 5,
     });
     expect(watch.statusCode).toBe(403);
-    expect(t.asked()).toEqual([['start.outside-folder'], ['start.wider-mode']]);
+    expect(t.asked()).toEqual([['chat.start'], ['chat.start']]);
   });
 });
 
@@ -444,7 +446,7 @@ it('a chat asks before listing folders by path; a person does not', async () => 
     `/chats/folders?path=${encodeURIComponent(`${t.folder}/`)}`;
   const t = await setup('deny');
   expect((await t.call(chatAuth(t.me), 'GET', url(t))).statusCode).toBe(403);
-  expect(t.asked()).toEqual([['computer.files']]);
+  expect(t.asked()).toEqual([['file.read']]);
   expect((await t.call(HOST, 'GET', url(t))).json().completions).toEqual([t.beneath]);
   expect(t.asked()).toHaveLength(1);
   await app?.close();

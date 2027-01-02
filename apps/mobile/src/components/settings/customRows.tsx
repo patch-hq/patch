@@ -10,7 +10,7 @@ import {
   AccountDevice,
   AccountHandover,
 } from './AccountSections';
-import { Allowances } from './Allowances';
+import { AccessFiles, AccessFolders, AccessScreens } from './AccessRows';
 import { AcpAccounts, ProviderAccounts } from './ProviderAccounts';
 import { BackgroundAccount, SmallJobModels } from './ChatsSection';
 import { ClaudeSettingsJson } from './ClaudeSettingsSection';
@@ -87,7 +87,9 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'background-account-select': BackgroundAccount,
   'small-job-models-input': SmallJobModels,
   'session-history': SessionHistory,
-  'sensitive-allowances': Allowances,
+  'access-screens': AccessScreens,
+  'access-files': AccessFiles,
+  'access-folders': AccessFolders,
   'read-aloud-voice': ReadAloudVoice,
   'read-aloud-rate': ReadAloudSpeed,
   'memories-browser': MemoriesBrowser,
@@ -140,7 +142,6 @@ export const OWN_CARD: ReadonlySet<PhoneCustomId> = new Set<PhoneCustomId>([
   'mcp-builtin',
   'mcp-servers',
   'mcp-claude',
-  'sensitive-allowances',
   'hooks-list',
   'computer-hosts',
   'memories-browser',

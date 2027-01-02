@@ -183,3 +183,32 @@ describe('a chat with more than one branch', () => {
     expect(mode.restrictedNow('c1')).toBe(false);
   });
 });
+
+describe('the account lets outside content’s work follow its settings', () => {
+  const marked = { permissionMode: 'bypassPermissions', restricted: true };
+  const modeOf = () =>
+    new ChatPermissionMode({
+      chatState: { get: () => marked, require: () => marked },
+      metaStore: { read: () => ({ activeBranchId: 'a' }) },
+      sessionTurns: { liveBranches: () => ['a'], ledgerPathOf: () => join(tmpdir(), 'no-ledger') },
+      opts: {},
+    } as unknown as PermissionModeHost);
+
+  it('no mark made before holds: not the chat’s, the turn’s, nor a caller’s', async () => {
+    const mode = modeOf();
+    mode.forTurn('c1', undefined, '', 'a', true);
+    expect([mode.running('c1', 'a'), mode.restrictedNow('c1')]).toEqual(['auto', true]);
+    mode.setOutsideContent('settings');
+    expect(mode.forTurn('c1', undefined, '', 'a', true)).toBe('bypassPermissions');
+    expect(mode.restrictedNow('c1')).toBe(false);
+    expect(await mode.forRestrictedCaller('c1', async () => mode.restrictedNow('c1'))).toBe(false);
+  });
+
+  it('every mark holds again once it is back on Always ask', () => {
+    const mode = modeOf();
+    mode.setOutsideContent('settings');
+    mode.forTurn('c1', undefined, '', 'a', true);
+    mode.setOutsideContent('ask');
+    expect([mode.running('c1', 'a'), mode.restrictedNow('c1')]).toEqual(['auto', true]);
+  });
+});

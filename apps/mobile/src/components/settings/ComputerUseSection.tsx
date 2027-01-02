@@ -10,31 +10,33 @@ import { api } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { Chips, ErrorLine, LoadLine, Muted, SettingsButton } from './ui';
+import { ErrorLine, LoadLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
+import { OptionPicker } from '../OptionPicker';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
 import { reachLine, platformLabel, useScreenLoad } from '@patch/client';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
 
-const MODES: readonly ScreenMode[] = ['enabled', 'ask-when-in-use', 'ask', 'disabled'];
+const MODES: readonly ScreenMode[] = ['disabled', 'ask', 'ask-when-in-use', 'enabled'];
 const MODE_LABEL: Record<ScreenMode, string> = {
-  enabled: 'Fully enabled',
+  disabled: 'Off',
+  ask: 'Ask',
   'ask-when-in-use': 'Ask when in use',
-  ask: 'Always ask',
-  disabled: 'Disabled',
+  enabled: 'Allow',
 };
 function windows(n: number): string {
   return n === 1 ? '1 browser window' : `${n} browser windows`;
 }
 
-export function ComputerUseList(): React.ReactElement {
+/** The computers that report, read again every moment while this is shown, and what can be done to one. */
+export function useComputerHosts() {
   const read = useScreenLoad<ComputerUseHost[]>(
     'computer-use',
     async () => (await api.computerUse()).hosts,
   );
-  const { value: hosts, error: loadError, refresh, retry } = read;
+  const { refresh, retry } = read;
   const [busy, setBusy] = React.useState<string | null>(null);
 
   // A tick joins an ask still out, so a page left open with no connection holds one request, not one a tick.
@@ -60,6 +62,39 @@ export function ComputerUseList(): React.ReactElement {
       setBusy(null);
     }
   };
+  return { read, busy, run };
+}
+
+/** A computer's screen setting: one control for Computer use and for Agent access, since it is one setting. */
+export function ScreenModePicker({
+  host,
+  busy,
+  run,
+}: {
+  host: ComputerUseHost;
+  busy: boolean;
+  run: ReturnType<typeof useComputerHosts>['run'];
+}): React.ReactElement | null {
+  if (!host.screen) return null;
+  return (
+    <OptionPicker
+      testID={`screen-control-mode-${host.hostId}`}
+      selectedId={host.screen.mode}
+      selectedLabel={MODE_LABEL[host.screen.mode]}
+      options={MODES.map((m) => ({ id: m, label: MODE_LABEL[m] }))}
+      disabled={busy}
+      onSelect={(m) =>
+        void run(host.hostId, 'change screen control', () =>
+          api.setScreenMode(host.hostId, m as ScreenMode),
+        )
+      }
+    />
+  );
+}
+
+export function ComputerUseList(): React.ReactElement {
+  const { read, busy, run } = useComputerHosts();
+  const { value: hosts, error: loadError, retry } = read;
 
   if (hosts !== undefined && loadError !== null) {
     return (
@@ -88,10 +123,8 @@ export function ComputerUseList(): React.ReactElement {
           key={h.hostId}
           host={h}
           busy={busy === h.hostId}
+          run={run}
           onStop={() => void run(h.hostId, 'stop', () => api.stopComputerUse(h.hostId))}
-          onMode={(m) =>
-            void run(h.hostId, 'change screen control', () => api.setScreenMode(h.hostId, m))
-          }
           onOpenPermission={() =>
             void run(h.hostId, 'open System Settings', () => api.openScreenPermission(h.hostId))
           }
@@ -104,14 +137,14 @@ export function ComputerUseList(): React.ReactElement {
 function HostSection({
   host,
   busy,
+  run,
   onStop,
-  onMode,
   onOpenPermission,
 }: {
   host: ComputerUseHost;
   busy: boolean;
+  run: ReturnType<typeof useComputerHosts>['run'];
   onStop: () => void;
-  onMode: (mode: ScreenMode) => void;
   onOpenPermission: () => void;
 }): React.ReactElement {
   const colors = useTheme();
@@ -166,15 +199,7 @@ function HostSection({
           <Text style={{ ...typography.body, color: colors.ink }}>Screen control</Text>
           {reach ? <Muted>{reach}</Muted> : null}
           {screen.reach === 'none' && !blocked ? null : (
-            <Chips
-              options={MODES}
-              selected={screen.mode}
-              onSelect={onMode}
-              labelOf={(m) => MODE_LABEL[m]}
-              testIDPrefix="screen-control-mode"
-              labelPrefix="Screen control"
-              disabled={busy}
-            />
+            <ScreenModePicker host={host} busy={busy} run={run} />
           )}
         </View>
       ) : null}

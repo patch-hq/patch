@@ -13,7 +13,7 @@ const arrow = (key: string): boolean => key === 'ArrowLeft' || key === 'ArrowRig
 
 export function useDecisionKeys(
   card: RefObject<HTMLElement | null>,
-  { step, fold }: { step(by: -1 | 1): void; fold(): void },
+  { step, fold, windowKeys = true }: { step(by: -1 | 1): void; fold(): void; windowKeys?: boolean },
 ): { onKeyDown(e: ReactKeyboardEvent): void } {
   /** True when the key was the card's. */
   const use = (e: KeyboardEvent | ReactKeyboardEvent): boolean => {
@@ -54,6 +54,8 @@ export function useDecisionKeys(
   const latest = useRef(use);
   latest.current = use;
   useEffect(() => {
+    // A request is answered only from its own focused card, never by a key that found nothing else to do.
+    if (!windowKeys) return;
     const onWindowKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.target !== document.body || e.repeat) return;
       if (document.querySelectorAll('.dc-card').length !== 1) return;
@@ -63,7 +65,7 @@ export function useDecisionKeys(
     };
     window.addEventListener('keydown', onWindowKey);
     return () => window.removeEventListener('keydown', onWindowKey);
-  }, [card]);
+  }, [card, windowKeys]);
 
   return {
     onKeyDown(e) {

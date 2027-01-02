@@ -248,11 +248,6 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
     default: `Not run: you are a subagent and nobody is available to approve or answer this. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your final reply what you needed and why, so your parent can decide.`,
   }),
   denial({
-    id: 'denial.approval-expired',
-    title: 'Refused: an approval timed out',
-    default: `Not approved: the approval request timed out after 60 minutes without an answer. The user did not refuse — nobody saw it, and this chat may be unattended. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
-  }),
-  denial({
     id: 'denial.sensitive-off',
     title: 'Refused: Sensitive actions is off',
     slots: [
@@ -269,21 +264,12 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
     default: `Not run: the person was asked to approve "{action}" and said no. Do not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
   }),
   denial({
-    id: 'denial.sensitive-waiting',
-    title: 'Not run yet: the person has been asked',
-    readBy: 'The answer to a call nobody is there to approve, while its request stays open',
-    slots: [
-      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
-    ],
-    default: `Not run yet: the person has been asked to approve "{action}". Nothing is wrong, and there is nothing to retry. The request stays open until they answer, and you will be sent a message when they do. Carry on with what does not depend on it, then end your turn.`,
-  }),
-  denial({
     id: 'denial.sensitive-not-given',
     title: 'Refused: no approval for this exact request',
     slots: [
       { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
     ],
-    default: `Not run: nobody has approved this exact request for "{action}". An approval covers one exact request, once, for an hour, and what was sent now is not what was approved. Do not retry blind. Send the request again as it was if you still need it, and the person will be asked.`,
+    default: `Not run: nobody has approved this exact request for "{action}". An approval covers one exact request, once, and what was sent now is not what was approved. Do not retry blind. Send the request again as it was if you still need it, and the person will be asked.`,
   }),
   denial({
     id: 'denial.sensitive-used',
@@ -292,6 +278,14 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
       { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
     ],
     default: `Not run: an identical request for "{action}" has already run once under the person's approval. An approval works once. If it did not do what you needed, say so and ask again.`,
+  }),
+  denial({
+    id: 'denial.sensitive-signed-out',
+    title: 'Refused: the device that allowed it was signed out',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: the device that allowed "{action}" was signed out before it ran, so nothing was run. Send the request again if you still need it, and the person will be asked.`,
   }),
   denial({
     id: 'denial.sensitive-too-long',
@@ -334,15 +328,101 @@ Rewrite the command so that it can be checked, then run it: delete by a full, li
     title: 'Refused: no agent may do this',
     default: `Refused: this request is not one an agent can send. To set a job's command, use your patch tools. Do not retry.`,
   }),
+  ...[
+    {
+      id: 'agent.permission-ran',
+      title: 'A request was allowed and has run',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+        { name: 'result', meaning: 'what the request returned', required: true },
+      ],
+      default: `The person allowed "{action}". It ran once, after the call that asked had ended. It returned:\n{result}`,
+    },
+    {
+      id: 'agent.permission-denied',
+      title: 'A request was denied',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `Not run: the person was asked to allow "{action}" and said no. Do not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+    },
+    {
+      id: 'agent.permission-denied-reason',
+      title: 'A request was denied, with a reason',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+        { name: 'reason', meaning: "the person's own words", required: true },
+      ],
+      default: `Not run: the person was asked to allow "{action}" and said no. They said: {reason}\nDo not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+    },
+    {
+      id: 'agent.permission-aimed',
+      title: 'A request was allowed, but was aimed at a screen that has changed',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}", but it was not run: it was aimed at what the screen showed when you asked, which has changed since. Look at the screen again and ask again if you still need it.`,
+    },
+    {
+      id: 'agent.permission-signed-out',
+      title: 'A request was allowed, but the device that allowed it was signed out',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}", but it was not run: the device that allowed it was signed out before it ran. Send the request again if you still need it, and the person will be asked.`,
+    },
+    {
+      id: 'agent.permission-not-run',
+      title: 'A request was allowed, but could not be run',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+        { name: 'reason', meaning: 'why it was not run', required: true },
+      ],
+      default: `The person allowed "{action}", but it was not run. {reason}`,
+    },
+    {
+      id: 'agent.permission-retry',
+      title: 'A tool was allowed, but has not run yet',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}", but it has not run: the call that asked has ended. Make the same call again, exactly as before, and it will run without asking again.`,
+    },
+    {
+      id: 'agent.permission-unknown',
+      title: 'A request was allowed, and the computer went down while it ran',
+      slots: [
+        { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      ],
+      default: `The person allowed "{action}". The computer went down while it ran, so it may or may not have run. Check what it was meant to change before you ask again.`,
+    },
+  ].map((e) =>
+    agent({
+      readBy: 'Sent to the chat when a request was settled after the call that asked had ended',
+      ...e,
+    }),
+  ),
   agent({
-    id: 'agent.sensitive-answered-late',
-    title: 'An approval arrived after the request ended',
+    id: 'agent.question-answered',
+    title: 'A question was answered after the call that asked it had ended',
     readBy:
-      'Sent to the chat when the person answered an approval after the call that asked had already ended',
+      'Sent to the chat when the person answered its question after the call that asked had ended',
     slots: [
-      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      {
+        name: 'answers',
+        meaning: 'each question asked, with the answer the person gave',
+        required: true,
+      },
     ],
-    default: `The person approved "{action}", but the call that asked has already ended. Send the same request again, exactly as before, within the hour and it will run once without asking again. Do not change it: a changed request needs a new approval.`,
+    default: `The person has answered the question you asked. Their answers:\n{answers}\nCarry on with them. Do not ask the question again.`,
+  }),
+  agent({
+    id: 'agent.question-declined',
+    title: 'A question was not answered after the call that asked it had ended',
+    readBy:
+      'Sent to the chat when the person declined its question after the call that asked had ended',
+    slots: [],
+    default: `The person did not answer the question you asked. Carry on without an answer where the work does not depend on it, and say plainly in your report that it was skipped.`,
   }),
   denial({
     id: 'denial.question-superseded',

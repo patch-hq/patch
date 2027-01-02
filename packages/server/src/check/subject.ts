@@ -3,7 +3,13 @@ import { createHash } from 'node:crypto';
 export type Subject =
   | {
       for: 'answer';
-      value: { approvalId: string; digest: string; card: unknown; decision: string };
+      value: {
+        approvalId: string;
+        digest: string;
+        card: unknown;
+        decision: string;
+        level?: string;
+      };
     }
   | {
       for: 'route';

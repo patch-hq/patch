@@ -41,7 +41,7 @@ import type { AppendedPiece } from './chat/appendedPrompt.js';
 import { ContextCapture } from './context/capture.js';
 import { prompts } from './promptStore.js';
 import { ChatPanels } from './chat/panels.js';
-import { ChatPermissions } from './chat/permissions.js';
+import { ChatPermissions } from './permission/open.js';
 import { restrictedPatchHome } from './chat/restriction.js';
 import { reaches } from './keyGuard.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
@@ -129,6 +129,11 @@ export class Daemon implements ChatContext {
   readonly metaStore: MetaStore;
   readonly logger: Logger;
   readonly folderTrust: FolderTrust;
+  /**
+   * Who a connected server is, for a chat's level for its tools: the same server under any name, never another under
+   * the same one. Undefined where the host cannot say, and then no level is offered. Set where the servers are known.
+   */
+  mcpIdentity: (chatId: string, server: string) => string | undefined = () => undefined;
 
   /**
    * The running turn's end and what it is parked on (spec/02 § Turn control):
@@ -314,7 +319,15 @@ export class Daemon implements ChatContext {
       sessionChanged: (chatId) => this.emitState(chatId),
       stopped: stoppedChats(this.metaStore),
       mayInput: ({ once }) => {
-        if (this.permissions.heldFromScreen(once)) throw new ScreenCardWaitingError();
+        const held = this.permissions.heldFromScreen(once);
+        if (!held) return;
+        const { request } = this.permissions
+          .snapshot()
+          .find((r) => r.requestId === held.requestId)!;
+        throw new ScreenCardWaitingError({
+          chat: this.chatState.get(held.chatId)?.name?.trim() || 'New chat',
+          request: request.access?.title ?? request.tool,
+        });
       },
     });
     this.attachments = new ChatAttachments(this);
@@ -919,9 +932,8 @@ export class Daemon implements ChatContext {
   chatFileRoots(chatId: string): ChatFileRoots | undefined {
     const state = this.chatState.get(chatId);
     if (!state) return undefined;
-    const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(
-      chatDirOf(this.metaStore, chatId),
-    );
+    const chatDir = chatDirOf(this.metaStore, chatId);
+    const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(chatDir);
     const { folder } = state;
     const guard = {
       patchHome: patchHomeOf(this.metaStore),
@@ -931,7 +943,8 @@ export class Daemon implements ChatContext {
     };
     return {
       folder,
-      extraRoots: configDir ? [configDir] : [],
+      // A restricted process keeps its config, and the tool results it saves, in a dir of its own: still the chat's work.
+      extraRoots: HARNESS_TRAITS[this.chatState.harnessOf(chatId)].ownDirs(chatDir),
       barred: (path, op) => reaches({ [op === 'write' ? 'changes' : 'opens']: [path] }, guard),
     };
   }

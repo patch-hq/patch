@@ -81,3 +81,16 @@
     margin-bottom: var(--space-sm);
   }
 }
+.dc-record .r-wait {
+  display: block;
+  color: var(--ink-2);
+}
+.dc-record .r-action {
+  margin-left: var(--space-sm);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

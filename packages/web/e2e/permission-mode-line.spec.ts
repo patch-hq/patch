@@ -12,7 +12,7 @@ test.describe('permission-mode change line', () => {
   });
 
   test('names the mode with the mode control’s label', async ({ page }) => {
-    await expect(page.locator(LINE)).toHaveText('Approval mode set to Edits');
+    await expect(page.locator(LINE)).toHaveText('Approval mode set to Allow edits');
   });
 
   test('sits between the turn before it and the turn after it', async ({ page }) => {

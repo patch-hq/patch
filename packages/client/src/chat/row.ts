@@ -2,6 +2,7 @@
 // status is the server's (`chatStatus`, spec/05 § Chat status): the surface
 // stores it with its row and displays it, and never works one out itself.
 
+import type { AccessCard, LevelOffer } from '@patch/wire/access';
 import type {
   ScreenSessionView,
   ChatContextUsage,
@@ -277,8 +278,11 @@ export interface PendingPermission {
   /** `args.changes` is the change to files the agent's program reported. */
   fileChanges?: true;
   args: unknown;
-  /** A sensitive action's card, drawn in place of the tool. */
+  /** A sensitive action's card, drawn in place of the tool. A host below protocol 36 sends this. */
   sensitive?: SensitiveCard;
+  /** A request for agent access: its card, and the wider levels it offers. */
+  access?: AccessCard;
+  levels?: LevelOffer[];
 }
 
 /** The chat's status as the server sent it, or undefined before its first word. */

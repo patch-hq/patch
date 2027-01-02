@@ -60,6 +60,9 @@ describe('a permission response for a request the host no longer holds', () => {
         requestId: 'gone',
         approve: false,
         decision: 'deny',
+        at: 1_700_000_000_000,
+        withdrawn: true,
+        cause: 'ended',
       },
     ]);
   });
@@ -70,7 +73,7 @@ describe('a permission response for a request the host no longer holds', () => {
     expect(echoes(events)).toHaveLength(0);
   });
 
-  it('re-sends the ORIGINAL outcome for a redelivered answer, never flipping it to deny', async () => {
+  it('tells a redelivered answer that nothing holds it, as a withdrawal and never as a refusal of its own', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await tick();
@@ -88,9 +91,8 @@ describe('a permission response for a request the host no longer holds', () => {
     daemon.permissions.respond(answer); // the surface's retry timer
     const all = echoes(events);
     expect(all).toHaveLength(2);
-    expect(all[1]?.approve).toBe(true);
-    expect(all[1]?.decision).toBe('approve_with_edits');
-    expect(all[1]?.chatId).toBe(chatId);
+    expect(all[0]?.approve).toBe(true);
+    expect(all[1]).toMatchObject({ approve: false, withdrawn: true, cause: 'ended', chatId });
   });
 
   it('logs each answer in arrival order, so an approve landing after a sweep is traceable', async () => {
@@ -113,6 +115,5 @@ describe('a permission response for a request the host no longer holds', () => {
       ['deny', 'cancelled', true],
       ['approve', 'user', false],
     ]);
-    expect(answers[1]?.['settledAs']).toBe('deny');
   });
 });

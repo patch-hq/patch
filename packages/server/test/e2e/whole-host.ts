@@ -14,7 +14,8 @@ import {
   mintSurfaceCredential,
   type SurfaceKind,
 } from '@patch/auth';
-import type { ChatPermissionRequestEvent, SensitiveCard, WireEvent } from '@patch/wire';
+import type { ChatPermissionRequestEvent, WireEvent } from '@patch/wire';
+import type { AccessCard, Level } from '@patch/wire/access';
 import { WireTestClient } from '@patch/wire/test-client';
 import { chatToken } from '../../../host/src/control/caller.js';
 import { main } from '../../../host/src/index.js';
@@ -26,21 +27,26 @@ import { Registry } from '../../src/registry.js';
 import { record, until } from './harness.js';
 
 type RunningHost = Parameters<NonNullable<MainTestHooks['onReady']>>[0];
-export type Decision = 'approve' | 'approve_with_session_allow' | 'deny';
+export type Decision = 'approve' | 'deny';
+/** What a person typed with a Deny, or the level they chose with an Allow. */
+export interface Said {
+  level?: Level;
+  reason?: string;
+}
 export interface Answer {
   status: number;
   body: Record<string, unknown>;
 }
-/** A sensitive card as the app was sent it. */
+/** A request for agent access as the app was sent it. */
 export type Card = ChatPermissionRequestEvent & {
-  request: ChatPermissionRequestEvent['request'] & { sensitive: SensitiveCard };
+  request: ChatPermissionRequestEvent['request'] & { access: AccessCard };
 };
 
 export const HOST = 'host-1';
 const MODEL = 'claude-opus-5';
 
 const isCard = (e: WireEvent): e is Card =>
-  e.type === 'chat.permission_request' && e.request.sensitive !== undefined;
+  e.type === 'chat.permission_request' && e.request.access !== undefined;
 
 export interface WholeOptions {
   /** How long the mock AI keeps a turn running. */
@@ -169,13 +175,14 @@ export async function startWhole(opts: WholeOptions = {}) {
         });
         return { status: res.status, body: (await res.json()) as Answer['body'] };
       },
-      answer: (card: Card, decision: Decision): void =>
+      answer: (card: Card, decision: Decision, said: Said = {}): void =>
         client.send({
           type: 'chat.permission_response',
           chatId: card.chatId,
           requestId: card.requestId,
-          approve: decision !== 'deny',
+          approve: decision === 'approve',
           decision,
+          ...said,
         }),
     };
   };
@@ -198,9 +205,9 @@ export async function startWhole(opts: WholeOptions = {}) {
     /** The next card the app is shown. */
     card,
     /** The next card, answered. */
-    answers: async (decision: Decision): Promise<Card> => {
+    answers: async (decision: Decision, said?: Said): Promise<Card> => {
       const next = await card();
-      web.answer(next, decision);
+      web.answer(next, decision, said);
       return next;
     },
     settings: async (changes: Record<string, unknown>): Promise<void> => {

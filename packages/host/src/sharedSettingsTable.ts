@@ -88,6 +88,8 @@ function table(d: SharedSettingsDeps): Entry[] {
         );
       },
     },
+    { always: true, apply: (n) => daemon.permissionMode.setModes(n.permissionModes) },
+    { always: true, apply: (n) => daemon.permissionMode.setOutsideContent(n.outsideContent) },
     { always: true, apply: d.applyEndpoints },
     { always: true, apply: (n) => d.acpRegistry.setConfigured(n.acpAgents) },
     { always: true, apply: (n) => d.setDefaultModel(n.defaultModel) },
@@ -183,7 +185,7 @@ function table(d: SharedSettingsDeps): Entry[] {
     {
       take: ['questionExpiry', 'questionExpirySeconds'],
       apply: () =>
-        daemon.permissions.setQuestionExpiry({
+        daemon.permissions.clock.set({
           enabled: s.questionExpiry,
           seconds: s.questionExpirySeconds,
         }),

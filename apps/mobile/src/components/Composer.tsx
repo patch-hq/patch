@@ -10,7 +10,6 @@
 import React from 'react';
 import { Text, View, type TextInputInstance } from 'react-native';
 import { answerPlaceholder } from '@patch/wire';
-import { useAnswering } from './chat/decisions/answering';
 import { HookBlockSheet } from './HookBlockSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
@@ -34,7 +33,15 @@ import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
 import { space, textMin, useTheme } from '../lib/theme';
-import { isRunning, useChatStore, useLinkDown, useExperimental } from '@patch/client';
+import {
+  DENY_PLACEHOLDER,
+  isRunning,
+  useAnswering,
+  useDenying,
+  useChatStore,
+  useLinkDown,
+  useExperimental,
+} from '@patch/client';
 
 export type { NewChatSetup } from './composer/useChatSettings';
 
@@ -78,8 +85,8 @@ interface Props {
   /** The Inbox's reply box (spec/15 § Inbox and reports): only the input, with its + and mic, and Send. */
   minimal?: boolean;
   /**
-   * The chat's own composer: while a decision card is open it is the one field that answers it (spec/15 § Decision
-   * cards), in the one-row form. `submitRef` is how the card's buttons send what it holds.
+   * The chat's own composer: while a decision card is open it is the one field that answers it, and while a request is
+   * open it gives the reason for denying it (spec/15 § Decision cards), in the one-row form. `submitRef` is how the card's buttons send what it holds.
    */
   answersCards?: { submitRef: React.MutableRefObject<() => void> };
 }
@@ -109,8 +116,10 @@ export function Composer({
   const hostId = setup ? setup.hostId : (row?.hostId ?? null);
   const link = useHostLink();
   const open = useAnswering(chatId);
-  const answering = answersCards ? open : null;
-  const oneRow = minimal || answering !== null;
+  const answering = (answersCards ? open : undefined) ?? null;
+  const denyOpen = useDenying(chatId);
+  const denying = (answersCards ? denyOpen : undefined) ?? null;
+  const oneRow = minimal || answering !== null || denying !== null;
 
   const d = useComposerDraft({ chatId, isNewChatDraft, edit });
   const att = useAttachments({ chatId, isNewChatDraft, edit: editing });
@@ -152,6 +161,7 @@ export function Composer({
     requestDictationSend: dictation.requestSend,
     chooseModel: settings.chooseModel,
     answering,
+    denying,
   });
   // The dictation commit sends after an await, so it must see this render's draft and attachments.
   submitRef.current = send.sendDraft;
@@ -236,11 +246,13 @@ export function Composer({
             autoFocus={autoFocus ?? isNewChatDraft}
             resolving={send.resolving}
             placeholder={
-              answering !== null
-                ? answerPlaceholder(answering.card.kind)
-                : minimal
-                  ? 'Reply'
-                  : 'Message'
+              denying !== null
+                ? DENY_PLACEHOLDER
+                : answering !== null
+                  ? answerPlaceholder(answering.card.kind)
+                  : minimal
+                    ? 'Reply'
+                    : 'Message'
             }
             dictationOn={dictationOn}
           />

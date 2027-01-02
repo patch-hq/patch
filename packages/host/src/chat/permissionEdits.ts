@@ -34,12 +34,6 @@ export function computeEditInfo(
   return null;
 }
 
-export function resolveAbsForChat(root: string, fp: string): string {
-  if (root.length === 0) return fp;
-  if (fp.startsWith('/')) return fp;
-  return root.endsWith('/') ? `${root}${fp}` : `${root}/${fp}`;
-}
-
 /**
  * Raised when a surface answers `approve_with_edits` with a payload the named
  * tool cannot take. NO FALLBACK: the caller denies the tool call and reports

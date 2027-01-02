@@ -106,8 +106,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
               ? { queueScope: queuePos <= model.promoteHoverPos ? 'send' : 'stay' }
               : {})}
             onPromoteHover={a.setPromoteHover}
-            onPermission={a.handlePermission}
-            onApproveAll={a.handleApproveAllPending}
             onQuestionAnswer={a.handleQuestionAnswer}
             onQuestionCancel={a.handleQuestionCancel}
             onQuestionActivity={a.handleQuestionActivity}

@@ -1,17 +1,23 @@
+import { alwaysAsksFor } from '../../src/jobs/outside-access.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { onTestFinished } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import {
-  SENSITIVE_ACTIONS_PROTOCOL,
+  AGENT_ACCESS_PROTOCOL,
   type ChatSummary,
   type CheckProof,
   type OutsideContentMode,
-  type SensitiveActionsMode,
 } from '@patch/wire';
+import {
+  agentAccessFromSensitiveActions,
+  type AgentAccess,
+  type Level,
+  type SettingGroup,
+} from '@patch/wire/access';
 import type { SurfaceCaller } from '../../src/caller/caller.js';
 import type { CheckGate } from '../../src/check/gate.js';
-import { Allowances } from '../../src/permissions/allowances.js';
+import { Levels } from '../../src/permissions/levels.js';
 import { sensitiveAnswers } from '../../src/permissions/answers.js';
 import { Approvals } from '../../src/permissions/approvals.js';
 import { Permissions, type Permission } from '../../src/permissions/permit.js';
@@ -30,10 +36,10 @@ export const surfaceCaller = (over: Partial<SurfaceCaller> = {}): SurfaceCaller 
   ...over,
 });
 
-/** The permission check over real stores in a temporary folder: `chats` answers for a chat's row. */
+/** The permission check over real stores in a temporary folder: `chats` answers for a chat's row. `patch`: what Control Patch is set to. */
 export function permissionsRig(
   open: (chatId: string) => Promise<ChatSummary | undefined> | ChatSummary | undefined,
-  mode: SensitiveActionsMode = 'ask',
+  patch: 'off' | 'ask' | 'always' = 'ask',
   gate: Pick<CheckGate, 'required' | 'verify'> = {
     required: () => false,
     verify: async () => 'ok' as const,
@@ -48,31 +54,49 @@ export function permissionsRig(
     info: (fields: unknown) => void infos.push(fields),
   } as never;
   const state = {
-    mode,
+    access: agentAccessFromSensitiveActions(patch) as AgentAccess,
     outsideContent: 'ask' as OutsideContentMode,
-    protocol: SENSITIVE_ACTIONS_PROTOCOL,
+    /** The jobs a person set to Use my settings. */
+    granted: new Set<string>(),
+    protocol: AGENT_ACCESS_PROTOCOL as number,
     now: 1_000_000,
+  };
+  const effects = {
+    allAgents: vi.fn<(group: SettingGroup) => void>(),
+    job: vi.fn<(id: string) => void>(),
   };
   /** The apps signed in now, by surface id. */
   const apps = new Map<string, SurfaceCaller>([['phone', surfaceCaller()]]);
-  const allowances = new Allowances(join(dir, 'always-allowed.json'), logger);
-  const approvals = new Approvals(join(dir, 'approvals'), () => state.now, logger);
+  const levels = new Levels(join(dir, 'chat-levels.json'), logger);
+  const approvals = new Approvals(join(dir, 'approvals'), logger);
   const restrictedTurns = new RestrictedTurns();
   const personsApp = (surfaceId: string) => apps.get(surfaceId);
   const permissions = new Permissions({
-    mode: () => state.mode,
-    outsideContent: () => state.outsideContent,
+    setting: (group) => state.access[group],
+    alwaysAsks: alwaysAsksFor(
+      () => state.outsideContent,
+      { get: (id) => (state.granted.has(id) ? { outsideAccess: 'granted' } : undefined) },
+      { get: () => undefined },
+    ),
     chats: { open: async (id: string) => await open(id) } as never,
     protocolOf: () => state.protocol,
     computerName: (hostId) => `Computer ${hostId}`,
     accountName: (accountId) => `Account ${accountId}`,
     personsApp,
-    allowances,
+    levels,
     approvals,
     restrictedTurns,
     promptText: defaultPromptText,
   });
-  const answers = sensitiveAnswers({ approvals, allowances, personsApp, gate, log: logger });
+  const answers = sensitiveAnswers({
+    approvals,
+    levels,
+    effects,
+    personsApp,
+    hostCards: { requestOf: () => undefined, knows: () => false },
+    gate,
+    log: logger,
+  });
   return {
     dir,
     errors,
@@ -80,7 +104,8 @@ export function permissionsRig(
     state,
     apps,
     permissions,
-    allowances,
+    levels,
+    effects,
     approvals,
     restrictedTurns,
     answers,
@@ -92,9 +117,10 @@ export function permissionsRig(
         | 'deny'
         | 'approve_with_session_allow'
         | 'approve_with_edits' = 'approve',
-      from = { surfaceId: 'phone', protocol: SENSITIVE_ACTIONS_PROTOCOL },
+      from = { surfaceId: 'phone' },
       check?: CheckProof,
       viaNotification?: boolean,
+      level?: Level,
     ) =>
       answers(
         {
@@ -104,6 +130,7 @@ export function permissionsRig(
           decision,
           ...(decision === 'approve_with_edits' ? { editedNewString: '' } : {}),
           ...(check ? { check } : {}),
+          ...(level ? { level } : {}),
         },
         from,
         viaNotification,

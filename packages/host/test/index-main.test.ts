@@ -47,7 +47,6 @@ import {
   DEFAULT_SHARED_SETTINGS,
   decode,
   encode,
-  type PermissionCheckBody,
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
@@ -56,6 +55,8 @@ import { sha256, signedRelease } from './update/helpers.js';
 import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/surfaceRequests.js';
 import { handleAttachmentStore, handleAttachmentDelete } from '../src/link/attachments.js';
 import { handleVoiceNoteTranscribe } from '../src/link/voiceRequests.js';
+import type { CheckBody } from '@patch/wire/access';
+import { cardFor, levelsFor } from './helpers/accessCard.js';
 import { handleServerEvent } from './helpers/handleServerEvent.js';
 import type { MainTestHooks } from '../src/testing.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -476,6 +477,29 @@ function httpGet(port: number, path: string): Promise<{ status: number; body: st
     req.on('error', reject);
     req.end();
   });
+}
+
+/** A call the server is asked about first: it says yes to the one request it is asked, as a setting of Allow does. */
+async function allowedByServer<T>(boot: Boot, act: () => Promise<T>): Promise<T> {
+  const seen = new Set(
+    boot.fakeServer.received
+      .filter((e) => e.type === 'patch.api.request' && e.path === '/api/permissions/check')
+      .map((e) => (e as { requestId: string }).requestId),
+  );
+  const done = act();
+  const check = (await boot.fakeServer.waitForFrame(
+    (e) =>
+      e.type === 'patch.api.request' &&
+      e.path === '/api/permissions/check' &&
+      !seen.has(e.requestId),
+  )) as unknown as { requestId: string };
+  boot.fakeServer.send({
+    type: 'patch.api.response',
+    requestId: check.requestId,
+    status: 200,
+    body: { ok: true },
+  });
+  return done;
 }
 
 interface Boot {
@@ -1238,27 +1262,31 @@ describe('src/index.ts main() — full host boot', () => {
       expect(notifyPushRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'push');
 
-      const notifyRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: boot.chatAuth('chat-main-1'),
-        payload: { channel: 'speakers', message: 'hello speakers' },
-      });
+      const notifyRes = await allowedByServer(boot, () =>
+        boot.ready.app.inject({
+          method: 'POST',
+          url: '/internal/notify',
+          headers: boot.chatAuth('chat-main-1'),
+          payload: { channel: 'speakers', message: 'hello speakers' },
+        }),
+      );
       expect(notifyRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'speakers');
 
       // patch_notify on 'speakers' naming a device: the host only forwards the
       // notify to the server, which speaks it on a connected device or pushes.
-      const notifySpeakersRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: boot.chatAuth('chat-main-1'),
-        payload: {
-          channel: 'speakers',
-          message: 'ring ring',
-          deviceId: 'device-paired-1',
-        },
-      });
+      const notifySpeakersRes = await allowedByServer(boot, () =>
+        boot.ready.app.inject({
+          method: 'POST',
+          url: '/internal/notify',
+          headers: boot.chatAuth('chat-main-1'),
+          payload: {
+            channel: 'speakers',
+            message: 'ring ring',
+            deviceId: 'device-paired-1',
+          },
+        }),
+      );
       expect(notifySpeakersRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame(
         (e) =>
@@ -1695,7 +1723,10 @@ describe('src/index.ts main() — full host boot', () => {
 
       boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a command');
       gemini.userSays('no');
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
       const second = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
       // A yes before the voice has said the request, or inside a sentence, is not an answer to it.
       await waitFor(() => gemini.toldOf('run another command') === 1, 10_000);
@@ -1704,15 +1735,18 @@ describe('src/index.ts main() — full host boot', () => {
       gemini.voiceSays('It wants to run another command. Yes or no?');
       gemini.userSays('okay, and also add a summary');
       await waitFor(() => gemini.toldOf('run another command') === 3, 10_000);
-      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(second);
+      expect(boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(second);
       gemini.voiceSays('It wants to run another command. Yes or no?');
       gemini.userSays('Yes.');
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
       // Words that are not an answer leave a waiting permission alone.
       const third = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'a third');
       gemini.userSays('what does that command do');
       await new Promise((r) => setTimeout(r, 300));
-      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(third);
+      expect(boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(third);
       ws.close();
       await new Promise((r) => setTimeout(r, 100));
     } finally {
@@ -1766,13 +1800,16 @@ describe('src/index.ts main() — full host boot', () => {
         'Bash',
         'run another command',
       );
-      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(requestId2);
+      expect(boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId).toBe(requestId2);
       boot.fakeServer.send({
         type: 'patch.diag.voice_inject',
         surfaceId: 'surface-mobile-1',
         text: 'no',
       });
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
 
       // The yes counts once the request has been said: wait for the device to be asked.
       let asked = false;
@@ -1786,7 +1823,10 @@ describe('src/index.ts main() — full host boot', () => {
         surfaceId: 'surface-mobile-1',
         text: 'yes',
       });
-      await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
+      await waitFor(
+        () => boot.ready.daemon.permissions.requestsFor(chatId).at(-1)?.requestId === undefined,
+        10_000,
+      );
 
       // An ordinary (non-yes/no) utterance, with no permission left waiting,
       // falls through to a real turn on the chat's agent.
@@ -2336,8 +2376,8 @@ describe('src/index.ts main() — full host boot', () => {
         .then((res) => res);
       const check = (await first.fakeServer.waitForFrame(
         (e) => e.type === 'patch.api.request' && e.path === '/api/permissions/check',
-      )) as unknown as { requestId: string; body: PermissionCheckBody };
-      expect(check.body).toMatchObject({ chatId, uses: [{ action: 'computer.stop' }] });
+      )) as unknown as { requestId: string; body: CheckBody };
+      expect(check.body).toMatchObject({ chatId, uses: [{ request: 'computer.stop' }] });
       // An approval the person gave earlier: the server uses it up here.
       first.fakeServer.send({
         type: 'patch.api.response',
@@ -3253,7 +3293,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
       // Another computer is beyond the chat's own reach: the server is asked, and has the person asked.
-      const checks: { requestId: string; body: PermissionCheckBody }[] = [];
+      const checks: { requestId: string; body: CheckBody }[] = [];
       const nextCheck = async () => {
         const seen = checks.map((c) => c.requestId);
         const frame = (await boot.fakeServer.waitForFrame(
@@ -3265,13 +3305,11 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         checks.push(frame);
         return frame;
       };
-      const card = {
-        actionId: 'start.other-computer',
-        area: 'starting-work' as const,
-        title: 'Start work on another computer',
-        details: [],
-        canAlways: true,
+      const startUse = {
+        request: 'chat.start' as const,
+        subject: { kind: 'chat' as const, computer: 'host-b', folder },
       };
+      const card = cardFor(startUse);
       boot.fakeServer.send({
         type: 'patch.api.response',
         requestId: (await nextCheck()).requestId,
@@ -3279,15 +3317,15 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         body: {
           error: 'approval_required',
           approvalId: 'approval-1',
-          expiresAt: Date.now() + 3_600_000,
           card,
+          levels: levelsFor(startUse),
         },
       });
       const shown = await boot.fakeServer.waitForFrame((e) => e.type === 'chat.permission_request');
       expect(shown).toMatchObject({
         chatId: mgr,
         requestId: 'approval-1',
-        request: { sensitive: card },
+        request: { access: card },
       });
       boot.fakeServer.send({
         type: 'chat.permission_response',
@@ -3299,7 +3337,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       const again = await nextCheck();
       expect(again.body).toEqual({ ...checks[0]!.body, approvalId: 'approval-1' });
       expect(again.body.uses).toMatchObject([
-        { action: 'start.other-computer', subject: { computer: 'host-b', folder } },
+        { request: 'chat.start', subject: { computer: 'host-b', folder } },
       ]);
       boot.fakeServer.send({
         type: 'patch.api.response',

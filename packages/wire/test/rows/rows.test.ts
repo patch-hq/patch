@@ -545,10 +545,10 @@ describe('what an event adds to an entry', () => {
   it('keeps a sensitive action’s card on its row', () => {
     const sensitive: SensitiveCard = {
       actionId: 'chat.stop',
-      area: 'other-chats',
+      area: 'account',
       title: 'T',
       details: [],
-      canAlways: true,
+      canAlways: false,
     };
     const { state } = build([permission(1, 'p', 'T', {}, sensitive)]);
     expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionSensitive: sensitive } });

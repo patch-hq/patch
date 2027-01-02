@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { SensitiveUse } from '@patch/wire';
+import type { Use } from '@patch/wire/access';
 import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import {
@@ -63,16 +63,16 @@ function hookPathOf(job: { id: string; trigger: { type: string; address?: string
 }
 
 /** What reading `job` needs; nothing when the caller is free to. */
-const reads = (job: Job | undefined, what: string): SensitiveUse[] =>
-  job === undefined ? [] : [{ action: 'job.read', subject: { job: jobLabel(job), what } }];
+const reads = (job: Job | undefined, what: string): Use[] =>
+  job === undefined ? [] : [{ request: 'jobs.see', subject: { job: jobLabel(job), what } }];
 
 /** What changing `job` needs; nothing when the caller is free to. */
-const changes = (job: Job | undefined, change: string, value?: string): SensitiveUse[] =>
+const changes = (job: Job | undefined, change: string, value?: string): Use[] =>
   job === undefined
     ? []
     : [
         {
-          action: 'job.change',
+          request: 'job.change',
           subject: { job: jobLabel(job), change, ...(value !== undefined ? { value } : {}) },
         },
       ];
@@ -169,7 +169,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       const jobs = await list();
       const all = own(jobs).length === jobs.length;
       return {
-        uses: all || query.unasked ? [] : [{ action: 'job.list', subject: {} }],
+        uses: all || query.unasked ? [] : [{ request: 'jobs.see', subject: { what: 'Every job' } }],
         value: null,
         run: async () => ({ jobs: query.unasked ? own(jobs) : all ? jobs : await list() }),
       };
@@ -296,7 +296,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     asks(({ req }) => {
       const chatId = callerChat(req);
       return {
-        uses: restricted(req) ? [{ action: 'job.list', subject: {} }] : [],
+        uses: restricted(req) ? [{ request: 'jobs.see', subject: { what: 'Every job' } }] : [],
         value: 'watches',
         run: async () => {
           const jobs = await jobCall(() => deps.jobs.list());
@@ -356,7 +356,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
             ? []
             : [
                 {
-                  action: 'webhook.read',
+                  request: 'webhook.see',
                   subject: {
                     webhook: `The job ${jobLabel(job)}`,
                     what: 'The requests it received',

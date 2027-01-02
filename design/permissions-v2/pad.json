@@ -1,0 +1,119 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Agent asks",
+   "path": "index.html"
+  },
+  {
+   "id": "all-files",
+   "name": "Every request: Files and commands",
+   "path": "all-files.html"
+  },
+  {
+   "id": "all-screen",
+   "name": "Every request: Screen, browser and devices",
+   "path": "all-screen.html"
+  },
+  {
+   "id": "all-chats",
+   "name": "Every request: Chats",
+   "path": "all-chats.html"
+  },
+  {
+   "id": "all-jobs",
+   "name": "Every request: Jobs and webhooks",
+   "path": "all-jobs.html"
+  },
+  {
+   "id": "all-computers",
+   "name": "Every request: Computers",
+   "path": "all-computers.html"
+  },
+  {
+   "id": "all-account",
+   "name": "Every request: Account",
+   "path": "all-account.html"
+  },
+  {
+   "id": "levels",
+   "name": "Agent asks: menu open",
+   "path": "levels.html"
+  },
+  {
+   "id": "ended",
+   "name": "After you answer",
+   "path": "ended.html"
+  },
+  {
+   "id": "late",
+   "name": "Answered after the agent moved on",
+   "path": "late.html"
+  },
+  {
+   "id": "long",
+   "name": "Long command",
+   "path": "long.html"
+  },
+  {
+   "id": "sensitive",
+   "name": "Accounts and keys",
+   "path": "sensitive.html"
+  },
+  {
+   "id": "job",
+   "name": "From a job set to Always ask",
+   "path": "job.html"
+  },
+  {
+   "id": "job-asks",
+   "name": "Job page: always ask",
+   "path": "job-asks.html"
+  },
+  {
+   "id": "job-settings",
+   "name": "Job page: uses my settings",
+   "path": "job-settings.html"
+  },
+  {
+   "id": "folder",
+   "name": "New folder, asked once",
+   "path": "folder.html"
+  },
+  {
+   "id": "settings",
+   "name": "Settings: Agent access",
+   "path": "settings.html"
+  },
+  {
+   "id": "warning",
+   "name": "Warning for accounts and keys",
+   "path": "warning.html"
+  },
+  {
+   "id": "phone-ask",
+   "name": "Phone: agent asks",
+   "path": "phone-ask.html"
+  },
+  {
+   "id": "phone-levels",
+   "name": "Phone: menu open",
+   "path": "phone-levels.html"
+  },
+  {
+   "id": "phone-job",
+   "name": "Phone: from a job set to Always ask",
+   "path": "phone-job.html"
+  },
+  {
+   "id": "phone-ended",
+   "name": "Phone: after you answer",
+   "path": "phone-ended.html"
+  },
+  {
+   "id": "phone-settings",
+   "name": "Phone: settings",
+   "path": "phone-settings.html"
+  }
+ ]
+}

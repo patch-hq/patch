@@ -21,6 +21,7 @@ const RETIRED = new Set<string>([
   'needsYouReminderMinutes',
   'backup',
   'agentsControlChats',
+  'sensitiveActions',
   'managerContextWindow',
 ]);
 
@@ -47,6 +48,8 @@ const STRUCTURED = new Set<string>([
   'agentToolGroupsOff',
   'directCall',
   'deviceNotifications',
+  'permissionModes',
+  'permissionModeDefault',
   'introDismissed',
   'guideStepsDismissed',
 ]);
@@ -79,6 +82,6 @@ test('set validates by the entry kind and writes the whole parent of a nested pa
   });
   assert.throws(() => settingPatch('memory', 'maybe', current), /on\/off/);
   assert.throws(() => settingPatch('call-cost-warn', 'lots', current), /must be/);
-  assert.throws(() => settingPatch('permission-mode', 'chaos', current), /is one of/);
+  assert.throws(() => settingPatch('outside-content', 'chaos', current), /is one of/);
   assert.throws(() => settingPatch('nonsense', '1', current), /no setting "nonsense"/);
 });

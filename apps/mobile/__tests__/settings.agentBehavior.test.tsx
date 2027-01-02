@@ -126,7 +126,6 @@ describe('Agent page: frame', () => {
     resetHosts();
     const r = await renderAgent();
     expect(get(r, 'default-model')).toBeTruthy();
-    expect(get(r, 'permission-default-plan')).toBeTruthy();
     expect(get(r, 'question-expiry-toggle')).toBeTruthy();
     expect(query(r, 'harness-config')).toBeNull();
     expect(query(r, 'host-switcher')).toBeNull();
@@ -200,41 +199,6 @@ describe('Agent page: Model for new chats', () => {
     expect(query(r, 'default-model')).toBeNull();
     await actAsync(() => usePreferencesStore.setState({ error: 'HTTP 502' }));
     expect(textOf(get(r, 'agent-error'))).toBe('Couldn’t load settings: HTTP 502');
-  });
-});
-
-describe('Agent page: Permission mode', () => {
-  it('shows the shared default and writes a change to the server', async () => {
-    seedSettings({
-      preferences: { ...settingsFixture().preferences, permissionModeDefault: 'acceptEdits' },
-    });
-    const r = await renderAgent();
-    expect(get(r, 'permission-default-acceptEdits').props.accessibilityState.selected).toBe(true);
-    await actAsync(async () => {
-      get(r, 'permission-default-plan').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ permissionModeDefault: 'plan' });
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('says which providers start a new chat on Ask first instead', async () => {
-    const r = await renderAgent();
-    expect(textOf(r.root)).toContain('ChatGPT and ACP agent chats start on Ask first.');
-    expect(query(r, 'permission-default-codex')).toBeNull();
-  });
-
-  it('offers exactly the five SDK modes', async () => {
-    const r = await renderAgent();
-    for (const m of ['auto', 'default', 'acceptEdits', 'bypassPermissions', 'plan']) {
-      expect(get(r, `permission-default-${m}`)).toBeTruthy();
-    }
-  });
-
-  it('is pressable with no host online — it is the server’s to change', async () => {
-    resetHosts();
-    const r = await renderAgent();
-    expect(get(r, 'permission-default-plan').props.disabled).not.toBe(true);
   });
 });
 

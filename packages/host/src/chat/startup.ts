@@ -7,7 +7,7 @@ import { type ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import { metaHasLiveWork } from '../liveChats.js';
-import { hasOpenRequests } from '../openRequests.js';
+import { hasOpenRequests } from '../permission/kept.js';
 import { eachInSlices } from '../slices.js';
 import { recordEntries } from '../recordEntries.js';
 import { ChatNotFoundError } from './errors.js';

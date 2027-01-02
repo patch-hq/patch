@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ALWAYS_ALLOW_HINT, DEFAULT_SHARED_SETTINGS, SharedSettings } from '../../src/index.js';
+import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../../src/index.js';
 import {
   SETTINGS,
   appliesTo,
   choiceOptions,
+  describeChange,
   describeValue,
   entriesOf,
   hintOf,
@@ -257,10 +258,6 @@ describe('choices and hints', () => {
     const pause = SETTINGS['dictation-pause'];
     expect(hintOf(pause, with_({ dictationTurnDetection: false }))).toBeNull();
     expect(hintOf(pause, with_({ dictationTurnDetection: true }))).toMatch(/backstop/);
-    expect(hintOf(SETTINGS['sensitive-actions'], base)).toBeNull();
-    expect(hintOf(SETTINGS['sensitive-actions'], with_({ sensitiveActions: 'always' }))).toBe(
-      ALWAYS_ALLOW_HINT,
-    );
     expect(hintOf(SETTINGS['default-model'], base)).toBeNull();
   });
 
@@ -268,5 +265,28 @@ describe('choices and hints', () => {
     const zone = SETTINGS['timezone-select'] as ChoiceEntry;
     const options = choiceOptions(zone, with_({ timezone: 'Europe/London' }));
     expect(options.some((o) => o.value === 'Europe/London')).toBe(true);
+  });
+});
+
+describe('describeChange', () => {
+  it('names the rows that change, and only those', () => {
+    const now = with_({});
+    expect(describeChange('outsideContent', 'settings', now)).toEqual([
+      { label: 'Work started by webhooks', value: 'Use my settings' },
+    ]);
+    expect(
+      describeChange('agentAccess', { ...now.agentAccess, accounts: 'allow', patch: 'off' }, now),
+    ).toEqual([
+      { label: 'Control Patch', value: 'Off' },
+      { label: 'Change accounts, keys and devices', value: 'Allow' },
+    ]);
+  });
+
+  it('says nothing of a write its rows do not show the whole of', () => {
+    const now = with_({});
+    expect(describeChange('permissionModes', { claude: 'auto' }, now)).toEqual([]);
+    expect(
+      describeChange('agentAccess', { ...now.agentAccess, patch: 'off', other: 'x' }, now),
+    ).toEqual([]);
   });
 });

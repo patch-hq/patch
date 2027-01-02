@@ -1,25 +1,26 @@
-import type { SensitiveActionsMode } from '@patch/wire';
+import type { AccessSetting } from '@patch/wire/access';
 
 export type Verdict = 'allow' | 'ask' | 'off';
 
 export interface Facts {
-  mode: SensitiveActionsMode;
-  /** It asks whatever is always allowed. */
-  everyTime: boolean;
+  /** What the request's group is set to. */
+  setting: AccessSetting;
+  /** The asking chat's own work: its lineage, or what a turn outside content still does unasked there. */
+  own: boolean;
   /** The asking turn was started by outside content. */
   restricted: boolean;
-  /** A person always allowed this area in the asking chat. */
-  allowed: boolean;
-  /** It reaches only chats the asking chat always reaches. */
-  inLineage: boolean;
+  /** It asks whatever the group is set to. */
+  every: boolean;
+  /** A person allowed this group to the asking chat, in a turn of this kind. */
+  level: boolean;
 }
 
-/** Whether an agent may do one sensitive thing (spec/10 § Callers). */
-export function decide({ mode, everyTime, restricted, allowed, inLineage }: Facts): Verdict {
-  if (inLineage) return 'allow';
-  if (mode === 'off') return 'off';
-  if (everyTime || restricted) return 'ask';
-  return allowed || mode === 'always' ? 'allow' : 'ask';
+/** Whether an agent may do one thing (spec/10 § Agent access). */
+export function decide({ setting, own, restricted, every, level }: Facts): Verdict {
+  if (own) return 'allow';
+  if (setting === 'off') return 'off';
+  if (every) return 'ask';
+  return level || (setting === 'allow' && !restricted) ? 'allow' : 'ask';
 }
 
 const STRICTEST: readonly Verdict[] = ['off', 'ask', 'allow'];

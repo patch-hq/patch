@@ -11,7 +11,7 @@ import type {
   ServerRequest,
   TimerRequest,
 } from '@patch/wire';
-import { serverTooOld, throwIfSensitive, type Asking } from './permission/asking.js';
+import { serverTooOld, accessOf, throwIfNotAllowed, type Asking } from './permission/asking.js';
 import type { ServerAsks } from './server-asks.js';
 
 /** Which messages, and which page of them. */
@@ -71,7 +71,7 @@ export function createServerAsk(deps: ServerAskDeps) {
     });
     // Such a server left out what it would have to ask about, and did not say so.
     if (asking && withoutId && sourceChatId !== HOST_CALLER_ID) throw serverTooOld();
-    throwIfSensitive((answer as { sensitive?: Parameters<typeof throwIfSensitive>[0] }).sensitive);
+    throwIfNotAllowed(accessOf(answer as Parameters<typeof accessOf>[0]));
     return answer;
   };
 
@@ -167,7 +167,7 @@ export function createServerAsk(deps: ServerAskDeps) {
           ...asking,
         }),
       });
-      throwIfSensitive(answer.sensitive);
+      throwIfNotAllowed(accessOf(answer));
       if (!answer.ok || !answer.result) {
         throw new Error(`patch_host_log: ${answer.error?.message ?? 'the server gave no log'}`);
       }
