@@ -193,7 +193,7 @@ const SignInRedeemBody = z
   .strict();
 
 /** The code whose file the machine's administrator made (`administrator.ts`). */
-const RecoverBody = z.object({ code: z.string().min(32).max(128) }).strict();
+const VouchedBody = z.object({ code: z.string().min(32).max(128) }).strict();
 
 const SignInCancelBody = z.object({ secret: z.string().min(1) }).strict();
 
@@ -609,26 +609,35 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   );
 
   // ---- POST /api/auth/local/pair ----
-  // Pairs the account's first app from the server's own machine. An agent running as the server's user can read
-  // the secret, so once there has been an app, signed out since or not, only an app lets in another.
+  // Pairs an app from the server's own machine, and leaves every other as it is. An agent running as the server's
+  // user can read the secret, so once there has been an app, signed out since or not, the machine's administrator
+  // vouches for another.
+  let lastVouchedPairAt = 0;
   app.post(
     '/api/auth/local/pair',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
-    async (_req, reply) => {
+    async (req, reply) => {
       if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
       if (deps.registry.listSurfaces().some(isPersonsApp)) {
-        return reply.code(403).send({
-          error: 'needs_app',
-          message:
-            'Sign in on the new device, and approve it from an app that is already signed in.',
-        });
+        const body = VouchedBody.safeParse(req.body);
+        if (
+          !body.success ||
+          !administratorVouches(body.data.code, lastVouchedPairAt, deps.administrator)
+        ) {
+          return reply.code(403).send({
+            error: 'needs_administrator',
+            message:
+              "Pairing another app needs this machine's administrator. Run `patch-server pair` here.",
+          });
+        }
+        lastVouchedPairAt = Date.now();
       }
       return reply.code(200).send(openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS));
     },
   );
 
   // ---- POST /api/auth/local/recover ----
-  // For a person who can use none of their apps, from the server's own machine
+  // For a person whose account may be in someone else's hands, from the server's own machine
   // (spec/10 § Local credentials), where its administrator has vouched for them.
   // Whoever holds the account is put off it, with every way in that was opened
   // and not yet used and the keys that could make another, and one app is paired.
@@ -637,7 +646,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
     async (req, reply) => {
       if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
-      const body = RecoverBody.safeParse(req.body);
+      const body = VouchedBody.safeParse(req.body);
       const vouched =
         body.success &&
         administratorVouches(body.data.code, deps.registry.keysReplacedAt(), deps.administrator);

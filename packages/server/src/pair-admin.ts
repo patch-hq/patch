@@ -23,6 +23,7 @@ export interface PairAdminOptions {
    * Absent, the server says how itself — its relay, if it has one.
    */
   publicUrl?: string;
+  administrator?: AdministratorsFolder;
 }
 
 export interface PairAdminResult {
@@ -50,9 +51,6 @@ interface Opened {
 }
 
 const LABEL = 'server-admin';
-
-const NO_APP_LEFT =
-  'If you have no app left to use, run this again with --recover: it takes every device and computer off the account, then pairs one app.';
 
 /** Makes the account, unless there is one. Its first sign-in is ended: the administrator keeps none. */
 async function makeAccount(dataDir: string, headers: Record<string, string>): Promise<boolean> {
@@ -86,28 +84,27 @@ async function makeAccount(dataDir: string, headers: Record<string, string>): Pr
   return true;
 }
 
+/** Pairs an app. The account's first takes only the local secret; for any other the machine's administrator vouches. */
 export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminResult> {
   // Where earlier releases kept the administrator's credential.
   rmSync(join(opts.dataDir, 'admin.credential'), { force: true });
   const headers = { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) };
-  const open = () =>
-    askLocalServer<Opened>(opts.dataDir, '/api/auth/local/pair', { body: {}, headers });
+  const open = (body: { code?: string } = {}) =>
+    askLocalServer<Opened>(opts.dataDir, '/api/auth/local/pair', { body, headers });
   let started = await open();
   const createdAccount = started.status === 409 && (await makeAccount(opts.dataDir, headers));
   if (createdAccount) started = await open();
-  if (started.json.error === 'needs_app') {
-    throw new Error(`${started.json.message} ${NO_APP_LEFT}`);
+  if (started.json.error === 'needs_administrator') {
+    started = await open({ code: askAdministrator(opts.administrator) });
   }
   return { ...codeFrom(started, opts.publicUrl), createdAccount };
 }
 
 /**
- * Takes every device and computer off the account, then opens a pairing window: for a person who can use
- * none of their apps. The machine's administrator vouches for it, which the server's own user cannot.
+ * Takes every device and computer off the account, then opens a pairing window: for a person whose
+ * account may be in someone else's hands. The machine's administrator vouches for it, which the server's own user cannot.
  */
-export async function recoverPairing(
-  opts: PairAdminOptions & { administrator?: AdministratorsFolder },
-): Promise<PairAdminResult & Recovered> {
+export async function recoverPairing(opts: PairAdminOptions): Promise<PairAdminResult & Recovered> {
   const started = await askLocalServer<Opened & Recovered>(
     opts.dataDir,
     '/api/auth/local/recover',

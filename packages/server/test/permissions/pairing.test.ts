@@ -46,7 +46,7 @@ describe('letting another app in', () => {
     return { authorization: `Bearer ${issued.json().credential}` };
   };
 
-  it("the server's own machine pairs the first app, and none once there has been one", async () => {
+  it("the server's own machine pairs the first app, and no other on the secret alone", async () => {
     rig = await callerRig();
     for (const file of [await rig.surface('terminal'), await local()]) {
       expect((await pair(file)).json()).toMatchObject({ error: 'needs_person' });
@@ -56,12 +56,22 @@ describe('letting another app in', () => {
     const phone = await rig.surface('mobile');
     const refused = await pairHere();
     expect(refused.statusCode).toBe(403);
-    expect(refused.json()).toMatchObject({ error: 'needs_app' });
+    expect(refused.json()).toMatchObject({ error: 'needs_administrator' });
     expect((await pair(phone)).statusCode).toBe(200);
 
     // Signing the app out does not make the next one the first.
     rig.registry.revokeSurface('srf-mobile');
     expect((await pairHere()).statusCode).toBe(403);
+  });
+
+  it('the administrator vouches for one more app at a time, and every other stays', async () => {
+    rig = await callerRig({ administrator });
+    const phone = await rig.surface('mobile');
+    const code = askAdministrator(administrator);
+    const vouched = () => post(secret(), '/api/auth/local/pair', { code });
+    expect((await vouched()).statusCode).toBe(200);
+    expect((await vouched()).json()).toMatchObject({ error: 'needs_administrator' });
+    expect((await pair(phone)).statusCode).toBe(200);
   });
 
   it("the local administrator's routes take the secret and this machine, neither alone", async () => {

@@ -76,7 +76,7 @@ Both go to the same host `spawnChat` action:
 ### Auth + pairing (REST)
 
 - `POST /api/auth/account` `{ clientType, deviceId, devicePublicKey }` with the `x-patch-local-admin` secret, from the server's own machine — bootstrap singleton account
-- `POST /api/auth/local/pair` with the same — `{ nonce, expiresAt, uri? }` for the account's first app
+- `POST /api/auth/local/pair` with the same — `{ nonce, expiresAt, uri? }` for the account's first app, and with `{ code }` the machine's administrator vouches for, for another
 - `POST /api/auth/pair/start` `{ short?, clientType? }` (authed) → `{ nonce, expiresAt, uri?, code? }`;
   `clientType` is the only kind of device the code then pairs
 - `POST /api/auth/pair/complete` `<pairing.signed_credential payload>` →
