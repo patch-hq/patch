@@ -28,8 +28,13 @@ function until(
   });
 }
 
-/** `timerId` is the timer the push names; a call push names none. */
-export async function wakeForRing({ timerId }: { timerId?: string }): Promise<void> {
+/** What woke the app; a timer's push names its timer. */
+export interface RingPush {
+  kind: 'call' | 'call_ended' | 'timer';
+  timerId?: string;
+}
+
+export async function wakeForRing({ kind, timerId }: RingPush): Promise<void> {
   // Loaded when a push needs them: this module is defined at the app's entry, ahead of the app.
   const { openLink } = await import('./bootstrap');
   const { startIncomingRing } = await import('./incomingRing');
@@ -39,6 +44,12 @@ export async function wakeForRing({ timerId }: { timerId?: string }): Promise<vo
   const callRinging = (): boolean =>
     ringingFor(useVoiceStore.getState().calls, 'mobile').length > 0;
 
+  if (kind === 'call_ended') {
+    // Still ringing here, so this phone's link missed the end: the greeting of a new one says what rings.
+    if (!callRinging()) return;
+    getWs().reconnectNow();
+    return until(useVoiceStore, () => !callRinging());
+  }
   if (timerId === undefined) startIncomingRing();
   let dialled = openLink();
   // A socket that slept with the phone may be dead without knowing it, and finding out takes

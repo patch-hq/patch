@@ -274,12 +274,10 @@ export function createChatVoice(deps: {
   gate?: Pick<ApprovalGate, 'withApproval' | 'run'>;
   /** Whether what the chat starts is restricted; so are its calls' hand-offs, and the note of a switch from it. */
   isRestricted: (chatId: string) => boolean;
-  /** The direct call open on a chat, by its call id: it has no session on this host. */
-  directCallOn?: (chatId: string) => string | undefined;
   /** End the app calls open on a chat, saying `goodbye` first; false when there were none. */
   endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
-  /** End a direct call's record; the device holding its line hangs up. */
-  endDirectCall?: (callId: string) => void;
+  /** End a call on a chat that has no session on this host, a direct call or one still ringing; false when there is none. */
+  endCallRecord?: (chatId: string) => boolean;
   /**
    * Ask the server to move the call on `fromChatId` to another chat, on whichever host that is; no
    * `callId` when no call is open there. Rejects with why it cannot move.
@@ -1101,22 +1099,17 @@ export function createChatVoice(deps: {
 
     async endCall(chatId, goodbye): Promise<boolean> {
       const sessions = deps.openCallIdsOn(chatId);
-      const directCallId = deps.directCallOn?.(chatId);
       logger.info(
-        { chatId, sessions, directCallId },
-        'voice: end call requested, checked the app calls and the direct call open on the chat',
+        { chatId, sessions },
+        'voice: end call requested, checked the app calls open on the chat',
       );
       if (sessions.length > 0) return (await deps.endOpenCall?.(chatId, goodbye)) ?? false;
-      if (directCallId === undefined || !deps.endDirectCall) return false;
-      // The direct call's voice is on its device, which hangs up when the record ends: a goodbye cannot be spoken.
-      if (goodbye !== undefined && goodbye.trim() !== '') {
-        logger.info(
-          { chatId, callId: directCallId },
-          'voice: a direct call ends without its goodbye',
-        );
+      const ended = deps.endCallRecord?.(chatId) ?? false;
+      // No voice of this host is on such a call, so a goodbye cannot be spoken.
+      if (ended && goodbye !== undefined && goodbye.trim() !== '') {
+        logger.info({ chatId }, 'voice: the call ends without its goodbye');
       }
-      deps.endDirectCall(directCallId);
-      return true;
+      return ended;
     },
 
     chatNamed: async (fromChatId, chat) => (await deps.lookup.resolve(chat, fromChatId)).chatId,

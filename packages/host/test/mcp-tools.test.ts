@@ -567,7 +567,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // server was never spawned into chatState, only used for tools that don't
   // check chat existence), so this test spawns a fresh chat and builds a
   // second MCP server bound to it.
-  it('patch_notify (with and without optional fields) and patch_call (with and without optional fields)', async () => {
+  it('patch_notify (with and without optional fields) and patch_call (for another chat, and refused without a reason)', async () => {
     const notifyCallerId = await daemon.spawner.spawn({ folder });
     const server3 = buildPatchToolsServer({
       hostSocketPath: socketPath,
@@ -636,12 +636,11 @@ describe('patch-tools MCP server — full client round-trip', () => {
       })) as { content: { text: string }[]; isError?: boolean };
       expect(callFull.isError).toBeFalsy();
 
-      // Neither chatId nor message set (rings the caller itself, no message).
       const callBare = (await c3.callTool({ name: 'patch_call', arguments: {} })) as {
         content: { text: string }[];
         isError?: boolean;
       };
-      expect(callBare.isError).toBeFalsy();
+      expect(callBare.isError).toBe(true);
     } finally {
       await c3.close();
     }

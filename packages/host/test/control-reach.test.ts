@@ -163,10 +163,7 @@ const NAMING_A_CHAT: Array<
   ),
   ['GET', '/internal/files/T', undefined, 'chat.read'],
   ['GET', '/internal/diag/resume/T', undefined, 'chat.read'],
-  ['POST', '/internal/call', { chatId: 'T' }, 'call.change'],
 ];
-
-const TOOLS_OF_A_CHAT = new Set(['/internal/call']);
 
 /** Every request here that the server asks the person about, and this host does not. */
 const ASKED_BY_THE_SERVER: Array<[method: 'GET' | 'POST', url: string, body?: object]> = [
@@ -230,10 +227,7 @@ describe('a route that names a chat', () => {
       }
       const asked = naming(t.stranger, url, body);
       const person = await t.call(HOST, method, asked.url, asked.body);
-      // A tool that acts as the calling chat has nobody to act as from a terminal.
-      if (!TOOLS_OF_A_CHAT.has(url)) {
-        expect([person.statusCode, person.json().error]).toEqual(ran(url));
-      }
+      expect([person.statusCode, person.json().error]).toEqual(ran(url));
       expect(t.asked()).toEqual([]);
     },
   );
@@ -245,8 +239,6 @@ describe('a route that names a chat', () => {
       subagent: { parentChatId: t.me, label: 'helper' },
     });
     for (const [method, url, body, needs] of NAMING_A_CHAT) {
-      // Its tool for ringing is off, which refuses it before anything is asked.
-      if (TOOLS_OF_A_CHAT.has(url)) continue;
       const before = t.asked().length;
       const asked = naming(t.me, url, body);
       await t.call(chatAuth(helper), method, asked.url, asked.body);

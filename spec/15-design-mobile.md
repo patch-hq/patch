@@ -566,7 +566,7 @@ Mobile equivalent of the desktop overlay (`14-design-web.md` § Incoming call), 
 - Answer — from the heads-up, the ringing screen, or a headset or car that answers calls — answers the same Telecom call, which then is the call's Telecom call (`07-voice-app.md` § The call is a phone call): the call starts on the output Android chose for it, with no second call and no hop between outputs. The app opens on the calling chat with the call bar docked (§ Voice states).
 - Decline ends the ring on every device, and the calling agent is told (`09-notifications.md` § `patch_call`).
 - Two devices can answer the same ring. The host gives the call to the first, and the other stops connecting and shows it as a call on that device.
-- The ring stops when the call is answered on another device, declined anywhere, or rings out (30 s): the woken phone hears it from the call’s record over its own connection, and it also stops by itself shortly after 30 s, so a ring cannot outlive its call. A `call_ended` push stops nothing.
+- The ring stops when the call is answered on another device, declined anywhere, or rings out (30 s): the woken phone hears it from the call’s record over its own connection. A `call_ended` push that finds it still ringing has it connect afresh and ask, and stops nothing by itself. It also stops shortly after 30 s, so a ring cannot outlive its call.
 - With Answer automatically in hands-free on, both in the host's record of the call and in this phone's own copy of the settings, and with Patch on screen, nothing rings: the call is answered on its own as `07-voice-app.md` § Agent-initiated voice describes.
 
 ### Ringing full screen

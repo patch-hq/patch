@@ -270,7 +270,7 @@ describe('UDS /internal/call', () => {
         method: 'POST',
         url: '/internal/call',
         headers: chatAuth(callerId),
-        payload: { chatId: targetId },
+        payload: { chatId: targetId, message: 'need a decision' },
       });
       expect(res.statusCode).toBe(200);
       const call = upstream.find((e) => e.type === 'patch.call');

@@ -124,7 +124,7 @@ export class CallRegistry {
     return this.fromLastRun.has(callId);
   }
 
-  /** The direct call on a chat (connecting, live, waiting out a lost line, or paused), by its call id: the one `patch_end_call` and `patch_switch_call` act on. */
+  /** The direct call on a chat (connecting, live, waiting out a lost line, or paused), by its call id: the one `patch_switch_call` moves. */
   directCallOn(chatId: string): string | undefined {
     return this.snapshot().find(
       (r) =>
@@ -135,6 +135,19 @@ export class CallRegistry {
           r.state === 'lost' ||
           r.state === 'paused'),
     )?.callId;
+  }
+
+  /**
+   * The agent hangs up a call on a chat that no audio session here carries: a direct call, whose line
+   * is on its device, or one still ringing. False when there is none.
+   */
+  endByAgent(chatId: string): boolean {
+    const record = this.onChat(chatId);
+    if (record === undefined || (record.kind !== 'direct' && record.state !== 'ringing')) {
+      return false;
+    }
+    this.end(record.callId, 'ended_by_agent');
+    return true;
   }
 
   private onChat(chatId: string): CallRecord | undefined {

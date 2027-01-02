@@ -601,6 +601,28 @@ describe('ringing', () => {
     ]);
   });
 
+  test('the agent can cancel its ring, which is neither missed nor told back to it', () => {
+    const { calls, changes } = build();
+    expect(calls.endByAgent('c1')).toBe(false);
+    ring(calls);
+    expect(calls.endByAgent('c1')).toBe(true);
+    vi.advanceTimersByTime(30_000);
+    expect(changes.map(([p, n]) => [p?.state, n.state, n.endReason])).toEqual([
+      ['ringing', 'ended', 'ended_by_agent'],
+    ]);
+    expect(changes.every(([p, n]) => ringOutcomeTurn(p, n) === null)).toBe(true);
+  });
+
+  test('by its record the agent ends a direct call, and leaves an answered one to its audio session', () => {
+    const { calls, emitted } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c2', kind: 'direct' }));
+    expect(calls.endByAgent('c2')).toBe(true);
+    expect(emitted.at(-1)).toMatchObject({ state: 'ended', endReason: 'ended_by_agent' });
+    ring(calls);
+    calls.command(cmd({ op: 'accept', callId: 'ring-1' }));
+    expect(calls.endByAgent('c1')).toBe(false);
+  });
+
   test('an answered call tells the calling chat nothing extra', () => {
     const { calls, changes } = build();
     ring(calls);

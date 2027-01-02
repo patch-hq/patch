@@ -354,7 +354,9 @@ export class CallSwitcher {
     }
     const chatId = action.kind === 'say' ? this.liveVoiceChat() : event.targetChatId;
     const on = chatId === null ? null : d.calls.find({ chatId });
-    if (on === null || on.record.state === 'ringing') return answer({ outcome: 'no_call' });
+    // A call still ringing can be cancelled; there is nobody on it to hear anything.
+    if (on === null || (on.record.state === 'ringing' && action.kind !== 'end'))
+      return answer({ outcome: 'no_call' });
     if (!d.isOnline(on.hostId)) {
       return answer({
         ok: false,

@@ -280,6 +280,20 @@ describe('acting on a call from a chat on another host', () => {
     ]);
   });
 
+  it('a call still ringing can be cancelled, and has nobody on it to play to', async () => {
+    const { calls, switcher, sent } = build();
+    const ringing = { ...live, callId: 'ring-1', chatId: 'other', state: 'ringing' as const };
+    calls.fromHost('h1', { type: 'call.record', record: ringing });
+    const act = { ...say, targetChatId: 'other' };
+    await switcher.fromHost({ ...act, action: { kind: 'play', pcm24: 'AAAA' } }, 'h2');
+    expect(sent('patch.call_action')).toEqual([]);
+    expect(sent('patch.call_action.response')).toMatchObject([{ event: { outcome: 'no_call' } }]);
+    await switcher.fromHost({ ...act, action: { kind: 'end' } }, 'h2');
+    expect(sent('patch.call_action')).toMatchObject([
+      { hostId: 'h1', event: { targetChatId: 'other', action: { kind: 'end' } } },
+    ]);
+  });
+
   it('says at once that the host running the call is too old to act on it', async () => {
     const { switcher, sent } = build({ old: ['h1'] });
     await switcher.fromHost(say, 'h2');

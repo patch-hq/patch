@@ -13,7 +13,7 @@ import {
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
 import type { Asking } from '../permission/asking.js';
-import { chatVoice, onChat, phoneUse, speakUse } from '../permission/uses.js';
+import { phoneUse, speakUse } from '../permission/uses.js';
 import { freely } from '../permission/work.js';
 import { callerChat } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
@@ -41,7 +41,7 @@ export interface VoiceDeps {
     callerChatId: string,
     asking: Asking,
   ) => Promise<boolean>;
-  /** Backs `patch_end_call`: hang up the open app call on a chat. */
+  /** Backs `patch_end_call`: hang up the call on a chat, open or still ringing. */
   endOpenCall: (
     chatId: string,
     goodbye: string | undefined,
@@ -269,13 +269,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
             'The user has turned off agent calls (Settings → Voice calls), so nothing rang. Reach them another way if it matters, and if being able to ring them would help with what they asked, offer to turn calls on with patch_offer_feature({ feature: "agentCalls", reason }).',
         }));
       }
-      const said = message !== undefined && message.trim() !== '' ? message : undefined;
       return {
-        // Words are the server's to ask about, on their way to an open call; allowed, they are said or rung with.
-        uses:
-          said === undefined
-            ? onChat(req, targetChatId, daemon, chatVoice(targetChatId, 'Ring from it'))
-            : [],
+        // The words are the server's to ask about, on their way to an open call; allowed, they are said or rung with.
+        uses: [],
         value: { targetChatId, message },
         run: async () => {
           if (daemon.chatState.get(targetChatId) === undefined) {
@@ -287,19 +283,13 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
           // A session already open takes the message as speech at the next pause: ringing a surface the
           // user is already on would be the wrong doorbell, and it is the only way a quiet hands-free
           // session ever speaks.
-          const spokenIntoOpenCall =
-            said !== undefined &&
-            (await attempt((asking) =>
-              deps.interruptOpenCall(targetChatId, said, callerChatId, asking),
-            ).catch((err: unknown) => {
-              throw relayFailure(err);
-            }));
+          const spokenIntoOpenCall = await attempt((asking) =>
+            deps.interruptOpenCall(targetChatId, message, callerChatId, asking),
+          ).catch((err: unknown) => {
+            throw relayFailure(err);
+          });
           if (!spokenIntoOpenCall) {
-            emitWire({
-              type: 'patch.call',
-              chatId: targetChatId,
-              ...(message !== undefined ? { message } : {}),
-            });
+            emitWire({ type: 'patch.call', chatId: targetChatId, message });
           }
           return { ok: true, spokenIntoOpenCall };
         },

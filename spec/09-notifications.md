@@ -185,13 +185,17 @@ Done. A report is open until the user is done with it, then done for good; nothi
 
 Every chat's agent has `patch_call` and decides for itself when to use it. It rings every linked device at once — the phone as a native incoming call (`15-design-mobile.md` § Incoming call), desktop and web with a window-raise and banner (`14-design-web.md` § Incoming call) — and the first to accept wins; the others stop ringing. On accept, a voice agent call opens on the calling chat — not Manager, the chat that called (`07-voice-app.md` § Agent-initiated voice). So a project chat can ring you and you end up in voice with that project chat's agent. Settings → Voice calls → Agents calling you turns calls off for the account (the tool then says so and nothing rings) and can have a device answer on its own in hands-free.
 
+The reason is required: an agent that gives none is refused and nothing rings. The ring shows it and the call opens with it.
+
+The agent cancels its own ring with `patch_end_call`, on whichever host the chat is. Every device stops ringing (`endReason: 'ended_by_agent'`), no missed-call push is sent and the chat is told nothing extra.
+
 Declining on any device ends the ring on every device (the surface sends `call.command` `end` for the ringing call; the host ends it with `endReason: 'declined'`). If nobody answers in 30 s — about as long as a phone rings — or every surface is offline, the host ends it as `unanswered` and the server sends a `push` notification carrying the original `reason` text, the user's prompt to open the chat manually. It is silent (no sound, no heads-up): the ring was the alert, and a missed call is a record, not a second alarm. A declined call sends no push: the user has just said no.
 
 Either way the calling chat is told, as a turn of its own that starts `[call]`, so an agent that rang does not wait on an answer that is not coming: `[call] The user declined your call.` or `[call] Nobody answered your call.`, each followed by the reason it rang with. The turn is the machine's (`origin: 'machine'`), like a self-wake, so it does not ring the doorbell when it ends. A call that was answered tells the chat nothing extra: the call itself is in the chat.
 
 A phone that rings an agent's call natively says so when it registers its push token (`ringsNatively: true` on `POST /api/auth/push/register`), and the server sends it the call's push as data only, carrying the title and reason the visible push would show: Android draws a push that has a notification itself, so only a data-only push reaches the phone's own receiver while the app is closed. The push only wakes the phone, which rings once the server confirms the call (`15-design-mobile.md` § Incoming call); it carries the title and reason for phone apps from before that. A call to be answered on its own goes the same way: the phone learns that from the host's record, not from the push. A phone that predates this keeps the visible push.
 
-When a ring ends for any reason (answered, declined, unanswered), the server sends every phone a silent data push `{ kind: 'call_ended', callId }` so a phone app from before 0.3.34, which rang from the push alone, stops ringing. A later app hears it over its own connection and stops nothing for the push.
+When a ring ends for any reason (answered, declined, unanswered), the server sends every phone a silent data push `{ kind: 'call_ended', callId }` so a phone that missed the end over its own connection stops ringing. The push is not taken at its word: a phone still ringing connects afresh and stops when the server no longer has the call ringing. One that is not ringing does nothing.
 
 ### Offering a feature that is off
 
