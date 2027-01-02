@@ -1,0 +1,44 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Desktop: nothing answered, Send is off",
+      "path": "index.html"
+    },
+    {
+      "id": "desktop-one",
+      "name": "Desktop: one answered, Send is on",
+      "path": "desktop-one.html"
+    },
+    {
+      "id": "desktop-all",
+      "name": "Desktop: everything answered",
+      "path": "desktop-all.html"
+    },
+    {
+      "id": "desktop-sent",
+      "name": "Desktop: after sending one answer",
+      "path": "desktop-sent.html"
+    },
+    {
+      "id": "phone-empty",
+      "name": "Phone: nothing answered, Send is off",
+      "path": "phone-empty.html"
+    },
+    {
+      "id": "phone-one",
+      "name": "Phone: one answered, Send is on",
+      "path": "phone-one.html"
+    },
+    {
+      "id": "phone-all",
+      "name": "Phone: everything answered",
+      "path": "phone-all.html"
+    },
+    {
+      "id": "phone-sent",
+      "name": "Phone: after sending one answer",
+      "path": "phone-sent.html"
+    }
+  ]
+}

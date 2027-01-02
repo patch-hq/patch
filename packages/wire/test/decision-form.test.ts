@@ -5,7 +5,7 @@ import {
   ChatInputEvent,
   DecisionCardInput,
   decisionAnswer,
-  formLeft,
+  formStarted,
   formatDecisionTurn,
   parseDecisionTurn,
   type DecisionView,
@@ -21,7 +21,7 @@ const questions: NonNullable<DecisionView['questions']> = [
     multi: true,
   },
   { kind: 'number', question: 'How bad, 0 to 10?' },
-  { kind: 'text', question: 'Anything else?', optional: true },
+  { kind: 'text', question: 'Anything else?' },
 ];
 
 const form: DecisionView = {
@@ -54,21 +54,27 @@ describe('a form card as the agent posts it', () => {
 });
 
 describe('answering a form', () => {
-  it('is ready once every question that needs one has an answer', () => {
-    expect(decisionAnswer(form, { text: '', form: full })).toMatchObject({
+  it.each([0, 1, 2, 3, 4])('is ready with only question %i answered', (only) => {
+    const given = [['Yes'], ['A month'], ['Rash'], ['6'], ['No']].map((a, i) =>
+      i === only ? a : [],
+    );
+    expect(formStarted(given)).toBe(true);
+    expect(decisionAnswer(form, { text: '', form: given })).toMatchObject({
       ok: true,
-      answers: { decisionId: 'f1', form: full },
+      answers: { decisionId: 'f1', form: given },
     });
-    expect(formLeft(questions, full)).toBe(0);
-    expect(formLeft(questions, [['Yes']])).toBe(3);
   });
 
-  it('says which question is missing or wrong', () => {
-    const missing = [['Yes'], [], ['Rash'], ['3'], []];
-    expect(decisionAnswer(form, { text: '', form: missing })).toEqual({
+  it('is not ready with nothing answered', () => {
+    const nothing = [[], [], [], [' '], ['']];
+    expect(formStarted(nothing)).toBe(false);
+    expect(decisionAnswer(form, { text: 'a note', form: nothing })).toEqual({
       ok: false,
-      problem: 'answer “How long?”',
+      problem: 'answer at least one question',
     });
+  });
+
+  it('says which answer is wrong', () => {
     const words = [['Yes'], ['A week'], ['Rash'], ['lots'], []];
     expect(decisionAnswer(form, { text: '', form: words })).toEqual({
       ok: false,
@@ -99,7 +105,7 @@ describe('answering a form', () => {
 });
 
 describe('the turn a form becomes', () => {
-  it('lists each question with its answer, Skipped for a blank one, and reads back', () => {
+  it('lists each question with its answer, Not answered for a blank one, and reads back', () => {
     const turn = formatDecisionTurn(form, { action: 'answer', form: full, note: 'Thanks' });
     expect(turn).toBe(
       [
@@ -116,7 +122,7 @@ describe('the turn a form becomes', () => {
         'Q: How bad, 0 to 10?',
         'A: 6',
         'Q: Anything else?',
-        'A: Skipped',
+        'A: Not answered',
         'Note: Thanks',
       ].join('\n'),
     );
@@ -131,7 +137,7 @@ describe('the turn a form becomes', () => {
         { question: 'How long?', answer: 'A month' },
         { question: 'Symptoms?', answer: 'Itchy eyes, Sneezing' },
         { question: 'How bad, 0 to 10?', answer: '6' },
-        { question: 'Anything else?', answer: 'Skipped' },
+        { question: 'Anything else?', answer: 'Not answered' },
       ],
     });
   });

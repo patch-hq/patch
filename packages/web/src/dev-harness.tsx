@@ -509,7 +509,7 @@ useChatStore.getState().hydrate([
             multi: true,
           },
           { kind: 'number' as const, question: 'How bad is it, from 0 to 10?' },
-          { kind: 'text' as const, question: 'Anything else?', optional: true },
+          { kind: 'text' as const, question: 'Anything else?' },
         ],
         createdAt: 2,
       },

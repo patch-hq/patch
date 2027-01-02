@@ -1,11 +1,16 @@
 // A card's answers by kind (spec/15 § Decision cards): `yesno` two buttons, `choice` one outlined row per option,
-// `multi` rows with a tick box and a Send, `text` Nothing to add, `answer` Got it, `form` Send answers once every
-// required question has one. The dock and the Inbox draw the same answers; each says what an answer sends with it.
+// `multi` rows with a tick box and a Send, `text` Nothing to add, `answer` Got it, `form` Send answers once any
+// question has one. The dock and the Inbox draw the same answers; each says what an answer sends with it.
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import { DECISION_NOTHING_TO_ADD, decisionLabels, formLeft, type DecisionView } from '@patch/wire';
+import {
+  DECISION_NOTHING_TO_ADD,
+  decisionLabels,
+  formStarted,
+  type DecisionView,
+} from '@patch/wire';
 import { formOf, sendDecisionAnswer, useDeckStore } from '@patch/client';
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
 import { DockButton } from './DockButton';
@@ -161,7 +166,7 @@ export function DecisionAnswers({
               'Send answers',
               () => onAnswer(),
               true,
-              formLeft(card.questions ?? [], formOf(deck, card) ?? []) === 0,
+              formStarted(formOf(deck, card) ?? []),
             )}
           </View>
         </View>

@@ -394,7 +394,7 @@ describe('form card', () => {
       { kind: 'choice', question: 'How long?', options: ['A week', 'A month'] },
       { kind: 'choice', question: 'Symptoms?', options: ['Rash', 'Sneezing'], multi: true },
       { kind: 'number', question: 'How bad?' },
-      { kind: 'text', question: 'Anything else?', optional: true },
+      { kind: 'text', question: 'Anything else?' },
     ],
   });
   const question = (r: R, i: number) => findAllHost(r.root, byTestId('form-question'))[i]!;
@@ -406,7 +406,7 @@ describe('form card', () => {
     );
   const sendOff = (r: R): boolean => get(r, 'decision-send').props.disabled === true;
 
-  it('sends every answer together once each required question has one', async () => {
+  it('sends every answer together', async () => {
     seedOpen(form);
     const r = renderRN(<Dock />);
     expect(findAllHost(r.root, byTestId('form-question'))).toHaveLength(5);
@@ -422,7 +422,6 @@ describe('form card', () => {
     expect(hasText(get(r, 'form-select'), 'A month')).toBe(true);
     pill(r, 2, 'Rash');
     pill(r, 2, 'Sneezing');
-    expect(sendOff(r)).toBe(true);
     type(r, 'form-number', '6');
     expect(sendOff(r)).toBe(false);
     press(r, 'decision-send');
@@ -433,6 +432,16 @@ describe('form card', () => {
     });
   });
 
+  it('sends with one question answered, the rest blank', async () => {
+    seedOpen(form);
+    const r = renderRN(<Dock />);
+    pill(r, 0, 'No');
+    expect(sendOff(r)).toBe(false);
+    press(r, 'decision-send');
+    await flushMicrotasks();
+    expect(sent[0]?.answers).toEqual({ decisionId: 'f', form: [['No'], [], [], [], []] });
+  });
+
   it('a picked yes/no clears when pressed again', () => {
     seedOpen(form);
     const r = renderRN(<Dock />);
@@ -441,7 +450,7 @@ describe('form card', () => {
     expect(useDeckStore.getState().decks['c1']?.forms['f']?.[0]).toEqual([]);
   });
 
-  it('the record lists each question with its answer, and Skipped for a blank one', () => {
+  it('the record lists each question with its answer, and Not answered for a blank one', () => {
     const text = formatDecisionTurn(form, {
       action: 'answer',
       form: [['No'], ['A week'], ['Rash'], ['2'], []],
@@ -451,7 +460,7 @@ describe('form card', () => {
     const rows = get(r, 'decision-record-form');
     expect(hasText(rows, 'How long?')).toBe(true);
     expect(hasText(rows, 'A week')).toBe(true);
-    expect(hasText(rows, 'Skipped')).toBe(true);
+    expect(hasText(rows, 'Not answered')).toBe(true);
   });
 });
 

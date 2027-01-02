@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { Text, View } from 'react-native';
-import { QUESTION_SKIPPED, type DecisionRecord } from '@patch/wire';
+import { QUESTION_UNANSWERED, type DecisionRecord } from '@patch/wire';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 
@@ -101,7 +101,10 @@ export function DecisionRecordCard({
             >
               <Text style={{ ...typography.secondary, color: colors.ink2 }}>{question}</Text>
               <Text
-                style={{ ...body, color: answer === QUESTION_SKIPPED ? colors.ink3 : colors.ink }}
+                style={{
+                  ...body,
+                  color: answer === QUESTION_UNANSWERED ? colors.ink3 : colors.ink,
+                }}
               >
                 {answer}
               </Text>
