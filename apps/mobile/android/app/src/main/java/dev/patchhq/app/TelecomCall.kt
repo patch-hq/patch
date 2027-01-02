@@ -13,7 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
@@ -71,14 +70,14 @@ class TelecomCall(
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-  private var control: CallControlScope? = null
+  private val registrations = CallRegistrations<CallControlScope>()
+  private val control: CallControlScope?
+    get() = registrations.control
   /** What the call registered as, to register it again after a pause or hold. */
   private var displayName: String? = null
   private var address: Uri? = null
   /** The call is disconnected from Telecom while paused or held, and registers again on resume. */
   private var released = false
-  /** Our own disconnect is under way: the system's word that the call is gone is not a hang-up. */
-  private var releasing = false
   private val outputWatch = OutputWatch(context)
   /** What the call should be doing; applied when the control scope arrives too. */
   private var wantActive = true
@@ -142,11 +141,17 @@ class TelecomCall(
     this.displayName = displayName
     this.address = address
     val manager = CallsManager(context)
+    val request = registrations.ask()
+    // What Android says of a call we have let go of is not about the call in use, nor a hang-up.
+    fun ifCurrent(act: () -> Unit) {
+      if (registrations.isCurrent(request)) act()
+    }
     scope.launch {
       try {
         manager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
         val starting = manager.getAvailableStartingCallEndpoints().first()
         PatchLog.i(TAG, "starting endpoints: ${starting.joinToString { describe(it) }}")
+        if (!registrations.isCurrent(request)) return@launch
         val attributes =
           CallAttributesCompat(
             displayName = displayName,
@@ -161,53 +166,48 @@ class TelecomCall(
           // The system answered the ringing call (a headset, a car, a watch).
           onAnswer = { _ ->
             PatchLog.i(TAG, "system answered the call")
-            answered = true
-            wantActive = true
-            proximity.start()
-            onEvent("answer")
+            ifCurrent {
+              answered = true
+              wantActive = true
+              proximity.start()
+              onEvent("answer")
+            }
           },
           onDisconnect = { cause ->
             PatchLog.i(TAG, "system disconnected the call: $cause")
-            // Our own release is not a hang-up from the system.
-            if (!releasing && !released && !ended) {
-              control = null
+            ifCurrent {
+              registrations.letGo(DisconnectCause.LOCAL)
               hold()
               onEvent("hangup")
             }
           },
           onSetActive = {
             PatchLog.i(TAG, "system made the call active")
-            stopWatchingHold()
-            wantActive = true
-            onHold = false
-            onEvent("unhold")
+            ifCurrent {
+              stopWatchingHold()
+              wantActive = true
+              onHold = false
+              onEvent("unhold")
+            }
           },
           onSetInactive = {
             PatchLog.i(TAG, "system put the call on hold")
-            wantActive = false
-            onHold = true
-            // Held, the call would keep the audio mode in communication and never see the
-            // other call end: let the audio go, and watch for it to come free.
-            release()
-            onEvent("hold")
-            watchHold()
+            ifCurrent {
+              wantActive = false
+              onHold = true
+              // Held, the call would keep the audio mode in communication and never see the
+              // other call end: let the audio go, and watch for it to come free.
+              release()
+              onEvent("hold")
+              watchHold()
+            }
           },
         ) {
-          control = this
-          PatchLog.i(TAG, "call registered with Telecom")
-          if (released) {
-            // Paused while Telecom was still taking the call: it is let go as soon as it arrives.
-            control = null
-            releasing = true
-            launch {
-              try {
-                disconnect(DisconnectCause(DisconnectCause.LOCAL))
-              } finally {
-                releasing = false
-              }
-            }
+          if (!registrations.arrived(request, this)) {
+            launch { hangUp(this@addCall, request.cause ?: DisconnectCause.LOCAL) }
             return@addCall
           }
+          PatchLog.i(TAG, "call registered with Telecom")
           // A ringing call stays ringing until it is answered; an outgoing one goes active now.
           if (incoming) {
             if (answerWanted) launch { answerNow(this@addCall) }
@@ -219,15 +219,16 @@ class TelecomCall(
             availableEndpoints.collect { offered ->
               PatchLog.i(TAG, "endpoints: ${offered.joinToString { describe(it) }}")
               // Telecom reports a last set as the call tears down; it is not the next call's.
-              if (ended || released) return@collect
-              endpoints = offered
-              CallAudio.offered(offered.map { CallOutput(idOf(it), it.name.toString(), kindOf(it)) })
+              ifCurrent {
+                endpoints = offered
+                CallAudio.offered(offered.map { CallOutput(idOf(it), it.name.toString(), kindOf(it)) })
+              }
             }
           }
           launch {
             currentCallEndpoint.collect {
               PatchLog.i(TAG, "current endpoint: ${describe(it)}")
-              if (!ended && !released) {
+              ifCurrent {
                 CallAudio.using(idOf(it))
                 proximity.screenOffWhenNear(CallAudio.phoneOutputFor(false, kindOf(it)) != null)
               }
@@ -241,7 +242,7 @@ class TelecomCall(
               // Only a change the system made counts; its first report is just where it starts.
               if (changed && systemMuted != muted) {
                 PatchLog.i(TAG, "system mute is $systemMuted, the call's is $muted")
-                onEvent("mute")
+                ifCurrent { onEvent("mute") }
               }
             }
           }
@@ -250,7 +251,7 @@ class TelecomCall(
         throw e
       } catch (e: Throwable) {
         PatchLog.e(TAG, "Android would not take the call: ${e.message}", e)
-        onError("Android would not take the call: ${e.message}")
+        ifCurrent { onError("Android would not take the call: ${e.message}") }
       }
     }
   }
@@ -290,21 +291,16 @@ class TelecomCall(
     if (released || ended) return
     released = true
     proximity.stop()
-    val c = control
-    control = null
+    val c = registrations.letGo(DisconnectCause.LOCAL)
     CallAudio.clear()
     outputWatch.start()
-    if (c == null) return
-    releasing = true
-    scope.launch {
-      try {
-        val r = c.disconnect(DisconnectCause(DisconnectCause.LOCAL))
-        if (r is CallControlResult.Error) PatchLog.e(TAG, "release refused: ${r.errorCode}")
-        else PatchLog.i(TAG, "call released to Android")
-      } finally {
-        releasing = false
-      }
-    }
+    if (c != null) scope.launch { hangUp(c, DisconnectCause.LOCAL) }
+  }
+
+  private suspend fun hangUp(c: CallControlScope, cause: Int) {
+    val r = c.disconnect(DisconnectCause(cause))
+    if (r is CallControlResult.Error) PatchLog.e(TAG, "disconnect refused: ${r.errorCode}")
+    else PatchLog.i(TAG, "call disconnected")
   }
 
   /**
@@ -316,25 +312,11 @@ class TelecomCall(
     proximity.stop()
     stopWatchingHold()
     outputWatch.stop()
-    if (ended) {
-      scope.cancel()
-      return
-    }
+    if (ended) return
     ended = true
     CallAudio.clear()
-    val c = control
-    control = null
-    scope.launch {
-      try {
-        if (c != null) {
-          val r = c.disconnect(DisconnectCause(cause))
-          if (r is CallControlResult.Error) PatchLog.e(TAG, "disconnect refused: ${r.errorCode}")
-          else PatchLog.i(TAG, "call disconnected")
-        }
-      } finally {
-        scope.cancel()
-      }
-    }
+    // The scope is left to run out, not cancelled: a call Android has yet to take is hung up in it.
+    registrations.letGo(cause)?.let { c -> scope.launch { hangUp(c, cause) } }
   }
 
   /**

@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.39',
+  version: '0.3.40',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -287,7 +287,8 @@ const config: ExpoConfig = {
   // 0.3.39: Patch Voice moved to its own repository and the voice flavour and screens left this
   // bundle (spec/07 § Voice-only app). An installed Patch Voice is on 0.3.38 and must not be
   // offered this bundle, which has no voice screens: it is on another runtime from here on.
-  runtimeVersion: '0.3.39',
+  // 0.3.40: a call hung up while Android is still taking it is hung up when it arrives (TelecomCall.kt); native only.
+  runtimeVersion: '0.3.40',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
