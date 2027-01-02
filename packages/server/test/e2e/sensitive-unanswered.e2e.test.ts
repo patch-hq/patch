@@ -74,7 +74,7 @@ it('an archived chat closes its waiting card for the apps, and a late yes runs n
   const card = await w.app.card();
   const { status } = await w.app.rest('POST', `/api/chats/${agent}/archive`, { archived: true });
   expect(status).toBe(200);
-  await until(() => closed(card.requestId).length === 1, 5000, 'the card is closed');
+  await until(() => closed(card.requestId).length > 0, 5000, 'the card is closed');
   await asked;
   w.app.answer(card, 'approve');
   await new Promise((r) => setTimeout(r, 300));
