@@ -1,21 +1,21 @@
 [
  {
-  "id": "access",
-  "title": "Agent access",
-  "why": "Tom’s note: the same list, with Ask",
+  "id": "list",
+  "title": "Agents",
+  "why": "A table with headings, and the whole description",
   "before": [
-   "access-old.html",
-   ".set-head, .set-group:nth-of-type(1)"
+   "agents.html",
+   ".jl-toolbar, .jl, .ag-table"
   ],
   "after": [
-   "access.html",
-   ".set-head, .set-group:nth-of-type(-n+2)"
+   "agents.html",
+   ".jl-toolbar, .jl, .ag-table"
   ]
  },
  {
   "id": "connect",
   "title": "Connecting an app",
-  "why": "Tom’s note, and a suggestion: approving is its own switch, and starts off",
+  "why": "All agents, or only these. What it can do belongs to this app",
   "before": [
    "first-2.html",
    ".signin-card"
@@ -26,139 +26,87 @@
   ]
  },
  {
-  "id": "change",
-  "title": "Changing an app",
-  "why": "Tom’s note: no old key",
+  "id": "only",
+  "title": "Connecting an app to some agents",
+  "why": "The list shows only for this choice",
   "before": [
-   "change.html",
-   ".set-card"
+   "first-2.html",
+   ".signin-card"
   ],
   "after": [
-   "change.html",
-   ".set-card"
-  ]
- },
- {
-  "id": "job",
-  "title": "Where a job runs",
-  "why": "Tom’s note: computer, then folder, for all three kinds",
-  "before": [
-   "job-agent.html",
-   ".je-body > .jf-section:nth-of-type(2)"
-  ],
-  "after": [
-   "job-agent.html",
-   ".je-body > .jf-section:nth-of-type(2)"
+   "first-only.html",
+   ".signin-card"
   ]
  },
  {
   "id": "agent",
   "title": "An agent",
-  "why": "Fixes: address as plain text, computer then folder, its own icon, no empty band. Suggestion: Delete in a menu",
+  "why": "Its computer and folder are only for when an app starts it",
   "before": [
    "developer.html",
-   ".pane-tab.shown, .je, .je-bar"
+   ".je, .je-bar"
   ],
   "after": [
-   "agent-menu.html",
-   ".pane-tab.shown, .je, .je-bar"
+   "developer.html",
+   ".je, .je-bar"
   ]
  },
  {
-  "id": "question",
-  "title": "When an agent needs an answer",
-  "why": "Fix",
+  "id": "job",
+  "title": "A job that runs an agent",
+  "why": "The job can change the agent’s model and permissions",
   "before": [
-   "at-question.html",
-   ".msg"
+   "job-agent.html",
+   ".je-body > .jf-section:nth-of-type(2)"
   ],
   "after": [
-   "at-question.html",
-   ".msg"
+   "job-agent.html",
+   ".je-body > .jf-section:nth-of-type(2)"
   ]
  },
  {
-  "id": "tasks",
-  "title": "Tasks",
-  "why": "Fix: Queued, not Waiting",
+  "id": "at",
+  "title": "Typing @",
+  "why": "Says that it starts a separate chat",
   "before": [
-   "tasks.html",
-   ".ag-tasks"
+   "at-type.html",
+   ".composer-skill-popover, .composer"
   ],
   "after": [
-   "tasks.html",
-   ".ag-tasks"
+   "at-type.html",
+   ".composer-skill-popover, .composer"
   ]
  },
  {
-  "id": "list",
-  "title": "Agents",
-  "why": "Fix: queued, and its own icon",
+  "id": "running",
+  "title": "An agent at work",
+  "why": "Says it is in its own chat, with a way in",
   "before": [
-   "agents.html",
-   ".pane-tab.shown, .jl-page > section"
+   "at-running.html",
+   ".msg, .tool-call, .chat-foot"
   ],
   "after": [
-   "agents.html",
-   ".pane-tab.shown, .jl-page > section"
+   "at-running.html",
+   ".msg, .tool-call, .chat-foot"
   ]
  },
  {
-  "id": "apps",
-  "title": "Connected apps",
-  "why": "Fix: agents and last use, the rest under Change",
+  "id": "phone-list",
+  "title": "Phone: agents",
+  "why": "The whole description",
   "before": [
-   "apps.html",
-   ".set-card"
+   "phone-agents.html",
+   ".screen"
   ],
   "after": [
-   "apps.html",
-   ".set-card"
-  ]
- },
- {
-  "id": "no-apps",
-  "title": "No apps connected",
-  "why": "Fix: says how to connect one",
-  "before": [
-   "no-apps.html",
-   ".set-card"
-  ],
-  "after": [
-   "no-apps.html",
-   ".set-card"
-  ]
- },
- {
-  "id": "tools",
-  "title": "Tools",
-  "why": "Suggestion: what it does first, its name second",
-  "before": [
-   "tools.html",
-   ".tools-sidebar"
-  ],
-  "after": [
-   "tools.html",
-   ".tools-sidebar"
-  ]
- },
- {
-  "id": "nav",
-  "title": "Settings menu",
-  "why": "Suggestion: Agent becomes Chat defaults",
-  "before": [
-   "apps.html",
-   "[data-testid^=\"settings-nav-\"]"
-  ],
-  "after": [
-   "apps.html",
-   "[data-testid^=\"settings-nav-\"]"
+   "phone-agents.html",
+   ".screen"
   ]
  },
  {
   "id": "phone-agent",
   "title": "Phone: an agent",
-  "why": "Fix: address as plain text, computer then folder",
+  "why": "Its computer and folder are only for when an app starts it",
   "before": [
    "phone-developer.html",
    ".screen"
@@ -169,28 +117,28 @@
   ]
  },
  {
-  "id": "phone-tasks",
-  "title": "Phone: tasks",
-  "why": "Fix: Queued, and which app sent each one",
+  "id": "phone-at",
+  "title": "Phone: typing @",
+  "why": "Says that it starts a separate chat",
   "before": [
-   "phone-tasks.html",
-   ".pg-body"
+   "phone-at.html",
+   ".p-comp"
   ],
   "after": [
-   "phone-tasks.html",
-   ".pg-body"
+   "phone-at.html",
+   ".p-comp"
   ]
  },
  {
-  "id": "phone-question",
-  "title": "Phone: when an agent needs an answer",
-  "why": "Fix",
+  "id": "phone-running",
+  "title": "Phone: an agent at work",
+  "why": "Says it is in its own chat, with a way in",
   "before": [
-   "phone-question.html",
+   "phone-running.html",
    ".p-stream > :not(.spacer)"
   ],
   "after": [
-   "phone-question.html",
+   "phone-running.html",
    ".p-stream > :not(.spacer)"
   ]
  }

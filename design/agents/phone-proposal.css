@@ -45,3 +45,6 @@
 .pg-levels { background: var(--paper-raised); border: 1px solid var(--line-soft); border-radius: 12px; padding: 0 14px; }
 .pg-levels > div { display: flex; align-items: center; gap: 12px; min-height: 52px; font-size: 16px; } .pg-levels > div + div { border-top: 1px solid var(--line-soft); }
 .pg-levels .g { margin-left: auto; color: var(--ink3); font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.pg-link { margin-left: auto; color: var(--leaf); font-weight: 500; font-size: 15px; }
+.pg-open { margin-top: 10px; padding: 8px 14px; border: 1px solid var(--divider); border-radius: 10px; font-weight: 500; font-size: 15px; }
+.f-row .dir { white-space: normal; } .f-row { padding-block: 10px; } .f-menu { max-height: 320px; }

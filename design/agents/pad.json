@@ -2,23 +2,13 @@
  "screens": [
   {
    "id": "index",
-   "name": "Question: who decides what",
+   "name": "Five separate permissions",
    "path": "index.html"
-  },
-  {
-   "id": "one-list",
-   "name": "Question: one list of permissions",
-   "path": "one-list.html"
   },
   {
    "id": "changes",
    "name": "What changed: before and after",
    "path": "changes.html"
-  },
-  {
-   "id": "way-c",
-   "name": "What C adds when an app connects",
-   "path": "way-c.html"
   },
   {
    "id": "at-type",
@@ -106,6 +96,11 @@
    "path": "first-2.html"
   },
   {
+   "id": "first-only",
+   "name": "First time 2: only some agents",
+   "path": "first-only.html"
+  },
+  {
    "id": "first-3",
    "name": "First time 3: in that app, send a task",
    "path": "first-3.html"
@@ -116,6 +111,11 @@
    "path": "job-agent.html"
   },
   {
+   "id": "job-changed",
+   "name": "A job with its own settings",
+   "path": "job-changed.html"
+  },
+  {
    "id": "job-chat",
    "name": "A job that runs a chat",
    "path": "job-chat.html"
@@ -124,11 +124,6 @@
    "id": "job-script",
    "name": "A job that runs a script",
    "path": "job-script.html"
-  },
-  {
-   "id": "job-menu",
-   "name": "Making an agent from a job",
-   "path": "job-menu.html"
   },
   {
    "id": "apps",
@@ -142,7 +137,7 @@
   },
   {
    "id": "access",
-   "name": "Agent access",
+   "name": "Agent access, as it is today",
    "path": "access.html"
   },
   {
@@ -164,11 +159,6 @@
    "id": "phone-tasks",
    "name": "Phone: tasks",
    "path": "phone-tasks.html"
-  },
-  {
-   "id": "phone-access",
-   "name": "Phone: agent access",
-   "path": "phone-access.html"
   },
   {
    "id": "phone-at",
