@@ -8,9 +8,17 @@ name: rerun release
 
 on:
   workflow_run:
-    workflows: [release, mac app]
+    workflows: [release]
     types: [completed]
     branches: [main]
+  # A Mac app is started with a workflow's own token, and GitHub tells no workflow when such a run
+  # ends: its last job (mac-app.yml, `again`) asks for this.
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The failed release.yml or mac-app.yml run
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -18,8 +26,9 @@ permissions:
 jobs:
   rerun:
     if: >-
-      github.repository == 'patch-hq/patch' && github.event.workflow_run.conclusion == 'failure'
-      && github.event.workflow_run.run_attempt == 1
+      github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.run_attempt == 1))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -27,7 +36,7 @@ jobs:
       actions: write
     env:
       GITHUB_TOKEN: ${{ github.token }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ID: ${{ inputs.run || github.event.workflow_run.id }}
     steps:
       - name: Fetch the script
         run: |
