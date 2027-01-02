@@ -52,6 +52,8 @@ export class AppTasks {
 
   private readonly watchers = new Map<Watcher, { appId: string; itemId: string; taskId: string }>();
 
+  private readonly recorded = new Set<(appId: string, taskId: string) => void>();
+
   private stopped = false;
 
   constructor(private readonly o: AppTasksDeps) {}
@@ -102,6 +104,11 @@ export class AppTasks {
     this.stopped = true;
     await this.settled();
     for (const watcher of [...this.watchers.keys()]) this.endWatch(watcher);
+  }
+
+  /** Hears of each task as it is recorded. */
+  onRecorded(listener: (appId: string, taskId: string) => void): void {
+    this.recorded.add(listener);
   }
 
   /** A task as it stands, and every change to it after that in order. Null when the app has no such task. */
@@ -191,6 +198,7 @@ export class AppTasks {
     const { statusAt: _was, ...put } = task;
     await db.write(APP_TASKS.put, { ...put, now: now() });
     await this.tellWatchers(appId, task.taskId);
+    for (const listener of this.recorded) listener(appId, task.taskId);
     return stands;
   }
 }

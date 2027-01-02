@@ -166,6 +166,8 @@ export interface BuildOptions {
   validateOpenAIKey?: import('./shared-settings/index.js').ValidateOpenAIKey;
   /** Inject the HTTP client for provider-key checks (tests). */
   keyCheckFetch?: import('./provider-key-check.js').FetchLike;
+  /** Inject what sends A2A push notifications, which go to public addresses alone (tests). */
+  a2aPushFetch?: import('./a2a/push.js').PushNoticesDeps['fetch'];
 }
 
 export interface BuiltApp {
@@ -283,6 +285,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatStarter,
     folders: hosts.folderRegistry,
     subscriptions: jobs.subscriptions,
+    pushFetch: opts.a2aPushFetch,
   });
   buildAccountsArea(app, opts, core, { settings, permissions });
   const issueFiler = buildSupportArea(app, core, logging, {

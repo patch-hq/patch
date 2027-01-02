@@ -4,8 +4,12 @@
 import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
 import {
   GetTaskRequest,
+  DeleteTaskPushNotificationConfigRequest,
+  GetTaskPushNotificationConfigRequest,
+  ListTaskPushNotificationConfigsRequest,
   ListTasksRequest,
   SubscribeToTaskRequest,
+  TaskPushNotificationConfig,
   TaskState,
   type Task,
 } from '@a2a-js/sdk';
@@ -154,6 +158,45 @@ describe('e2e: the official A2A kit reads a connected app', () => {
     expect(one!.slice(-2)).toEqual(['artifactUpdate', 'TASK_STATE_COMPLETED']);
     expect(two!.slice(-2)).toEqual(one!.slice(-2));
     await expect(follow()).rejects.toThrow(/has ended/);
+  }, 40_000);
+
+  it('tells an address of its own how a task moves on, until it is dropped', async () => {
+    const told: { auth: string; state: string }[] = [];
+    const { connect, client } = await rig({
+      turnDelayMs: 1500,
+      a2aPushFetch: async (_url, init) => {
+        const { task } = JSON.parse(init!.body as string);
+        const { authorization } = init!.headers as Record<string, string>;
+        told.push({ auth: authorization!, state: task.status.state });
+        return new Response(null, { status: 200 });
+      },
+    });
+    const app = await connect('To do', true);
+    const a2a = await client(app.key);
+    await app.start('t1', 'Bus game');
+    await reaches(a2a, 't1', TaskState.TASK_STATE_WORKING);
+    const taskId = (await list(a2a))[0]!.id;
+    const authentication = { scheme: 'Bearer', credentials: 'sesame' };
+    const made = await a2a.createTaskPushNotificationConfig(
+      TaskPushNotificationConfig.fromJSON({ taskId, url: 'https://app.example/', authentication }),
+    );
+    expect(made).toMatchObject({ taskId, url: 'https://app.example/', authentication });
+    const one = { taskId, id: made.id };
+    const read = () =>
+      a2a.getTaskPushNotificationConfig(GetTaskPushNotificationConfigRequest.fromJSON(one));
+    expect(await read()).toEqual(made);
+    await until(
+      () => told.at(-1)?.state === 'TASK_STATE_COMPLETED',
+      10_000,
+      'the address to hear the task ended',
+    );
+    expect(new Set(told.map((t) => t.auth))).toEqual(new Set(['Bearer sesame']));
+    await a2a.deleteTaskPushNotificationConfig(
+      DeleteTaskPushNotificationConfigRequest.fromJSON(one),
+    );
+    await expect(read()).rejects.toThrow(/No such notification config/);
+    const rest = ListTaskPushNotificationConfigsRequest.fromJSON({ taskId });
+    expect((await a2a.listTaskPushNotificationConfig(rest)).configs).toEqual([]);
   }, 40_000);
 
   it('gives nothing without the permission or the right key, and never another app’s chats', async () => {

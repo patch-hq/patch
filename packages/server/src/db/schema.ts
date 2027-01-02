@@ -244,6 +244,18 @@ const APP_TASKS = `
   CREATE INDEX app_tasks_by_chat ON app_tasks (app_id, chat_id, status_at, task_id);
 `;
 
+const A2A_PUSH = `
+  CREATE TABLE a2a_push (
+    app_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    config_id TEXT NOT NULL,
+    sealed TEXT NOT NULL,
+    owed INTEGER NOT NULL,
+    PRIMARY KEY (task_id, config_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX a2a_push_owed ON a2a_push (task_id) WHERE owed > 0;
+`;
+
 export const SCHEMA: Schema = {
   baselineVersion: 6,
   oldestVersion: 3,
@@ -275,5 +287,6 @@ export const SCHEMA: Schema = {
     { version: 8, up: (db) => db.exec('ALTER TABLE needs_you DROP COLUMN pushed_at') },
     { version: 9, up: (db) => db.exec(APP_TASKS) },
     { version: 10, up: (db) => db.exec('ALTER TABLE app_tasks ADD COLUMN result TEXT') },
+    { version: 11, up: (db) => db.exec(A2A_PUSH) },
   ],
 };

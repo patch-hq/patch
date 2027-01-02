@@ -14,14 +14,15 @@ export const CHAT_EXTENSION = 'https://patchhq.dev/a2a/chat/v1';
 const ERRORS = {
   PARSE_ERROR: -32700,
   INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
   INVALID_PARAMS: -32602,
   INTERNAL_ERROR: -32603,
   // The protocol leaves these two to the server.
   UNAUTHENTICATED: -32000,
   PERMISSION_DENIED: -32000,
   TASK_NOT_FOUND: -32001,
-  PUSH_NOTIFICATION_NOT_SUPPORTED: -32003,
   UNSUPPORTED_OPERATION: -32004,
+  EXTENDED_AGENT_CARD_NOT_CONFIGURED: -32007,
   VERSION_NOT_SUPPORTED: -32009,
 } as const;
 type Reason = keyof typeof ERRORS;
@@ -139,6 +140,34 @@ export const ListTasksParams = z.object({
     .optional(),
   includeArtifacts: z.boolean().default(false),
 });
+
+const headerWords = z
+  .string()
+  .max(4096)
+  .regex(/^[\x20-\x7e]*$/, 'must be printable ASCII');
+
+const PushConfigGiven = z.object({
+  id: unlessEmpty(z.string().max(200)),
+  taskId: z.string().min(1),
+  url: z
+    .string()
+    .max(2048)
+    .refine((s) => s.startsWith('https://') && URL.canParse(s), 'must be an https address'),
+  token: unlessEmpty(headerWords),
+  authentication: z
+    .object({
+      scheme: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/, 'must be an HTTP scheme'),
+      credentials: unlessEmpty(headerWords),
+    })
+    .nullish()
+    .transform((a) => a ?? undefined),
+});
+export const CreatePushConfigParams = PushConfigGiven;
+export type PushConfig = z.infer<typeof PushConfigGiven> & { id: string };
+
+export const PushConfigParams = z.object({ taskId: z.string().min(1), id: z.string().min(1) });
+/** A task has few enough configs for one page. */
+export const ListPushConfigsParams = z.object({ taskId: z.string().min(1) });
 
 export const SubscribeToTaskParams = z.object({ id: z.string().min(1) });
 

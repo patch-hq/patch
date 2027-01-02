@@ -2,7 +2,7 @@
 
 import { shownMessage } from '../app-items/shown.js';
 import type { ReadTask } from '../app-items/tasks-ops.js';
-import { taskState } from './protocol.js';
+import { CHAT_EXTENSION, taskState } from './protocol.js';
 
 const OFFLINE = "This chat's computer is offline. What is said here is from before it went.";
 
@@ -54,4 +54,30 @@ export function eventsOf(task: ReadTask): object[] {
     })),
     { statusUpdate: { ...about, status: statusOf(task) } },
   ];
+}
+
+/** What a task takes from the item it is about, and where its chat opens. */
+export type TaskPlace = { title: string; url: string | null };
+
+export function taskShown(
+  task: ReadTask,
+  { title, url }: TaskPlace,
+  { artifacts }: { artifacts: boolean },
+): object {
+  return {
+    id: task.taskId,
+    contextId: task.chatId,
+    status: statusOf(task),
+    ...(artifacts ? { artifacts: artifactsOf(task) } : {}),
+    metadata: {
+      [CHAT_EXTENSION]: {
+        itemId: task.itemId,
+        title,
+        ...(url !== null ? { url } : {}),
+        offline: task.offline,
+        ...(task.ended !== null ? { ended: task.ended } : {}),
+        ...(task.reason !== null ? { reason: task.reason } : {}),
+      },
+    },
+  };
 }
