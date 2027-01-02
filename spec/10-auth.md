@@ -503,7 +503,7 @@ A chat's level given on an ordinary turn does not count in one that outside cont
 
 If the device that allowed a request was signed out before it ran, it does not run, and the line says so.
 
-A host below protocol 36 has its agents' requests refused with a message to update it (`host_too_old`), before they are read. Its chats carry on otherwise.
+A host below protocol 36 cannot draw a card, so what its agents would need a person for is refused with a message to update it (`host_too_old`), and what the setting allows runs. Its check request is refused the same way before it is read, and the lists of the whole account show it only what a chat reaches. Its chats carry on otherwise.
 
 #### What approvals do not protect against
 

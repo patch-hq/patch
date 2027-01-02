@@ -696,6 +696,21 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       expect(card.says).toMatchObject({ 'Sent: mark (query)': 'q', 'Sent: mark (body)': 'b' });
     });
 
+    it('from a host below 36 runs what the setting allows and is refused what would need a person', async () => {
+      const id = await saved();
+      rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL - 1;
+      try {
+        await setMode('ask');
+        expect((await save('stranger', template('stranger', id))).body).toMatchObject({
+          error: 'host_too_old',
+        });
+        await setMode('always');
+        expect((await save('stranger', template('stranger', id))).status).toBe(200);
+      } finally {
+        rig.hostLink.protocol = AGENT_ACCESS_PROTOCOL;
+      }
+    });
+
     it('is asked about for a turn outside content started, a new one too', async () => {
       const id = await saved();
       const restricted = { restricted: true };
