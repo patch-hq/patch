@@ -1,18 +1,26 @@
 // A round of work in an item's chat: from when the chat sets to work until it is at rest. Each is an A2A task
 // (spec/01 § Reading chats over A2A), so one that has ended never changes, and more work is a new round.
 
-import type { AppItemState, ChatSummary } from '@patch/wire';
+import type { AppItemState, AppPost, ChatSummary } from '@patch/wire';
 import type { RecordedWork } from '../record-store.js';
 import type { StoredItem } from './store.js';
 
 /** A2A's task states, without their `TASK_STATE_` prefix. */
-export type RoundState = 'WORKING' | 'INPUT_REQUIRED' | 'COMPLETED' | 'FAILED' | 'CANCELED';
+export type RoundState =
+  | 'WORKING'
+  | 'INPUT_REQUIRED'
+  | 'AUTH_REQUIRED'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELED';
 export type RoundEnd = 'finished' | 'stopped' | 'canceled' | 'failed';
 
 export interface Round {
   state: RoundState;
   /** How it ended; null while it has not. */
   ended: RoundEnd | null;
+  /** The post that is its result. Kept here, since an item keeps only its latest posts. */
+  result: AppPost | null;
   /** Why it failed or is held up, in the provider's or computer's words. */
   reason: string | null;
   /** Its chat's computer is away, so what it does now is not known. */
@@ -48,7 +56,9 @@ const isBehind = (row: ChatSummary | undefined, { turn }: RecordedWork): boolean
 
 function liveState({ row, state }: Seen, held: RoundState | undefined): RoundState {
   const status = row?.chatStatus;
-  if (state === 'pending') return 'INPUT_REQUIRED';
+  if (state === 'pending') {
+    return status?.state === 'waiting_for_sign_in' ? 'AUTH_REQUIRED' : 'INPUT_REQUIRED';
+  }
   if (status !== undefined && AWAY.has(status.state)) return held ?? 'WORKING';
   // Held up by a usage limit it waits for the person; by anything else it tries again by itself.
   if (state === 'done' && status?.state === 'paused' && status.limit) return 'INPUT_REQUIRED';
@@ -67,14 +77,14 @@ function endOf(
   { item, row, work }: Seen,
   round: Round,
   watched: boolean,
-): Pick<Round, 'state' | 'ended'> {
+): Pick<Round, 'state' | 'ended'> & Partial<Pick<Round, 'result'>> {
   const turn = turnAfter(work, round.afterTurn, round.afterSeq);
   // `interrupted` is the computer going down in the middle of it.
   const broke = turn?.outcome === 'failed' || turn?.outcome === 'interrupted';
   if (broke || row?.chatStatus?.state === 'failed') return { state: 'FAILED', ended: 'failed' };
   const post = item.posts.at(-1);
   if (post?.needs === null && post.at > round.afterAt) {
-    return { state: 'COMPLETED', ended: 'finished' };
+    return { state: 'COMPLETED', ended: 'finished', result: post };
   }
   if (turn?.outcome === 'stopped' || (watched && isGone(row))) {
     return { state: 'CANCELED', ended: 'canceled' };
@@ -99,6 +109,7 @@ export function roundOf(last: Round | undefined, endedAt: number, seen: Seen): R
   const round: Round = {
     state: 'WORKING',
     ended: null,
+    result: null,
     reason: null,
     offline: false,
     afterTurn: live ? last.afterTurn : (last?.lastTurn ?? null),

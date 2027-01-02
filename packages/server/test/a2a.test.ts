@@ -20,6 +20,7 @@ const task = (over: Partial<ReadTask> = {}): ReadTask => ({
   round: 1,
   state: 'FAILED',
   ended: 'failed',
+  result: null,
   reason: 'No credit',
   offline: false,
   afterTurn: null,
@@ -173,5 +174,50 @@ describe('the JSON-RPC route', () => {
       after: { at: Date.UTC(2027, 0, 2), taskId: 'k1' },
       limit: 50,
     });
+  });
+
+  it('gives the result as an artifact when asked, and none for work that has none', async () => {
+    const { rpc, on } = rig();
+    const result = { id: 'p1', at: 1, about: 'Bus game', happened: 'It is built', needs: null };
+    const link = 'https://example.com/game';
+    const done = { appId: on.id, state: 'COMPLETED', ended: 'finished' } as const;
+    const tasks = [
+      task({ ...done, result: { ...result, context: 'In blue', link } }),
+      task({ ...done, result }),
+      task({ ...done, ended: 'stopped' }),
+    ];
+    pages.mockResolvedValue({ tasks, more: false, total: 3 });
+    const { body } = await rpc('ListTasks', { includeArtifacts: true });
+    const text = (words: string) => ({ text: words, mediaType: 'text/markdown' });
+    expect(body.result.tasks.map((t: { artifacts: unknown }) => t.artifacts)).toEqual([
+      [
+        {
+          artifactId: 'p1',
+          name: 'Bus game',
+          parts: [text('It is built'), text('In blue'), { url: link }],
+        },
+      ],
+      [{ artifactId: 'p1', name: 'Bus game', parts: [text('It is built')] }],
+      [],
+    ]);
+  });
+
+  it('says in the status message that the computer is offline, ahead of what the agent said', async () => {
+    const { rpc, on } = rig();
+    const away = { appId: on.id, state: 'WORKING', ended: null, offline: true } as const;
+    const tasks = [
+      task({ ...away, message: 'Halfway' }),
+      task({ ...away, said: null, message: null }),
+    ];
+    pages.mockResolvedValue({ tasks, more: false, total: 2 });
+    const { body } = await rpc('ListTasks');
+    const said = body.result.tasks.map(
+      (t: { status: { message: { parts: { text: string }[] } } }) =>
+        t.status.message.parts.map((p) => p.text),
+    );
+    expect(said).toEqual([
+      [expect.stringContaining('computer is offline'), 'Halfway'],
+      [expect.stringContaining('computer is offline')],
+    ]);
   });
 });

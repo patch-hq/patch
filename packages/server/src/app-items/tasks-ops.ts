@@ -33,7 +33,7 @@ export interface TaskCursor {
 }
 
 const COLUMNS = `t.task_id AS taskId, t.app_id AS appId, t.item_id AS itemId, t.chat_id AS chatId, t.round,
-  t.state, t.ended, t.reason, t.offline, t.after_turn AS afterTurn, t.after_seq AS afterSeq,
+  t.state, t.ended, t.result, t.reason, t.offline, t.after_turn AS afterTurn, t.after_seq AS afterSeq,
   t.after_at AS afterAt, t.last_turn AS lastTurn, t.through, t.said,
   t.status_at AS statusAt`;
 
@@ -65,11 +65,11 @@ const S = defineStatements('appTasks', {
     WHERE t.app_id = :appId AND t.item_id = :itemId ORDER BY t.round DESC LIMIT 1`,
   get: `${WITH_MESSAGE} WHERE t.task_id = :taskId AND t.app_id = :appId`,
   newest: 'SELECT max(status_at) AS at FROM app_tasks WHERE app_id = :appId',
-  put: `INSERT INTO app_tasks (task_id, app_id, item_id, chat_id, round, state, ended, reason, offline,
+  put: `INSERT INTO app_tasks (task_id, app_id, item_id, chat_id, round, state, ended, result, reason, offline,
       after_turn, after_seq, after_at, last_turn, through, said, status_at)
-    VALUES (:taskId, :appId, :itemId, :chatId, :round, :state, :ended, :reason, :offline,
+    VALUES (:taskId, :appId, :itemId, :chatId, :round, :state, :ended, :result, :reason, :offline,
       :afterTurn, :afterSeq, :afterAt, :lastTurn, :through, :said, :statusAt)
-    ON CONFLICT (task_id) DO UPDATE SET state = excluded.state, ended = excluded.ended, reason = excluded.reason,
+    ON CONFLICT (task_id) DO UPDATE SET state = excluded.state, ended = excluded.ended, result = excluded.result, reason = excluded.reason,
       offline = excluded.offline, last_turn = excluded.last_turn, through = excluded.through, said = excluded.said, status_at = excluded.status_at`,
   forgetItem: 'DELETE FROM app_tasks WHERE app_id = :appId AND item_id = :itemId',
   forgetApp: 'DELETE FROM app_tasks WHERE app_id = :appId',
@@ -97,8 +97,12 @@ function filtered({ appId, chatId, state, since }: TaskQuery): [Filter, Params] 
 }
 
 const taskOf = <T extends StoredTask>(row: unknown): T => {
-  const task = row as T;
-  return { ...task, offline: Boolean(task.offline) };
+  const task = row as T & { result: string | null };
+  return {
+    ...task,
+    offline: Boolean(task.offline),
+    result: task.result === null ? null : JSON.parse(task.result),
+  };
 };
 
 export const APP_TASKS = defineOps('appTasks', {
@@ -124,6 +128,7 @@ export const APP_TASKS = defineOps('appTasks', {
     tx.run(S.put, {
       ...task,
       offline: Number(task.offline),
+      result: task.result && JSON.stringify(task.result),
       statusAt: Math.max(now, newest),
     });
   },

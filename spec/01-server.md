@@ -172,6 +172,7 @@ The status follows the item's state (§ App items), not a reading of its own:
 | ------------------------------------------------------- | ---------------- | ---------- |
 | works, or will carry on by itself                       | `WORKING`        |            |
 | waits on the person, or on a usage limit they must lift | `INPUT_REQUIRED` |            |
+| waits for a sign-in                                     | `AUTH_REQUIRED`  |            |
 | ended, and the agent posted a result                    | `COMPLETED`      | `finished` |
 | came to rest without one                                | `COMPLETED`      | `stopped`  |
 | was stopped or archived while it worked                 | `CANCELED`       | `canceled` |
@@ -180,7 +181,9 @@ The status follows the item's state (§ App items), not a reading of its own:
 
 A chat at rest without a result is `COMPLETED` because its turn ended as it should and nobody stopped it: `CANCELED` would say someone did, `FAILED` that something broke, and `INPUT_REQUIRED` that an answer is awaited. `ended: "stopped"` is how a client tells it from a result.
 
-The status message is the last message the agent wrote in that round, in markdown, cut as `lastMessage` is. The status time is when the status or that message last changed. A task ends only once the end of its turn is in the record, so its last message is never the one before.
+The status message is the last message the agent wrote in that round, in markdown, cut as `lastMessage` is. The status time is when the status or that message last changed. A task ends only once the end of its turn is in the record, so its last message is never the one before. While the chat's computer is offline the message opens with a part that says so, since the standard has no status for it.
+
+A result is the task's artifact: `artifactId` is the post's id, `name` its `about`, and the parts are `happened`, `context` and `link`. A `COMPLETED` task without an artifact came to rest without a result. It is kept with the task, so it stays when the item's older posts are dropped. `GetTask` always gives it, and `ListTasks` when asked with `includeArtifacts`.
 
 **The extension.** The standard has no field for the rest. It is in the task's `metadata` under `https://patchhq.dev/a2a/chat/v1`, which the card declares, and which is also the address of its public page (`site/a2a/chat/v1/`). A change that breaks a reader is a new address.
 
