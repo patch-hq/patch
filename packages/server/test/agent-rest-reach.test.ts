@@ -659,14 +659,41 @@ describe('an agent’s REST calls, held to the account setting by the server', (
           'New name': 'Report',
           'New page': PAGE,
           'New example data': '{\n  "n": 1\n}',
-          // Every field the agent sent is shown as sent, whatever else the card says of it.
-          'Sent: templateId': id,
-          'Sent: name': 'Report',
-          'Sent: html': PAGE,
-          'Sent: data': '{"n":1}',
         });
       }
       expect(await now(id)).toMatchObject({ name: 'Mine', data: null });
+    });
+
+    it('shows as sent what the card has no row for, and nothing twice', async () => {
+      const id = await saved();
+      // `name` is read and left out, being what it already is; the others are not read at all.
+      const card = await asked(
+        await save(
+          'stranger',
+          template('stranger', id, { name: 'Report', admin: true, 'New name': 'Only you' }),
+        ),
+      );
+      const sent = Object.entries(card.says).filter(([label]) => label.startsWith('Sent: '));
+      expect(sent).toEqual([
+        ['Sent: name', 'Report'],
+        ['Sent: admin', 'true'],
+        ['Sent: New name', 'Only you'],
+      ]);
+      expect(card.says).not.toHaveProperty('New name');
+    });
+
+    it('shows a name sent in the query and in the body as two', async () => {
+      const id = await saved();
+      const card = await asked(
+        await rig.bridge(
+          HOST,
+          'POST',
+          `${at}?mark=q`,
+          template('stranger', id, { mark: 'b' }),
+          'stranger',
+        ),
+      );
+      expect(card.says).toMatchObject({ 'Sent: mark (query)': 'q', 'Sent: mark (body)': 'b' });
     });
 
     it('is asked about for a turn outside content started, a new one too', async () => {

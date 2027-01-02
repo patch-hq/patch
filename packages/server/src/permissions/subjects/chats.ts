@@ -9,6 +9,7 @@ import {
   named,
   need,
   tells,
+  peek,
   textField,
   timeOf,
   use,
@@ -218,14 +219,14 @@ export const saveTemplate: Subject = (req, look) => {
   if (field(body, 'chatId') !== chatId) return 'never';
   const was = look.template(textField(body, 'templateId') ?? '');
   if (!was) return tells(() => 'open')(req, look);
-  const name = field(body, 'name');
+  const name = peek(body, 'name');
   const data = field(body, 'data');
   return need(
     'template.change',
     {
       ...templateNow(was),
       change: 'Replace it',
-      name: name === was.name ? undefined : name,
+      name: name === was.name ? undefined : field(body, 'name'),
       page: field(body, 'html'),
       data: data === null ? 'None' : JSON.stringify(data, null, 2),
     },

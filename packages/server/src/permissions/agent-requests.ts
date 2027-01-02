@@ -3,7 +3,7 @@
 import { allowedAgent, type AgentJudge } from '../caller/caller.js';
 import { routeOf } from '../logging.js';
 import { invalidUse, type Permissions, type Uses } from './permit.js';
-import { agentRequest, meaningOf, type Lookups } from './stance.js';
+import { agentRequest, meaningOf, wasRead, type Lookups } from './stance.js';
 
 const SECRET_NAME = /secret|token|password|passwd|key|credential|authorization/i;
 
@@ -20,28 +20,39 @@ const kept = (value: unknown): unknown =>
         )
       : value;
 
-/** The fields of the query and the body as words: a secret by its name only, and the secrets of webhooks hidden. */
+/** The fields of one of the two, as words, but for what a subject read (its card has a row) and the asking chat's own id. */
+const fieldsOf = (from: unknown, rows: readonly unknown[], chatId: string) =>
+  from !== null && typeof from === 'object'
+    ? Object.entries(kept(from) as object).filter(
+        ([name, value]) =>
+          value !== undefined &&
+          value !== null &&
+          !(name === 'chatId' && value === chatId) &&
+          !rows.some((shown) => wasRead(shown, name)),
+      )
+    : [];
+
+/**
+ * What the agent sent that the card has no row for, as words: a secret by its name only, and the secrets of webhooks
+ * hidden. A name sent in both the query and the body is shown for each. `rows`: what the subject read them from.
+ */
 const sentOf = (
   query: unknown,
   body: unknown,
+  rows: readonly unknown[],
   hide: (text: string) => string,
   chatId: string,
-): Record<string, string> =>
-  Object.fromEntries(
-    [query, body].flatMap((from) =>
-      from !== null && typeof from === 'object'
-        ? Object.entries(kept(from) as object)
-            .filter(
-              ([name, value]) =>
-                value !== undefined && value !== null && !(name === 'chatId' && value === chatId),
-            )
-            .map(([name, value]) => [
-              name,
-              hide(typeof value === 'string' ? value : JSON.stringify(value)),
-            ])
-        : [],
-    ),
-  );
+): Record<string, string> => {
+  const fromQuery = fieldsOf(query, rows, chatId);
+  const fromBody = fieldsOf(body, rows, chatId);
+  const both = (name: string) =>
+    fromQuery.some(([n]) => n === name) && fromBody.some(([n]) => n === name);
+  const words = (value: unknown) => hide(typeof value === 'string' ? value : JSON.stringify(value));
+  return Object.fromEntries([
+    ...fromQuery.map(([name, v]) => [both(name) ? `${name} (query)` : name, words(v)]),
+    ...fromBody.map(([name, v]) => [both(name) ? `${name} (body)` : name, words(v)]),
+  ]);
+};
 
 /** `checkRequired`: whether a person's app is held to its device's check, which makes a route it covers ask every time. */
 export function agentJudge(
@@ -85,7 +96,13 @@ export function agentJudge(
         query: wants.query ?? request.query,
         body: meaningOf(body) ?? null,
       },
-      sent: sentOf(wants.query ?? request.query, body, look.hideSecrets, agent.chatId),
+      sent: sentOf(
+        wants.query ?? request.query,
+        body,
+        [request.query, request.body, wants.query, wants.body],
+        look.hideSecrets,
+        agent.chatId,
+      ),
       ...(wants.lineage === undefined ? {} : { lineage: wants.lineage }),
       ...(wants.freeInOrdinary ? { freeInOrdinary: true } : {}),
       ...(check === 'always' && checkRequired() ? { every: true } : {}),
