@@ -9,6 +9,7 @@ import {
   type ForkPoint,
   type StoppedBy,
   type TrackBranch,
+  type TurnOutcome,
   type WireEvent,
 } from '@patch/wire';
 import { readFile } from 'node:fs/promises';
@@ -70,6 +71,17 @@ export interface Facts {
 }
 
 type Message = Extract<WireEvent, { type: 'chat.message' }>;
+
+export interface RecordedWork {
+  /**
+   * `after` is the last seq before the turn began. `outcome` is null until the turn's end is in the record, which
+   * every message of the turn is ahead of.
+   */
+  turn: { id: string; after: number; outcome: TurnOutcome | null } | null;
+  /** The seq of the last message the agent wrote. */
+  said: number | null;
+  through: number;
+}
 
 export interface RecordStoreOptions {
   db: Database;
@@ -203,6 +215,20 @@ export class RecordStore {
   async lastReply(chatId: string, track?: TrackAsk): Promise<Message | undefined> {
     const ask = { chatId, limit: 1, roles: ['assistant'], track: trackOf(track) };
     return (await this.read<Message[]>(RECORD_READ.lastMessages, ask))[0];
+  }
+
+  /** Where the chat's work stands in the record; `turnId` is the turn asked about, or else its branch's latest. */
+  work(
+    chatId: string,
+    ask: { turnId?: string | undefined; branchId: string; track: TrackAsk },
+  ): Promise<RecordedWork> {
+    const { turnId, branchId, track } = ask;
+    return this.read(RECORD_READ.work, {
+      chatId,
+      turnId: turnId ?? null,
+      branchId,
+      track: trackOf(track),
+    });
   }
 
   /** The events above `seq`, from memory when the live tail covers it, so catching up costs nothing. */

@@ -7,14 +7,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
-  APP_ITEM_MESSAGE_MAX,
   AppItemAnswers,
   AppItemMessage,
   AppItemStart,
   AppItemTie,
   AppPostBody,
+  ConnectedAppChange,
   ConnectedAppCreate,
-  headCodePoints,
   type AppItemView,
   type AppOptions,
   type ChatSummary,
@@ -29,6 +28,8 @@ import { authed, called } from '../http/authed.js';
 import { mayStart, type ItemChats } from './chats.js';
 import { AppItemError, type AppItemStore, type StoredApp, type StoredItem } from './store.js';
 import { endedOf, isAway, stateOf } from './state.js';
+import { appOfRequest, chatUrl, shownMessage } from './shown.js';
+import type { AppTasks } from './tasks.js';
 import type { AppUpdates } from './updates.js';
 
 const ITEM_ID_MAX = 200;
@@ -42,6 +43,7 @@ export interface AppItemRoutesDeps {
   store: AppItemStore;
   subscriptions: ChatSubscriptions;
   updates: AppUpdates;
+  tasks: Pick<AppTasks, 'refresh' | 'forget'>;
   chats: ItemChats;
   options: () => Promise<AppOptions>;
   publicUrl: () => string;
@@ -54,7 +56,7 @@ function itemId(id: string): string {
 }
 
 export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesDeps): void {
-  const { store, updates, chats, logger } = deps;
+  const { store, updates, tasks, chats, logger } = deps;
 
   const parse = <T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, value: unknown): T => {
     const parsed = schema.safeParse(value);
@@ -80,8 +82,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     if (!row || row.status === 'deleted') return null;
     const said = await deps.records.lastReply(row.chatId, trackOf(row).track);
     if (!said) return null;
-    const text = headCodePoints(said.content, APP_ITEM_MESSAGE_MAX);
-    return { text: text === said.content ? text : `${text}…`, at: said.createdAt ?? null };
+    return { text: shownMessage(said.content), at: said.createdAt ?? null };
   };
 
   const view = async (item: StoredItem): Promise<AppItemView> => {
@@ -92,7 +93,6 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     });
     // What the app is told is what stands while the computer is away.
     if (row && !isAway(row)) store.seen(item, state);
-    const origin = deps.publicUrl().replace(/\/+$/, '');
     return {
       id: item.id,
       chatId: item.chatId,
@@ -102,7 +102,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       ended: state === 'done' ? endedOf(item, row) : null,
       lastActiveAt: row?.lastActivityAt ?? null,
       lastMessage: await lastMessageOf(row),
-      chatUrl: origin === '' ? null : `${origin}/app/chats/${encodeURIComponent(item.chatId)}`,
+      chatUrl: chatUrl(deps.publicUrl(), item.chatId),
       posts: item.posts,
     };
   };
@@ -118,8 +118,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     (handler: AppHandler) =>
     (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply): Promise<unknown> =>
       answer(reply, () => {
-        const key = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-        const from = store.appOf(key);
+        const from = appOfRequest(store, req);
         if (!from) throw new AppItemError(401, 'not the key of a connected app');
         return handler(from, req, reply);
       });
@@ -149,14 +148,17 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       const body = parse(AppItemTie, req.body);
       const row = await deps.roster.get(body.chatId);
       if (!row || row.status === 'deleted') throw new AppItemError(404, `no chat ${body.chatId}`);
-      return view(store.tie(from.id, id, body));
+      const item = store.tie(from.id, id, body);
+      await tasks.refresh(from.id, id);
+      return view(item);
     }),
   );
 
   app.delete(
     '/api/app/items/:id',
-    byKey((from, req) => {
-      store.untie(from.id, req.params.id);
+    byKey(async (from, req) => {
+      const { id } = store.item(from.id, req.params.id);
+      await tasks.forget(from.id, id, () => store.untie(from.id, id));
       return { ok: true };
     }),
   );
@@ -222,6 +224,7 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
       ...(a.updateUrl !== undefined ? { updateUrl: a.updateUrl } : {}),
       ...(a.sendsAsUser === true ? { sendsAsUser: true } : {}),
       ...(a.startsChats === true ? { startsChats: true } : {}),
+      ...(a.usesA2a === true ? { usesA2a: true } : {}),
       createdAt: a.createdAt,
       ...(a.lastUsedAt !== undefined ? { lastUsedAt: a.lastUsedAt } : {}),
       items: store.items(a.id).length,
@@ -246,12 +249,22 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
     ),
   );
 
+  app.patch(
+    '/api/apps/:id',
+    authed<{ Params: { id: string } }>(deps.registry, (req, reply) =>
+      answer(reply, () => ({
+        app: shown(store.changeApp(req.params.id, parse(ConnectedAppChange, req.body))),
+      })),
+    ),
+  );
+
   app.delete(
     '/api/apps/:id',
     authed<{ Params: { id: string } }>(deps.registry, (req, reply) =>
-      answer(reply, () => {
-        store.removeApp(req.params.id);
-        updates.forget(req.params.id);
+      answer(reply, async () => {
+        const { id } = req.params;
+        await tasks.forget(id, null, () => store.removeApp(id));
+        updates.forget(id);
         return { ok: true };
       }),
     ),

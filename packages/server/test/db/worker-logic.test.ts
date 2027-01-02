@@ -8,7 +8,7 @@ import { serveReader } from '../../src/db/reader.js';
 import { serveWriter } from '../../src/db/writer.js';
 import * as batch from '../../src/db/batch.js';
 import { FIXTURE_MODULE, fixture } from './fixture.js';
-import { migratedDb, useTempDir } from './helpers.js';
+import { migratedDb, NEWER_VERSION, useTempDir } from './helpers.js';
 
 vi.mock('../../src/db/batch.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/db/batch.js')>()),
@@ -98,12 +98,12 @@ describe('serveWriter', () => {
   );
 
   it('refuses to start on a database from a newer build', async () => {
-    migratedDb(dir.file()).exec('PRAGMA user_version = 9');
+    migratedDb(dir.file()).exec(`PRAGMA user_version = ${NEWER_VERSION}`);
     const c = channel<WriterOut>();
     void serveWriter(c.server, config(dir.file()));
     expect(await c.next()).toMatchObject({
       kind: 'startup-failed',
-      error: { message: expect.stringContaining('schema 9') },
+      error: { message: expect.stringContaining(`schema ${NEWER_VERSION}`) },
     });
   });
 });

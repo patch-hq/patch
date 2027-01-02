@@ -3,7 +3,7 @@ import { migrate } from '../../src/db/migrate.js';
 import { SCHEMA, type Migration } from '../../src/db/schema.js';
 import { openWriter } from '../../src/db/sqlite.js';
 import { fixture } from './fixture.js';
-import { callOp, migratedDb, useTempDir } from './helpers.js';
+import { callOp, migratedDb, NEWER_VERSION, useTempDir } from './helpers.js';
 
 const dir = useTempDir();
 const CURRENT = SCHEMA.migrations.at(-1)!.version;
@@ -37,8 +37,8 @@ describe('migrate', () => {
 
   it('refuses a database from a newer build', () => {
     const db = migratedDb(dir.file());
-    db.exec('PRAGMA user_version = 9');
-    expect(() => migrate(db, SCHEMA)).toThrow('schema 9');
+    db.exec(`PRAGMA user_version = ${NEWER_VERSION}`);
+    expect(() => migrate(db, SCHEMA)).toThrow(`schema ${NEWER_VERSION}`);
   });
 
   it('adds a column, an index and a batched backfill to a populated table without moving it', () => {

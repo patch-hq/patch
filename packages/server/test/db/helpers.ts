@@ -32,3 +32,6 @@ export function migratedDb(path: string): Sqlite {
 export function callOp(db: Sqlite, op: string, params: unknown): unknown {
   return (opNamed(op) as (tx: Tx, params: unknown) => unknown)(new Tx(db), params);
 }
+
+/** A schema version no build has reached yet. */
+export const NEWER_VERSION = SCHEMA.migrations.at(-1)!.version + 1;

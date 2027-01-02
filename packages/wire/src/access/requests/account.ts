@@ -75,7 +75,13 @@ export const ACCOUNT_REQUESTS = {
   'app.connect': request({
     ...accounts,
     title: 'Connect an app',
-    subject: strict({ app: str, updates: optStr, speaks: z.boolean(), starts: z.boolean() }),
+    subject: strict({
+      app: str,
+      updates: optStr,
+      speaks: z.boolean(),
+      starts: z.boolean(),
+      reads: z.boolean().optional(),
+    }),
     details: (s) => [
       ...quote('App', s.app),
       ...text(
@@ -83,6 +89,7 @@ export const ACCOUNT_REQUESTS = {
         [
           ...(s.speaks ? ['send messages as you'] : []),
           ...(s.starts ? ['start chats on your computers'] : []),
+          ...(s.reads === true ? ['read its chats over A2A'] : []),
         ]
           .join(', and ')
           .replace(/^./, (c) => c.toUpperCase()),

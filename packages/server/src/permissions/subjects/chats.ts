@@ -202,6 +202,7 @@ export const connectApp: Subject = (req) =>
     updates: textField(req.body, 'updateUrl'),
     speaks: field(req.body, 'sendsAsUser') === true,
     starts: field(req.body, 'startsChats') === true,
+    ...(field(req.body, 'usesA2a') === true ? { reads: true } : {}),
   });
 
 const templateNow = ({ templateId, name, owner, updatedAt }: Template) => ({

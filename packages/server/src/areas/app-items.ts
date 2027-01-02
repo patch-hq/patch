@@ -3,11 +3,14 @@ import { ItemChats } from '../app-items/chats.js';
 import { startOptions } from '../app-items/options.js';
 import { registerAppItemRoutes } from '../app-items/routes.js';
 import { AppItemStore } from '../app-items/store.js';
+import { AppTasks } from '../app-items/tasks.js';
 import { AppUpdates } from '../app-items/updates.js';
+import { registerA2aRoutes } from '../a2a/routes.js';
 import type { ChatStarter } from '../chat-starter.js';
 import type { FolderRegistry } from '../folder-registry.js';
 import type { SubscriptionStore } from '../jobs/webhook/subscriptions.js';
 import { configuredPublicUrl } from '../public-url.js';
+import { VERSION } from '../version.js';
 import type { CoreArea } from './core.js';
 
 const logOf = (core: CoreArea) => core.log.child({ component: 'app-items' });
@@ -38,10 +41,23 @@ export function buildAppItemsArea(
   },
 ): AppItemsArea {
   const { registry, hostLink, idGenerator, now } = core;
-  const { roster, records } = core.store;
+  const { db, roster, records } = core.store;
   const logger = logOf(core);
-  const updates = new AppUpdates({ store, roster, subscriptions, now, logger });
+  const tasks = new AppTasks({
+    db,
+    store,
+    roster,
+    records,
+    subscriptions,
+    idGenerator,
+    now,
+    logger,
+  });
+  const updates = new AppUpdates({ store, roster, subscriptions, tasks, now, logger });
   const unwatch = subscriptions.onMoved((chatId) => updates.chatMoved(chatId));
+  const unsubscribe = records.onCommit((chatIds) => {
+    for (const chatId of chatIds) void updates.chatWritten(chatId);
+  });
   registerAppItemRoutes(app, {
     logger,
     registry,
@@ -50,8 +66,10 @@ export function buildAppItemsArea(
     store,
     subscriptions,
     updates,
+    tasks,
     chats: new ItemChats({
       store,
+      tasks,
       registry,
       roster,
       hostLink,
@@ -64,10 +82,19 @@ export function buildAppItemsArea(
     publicUrl: configuredPublicUrl,
     now,
   });
+  registerA2aRoutes(app, {
+    store,
+    tasks,
+    publicUrl: configuredPublicUrl,
+    version: VERSION,
+    logger,
+  });
   app.addHook('onReady', async () => updates.start());
   app.addHook('onClose', async () => {
     unwatch();
+    unsubscribe();
     updates.stop();
+    await tasks.stop();
   });
   return {
     tieAppItem: ({ app: name, id, title }, chatId) => {

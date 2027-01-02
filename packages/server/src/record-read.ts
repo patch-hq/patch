@@ -1,7 +1,7 @@
 // The read half of the record, run on a reader's snapshot. Every statement is a key range or has a LIMIT, so
 // what a read costs follows the size of the answer, not the size of the chat.
 
-import type { StoppedBy, WireEvent } from '@patch/wire';
+import type { StoppedBy, TurnOutcome, WireEvent } from '@patch/wire';
 import { defineOps, defineStatements } from './db/registry.js';
 import type { Tx } from './db/tx.js';
 import { maxSeq, sideGet } from './record-apply.js';
@@ -98,6 +98,24 @@ function eventRows(
 function highWater(tx: Tx, chatId: string): number {
   const top = maxSeq(tx, chatId);
   return top < 0 ? -1 : Math.max(top, sideGet<number>(tx, chatId, 'reach', '') ?? -1);
+}
+
+interface RecordedTurn {
+  turnId: string;
+  started?: { seq: number; branchId?: string };
+  ended?: { seq: number; branchId?: string; outcome: TurnOutcome };
+}
+
+function lastTurnOf(tx: Tx, chatId: string, branchId: string): RecordedTurn | null {
+  let before = '\uffff';
+  for (;;) {
+    const at = tx.get(S.sideBefore, { chatId, kind: 'tpos', before });
+    if (at === undefined) return null;
+    const { turnId } = JSON.parse(at.json as string) as { turnId: string };
+    const turn = sideGet<RecordedTurn>(tx, chatId, 'turn', turnId)!;
+    if ((turn.started ?? turn.ended)!.branchId === branchId) return turn;
+    before = at.key as string;
+  }
 }
 
 /** Entries with the provider-id mark a surface forks by. */
@@ -269,6 +287,35 @@ export const RECORD_READ = defineOps('record.read', {
         sideGet(tx, p.chatId, 'turn', (JSON.parse(r.json as string) as { turnId: string }).turnId),
       ),
       next: rows.length > p.limit ? (page.at(-1)!.key as string) : null,
+    };
+  },
+
+  /**
+   * Where the chat's work stands in the record: the turn named, or else the branch's latest, the last message its
+   * agent wrote on the track, and how far the record reaches.
+   */
+  work: (
+    tx,
+    p: { chatId: string; turnId: string | null; branchId: string; track: TrackWhere | null },
+  ) => {
+    const turn =
+      p.turnId === null
+        ? lastTurnOf(tx, p.chatId, p.branchId)
+        : (sideGet<RecordedTurn>(tx, p.chatId, 'turn', p.turnId) ?? null);
+    const said = eventRows(tx, S.lastMessages, {
+      chatId: p.chatId,
+      n: 1,
+      roles: JSON.stringify(['assistant']),
+      ...params(p.track),
+    })[0];
+    return {
+      turn: turn && {
+        id: turn.turnId,
+        after: (turn.started ?? turn.ended)!.seq,
+        outcome: turn.ended?.outcome ?? null,
+      },
+      said: said?.seq ?? null,
+      through: highWater(tx, p.chatId),
     };
   },
 
