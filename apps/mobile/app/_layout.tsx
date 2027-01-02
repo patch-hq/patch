@@ -33,7 +33,6 @@ import { closeViewers } from '../src/lib/openViewers';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
-import { DeviceAskSheet } from '../src/components/DeviceAskSheet';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ArtifactViewerHost } from '../src/components/ArtifactViewer';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
@@ -383,7 +382,6 @@ export default function RootLayout(): React.ReactElement | null {
             )}
             <TimeZoneOffer />
             <SignInApprovalSheet />
-            <DeviceAskSheet />
             <VoiceNoteOverlay />
             <ChatLongPressSheet />
             <TaskSheets />

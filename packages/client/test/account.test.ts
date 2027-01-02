@@ -116,8 +116,6 @@ describe('account events', () => {
     } as never as Connection);
     expect([...handlers.keys()].sort()).toEqual([
       'cards.changed',
-      'check.device_requested',
-      'check.device_resolved',
       'notifications.changed',
       'settings.changed',
       'timers.changed',

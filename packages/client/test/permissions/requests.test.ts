@@ -161,7 +161,7 @@ describe('answering', () => {
   const checkState = (required: boolean): CheckState => ({
     protocol: CHECK_PROTOCOL,
     required,
-    setUp: true,
+    setUp: false,
     broken: false,
     enrolled: true,
     devices: [],
@@ -184,7 +184,7 @@ describe('answering', () => {
     changeFrames.takesChanges(true);
     usePresenceStore.setState({ connection: 'connected', hostOnline: true });
     usePresenceStore.getState().setServerProtocol(CHECK_PROTOCOL);
-    useCheckStore.setState({ server: null, requests: [], answering: {}, join: null, notice: null });
+    useCheckStore.setState({ server: null, answering: {} });
     useChatStore.getState()._reset();
     required = true;
     prove = vi.fn(async (c: CheckChallenge) => ({

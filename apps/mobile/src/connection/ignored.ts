@@ -7,4 +7,6 @@ export const ignoredByPhone: Readonly<Record<string, string>> = {
   'meeting.state': 'the phone has no meetings screen',
   notify: 'the desktop channel is for the desktop app; push reaches the phone another way',
   'device.session': 'no phone screen shows physical voice devices',
+  'check.device_requested': 'retired: only an older server sends it',
+  'check.device_resolved': 'retired: only an older server sends it',
 };

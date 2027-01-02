@@ -119,7 +119,6 @@ describe.each([
     expect(await rig.gate.verify('mac', answer(), signed(rig, device, 'mac', answer(), true))).toBe(
       'ok',
     );
-    expect(rig.devices.setUp).toBe(true);
     expect(rig.devices.get('mac')).toMatchObject({ kind: device.kind, label: 'Label mac' });
     expect(await rig.gate.verify('mac', answer(), signed(rig, device, 'mac', answer()))).toBe('ok');
   });
@@ -180,7 +179,7 @@ describe.each([
     const proof = signed(rig, device, 'mac', answer(), true);
     rig.state.now += CHALLENGE_LIFE_MS;
     expect(why(await rig.gate.verify('mac', answer(), proof))).toBe('check_failed');
-    expect(rig.devices.setUp).toBe(false);
+    expect(rig.devices.list()).toEqual([]);
   });
 
   it('is not a device of another server that holds the same key', async () => {
@@ -224,7 +223,7 @@ describe('a proof that is not one', () => {
     const device = p256Device();
     const proof = { ...signed(rig, device, 'mac', answer(), true), ...over } as CheckProof;
     expect(why(await rig.gate.verify('mac', answer(), proof))).toBe('check_failed');
-    expect(rig.devices.setUp).toBe(false);
+    expect(rig.devices.list()).toEqual([]);
   });
 
   it('is refused when the device checks another way', async () => {
@@ -252,38 +251,47 @@ describe('a proof that is not one', () => {
   });
 });
 
-describe('who may be first', () => {
-  it('is whoever proves a key first, and then nobody else can set itself up', async () => {
+describe('who may set itself up', () => {
+  it('is any device, each with its own key and none waiting for another', async () => {
     const rig = build();
-    const a = p256Device();
-    const b = ed25519Device();
     const results = await Promise.all([
-      rig.gate.verify('mac', answer(), signed(rig, a, 'mac', answer(), true)),
-      rig.gate.verify('linux', answer(), signed(rig, b, 'linux', answer(), true)),
+      rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true)),
+      rig.gate.verify('linux', answer(), signed(rig, ed25519Device(), 'linux', answer(), true)),
     ]);
-    expect(results.map(why).sort()).toEqual(['check_unknown_device', 'ok']);
+    expect(results).toEqual(['ok', 'ok']);
+    expect(rig.devices.list().map((d) => d.surfaceId)).toEqual(['mac', 'linux']);
+  });
+
+  it('is a device with no key yet: of two keys sent at once, one is kept', async () => {
+    const rig = build();
+    const results = await Promise.all([
+      rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true)),
+      rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true)),
+    ]);
+    expect(results.map(why).sort()).toEqual(['check_failed', 'ok']);
     expect(rig.devices.list()).toHaveLength(1);
   });
 
-  it('is not reopened when every device is gone', async () => {
+  it('is a new device when every other is gone', async () => {
     const rig = build();
     await rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true));
     rig.state.revoked.add('mac');
-    expect(rig.devices.list()).toEqual([]);
-    const stranger = ed25519Device();
     expect(
-      why(await rig.gate.verify('linux', answer(), signed(rig, stranger, 'linux', answer(), true))),
-    ).toBe('check_unknown_device');
-    expect(rig.devices.list()).toEqual([]);
+      await rig.gate.verify(
+        'linux',
+        answer(),
+        signed(rig, ed25519Device(), 'linux', answer(), true),
+      ),
+    ).toBe('ok');
+    expect(rig.devices.list().map((d) => d.surfaceId)).toEqual(['linux']);
   });
 
-  it('is reopened by the reset, and by nothing else', async () => {
+  it('is a device that lost its key, after the reset', async () => {
     const rig = build();
     await rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true));
     rig.devices.reset();
-    const next = ed25519Device();
     expect(
-      await rig.gate.verify('linux', answer(), signed(rig, next, 'linux', answer(), true)),
+      await rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true)),
     ).toBe('ok');
   });
 });
@@ -318,43 +326,6 @@ describe('when the records cannot be read', () => {
     ).toBe('check_unreadable');
     expect(why(await gate.verify('mac', answer(), undefined))).toBe('check_unreadable');
     expect(readFileSync(rig.file, 'utf8')).toBe('{ not json');
-  });
-});
-
-describe('asking to be allowed', () => {
-  const join = (rig: ReturnType<typeof build>, device: SoftDevice, surfaceId: string) => {
-    const subject: Subject = { for: 'join', value: {} };
-    return rig.gate.join(surfaceId, signed(rig, device, surfaceId, subject, true));
-  };
-
-  it('is refused before anyone is set up, since the device would just set itself up', async () => {
-    const rig = build();
-    expect(await join(rig, p256Device(), 'laptop')).toMatchObject({ error: 'check_failed' });
-  });
-
-  it('proves the device holds the key it names', async () => {
-    const rig = build();
-    await rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true));
-    const device = ed25519Device();
-    expect(await join(rig, device, 'laptop')).toEqual({
-      kind: 'ed25519',
-      publicKey: device.publicKey,
-    });
-    const subject: Subject = { for: 'join', value: {} };
-    const forged = {
-      ...signed(rig, ed25519Device(), 'laptop', subject, true),
-      publicKey: device.publicKey,
-    };
-    expect(await rig.gate.join('laptop', forged)).toMatchObject({
-      error: 'check_failed',
-    });
-  });
-
-  it('is refused from a device that is set up already', async () => {
-    const rig = build();
-    const device = p256Device();
-    await rig.gate.verify('mac', answer(), signed(rig, device, 'mac', answer(), true));
-    expect(await join(rig, p256Device(), 'mac')).toMatchObject({ error: 'check_failed' });
   });
 });
 
@@ -453,7 +424,7 @@ describe('a passkey', () => {
         }),
       ),
     ).toBe('check_failed');
-    expect(rig.devices.setUp).toBe(false);
+    expect(rig.devices.list()).toEqual([]);
   });
 
   it('works at localhost, shared by every server a computer loads through a relay, without one server taking another’s', async () => {
@@ -466,12 +437,6 @@ describe('a passkey', () => {
     expect(await assert(mine, both)).toBe('ok');
     expect(why(await assert(yours, both))).toBe('check_failed');
     expect(await assert(yours, yourKey)).toBe('ok');
-  });
-
-  it('is not a passkey that sets up when another way already has', async () => {
-    const rig = build();
-    await rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true));
-    expect(why(await register(rig, passkey(), 'web'))).toBe('check_unknown_device');
   });
 
   it('is refused when the device checks with a key, not a passkey', async () => {

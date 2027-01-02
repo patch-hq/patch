@@ -10,15 +10,11 @@ import {
   answerRequest,
   cardShown,
   type OpenRequest,
-  askToBeAllowed,
   changeFrames,
   outbox,
   CheckStopped,
   configureClient,
-  deviceRequested,
-  deviceResolved,
   proveAnswer,
-  withdrawAsk,
   request,
   setDeviceChecker,
   useCheckStore,
@@ -41,7 +37,7 @@ const challenge = (id = 'c1', expiresAt = Date.now() + 60_000): CheckChallenge =
 const state = (over: Partial<CheckState> = {}): CheckState => ({
   protocol: CHECK_PROTOCOL,
   required: true,
-  setUp: true,
+  setUp: false,
   broken: false,
   enrolled: true,
   devices: [{ surfaceId: 'other', kind: 'p256', label: 'Mac', addedAt: 1 }],
@@ -61,7 +57,7 @@ beforeEach(() => {
   usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   changeFrames.takesChanges(true);
   usePresenceStore.getState().setServerProtocol(CHECK_PROTOCOL);
-  useCheckStore.setState({ server: null, requests: [], answering: {}, join: null, notice: null });
+  useCheckStore.setState({ server: null, answering: {} });
   status = 'ready';
   prove = vi.fn(async (c: CheckChallenge) => ({
     id: c.id,
@@ -102,8 +98,8 @@ describe('proving an answer', () => {
     expect(body).toEqual({ for: 'answer', requestId: 'r1', decision: 'approve' });
   });
 
-  it('sets the first device up as it proves', async () => {
-    server.state = state({ setUp: false, enrolled: false });
+  it('sets a device with no key up as it proves, whoever else has one', async () => {
+    server.state = state({ enrolled: false });
     await proveAnswer('r1', 'approve', 'x');
     expect(prove.mock.calls[0]![2]).toBe(true);
   });
@@ -185,21 +181,10 @@ describe('proving an answer', () => {
     expect(urls()).toEqual(['/api/check/state']);
   });
 
-  it('stops a device that is not in the list, and one the server cannot read', async () => {
-    server.state = state({ enrolled: false });
-    expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'unknown-device' });
+  it('stops when the server cannot read who has a key', async () => {
     server.state = state({ broken: true });
     expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'unreadable' });
     expect(prove).not.toHaveBeenCalled();
-  });
-
-  it('says how to start again when no device is left to allow this one, and asks nobody', async () => {
-    server.state = state({ enrolled: false, devices: [] });
-    expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'nobody-left' });
-    expect(await askToBeAllowed()).toBe('nobody-left');
-    expect(useCheckStore.getState().join).toBeNull();
-    expect(prove).not.toHaveBeenCalled();
-    expect(urls()).not.toContain('/api/check/requests');
   });
 
   it('keeps two cards apart: each is asked its own challenge and proved on its own', async () => {
@@ -283,55 +268,6 @@ describe('a checked call', () => {
     );
     const failure = await request('/api/devices', { method: 'POST' }).catch((e: unknown) => e);
     expect((failure as CheckStopped).stop).toBe('update');
-  });
-
-  it('starts asking to be allowed when the server does not know this device', async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      const path = new URL(url).pathname;
-      if (path === '/api/check/state') return json(server.state);
-      if (path === '/api/check/challenge') return json({ required: true, ...challenge('j') });
-      if (path === '/api/check/requests') return json({ id: 'q1', expiresAt: Date.now() + 1000 });
-      return json({ error: 'check_unknown_device', message: 'x' }, 403);
-    });
-    const failure = await request('/api/devices', { method: 'POST' }).catch((e: unknown) => e);
-    expect((failure as CheckStopped).stop).toBe('unknown-device');
-    await vi.waitFor(() =>
-      expect(useCheckStore.getState().join).toEqual({
-        phase: 'waiting',
-        id: 'q1',
-      }),
-    );
-  });
-});
-
-describe('asking to be allowed', () => {
-  it('can be withdrawn: the request is denied by this device, and no word comes back as a denial', async () => {
-    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1' } });
-    await withdrawAsk();
-    expect(useCheckStore.getState().join).toBeNull();
-    const [url, init] = fetchMock.mock.calls.at(-1)!;
-    expect(new URL(String(url)).pathname).toBe('/api/check/requests/q1/deny');
-    expect(init.method).toBe('POST');
-    deviceResolved('q1', 'denied');
-    expect(useCheckStore.getState().notice).toBeNull();
-  });
-
-  it('is withdrawn when the request is already gone', async () => {
-    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1' } });
-    fetchMock.mockResolvedValueOnce(json({ error: 'not_found', message: 'x' }, 404));
-    await expect(withdrawAsk()).resolves.toBeUndefined();
-  });
-
-  it('shows what became of the ask, and the others see a request come and go', () => {
-    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1' } });
-    deviceRequested({ id: 'q2', label: 'Pixel', kind: 'p256', expiresAt: 5 });
-    expect(useCheckStore.getState().requests.map((r) => r.id)).toEqual(['q2']);
-    deviceResolved('q2', 'denied');
-    expect(useCheckStore.getState().requests).toEqual([]);
-    expect(useCheckStore.getState().join).not.toBeNull();
-    deviceResolved('q1', 'allowed');
-    expect(useCheckStore.getState().join).toBeNull();
-    expect(useCheckStore.getState().notice).toBe('Allowed. Approve again.');
   });
 });
 

@@ -7416,10 +7416,7 @@ export const SigninResolvedEvent = z
   .strict();
 export type SigninResolvedEvent = z.infer<typeof SigninResolvedEvent>;
 
-/**
- * Server → every app a person drives: a device that is not yet set up to check asks to be allowed to approve
- * (spec/10 § Device check). Allowing it is a checked call.
- */
+/** Retired: every device sets itself up (spec/10 § Device check). An older server sends it to apps, which ignore it. */
 export const CheckDeviceRequestedEvent = z
   .object({
     type: z.literal('check.device_requested'),
@@ -7431,7 +7428,7 @@ export const CheckDeviceRequestedEvent = z
   .strict();
 export type CheckDeviceRequestedEvent = z.infer<typeof CheckDeviceRequestedEvent>;
 
-/** Server → every app a person drives: the request was answered or lapsed, so its prompt goes. */
+/** Retired with `check.device_requested`. */
 export const CheckDeviceResolvedEvent = z
   .object({
     type: z.literal('check.device_resolved'),

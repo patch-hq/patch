@@ -190,8 +190,6 @@ const withoutAPerson: SentView = (event) => {
   switch (event.type) {
     case 'signin.requested':
     case 'signin.resolved':
-    case 'check.device_requested':
-    case 'check.device_resolved':
       return null;
     case 'host.host':
       return withoutMcpTargets(event);

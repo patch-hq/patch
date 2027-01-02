@@ -129,7 +129,7 @@ test('the first device sets itself up as it approves, and the proof holds', asyn
   context,
 }) => {
   await authenticator(context, page);
-  await server.attach(context, page, 'web-1');
+  await server.attach(context, 'web-1');
   await open(page);
   await ask(page);
   await shot(page, 'card');
@@ -144,7 +144,7 @@ test('the first device sets itself up as it approves, and the proof holds', asyn
 
 test('an enrolled device approves with an assertion that holds', async ({ page, context }) => {
   await authenticator(context, page);
-  await server.attach(context, page, 'web-1');
+  await server.attach(context, 'web-1');
   await open(page);
   await ask(page, 'approval-1');
   await page.getByTestId('request-allow').click();
@@ -163,7 +163,7 @@ test('a cancelled check leaves the card waiting, and the next press asks again',
   context,
 }) => {
   const verified = await authenticator(context, page);
-  await server.attach(context, page, 'web-1');
+  await server.attach(context, 'web-1');
   await open(page);
   await ask(page);
   await verified(false);
@@ -181,7 +181,7 @@ test('a cancelled check leaves the card waiting, and the next press asks again',
 
 test('Deny needs no check', async ({ page, context }) => {
   await authenticator(context, page);
-  await server.attach(context, page, 'web-1');
+  await server.attach(context, 'web-1');
   const calls: string[] = [];
   page.on('request', (r) => r.url().includes('/api/check/') && calls.push(r.url()));
   await open(page);
@@ -192,72 +192,23 @@ test('Deny needs no check', async ({ page, context }) => {
   expect(calls).toEqual([]);
 });
 
-test('a second browser asks, is allowed from the first, and then approves', async ({ browser }) => {
-  const a = await browser.newContext();
-  const b = await browser.newContext();
-  const pa = await a.newPage();
-  const pb = await b.newPage();
-  await authenticator(a, pa);
-  await authenticator(b, pb);
-  await server.attach(a, pa, 'web-1');
-  await server.attach(b, pb, 'web-2');
-  await open(pa);
-  await open(pb);
-  await ask(pa);
-  await pa.getByTestId('request-allow').click();
-  await expect.poll(() => answersSent(pa)).toHaveLength(1);
-  await server.verify('web-1', (await answersSent(pa))[0]!['check'] as Record<string, unknown>);
-
-  await ask(pb);
-  await pb.getByTestId('request-allow').click();
-  await expect(pb.getByTestId('check-waiting')).toBeVisible();
-  await expect(pb.getByTestId('check-waiting')).toContainText(
-    'Confirm this browser on another device',
-  );
-  await shot(pb, 'waiting');
-  await expect(pa.getByTestId('check-allow-title')).toBeVisible();
-  await shot(pa, 'allow');
-  await pa.getByTestId('check-allow').click();
-  await expect(pa.getByTestId('check-allow-prompt')).toHaveCount(0);
-  await expect(pb.getByTestId('check-waiting')).toHaveCount(0);
-  await expect(pb.getByTestId('request-note')).toHaveText('Allowed. Approve again.');
-  expect(server.devices.has('web-2')).toBe(true);
-
-  await pb.getByTestId('request-allow').click();
-  await expect.poll(() => answersSent(pb)).toHaveLength(1);
-  expect(
-    await server.verify('web-2', (await answersSent(pb))[0]!['check'] as Record<string, unknown>),
-  ).toBe('ok');
-  await a.close();
-  await b.close();
-});
-
-test('cancelling the wait withdraws the ask, so the other browser’s dialog closes', async ({
+test('a second browser sets itself up as it approves, and the first is asked nothing', async ({
   browser,
 }) => {
-  const a = await browser.newContext();
-  const b = await browser.newContext();
-  const pa = await a.newPage();
-  const pb = await b.newPage();
-  await authenticator(a, pa);
-  await authenticator(b, pb);
-  await server.attach(a, pa, 'web-1');
-  await server.attach(b, pb, 'web-2');
-  await open(pa);
-  await open(pb);
-  await ask(pa);
-  await pa.getByTestId('request-allow').click();
-  await expect.poll(() => answersSent(pa)).toHaveLength(1);
-  await server.verify('web-1', (await answersSent(pa))[0]!['check'] as Record<string, unknown>);
-  await ask(pb);
-  await pb.getByTestId('request-allow').click();
-  await expect(pa.getByTestId('check-allow-prompt')).toBeVisible();
-  await pb.getByTestId('check-waiting-cancel').click();
-  await expect(pb.getByTestId('check-waiting')).toHaveCount(0);
-  await expect(pa.getByTestId('check-allow-prompt')).toHaveCount(0);
-  expect(server.devices.has('web-2')).toBe(false);
-  await a.close();
-  await b.close();
+  for (const surface of ['web-1', 'web-2']) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await authenticator(context, page);
+    await server.attach(context, surface);
+    await open(page);
+    await ask(page);
+    await page.getByTestId('request-allow').click();
+    await expect.poll(() => answersSent(page)).toHaveLength(1);
+    const check = (await answersSent(page))[0]!['check'] as Record<string, unknown>;
+    expect(await server.verify(surface, check)).toBe('ok');
+    await context.close();
+  }
+  expect([...server.devices.keys()]).toEqual(['web-1', 'web-2']);
 });
 
 test('an address that is an IP cannot check: it says so and only Deny works', async ({
@@ -265,7 +216,7 @@ test('an address that is an IP cannot check: it says so and only Deny works', as
   context,
 }) => {
   await authenticator(context, page);
-  await server.attach(context, page, 'web-1');
+  await server.attach(context, 'web-1');
   const port = process.env['PATCH_PW_PORT'] ?? 5173;
   await context.route(`http://127.0.0.1:${port}/**`, async (route) =>
     route.fulfill({
@@ -293,22 +244,6 @@ test('an address that is an IP cannot check: it says so and only Deny works', as
   await expect(page.getByTestId('request-deny')).toBeVisible();
   await page.getByTestId('request-deny').click();
   await expect.poll(() => answersSent(page)).toHaveLength(1);
-});
-
-test('with no device left to allow this one, the card gives the command that starts again', async ({
-  page,
-  context,
-}) => {
-  await authenticator(context, page);
-  await server.attach(context, page, 'web-1');
-  server.setUp = true;
-  await open(page);
-  await ask(page);
-  await page.getByTestId('request-allow').click();
-  await expect(page.getByTestId('request-note')).toContainText('patch-server device-check reset');
-  await shot(page, 'nobody-left');
-  await expect(page.getByTestId('check-waiting')).toHaveCount(0);
-  await expect(page.getByTestId('request-deny')).toBeVisible();
 });
 
 test('Linked devices says how each one approves', async ({ page }) => {
@@ -342,7 +277,7 @@ test('Linked devices says how each one approves', async ({ page }) => {
     server: {
       protocol: 34,
       required: true,
-      setUp: true,
+      setUp: false,
       broken: false,
       enrolled: true,
       devices: [listed('d1', 'p256'), listed('d2', 'p256'), listed('d3', 'ed25519')],
@@ -352,6 +287,6 @@ test('Linked devices says how each one approves', async ({ page }) => {
   await expect(page.getByTestId('device-d1')).toContainText('This device · Approves with Touch ID');
   await expect(page.getByTestId('device-d2')).toContainText('Android · Approves with fingerprint');
   await expect(page.getByTestId('device-d3')).toContainText('Desktop · Approves with password');
-  await expect(page.getByTestId('device-d4')).toContainText("Web · Can't approve");
+  await expect(page.getByTestId('device-d4')).not.toContainText('Approves');
   await shot(page, 'devices');
 });

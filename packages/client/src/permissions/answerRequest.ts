@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import type { CheckProof } from '@patch/wire';
 import type { Level } from '@patch/wire/access';
-import { askToBeAllowed, proveAnswer, serverLacksCheck } from '../check/flow.js';
+import { proveAnswer, serverLacksCheck } from '../check/flow.js';
 import { deviceChecker, type CheckerStatus } from '../check/checker.js';
 import { setAnswering, useCheckStore, type Answering } from '../check/store.js';
 import { stopWords, type CheckStop } from '../check/words.js';
@@ -120,7 +120,6 @@ export async function answerRequest(r: OpenRequest, answer: RequestAnswer): Prom
     setAnswering(requestId, 'offline');
     return;
   }
-  useCheckStore.setState({ notice: null });
   setAnswering(requestId, 'checking');
   try {
     const level = answer.allow ? answer.level : undefined;
@@ -130,10 +129,6 @@ export async function answerRequest(r: OpenRequest, answer: RequestAnswer): Prom
     if (useCheckStore.getState().answering[requestId] !== 'checking') return;
     if (!checked.ok) {
       setAnswering(requestId, checked.stop);
-      if (checked.stop === 'unknown-device') {
-        const asked = await askToBeAllowed();
-        if (asked !== 'asked') setAnswering(requestId, asked);
-      }
       return;
     }
     follow(r, send(r, answer, checked.proof));
@@ -188,8 +183,6 @@ export function useCannotApprove(): CheckStop | null {
 
 export function useAnswerState(r: OpenRequest): AnswerState {
   const answering = useCheckStore((s) => s.answering[r.requestId]);
-  const asking = useCheckStore((s) => s.join !== null);
-  const notice = useCheckStore((s) => s.notice);
   const online = usePresenceStore((s) => s.connection === 'connected');
   const cannot = useCannotApprove();
   // It is said only where the check would be asked for: the group's own answers, or the widest level.
@@ -197,7 +190,7 @@ export function useAnswerState(r: OpenRequest): AnswerState {
   const stopped =
     cannot !== null && covered
       ? cannot
-      : busy(answering) || answering === undefined || (asking && answering === 'unknown-device')
+      : busy(answering) || answering === undefined
         ? null
         : answering;
   const kind = deviceChecker()?.kind;
@@ -205,7 +198,7 @@ export function useAnswerState(r: OpenRequest): AnswerState {
     busy: busy(answering),
     sent: answering === 'sent',
     held: answering === 'sent' && !online,
-    note: stopped ? stopWords(stopped, kind) : busy(answering) ? null : notice,
+    note: stopped ? stopWords(stopped, kind) : null,
     canGive: (answer) => cannot === null || !needsCheck(r, answer),
   };
 }

@@ -48,7 +48,7 @@ export class CheckGate {
     };
   }
 
-  /** Whether `proof` is this device's check of exactly this subject. A device that has never been set up and may be first is set up by it. */
+  /** Whether `proof` is this device's check of exactly this subject. A device that has no key yet is set up by it. */
   async verify(
     surfaceId: string,
     subject: Subject,
@@ -69,31 +69,19 @@ export class CheckGate {
         ? 'ok'
         : this.refuse('check_failed', this.challenge(surfaceId, subject), reason);
     }
-    if (devices.setUp) return this.refuse('check_unknown_device');
     const key = await this.proveNew(message, proof);
     if ('reason' in key) {
       return this.refuse('check_failed', this.challenge(surfaceId, subject), key.reason);
     }
-    const first = devices.first({
+    const kept = devices.setUp({
       ...key,
       surfaceId,
       label: this.deps.labelOf(surfaceId),
       addedAt: this.deps.now(),
     } as DeviceRow);
-    return first ? 'ok' : this.refuse('check_unknown_device');
-  }
-
-  /** A device that is not set up proves it holds a key, to ask to be allowed. */
-  async join(surfaceId: string, proof: CheckProof): Promise<NewKey | CheckRefusal> {
-    const { devices } = this.deps;
-    if (devices.broken) return this.refuse('check_unreadable');
-    const subject: Subject = { for: 'join', value: {} };
-    const message = this.messageFor(surfaceId, subject, proof.id);
-    if (message === undefined || !devices.setUp || devices.get(surfaceId)) {
-      return this.refuse('check_failed', undefined, 'this device cannot ask');
-    }
-    const key = await this.proveNew(message, proof);
-    return 'reason' in key ? this.refuse('check_failed', undefined, key.reason) : key;
+    return kept
+      ? 'ok'
+      : this.refuse('check_failed', this.challenge(surfaceId, subject), 'it has a key already');
   }
 
   /** After the reset nothing asked before it can be proved. */

@@ -16,7 +16,7 @@ import { api } from '../rest/endpoints/index.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deviceChecker, type DeviceChecker } from './checker.js';
 import { useCheckStore } from './store.js';
-import { JOIN_WHAT, JOIN_WORDS, type CheckStop } from './words.js';
+import type { CheckStop } from './words.js';
 
 /** A proof to attach, no proof because none is asked of this answer, or the reason there is none. */
 export type Checked = { ok: true; proof?: CheckProof } | { ok: false; stop: CheckStop };
@@ -45,7 +45,7 @@ function protocolKnown(): Promise<number> {
 
 export async function refreshCheckState(): Promise<CheckState> {
   const server = await api.checkState();
-  useCheckStore.setState({ server, requests: server.requests });
+  useCheckStore.setState({ server });
   return server;
 }
 
@@ -66,12 +66,6 @@ async function ready(state: CheckState): Promise<DeviceChecker | CheckStop> {
   if (status === 'no-policy') return 'no-policy';
   if (status === 'invalidated') return 'invalidated';
   return checker;
-}
-
-/** Why this device may not answer yet, or null: once setup has happened, a device on the list has to allow it. */
-function notAllowed(state: CheckState): 'unknown-device' | 'nobody-left' | null {
-  if (!state.setUp || state.enrolled) return null;
-  return state.devices.length === 0 ? 'nobody-left' : 'unknown-device';
 }
 
 async function prove(
@@ -99,8 +93,6 @@ export async function proveAnswer(
   if (!state.required) return { ok: true };
   const checker = await ready(state);
   if (typeof checker === 'string') return stop(checker);
-  const waits = notAllowed(state);
-  if (waits) return stop(waits);
   const challenge = await api
     .checkChallenge({ for: 'answer', requestId, decision, ...(level ? { level } : {}) })
     .catch((e: unknown) => {
@@ -117,8 +109,6 @@ export async function proveRoute(challenge: CheckChallenge, what: string): Promi
   const state = await refreshCheckState();
   const checker = await ready(state);
   if (typeof checker === 'string') return stop(checker);
-  const waits = notAllowed(state);
-  if (waits) return stop(waits);
   return prove(checker, challenge, what, !state.enrolled);
 }
 
@@ -127,72 +117,4 @@ export function proofHeader(proof: CheckProof): Record<string, string> {
   const bytes = new TextEncoder().encode(JSON.stringify(proof));
   const b64 = btoa(String.fromCharCode(...bytes));
   return { [CHECK_HEADER]: b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') };
-}
-
-/** This device is not allowed to approve: ask the devices that are. It then waits for `check.device_resolved`. */
-export async function askToBeAllowed(): Promise<CheckStop | 'asked'> {
-  const { join } = useCheckStore.getState();
-  if (join) return 'asked';
-  useCheckStore.setState({ join: { phase: 'checking' }, notice: null });
-  try {
-    const state = await refreshCheckState();
-    const checker = await ready(state);
-    if (typeof checker === 'string') return checker;
-    if (notAllowed(state) === 'nobody-left') return 'nobody-left';
-    const challenge = await api.checkChallenge({ for: 'join' });
-    if (!challenge.required) throw new Error('The server asked for no check of a device joining');
-    const proved = await prove(checker, challenge, JOIN_WHAT, true);
-    if (!proved.ok) return proved.stop;
-    const asked = await api.checkAsk({ proof: proved.proof! });
-    useCheckStore.setState({
-      join: { phase: 'waiting', id: asked.id },
-    });
-    return 'asked';
-  } finally {
-    if (useCheckStore.getState().join?.phase === 'checking') useCheckStore.setState({ join: null });
-  }
-}
-
-/** Withdraw this device's ask: it denies its own request, so the other devices' dialogs close too. A request already gone is withdrawn. */
-export async function withdrawAsk(): Promise<void> {
-  const { join } = useCheckStore.getState();
-  if (join?.phase !== 'waiting') return;
-  useCheckStore.setState({ join: null });
-  try {
-    await api.checkDeny(join.id);
-  } catch (e) {
-    if (!(e instanceof ApiError && e.status === 404)) throw e;
-  }
-}
-
-export const allowDevice = (id: string) => api.checkAllow(id);
-export const denyDevice = (id: string) => api.checkDeny(id);
-
-/** `check.device_requested`: another device asks. */
-export function deviceRequested(r: {
-  id: string;
-  label: string;
-  kind: CheckState['requests'][number]['kind'];
-  expiresAt: number;
-}): void {
-  useCheckStore.setState((s) => ({ requests: [...s.requests.filter((x) => x.id !== r.id), r] }));
-}
-
-/** `check.device_resolved`: the prompt goes, and this device's own ask is answered. */
-export function deviceResolved(id: string, outcome: keyof typeof JOIN_WORDS): void {
-  const { join } = useCheckStore.getState();
-  const mine = join?.phase === 'waiting' && join.id === id;
-  useCheckStore.setState((s) => ({
-    requests: s.requests.filter((r) => r.id !== id),
-    ...(mine
-      ? {
-          join: null,
-          notice: JOIN_WORDS[outcome],
-          answering: Object.fromEntries(
-            Object.entries(s.answering).filter(([, a]) => a !== 'unknown-device'),
-          ),
-        }
-      : {}),
-  }));
-  if (mine) void refreshCheckState();
 }

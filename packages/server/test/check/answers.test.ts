@@ -78,7 +78,7 @@ describe('answering a sensitive card while the check is required', () => {
     const p = r.proof(id, 'approve');
     expect(await r.answer(id, 'approve', undefined, p)).toBe('pass');
     expect(r.approvals.waiting(id)).toBeUndefined();
-    expect(r.devices.setUp).toBe(true);
+    expect(r.devices.list()).toHaveLength(1);
   });
 
   it('refuses a proof made for another level', async () => {

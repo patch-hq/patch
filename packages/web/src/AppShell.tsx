@@ -39,7 +39,6 @@ import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
 import { callSurface } from './lib/callSurface.js';
-import { DeviceCheckPrompts } from './components/DeviceCheckPrompts.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -654,7 +653,6 @@ export function AppShell(): JSX.Element {
         onDismiss={(callId) => callSurface.decline(callId)}
       />
       <SignInApprovalPrompt />
-      <DeviceCheckPrompts />
       <TimeZoneOffer />
       <VoiceNoteOverlay />
       <VoicePermissionBanner />
