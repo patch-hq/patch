@@ -1,0 +1,40 @@
+# Runs a release or a Mac app once more when GitHub failed it before any of its steps ran
+# (scripts/rerun-release.mjs): a machine that could not download an action, or never came.
+#
+# Its token can start runs again. It installs nothing and runs that one script, from main. It uses
+# no action, not even checkout: downloading those is what fails on the days this is for.
+
+name: rerun release
+
+on:
+  workflow_run:
+    workflows: [release, mac app]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    if: >-
+      github.repository == 'patch-hq/patch' && github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Fetch the script
+        run: |
+          mkdir -p scripts/lib
+          for f in scripts/rerun-release.mjs scripts/lib/is-main.mjs; do
+            curl -fsS --retry 5 --retry-all-errors --max-time 20 -o "$f" \
+              -H "authorization: Bearer $GITHUB_TOKEN" -H 'accept: application/vnd.github.raw' \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA"
+          done
+      - run: node scripts/rerun-release.mjs

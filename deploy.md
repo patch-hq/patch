@@ -91,6 +91,10 @@ A merge is published once it has built and been signed, and later when main's pr
 release is still going. A
 changed app follows in its own time (step 1).
 
+A release or Mac app that GitHub failed before any of its steps ran (an action that would not
+download, a machine that never came) is run again once, by itself (`rerun-release.yml`). Any
+other failure waits for someone to read it.
+
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`
 only; delete it to go back. The jobs install Patch and a login service, so that
