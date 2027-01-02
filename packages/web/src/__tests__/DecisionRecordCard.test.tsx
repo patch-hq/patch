@@ -48,14 +48,14 @@ describe('an answer the host has not settled', () => {
 });
 
 describe('DecisionRecordCard', () => {
-  it("lists a form card's questions with their answers, and Skipped for a blank one", () => {
+  it("lists a form card's questions with their answers, and Not answered for a blank one", () => {
     const turn = formatDecisionTurn(
       {
         kind: 'form',
         title: 'GP form',
         questions: [
           { kind: 'yesno', question: 'New problem?' },
-          { kind: 'text', question: 'Anything else?', optional: true },
+          { kind: 'text', question: 'Anything else?' },
         ],
       },
       { action: 'answer', form: [['Yes'], []] },
@@ -70,7 +70,7 @@ describe('DecisionRecordCard', () => {
       ]),
     ).toEqual([
       ['New problem?', 'Yes'],
-      ['Anything else?', 'Skipped'],
+      ['Anything else?', 'Not answered'],
     ]);
   });
 

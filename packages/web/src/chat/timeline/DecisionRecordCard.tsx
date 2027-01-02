@@ -1,7 +1,7 @@
 // An answer to a decision card, drawn as its record in the transcript (spec/14 § Decision cards):
 // the short answer, then exactly what the agent received, folded like the other system lines.
 import type { JSX, ReactNode } from 'react';
-import { QUESTION_SKIPPED, type DecisionRecord } from '@patch/wire';
+import { QUESTION_UNANSWERED, type DecisionRecord } from '@patch/wire';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { SystemContextText } from './messageParts.js';
 
@@ -57,7 +57,9 @@ export function DecisionRecordCard({
             {record.form.map(({ question, answer }, i) => (
               <div key={i} className="r-form-row">
                 <dt>{question}</dt>
-                <dd className={answer === QUESTION_SKIPPED ? 'skipped' : undefined}>{answer}</dd>
+                <dd className={answer === QUESTION_UNANSWERED ? 'unanswered' : undefined}>
+                  {answer}
+                </dd>
               </div>
             ))}
           </dl>

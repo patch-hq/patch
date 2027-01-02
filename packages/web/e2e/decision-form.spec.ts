@@ -38,7 +38,7 @@ const sent = (page: Page): Promise<{ text: string; answers?: unknown }[]> =>
   );
 
 test.describe('form card', () => {
-  test('waits for every required answer, then sends them together', async ({ page }) => {
+  test('sends every answer together', async ({ page }) => {
     await load(page);
     const questions = page.getByTestId('form-question');
     await expect(questions).toHaveCount(5);
@@ -54,12 +54,7 @@ test.describe('form card', () => {
     await questions.nth(1).getByTestId('form-select').selectOption('1 to 4 weeks');
     await questions.nth(2).getByRole('checkbox', { name: 'Itchy eyes' }).click();
     await questions.nth(2).getByRole('checkbox', { name: 'Sneezing' }).click();
-    await expect(send).toBeDisabled();
     await questions.nth(3).getByTestId('form-number').fill('6');
-    await expect(questions.nth(4).getByTestId('form-text')).toHaveAttribute(
-      'placeholder',
-      'Optional',
-    );
     await expect(send).toBeEnabled();
 
     await send.click();
@@ -72,6 +67,23 @@ test.describe('form card', () => {
         },
       },
     ]);
+  });
+
+  test('sends with one question answered, and the record says which were not', async ({ page }) => {
+    await load(page);
+    const yes = page.getByTestId('form-question').nth(0).getByRole('radio', { name: 'Yes' });
+    const send = page.getByTestId('decision-send');
+    await yes.click();
+    await expect(send).toBeEnabled();
+    await yes.click();
+    await expect(send).toBeDisabled();
+    await yes.click();
+    await send.click();
+    expect(await sent(page)).toEqual([
+      { text: '', answers: { decisionId: 'd-form', form: [['Yes'], [], [], [], []] } },
+    ]);
+    const answers = page.getByTestId('decision-record-form').getByRole('definition');
+    await expect(answers).toHaveText(['Yes', ...Array<string>(4).fill('Not answered')]);
   });
 
   test('a picked single answer clears when pressed again', async ({ page }) => {

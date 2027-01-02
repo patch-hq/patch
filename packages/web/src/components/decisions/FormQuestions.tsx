@@ -68,7 +68,7 @@ function Control({
           value={typed}
           onChange={(e) => onChange(e.target.value === '' ? [] : [e.target.value])}
         >
-          <option value="">{q.optional ? 'Optional' : 'Choose'}</option>
+          <option value="">Choose</option>
           {(q.options ?? []).map((o) => (
             <option key={o} value={o}>
               {o}
@@ -83,7 +83,6 @@ function Control({
           inputMode="decimal"
           aria-label={q.question}
           data-testid="form-number"
-          placeholder={q.optional ? 'Optional' : undefined}
           value={typed}
           onChange={(e) => onChange([e.target.value])}
         />
@@ -95,7 +94,6 @@ function Control({
           rows={1}
           aria-label={q.question}
           data-testid="form-text"
-          placeholder={q.optional ? 'Optional' : undefined}
           value={typed}
           onChange={(e) => onChange([e.target.value])}
         />

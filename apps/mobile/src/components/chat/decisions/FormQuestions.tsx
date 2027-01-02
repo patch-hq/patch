@@ -107,7 +107,7 @@ function Dropdown({
             color: picked === undefined ? colors.ink3 : colors.ink,
           }}
         >
-          {picked ?? (q.optional ? 'Optional' : 'Choose')}
+          {picked ?? 'Choose'}
         </Text>
         <ChevronDown size={18} color={colors.ink2} />
       </Pressable>
@@ -173,8 +173,6 @@ function Control({
           testID="form-number"
           accessibilityLabel={q.question}
           keyboardType="decimal-pad"
-          placeholder={q.optional ? 'Optional' : undefined}
-          placeholderTextColor={colors.ink3}
           value={answer[0] ?? ''}
           onChangeText={(t) => onChange([t])}
           style={{ ...field, width: 110 }}
@@ -186,8 +184,6 @@ function Control({
           testID="form-text"
           accessibilityLabel={q.question}
           multiline
-          placeholder={q.optional ? 'Optional' : undefined}
-          placeholderTextColor={colors.ink3}
           value={answer[0] ?? ''}
           onChangeText={(t) => onChange([t])}
           style={{ ...field, textAlignVertical: 'top' }}

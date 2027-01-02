@@ -6,7 +6,7 @@ import { formOf, useDeckStore } from '@patch/client';
 import {
   DECISION_NOTHING_TO_ADD,
   decisionLabels,
-  formLeft,
+  formStarted,
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
@@ -135,7 +135,7 @@ export function DecisionAnswers({
           data-answer
           className="dc-send"
           data-testid="decision-send"
-          disabled={off || formLeft(card.questions ?? [], formOf(deck, card)) > 0}
+          disabled={off || !formStarted(formOf(deck, card) ?? [])}
           onClick={once(() => actions.answer())}
         >
           Send answers

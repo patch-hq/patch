@@ -16,8 +16,8 @@ export const FORM_LIMITS = {
 
 /** The two answers a yes/no question offers. */
 export const QUESTION_YESNO = ['Yes', 'No'] as const;
-/** What the agent is told for an optional question left blank. */
-export const QUESTION_SKIPPED = 'Skipped';
+/** What the agent is told for a question left blank, so a blank never reads as a no. */
+export const QUESTION_UNANSWERED = 'Not answered';
 
 /** One question as the agent passes it. */
 export const DecisionQuestion = z
@@ -34,7 +34,6 @@ export const DecisionQuestion = z
       .max(FORM_LIMITS.options.max)
       .optional(),
     multi: z.boolean().optional(),
-    optional: z.boolean().optional(),
   })
   .strict()
   .superRefine((q, ctx) => {
@@ -59,7 +58,6 @@ export const DecisionQuestionView = z.object({
   question: z.string(),
   options: z.array(z.string()).optional(),
   multi: z.boolean().optional(),
-  optional: z.boolean().optional(),
 });
 export type DecisionQuestionView = z.infer<typeof DecisionQuestionView>;
 
@@ -74,7 +72,7 @@ const blank = (answer: readonly string[]): boolean => answer.every((a) => a.trim
 const isNumber = (s: string): boolean => s.trim() !== '' && Number.isFinite(Number(s.trim()));
 
 function questionProblem(q: DecisionQuestionView, answer: readonly string[]): string | null {
-  if (blank(answer)) return q.optional ? null : `answer “${q.question}”`;
+  if (blank(answer)) return null;
   switch (q.kind) {
     case 'yesno':
       return answer.length === 1 && (QUESTION_YESNO as readonly string[]).includes(answer[0]!)
@@ -100,12 +98,18 @@ function questionProblem(q: DecisionQuestionView, answer: readonly string[]): st
   }
 }
 
+/** Whether any question has an answer, which is all a form needs to be sent. */
+export function formStarted(form: readonly (readonly string[])[]): boolean {
+  return form.some((answer) => !blank(answer));
+}
+
 /** Why `form` does not answer `questions`, or null when it does. */
 export function formProblem(
   questions: readonly DecisionQuestionView[],
   form: readonly (readonly string[])[],
 ): string | null {
-  if (form.length !== questions.length) return 'answer every question on the card';
+  if (form.length !== questions.length) return 'send one answer, or a blank, for each question';
+  if (!formStarted(form)) return 'answer at least one question';
   for (const [i, q] of questions.entries()) {
     const problem = questionProblem(q, form[i]!);
     if (problem !== null) return problem;
@@ -113,17 +117,9 @@ export function formProblem(
   return null;
 }
 
-/** How many questions that need an answer still have none. */
-export function formLeft(
-  questions: readonly DecisionQuestionView[],
-  form: readonly (readonly string[])[] | undefined,
-): number {
-  return questions.filter((q, i) => !q.optional && blank(form?.[i] ?? [])).length;
-}
-
 const ANSWERS_HEAD = 'Answers:';
 
-/** The answers as the agent's turn puts them: each question, then what was given or Skipped. */
+/** The answers as the agent's turn puts them: each question, then what was given or `QUESTION_UNANSWERED`. */
 export function formTurnLines(
   questions: readonly DecisionQuestionView[],
   form: readonly (readonly string[])[],
@@ -132,7 +128,10 @@ export function formTurnLines(
     ANSWERS_HEAD,
     ...questions.flatMap((q, i) => {
       const given = (form[i] ?? []).map((a) => a.trim()).filter((a) => a !== '');
-      return [`Q: ${q.question}`, `A: ${given.length > 0 ? given.join(', ') : QUESTION_SKIPPED}`];
+      return [
+        `Q: ${q.question}`,
+        `A: ${given.length > 0 ? given.join(', ') : QUESTION_UNANSWERED}`,
+      ];
     }),
   ];
 }

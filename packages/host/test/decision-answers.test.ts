@@ -116,7 +116,7 @@ describe('a message that answers a card', () => {
     });
   });
 
-  it("takes a form's answers together, and refuses one with a required question blank", async () => {
+  it('takes a form with some questions blank, telling the agent which, and refuses one with none answered', async () => {
     await withRig(async (t) => {
       const id = await card(t, {
         kind: 'form',
@@ -124,23 +124,23 @@ describe('a message that answers a card', () => {
         questions: [
           { kind: 'yesno', question: 'New problem?' },
           { kind: 'number', question: 'How bad?' },
-          { kind: 'text', question: 'Anything else?', optional: true },
+          { kind: 'text', question: 'Anything else?' },
         ],
       });
       const submit = vi.spyOn(t.daemon.admission, 'submitInput').mockResolvedValue();
       const blank = await input(t, {
         localId: 'f1',
-        answers: { decisionId: id, form: [['Yes'], [], []] },
+        answers: { decisionId: id, form: [[], [], []] },
       });
       expect(blank.find((e) => e.type === 'chat.error')).toMatchObject({ rejectedLocalId: 'f1' });
       expect(status(t, id)?.status).toBe('open');
       await input(t, {
         localId: 'f2',
         message: 'thanks',
-        answers: { decisionId: id, form: [['Yes'], ['6'], []] },
+        answers: { decisionId: id, form: [[], ['6'], []] },
       });
       expect(submit.mock.calls[0]![0].message).toBe(
-        '[Decision] GP form\nAnswers:\nQ: New problem?\nA: Yes\nQ: How bad?\nA: 6\nQ: Anything else?\nA: Skipped\nNote: thanks',
+        '[Decision] GP form\nAnswers:\nQ: New problem?\nA: Not answered\nQ: How bad?\nA: 6\nQ: Anything else?\nA: Not answered\nNote: thanks',
       );
       expect(status(t, id)).toMatchObject({ status: 'answered', answeredBy: 'f2' });
     });

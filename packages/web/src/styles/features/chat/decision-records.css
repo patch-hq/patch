@@ -69,7 +69,7 @@
   color: var(--ink);
   white-space: pre-wrap;
 }
-.dc-record .r-form dd.skipped {
+.dc-record .r-form dd.unanswered {
   color: var(--ink-3);
 }
 @media (max-width: 640px) {
