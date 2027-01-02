@@ -201,6 +201,13 @@ test('an update lands on the next ordinary quit, and only once the signed releas
   assert.equal(src.match(/squirrel\.checkForUpdates\(\)/g)?.length, 1, 'one hand-over to Squirrel');
 });
 
+test('an app that cannot start looks for a newer build before the error box, which stops its network', () => {
+  const src = readFileSync(join(here, 'main.ts'), 'utf8');
+  const look = src.indexOf('if (await updateInsteadOfStarting(');
+  const box = src.indexOf("dialog.showErrorBox('Patch could not start'");
+  assert.ok(look > 0 && look < box);
+});
+
 // A click on any toast but the latest was dropped when the unreferenced
 // Notification was garbage-collected; every shown toast must be held until it
 // is clicked or closed.

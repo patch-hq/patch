@@ -164,11 +164,6 @@ export function diagnoseUpdater(env: {
   /** Is the bundle signed with a real (non-adhoc) identity? */
   signed: boolean;
   /**
-   * Set when this app has no server to take updates from — it runs its own
-   * (spec/05 § Desktop first run, "On this Mac"). The feed is the server's.
-   */
-  noFeedReason?: string | null;
-  /**
    * The platform the shell runs on. Only macOS gates an update on the bundle's
    * signature (Squirrel.Mac); on Linux electron-updater replaces the AppImage
    * file itself, which it can only do when the app was started from one.
@@ -182,7 +177,6 @@ export function diagnoseUpdater(env: {
   if (!env.isPackaged) {
     return 'running from source (pnpm dev) — only a packaged build can self-update';
   }
-  if (env.noFeedReason) return env.noFeedReason;
   if (!env.hasUpdateConfig) {
     return (
       'this build has no app-update.yml, so it can never check for updates — ' +
@@ -218,17 +212,6 @@ export function diagnoseUpdater(env: {
     );
   }
   return null;
-}
-
-/**
- * Whether the shell should ever ask electron-updater to check. The shipped
- * app-update.yml names a placeholder feed (`updates.invalid`) that is replaced at
- * runtime by the server's own; a shell with no feed of its own ("On this Mac")
- * must not fall back to that placeholder — it would record a DNS error every
- * hour over the honest `disabledReason`.
- */
-export function shouldPollFeed(env: { hasUpdateConfig: boolean; feedUrl: string | null }): boolean {
-  return env.hasUpdateConfig && env.feedUrl !== null;
 }
 
 /**
@@ -558,35 +541,67 @@ export function savePersisted(
 export type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
 /**
- * One file of the release the server at `origin` publishes, beside the app's update feed.
+ * Where the app's own updates come from, put in place of the placeholder (`updates.invalid`) the
+ * shipped app-update.yml names. `url` ends in a slash; release files sit directly under it.
+ */
+export interface Feed {
+  url: string;
+  /** Take only a release the stable key signed too. */
+  stableOnly: boolean;
+}
+
+/** The feed a Patch server publishes. */
+export const serverFeed = (origin: string): Feed => ({
+  url: `${origin}/api/desktop/`,
+  stableOnly: false,
+});
+
+/**
+ * An app follows the server it is connected to. One that runs its own server carries that server's
+ * release, and one that could not start may have reached none: both take the project's stable release.
+ */
+export function feedFor(server: { origin: string; own: boolean } | null, repo: string): Feed {
+  return server && !server.own
+    ? serverFeed(server.origin)
+    : { url: `https://github.com/${repo}/releases/latest/download/`, stableOnly: true };
+}
+
+/**
+ * One file of the release `feed` publishes, beside the app's update feed.
  * Asked without a credential, like the feed: what makes the answer trustworthy is the
  * signature on release.json, not who was asked.
  */
 export async function fetchReleaseFile(
-  origin: string,
+  feed: Feed,
   name: string,
   fetchImpl: Fetch,
 ): Promise<Uint8Array> {
-  const res = await fetchImpl(`${origin}/api/desktop/${name}`, {
+  const res = await fetchImpl(`${feed.url}${name}`, {
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     throw new Error(
-      `the server answered ${res.status} for ${name}, so its release cannot be verified: not updating from it`,
+      `the update feed answered ${res.status} for ${name}, so its release cannot be verified: not updating from it`,
     );
   }
   return new Uint8Array(await res.arrayBuffer());
 }
 
-/** The server's release.json, once its signature has verified. */
+/** The feed's release.json, once its signature has verified. */
 export async function fetchRelease(
-  origin: string,
+  feed: Feed,
   verifier: ReleaseVerifier,
   fetchImpl: Fetch,
 ): Promise<ReleaseManifest> {
-  const manifest = await fetchReleaseFile(origin, 'release.json', fetchImpl);
-  const signature = await fetchReleaseFile(origin, 'release.json.sig', fetchImpl);
-  return verifier.verifyRelease(manifest, Buffer.from(signature).toString('utf8'));
+  const manifest = await fetchReleaseFile(feed, 'release.json', fetchImpl);
+  const signature = Buffer.from(
+    await fetchReleaseFile(feed, 'release.json.sig', fetchImpl),
+  ).toString('utf8');
+  const release = verifier.verifyRelease(manifest, signature);
+  if (feed.stableOnly && !verifier.isStableRelease(release, manifest, signature)) {
+    throw new Error(`release ${release.version} is not signed as stable: not updating from it`);
+  }
+  return release;
 }
 
 /** The release file that says which app the release carries: its version and file name. */

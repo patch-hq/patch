@@ -15,9 +15,15 @@ import { resealOlder, savedFile, type SavedConnection, type SavedFile } from './
 export { loadTypedCode } from '@patch/auth/typed-code';
 export { machineName } from '@patch/wire/machine-name';
 export { keyBridgeRequests } from './bridge-key-requests.js';
-export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
+export {
+  verifyRelease,
+  isStableRelease,
+  checkReleaseFile,
+  checkReleaseIsNewer,
+  compareVersions,
+} from '@patch/auth';
 export { PINS, downloadPinned } from '@patch/auth';
-export { isProofForNow } from '@patch/wire';
+export { isProofForNow, RELEASE_REPO } from '@patch/wire';
 import { DEVICE_PROOF_HEADER, requestProofMessage } from '@patch/wire';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';

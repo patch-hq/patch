@@ -22,7 +22,9 @@ import {
   debName,
   diagnoseUpdater,
   conciseReason,
-  shouldPollFeed,
+  feedFor,
+  type Feed,
+  serverFeed,
   emptyPersisted,
   initialUpdaterState,
   parsePersisted,
@@ -441,18 +443,6 @@ test('older persisted state (no staleSince) parses as not-behind rather than thr
   assert.equal(persisted.staleSince, null);
 });
 
-test('an app that runs its own server has no feed to update from, and says so', () => {
-  const reason = diagnoseUpdater({
-    platform: 'darwin',
-    isPackaged: true,
-    hasUpdateConfig: true,
-    version: '0.1.5',
-    signed: true,
-    noFeedReason: 'This app runs its own server, so it has no feed to update from.',
-  });
-  assert.equal(reason, 'This app runs its own server, so it has no feed to update from.');
-});
-
 // "Patch sometimes locks up, maybe after an update" (Todoist 6hh3QMg45hVwMxp6).
 // `await autoUpdater.checkForUpdates()` had no time limit: a feed that never
 // answered left `checking: true` for good and the panel's "Check now" awaiting
@@ -548,26 +538,26 @@ test('a newer version appearing after a download means nothing newer is installa
   assert.equal(t.downloaded, true);
 });
 
-// --- shouldPollFeed: never poll the build's placeholder feed ----------------
+// --- feedFor: whose releases the app takes -----------------------------------
 
-test('a shell with no feed of its own never polls the placeholder in app-update.yml', () => {
-  // The shipped app-update.yml points at https://updates.invalid/ — "On this Mac"
-  // has no feed, so polling would record a DNS error hourly over the honest reason.
-  assert.equal(shouldPollFeed({ hasUpdateConfig: true, feedUrl: null }), false);
+const PROJECT_FEED = {
+  url: 'https://github.com/acme/patch/releases/latest/download/',
+  stableOnly: true,
+};
+
+test('an app connected to a server takes its updates from that server', () => {
+  assert.deepEqual(feedFor({ origin: 'https://patch.example', own: false }, 'acme/patch'), {
+    url: 'https://patch.example/api/desktop/',
+    stableOnly: false,
+  });
 });
 
-test('a shell with a feed and an update config polls', () => {
-  assert.equal(
-    shouldPollFeed({ hasUpdateConfig: true, feedUrl: 'https://patch.example/api/desktop/' }),
-    true,
+test('an app that runs its own server, or reached none, takes the project’s stable release', () => {
+  assert.deepEqual(
+    feedFor({ origin: 'http://127.0.0.1:27219', own: true }, 'acme/patch'),
+    PROJECT_FEED,
   );
-});
-
-test('a shell without app-update.yml never polls, feed or not', () => {
-  assert.equal(
-    shouldPollFeed({ hasUpdateConfig: false, feedUrl: 'https://patch.example/api/desktop/' }),
-    false,
-  );
+  assert.deepEqual(feedFor(null, 'acme/patch'), PROJECT_FEED);
 });
 
 test('initialUpdaterState: a prerelease that has been superseded by its release counts as installed', () => {
@@ -792,9 +782,9 @@ const carrying = (version: string, file = ZIP): Record<string, string> => ({
 const buffers = (files: Record<string, string>): Record<string, Buffer> =>
   Object.fromEntries(Object.entries(files).map(([name, body]) => [name, Buffer.from(body)]));
 /** What a server gives of release 1.1.60 when the app it carries is `version`. */
-const release = async (signer: TestSigner, version: string, file = ZIP) => ({
+const release = async (signer: TestSigner, version: string, file = ZIP, stable = false) => ({
   ...buffers(carrying(version, file)),
-  ...(await signer.sign('1.1.60', carrying(version, file))),
+  ...(await signer.sign('1.1.60', carrying(version, file), stable)),
 });
 
 /** One attempt to update the app running `running` from a server answering with `served`. */
@@ -803,16 +793,17 @@ async function attempt(
   served: Record<string, Buffer>,
   downloaded: string,
   running = '1.1.42',
+  feed: Feed = serverFeed('https://patch.example'),
 ) {
   const file = join(mkdtempSync(join(tmpdir(), 'patch-update-')), ZIP);
   let downloads = 0;
   const get: Fetch = async (url) => {
-    const body = served[new URL(url).pathname.replace('/api/desktop/', '')];
+    const body = url.startsWith(feed.url) ? served[url.slice(feed.url.length)] : undefined;
     return body ? new Response(body) : new Response('no', { status: 404 });
   };
   const outcome = downloadVerifiedUpdate({
-    release: () => fetchRelease('https://patch.example', signer.verifier, get),
-    description: () => fetchReleaseFile('https://patch.example', APP_DESCRIPTION, get),
+    release: () => fetchRelease(feed, signer.verifier, get),
+    description: () => fetchReleaseFile(feed, APP_DESCRIPTION, get),
     verifier: signer.verifier,
     running,
     download: async () => {
@@ -879,4 +870,15 @@ test('a server with no release.json, or no signature for it, gives no app update
   const unsigned = await attempt(signer, { 'release.json': signed['release.json']! }, 'the app');
   await assert.rejects(unsigned.outcome, /answered 404 for release\.json\.sig/);
   assert.equal(none.downloads() + unsigned.downloads(), 0);
+});
+
+test('from the project’s own releases only one signed as stable is taken', async () => {
+  const signer = testSigner();
+  const stable = await release(signer, '1.1.50', ZIP, true);
+  const taken = await attempt(signer, stable, 'the app', '1.1.42', PROJECT_FEED);
+  assert.equal(await taken.outcome, taken.file);
+  const dev = await release(signer, '1.1.50');
+  const refused = await attempt(signer, dev, 'the app', '1.1.42', PROJECT_FEED);
+  await assert.rejects(refused.outcome, /1\.1\.60 is not signed as stable/);
+  assert.equal(refused.downloads(), 0);
 });

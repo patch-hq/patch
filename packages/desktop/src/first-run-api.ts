@@ -20,6 +20,7 @@ export interface ReleaseManifest {
 /** @patch/auth's release verification: the one check before anything downloaded is installed. Each refusal throws its reason. */
 export interface ReleaseVerifier {
   verifyRelease(manifest: Uint8Array, signature: string): ReleaseManifest;
+  isStableRelease(release: ReleaseManifest, manifest: Uint8Array, signature: string): boolean;
   checkReleaseFile(manifest: ReleaseManifest, name: string, sha256Hex: string): void;
   checkReleaseIsNewer(manifest: Pick<ReleaseManifest, 'version'>, running: string): void;
   compareVersions(a: string, b: string): number | null;
@@ -38,6 +39,8 @@ export interface PinnedDownloads {
 export type SherpaPin = 'parakeetLive' | 'parakeetAccurate' | 'kokoro';
 
 export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
+  /** The project's repository on GitHub, whose releases an app with no server to follow takes. */
+  RELEASE_REPO: string;
   launch(env: {
     userData: string;
     keyStore: KeyStore;

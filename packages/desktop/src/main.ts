@@ -66,7 +66,14 @@ import {
   appendFileSync,
   mkdirSync,
 } from 'node:fs';
-import { logUpdate, runningVersion, stagedVersion, startUpdater } from './updater-controller';
+import {
+  logUpdate,
+  runningVersion,
+  stagedVersion,
+  startUpdater,
+  updateInsteadOfStarting,
+  type UpdaterDeps,
+} from './updater-controller';
 export { checkForUpdates, getUpdaterState } from './updater-controller';
 import {
   HANDOVER_WAIT_SECONDS,
@@ -2124,9 +2131,7 @@ function showSetupWindow(offerMove = false): {
 }
 
 /** What the updater needs to run the staged screens: apply them, and reload every window onto them. */
-function webBundleHooks(
-  sync: WebBundleSync,
-): NonNullable<Parameters<typeof startUpdater>[0]['webBundle']> {
+function webBundleHooks(sync: WebBundleSync): NonNullable<UpdaterDeps['webBundle']> {
   return {
     sync,
     applyAndReload: () => {
@@ -2141,6 +2146,16 @@ function webBundleHooks(
     },
     applyForNextLaunch: () => void sync.apply(),
     inCall: () => trayCalls.current() !== null,
+  };
+}
+
+function updaterDeps(): UpdaterDeps {
+  const url = upstreamUrl();
+  return {
+    ipc,
+    server: url ? { origin: serverOrigin(url), own: activeLaunch?.mode === 'local' } : null,
+    showUpdating: showUpdatingWindow,
+    ...(webBundleSync ? { webBundle: webBundleHooks(webBundleSync) } : {}),
   };
 }
 
@@ -2296,8 +2311,10 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     // In the log too: the dialog is all a person sees, and nothing else records it.
     const problem = err instanceof Error ? err.message : String(err);
     console.error('[patch] could not start:', problem);
-    // Before the dialog, which holds this process until someone at the computer answers it.
+    // Before the dialog, which holds this process until someone at the computer answers it: its
+    // network stops too, so a newer build is looked for first.
     agentBrowser?.unavailable(problem);
+    if (await updateInsteadOfStarting(updaterDeps())) return 'stop';
     dialog.showErrorBox('Patch could not start', problem);
     app.exit(1);
     return 'stop';
@@ -2430,6 +2447,8 @@ export function bootstrap(): void {
   }
   app.on('second-instance', () => {
     void app.whenReady().then(() => {
+      // Still starting: its window opens by itself, and one opened now would have no server.
+      if (!mainWindow) return;
       const win = ensureMainWindow();
       if (win.isMinimized()) win.restore();
       win.show();
@@ -2484,6 +2503,10 @@ export function bootstrap(): void {
         },
       });
     }
+    // 'electron-updater' is the session the updater downloads in.
+    for (const ses of [session.defaultSession, session.fromPartition('electron-updater')]) {
+      loadFirstRun().keyBridgeRequests(ses, join(app.getPath('home'), '.patch'));
+    }
     // Which server this app talks to — the remembered one, or the first-run
     // question — before any window shows Patch itself.
     // Moving to Applications quits this run and opens the moved copy; an error
@@ -2536,10 +2559,6 @@ export function bootstrap(): void {
     // packaged app while working in a browser. NO FALLBACK: anything else, and
     // anything from another origin, is refused (permissions.ts).
     configurePermissions(session.defaultSession, SERVER_URL);
-    // 'electron-updater' is the session the updater downloads in.
-    for (const ses of [session.defaultSession, session.fromPartition('electron-updater')]) {
-      loadFirstRun().keyBridgeRequests(ses, join(app.getPath('home'), '.patch'));
-    }
     // A page holding unsaved edits vetoes its own unload with `beforeunload`, and
     // Electron honours the veto silently, so app.quit() never completes and an
     // update install waits forever. Once the app has been told to quit, the page
@@ -2577,13 +2596,7 @@ export function bootstrap(): void {
     registerIpc();
     startMeetingDetection();
     registerSystemIpc();
-    startUpdater({
-      ipc,
-      serverUrl: upstreamUrl(),
-      ownServer: activeLaunch?.mode === 'local',
-      showUpdating: showUpdatingWindow,
-      ...(webBundleSync ? { webBundle: webBundleHooks(webBundleSync) } : {}),
-    });
+    startUpdater(updaterDeps());
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) mainWindow = createMainWindow();

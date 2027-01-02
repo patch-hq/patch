@@ -5,7 +5,14 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkReleaseFile, checkReleaseIsNewer, compareVersions, verifyRelease } from '@patch/auth';
+import {
+  checkReleaseFile,
+  checkReleaseIsNewer,
+  compareVersions,
+  isStableRelease,
+  verifyRelease,
+  type ReleaseManifest as SignedManifest,
+} from '@patch/auth';
 import type { ReleaseVerifier } from './first-run-api';
 
 const TOKEN = `process.env.PATCH_DATA_DIR + '/local-admin.token'`;
@@ -45,22 +52,34 @@ const sshString = (b: Buffer | string): Buffer => {
 
 export interface TestSigner {
   verifier: ReleaseVerifier;
-  /** release.json naming `files` as `version`, and its signature, by release file name. */
-  sign(version: string, files: Record<string, string | Buffer>): Promise<Record<string, Buffer>>;
+  /** release.json naming `files` as `version`, and its signature, by release file name; `stable` as a promoted one is. */
+  sign(
+    version: string,
+    files: Record<string, string | Buffer>,
+    stable?: boolean,
+  ): Promise<Record<string, Buffer>>;
+}
+
+function keyPair() {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const blob = Buffer.concat([sshString('ssh-ed25519'), sshString(raw)]);
+  return { privateKey, pinned: `ssh-ed25519 ${blob.toString('base64')}` };
 }
 
 export function testSigner(): TestSigner {
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-  const pinned = `ssh-ed25519 ${Buffer.concat([sshString('ssh-ed25519'), sshString(raw)]).toString('base64')}`;
+  const { privateKey, pinned } = keyPair();
+  const stableKey = keyPair();
   return {
     verifier: {
       verifyRelease: (manifest, signature) => verifyRelease(manifest, signature, pinned),
+      isStableRelease: (release, manifest, signature) =>
+        isStableRelease(release as SignedManifest, manifest, signature, stableKey.pinned),
       checkReleaseFile,
       checkReleaseIsNewer,
       compareVersions,
     },
-    async sign(version, files) {
+    async sign(version, files, stable = false) {
       // @ts-expect-error the signing script is plain JavaScript run by CI
       const { sshSign } = (await import('../../../scripts/sign-release.mjs')) as {
         sshSign(message: Buffer, key: typeof privateKey): string;
@@ -68,6 +87,7 @@ export function testSigner(): TestSigner {
       const manifest = Buffer.from(
         JSON.stringify({
           version,
+          ...(stable ? { channel: 'stable' } : {}),
           gitSha: 'abc1234',
           builtAt: '2026-12-22T00:00:00Z',
           files: Object.fromEntries(
@@ -85,7 +105,11 @@ export function testSigner(): TestSigner {
       );
       return {
         'release.json': manifest,
-        'release.json.sig': Buffer.from(sshSign(manifest, privateKey)),
+        'release.json.sig': Buffer.from(
+          [privateKey, ...(stable ? [stableKey.privateKey] : [])]
+            .map((key) => sshSign(manifest, key))
+            .join('\n'),
+        ),
       };
     },
   };

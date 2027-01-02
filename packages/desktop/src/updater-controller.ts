@@ -14,7 +14,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadFirstRun } from './first-run-api';
-import { serverOrigin } from './local-host';
 import { createFileLogger } from './stdio-guard';
 import {
   conciseReason,
@@ -25,13 +24,13 @@ import {
   downloadVerifiedUpdate,
   fetchReleaseFile,
   emptyPersisted,
+  feedFor,
   fetchRelease,
   initialUpdaterState,
   parsePersisted,
   persistedOf,
   reduceUpdater,
   savePersisted,
-  shouldPollFeed,
   type UpdaterEvent,
   type UpdaterState,
 } from './updater';
@@ -45,10 +44,8 @@ const IDLE_APPLY_INTERVAL_MS = 60_000;
 
 export interface UpdaterDeps {
   ipc: IpcRegistry;
-  /** The server this app is connected to, or '' while it has none. */
-  serverUrl: string;
-  /** Whether that server is the one this app runs on this computer. */
-  ownServer: boolean;
+  /** The server this app is connected to, null while it has none; `own` when this app runs it on this computer. */
+  server: { origin: string; own: boolean } | null;
   /**
    * Puts the "Patch is updating" window up for a restart into this version, before the
    * app quits. Returns what takes it down again if the restart does not go ahead.
@@ -119,22 +116,15 @@ function isBundleDeveloperSigned(stamped: boolean): boolean {
   return !/Signature=adhoc/.test(out) && /Authority=/.test(out);
 }
 
-/** The feed electron-updater will poll, read from the shipped app-update.yml. */
-function readFeedUrl(updateConfigPath: string): string | null {
-  if (!existsSync(updateConfigPath)) return null;
-  try {
-    return /^\s*url:\s*(\S+)/m.exec(readFileSync(updateConfigPath, 'utf8'))?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
 let state: UpdaterState | null = null;
 /** The version handed to Squirrel, staged or still staging. */
 let handedOver: string | null = null;
 /** Per window: since when its page has been behind the server. */
 const pageStaleSince = new Map<number, string>();
 let runCheck: (() => Promise<void>) | null = null;
+const SEARCH_ENDS = new Set<UpdaterEvent['type']>(['up-to-date', 'downloaded', 'error']);
+/** Told once how the current search for a newer build ended: one is staged, or none will be. */
+let searchEnded: ((staged: boolean) => void) | null = null;
 
 const stateFile = (): string => join(app.getPath('userData'), 'update-state.json');
 const logFile = (): string => join(app.getPath('userData'), 'update-log.jsonl');
@@ -188,6 +178,10 @@ function apply(event: UpdaterEvent): void {
     logUpdate('check', 'up to date');
   } else if (event.type === 'available' || event.type === 'downloaded') {
     logUpdate(event.type, event.version);
+  }
+  // A .deb is never staged: where the newer one is, is all there is to say.
+  if (SEARCH_ENDS.has(event.type) || (event.type === 'available' && event.downloadUrl)) {
+    searchEnded?.(state.downloaded);
   }
   if (state.restart !== before) logUpdate('restart', `${before} -> ${state.restart}`);
   try {
@@ -244,6 +238,18 @@ async function restart(deps: UpdaterDeps): Promise<void> {
   }
 }
 
+/**
+ * For an app that could not start: a newer build may be one that can, and this copy will never get
+ * as far as offering it. Installs it and relaunches when there is one; true once that is under way.
+ */
+export async function updateInsteadOfStarting(deps: UpdaterDeps): Promise<boolean> {
+  const ended = new Promise<boolean>((resolve) => (searchEnded = resolve));
+  startUpdater(deps);
+  if (!(await ended)) return false;
+  await restart(deps);
+  return state?.installing === true;
+}
+
 function readPackageType(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined;
 }
@@ -252,15 +258,10 @@ export function startUpdater(deps: UpdaterDeps): void {
   const build = readDesktopBuildInfo();
   const updateConfig = join(process.resourcesPath, 'app-update.yml');
   const hasUpdateConfig = existsSync(updateConfig);
-  // The feed is wherever the server this app uses publishes it; nothing is built
-  // in (spec/05 § Desktop first run). A server only this Mac can see publishes none.
-  const noFeedReason = deps.ownServer
-    ? 'this app runs its own server on this Mac, which publishes no desktop build — install a newer Patch app to update'
-    : null;
-  const origin = deps.serverUrl ? serverOrigin(deps.serverUrl) : null;
+  const verifier = loadFirstRun();
+  const feed =
+    app.isPackaged && hasUpdateConfig ? feedFor(deps.server, verifier.RELEASE_REPO) : null;
   const packageType = readPackageType(join(process.resourcesPath, 'package-type'));
-  const feedUrl =
-    app.isPackaged && origin && noFeedReason === null ? `${origin}/api/desktop/` : null;
 
   let persisted = emptyPersisted();
   try {
@@ -272,13 +273,12 @@ export function startUpdater(deps: UpdaterDeps): void {
     currentVersion: build.version,
     gitSha: build.gitSha,
     builtAt: build.builtAt,
-    feedUrl: feedUrl ?? readFeedUrl(updateConfig),
+    feedUrl: feed?.url ?? null,
     disabledReason: diagnoseUpdater({
       isPackaged: app.isPackaged,
       hasUpdateConfig,
       version: build.version,
       signed: isBundleDeveloperSigned(build.signed),
-      noFeedReason,
       platform: process.platform,
       appImage: process.env['APPIMAGE'],
       packageType,
@@ -350,14 +350,14 @@ export function startUpdater(deps: UpdaterDeps): void {
         if (staged) logUpdate('bundle-staged', staged.version);
         apply({ type: 'page-stale', since: staged ? (state?.staleSince ?? now()) : null });
       }
-      if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || origin === null) {
+      if (!feed) {
         // No feed for the app's own build: the screens are all there is to check, and they were.
         if (deps.webBundle) {
           if (bundleError) throw bundleError;
           apply({ type: 'up-to-date', at: now() });
           return;
         }
-        throw new Error(state?.disabledReason ?? 'this app has no server to take updates from');
+        throw new Error(state?.disabledReason ?? 'this app has no update feed');
       }
       await autoUpdater.checkForUpdates();
       // The failure stays a failure: recorded as this check's error, never a quiet "up to date".
@@ -367,12 +367,10 @@ export function startUpdater(deps: UpdaterDeps): void {
   });
   // The app's own build comes from the feed; its screens come from the server directly (below), so a
   // build with no feed still keeps its screens current.
-  const feedLive = shouldPollFeed({ hasUpdateConfig, feedUrl }) && feedUrl !== null;
-  if (feedLive && origin !== null) {
+  if (feed) {
     autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
-    autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
+    autoUpdater.setFeedURL({ provider: 'generic', url: feed.url, channel: 'latest' });
     autoUpdater.autoDownload = false;
-    const verifier = loadFirstRun();
     // electron-updater reports its own failures through 'error'; this is the last one it reported.
     let feedError: Error | null = null;
     // Only Squirrel's own event means quitting installs; Linux has no Squirrel.
@@ -387,7 +385,7 @@ export function startUpdater(deps: UpdaterDeps): void {
           type: 'available',
           version: info.version,
           at: now(),
-          downloadUrl: `${origin}/api/desktop/${debName(info.version)}`,
+          downloadUrl: `${feed.url}${debName(info.version)}`,
         });
         return;
       }
@@ -395,8 +393,8 @@ export function startUpdater(deps: UpdaterDeps): void {
       if (handedOver === info.version) return;
       handedOver = info.version;
       downloadVerifiedUpdate({
-        release: () => fetchRelease(origin, verifier, fetch),
-        description: () => fetchReleaseFile(origin, APP_DESCRIPTION, fetch),
+        release: () => fetchRelease(feed, verifier, fetch),
+        description: () => fetchReleaseFile(feed, APP_DESCRIPTION, fetch),
         verifier,
         running: app.getVersion(),
         download: async () => {
@@ -433,7 +431,10 @@ export function startUpdater(deps: UpdaterDeps): void {
     });
   }
 
-  if (!feedLive && !deps.webBundle) return;
+  if (!feed && !deps.webBundle) {
+    searchEnded?.(false);
+    return;
+  }
   void checkForUpdates();
   setInterval(() => void checkForUpdates(), CHECK_INTERVAL_MS);
   const web = deps.webBundle;

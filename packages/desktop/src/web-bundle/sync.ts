@@ -7,7 +7,7 @@
 // automatically.
 
 import { loadFirstRun, type ReleaseVerifier } from '../first-run-api';
-import { fetchReleaseFile, type Fetch } from '../updater';
+import { fetchReleaseFile, serverFeed, type Fetch } from '../updater';
 import { BundleStore, WEB_BUNDLE, type BundleRef } from './store';
 
 export class WebBundleSync {
@@ -59,7 +59,7 @@ export class WebBundleSync {
   private async run(): Promise<void> {
     this.autoUpdate = await this.readAutoUpdate();
     const fetched = (name: string): Promise<Uint8Array> =>
-      fetchReleaseFile(this.origin, name, this.fetchImpl);
+      fetchReleaseFile(serverFeed(this.origin), name, this.fetchImpl);
     const manifest = await fetched('release.json');
     const signature = await fetched('release.json.sig');
     const release = this.verifier.verifyRelease(manifest, Buffer.from(signature).toString('utf8'));
