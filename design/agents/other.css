@@ -1,0 +1,15 @@
+/* Somebody else's app, drawn plainly: nothing here is Patch's. */
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: #f4f5f7; color: #1d2025; font: 16px/1.5 Inter, system-ui, sans-serif; }
+@font-face { font-family: Inter; font-weight: 100 900; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); }
+.o { max-width: 620px; margin: 0 auto; padding: 48px 20px; }
+.o h1 { font-size: 22px; margin: 0 0 24px; font-weight: 600; }
+.o label { display: block; font-size: 15px; margin-bottom: 6px; }
+.o input { width: 100%; font: inherit; padding: 11px 12px; border: 1px solid #c6cad2; border-radius: 6px; background: #fff; }
+.o button { font: inherit; font-weight: 500; border: 0; border-radius: 6px; padding: 11px 18px; background: #2456c7; color: #fff; }
+.o .r { display: flex; gap: 10px; margin-top: 16px; }
+.o .card { background: #fff; border: 1px solid #dcdfe5; border-radius: 8px; padding: 18px; margin-top: 24px; }
+.o .card b { font-weight: 600; } .o .sub { color: #5b616c; font-size: 15px; }
+.o .msg { background: #fff; border: 1px solid #dcdfe5; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+.o .me { background: #e6edfb; border-color: #cddaf5; margin-left: 15%; }
+.o .st { color: #5b616c; font-size: 15px; margin: 0 0 14px; }

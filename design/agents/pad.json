@@ -1,0 +1,104 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Agents",
+   "path": "index.html"
+  },
+  {
+   "id": "developer",
+   "name": "Developer",
+   "path": "developer.html"
+  },
+  {
+   "id": "buyer",
+   "name": "Buyer",
+   "path": "buyer.html"
+  },
+  {
+   "id": "admin",
+   "name": "Admin",
+   "path": "admin.html"
+  },
+  {
+   "id": "tasks",
+   "name": "Tasks sent to an agent",
+   "path": "tasks.html"
+  },
+  {
+   "id": "tools",
+   "name": "Choosing an agent’s tools",
+   "path": "tools.html"
+  },
+  {
+   "id": "new",
+   "name": "New agent",
+   "path": "new.html"
+  },
+  {
+   "id": "empty",
+   "name": "No agents",
+   "path": "empty.html"
+  },
+  {
+   "id": "first-1",
+   "name": "First time 1: another app, add the address",
+   "path": "first-1.html"
+  },
+  {
+   "id": "first-2",
+   "name": "First time 2: Patch asks you",
+   "path": "first-2.html"
+  },
+  {
+   "id": "first-3",
+   "name": "First time 3: another app, send a task",
+   "path": "first-3.html"
+  },
+  {
+   "id": "job-agent",
+   "name": "A job that runs an agent",
+   "path": "job-agent.html"
+  },
+  {
+   "id": "job-menu",
+   "name": "Making an agent from a job",
+   "path": "job-menu.html"
+  },
+  {
+   "id": "moving",
+   "name": "An app moving off its old key",
+   "path": "moving.html"
+  },
+  {
+   "id": "apps",
+   "name": "Connected apps",
+   "path": "apps.html"
+  },
+  {
+   "id": "change",
+   "name": "Changing or disconnecting an app",
+   "path": "change.html"
+  },
+  {
+   "id": "no-apps",
+   "name": "No apps connected",
+   "path": "no-apps.html"
+  },
+  {
+   "id": "phone-agents",
+   "name": "Phone: agents",
+   "path": "phone-agents.html"
+  },
+  {
+   "id": "phone-developer",
+   "name": "Phone: an agent",
+   "path": "phone-developer.html"
+  },
+  {
+   "id": "phone-tasks",
+   "name": "Phone: tasks",
+   "path": "phone-tasks.html"
+  }
+ ]
+}
