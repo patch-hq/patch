@@ -140,20 +140,6 @@
 .prow [role='button']:hover {
   color: var(--danger);
 }
-.goal-controls {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) 10px;
-  overflow-wrap: anywhere;
-}
-.goal-controls-goal {
-  min-width: 0;
-}
-.goal-controls-actions {
-  display: flex;
-  gap: var(--space-md);
-}
 /* One slim row of agent blocks above the composer, as wide as the composer's column; it scrolls sideways when full. */
 .agent-row {
   display: flex;

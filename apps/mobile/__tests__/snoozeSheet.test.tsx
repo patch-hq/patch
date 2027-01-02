@@ -36,14 +36,12 @@ vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { snoozeChatSpy, draftGoalSpy, setGoalSpy } = vi.hoisted(() => ({
+const { snoozeChatSpy, setGoalSpy } = vi.hoisted(() => ({
   snoozeChatSpy: vi.fn().mockResolvedValue(undefined),
-  draftGoalSpy: vi.fn(),
   setGoalSpy: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    draftGoal: draftGoalSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
@@ -99,7 +97,6 @@ beforeEach(() => {
   resetOutbox();
   mockClientApi({ snoozeChat: snoozeChatSpy, setGoal: setGoalSpy });
   snoozeChatSpy.mockClear();
-  draftGoalSpy.mockReset();
   setGoalSpy.mockClear();
 });
 afterEach(() => {

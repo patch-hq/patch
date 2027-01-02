@@ -39,7 +39,7 @@ import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
 import { TaskSheets } from '../src/components/TaskSheets';
 import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { SnoozeSheet } from '../src/components/SnoozeSheet';
-import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
+import { GoalSheet } from '../src/components/goal/GoalSheet';
 import { ContextSheet } from '../src/components/chat/ContextSheet';
 import { OfflineLine } from '../src/components/OfflineLine';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
@@ -386,7 +386,7 @@ export default function RootLayout(): React.ReactElement | null {
             <ChatLongPressSheet />
             <TaskSheets />
             <SnoozeSheet />
-            <GoalEditorSheet />
+            <GoalSheet />
             <ContextSheet />
             <NotificationsDrawer />
           </SettingsGate>

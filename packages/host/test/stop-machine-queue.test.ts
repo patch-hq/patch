@@ -70,7 +70,7 @@ describe('who stopped the turn', () => {
     await tick();
     const running = daemon.intake.sendInput({ chatId, message: 'first', localId: 'u1' });
     await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('running'));
-    await daemon.goals.setProse(chatId, 'finish the job');
+    await daemon.goals.add(chatId, 'finish the job');
     await daemon.stopChat(chatId, by);
     await running;
     const stopped = events.find((e) => e.type === 'chat.stopped') as

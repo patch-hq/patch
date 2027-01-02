@@ -15,7 +15,6 @@ const NOW = Date.UTC(2026, 11, 11, 12, 0);
 const base: ChatStatusInput = {
   status: 'active',
   snoozedUntil: null,
-  todos: [],
   reminder: null,
   pendingWake: null,
   jobId: null,
@@ -79,21 +78,8 @@ describe('describeChatStatus', () => {
   it('describes each fact on its own', () => {
     expect(describe_({ goalSet: goalSet(['Ship it', 'Then this', 'And this']) }).goal).toEqual({
       text: 'Ship it',
-      count: '1 of 3',
-      warn: false,
+      count: '0/3',
     });
-    expect(
-      about({
-        todos: [
-          { text: 'one', status: 'completed' },
-          { text: 'two', status: 'pending' },
-          { text: 'three', status: 'in_progress' },
-        ],
-      }),
-    ).toEqual([{ kind: 'tasks', text: 'three', count: '1/3' }]);
-    expect(about({ todos: [{ text: 'one', status: 'completed' }] })[0]!.text).toBe(
-      'All tasks done',
-    );
     expect(about({ reminder: 'Drink water' })[0]).toMatchObject({ text: 'Drink water' });
     expect(about({ reminder: '  ' })).toEqual([]);
     expect(about({ pendingWake: { message: 'Check CI' } })[0]).toMatchObject({
@@ -117,11 +103,6 @@ describe('describeChatStatus', () => {
     expect(e[0]!.warn).toBe(true);
   });
 
-  it('warns on a goal whose check failed', () => {
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'check_failed' }) }).goal!.warn).toBe(true);
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) }).goal!.warn).toBe(false);
-  });
-
   it('shows archived, hidden and snoozed states, hidden only while active', () => {
     expect(kinds({ status: 'archived' })).toEqual(['archived']);
     expect(kinds({ status: 'archived', hidden: true })).toEqual(['archived']);
@@ -137,13 +118,12 @@ describe('describeChatStatus', () => {
         status: 'archived',
         hidden: true,
         snoozedUntil: NOW + 1,
-        todos: [{ text: 't', status: 'pending' }],
         reminder: 'r',
         pendingWake: { message: 'w' },
         parentChatId: 'p',
         jobId: 'j',
       }),
-    ).toEqual(['tasks', 'reminder', 'wake', 'parent', 'job', 'archived', 'snoozed']);
+    ).toEqual(['reminder', 'wake', 'parent', 'job', 'archived', 'snoozed']);
   });
 });
 
@@ -278,14 +258,20 @@ describe('items', () => {
 });
 
 describe('goalStateChip', () => {
-  const chip = (phase: GoalPhase) => goalStateChip({ phase });
+  const chip = (phase: GoalPhase, over: Partial<GoalSetView> = {}) =>
+    goalStateChip({ phase, ...over });
 
   it('has none while the goal is simply being worked on', () => {
     expect(chip('working')).toBeNull();
   });
-  it('names a goal that is waiting, failed its check or is complete', () => {
+  it('names a goal under review, waiting or complete, and a stopped check from an old host as working', () => {
     expect(chip('waiting')).toEqual({ label: 'Waiting', tone: 'wait' });
-    expect(chip('check_failed')).toEqual({ label: 'Check failed', tone: 'bad' });
+    expect(chip('waiting', { waitingForYou: true })).toEqual({
+      label: 'Waiting for you',
+      tone: 'wait',
+    });
+    expect(chip('working', { reviewing: true })).toEqual({ label: 'Reviewing', tone: 'busy' });
+    expect(chip('check_failed')).toBeNull();
     expect(chip('complete')).toEqual({ label: 'Complete', tone: 'ok' });
   });
 });

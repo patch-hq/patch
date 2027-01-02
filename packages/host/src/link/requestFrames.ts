@@ -22,7 +22,6 @@ import {
   handleSkillsRequest,
   handleModelsRequest,
   handleRecurrenceTranslateRequest,
-  handleGoalDraftRequest,
   handleFoldersBrowseRequest,
   handleSessionHistoryRequest,
 } from './surfaceRequests.js';
@@ -133,8 +132,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
           selfHostId,
           patchHome,
         ),
-      'patch.goal_draft.request': (event, sender) =>
-        void handleGoalDraftRequest(event, daemon, sender, logger),
       'patch.folders.browse.request': (event, sender) =>
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
       'patch.session_history.request': (event, sender) =>

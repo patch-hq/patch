@@ -14,7 +14,7 @@ import { goalHarness, until, verdict } from './support/goalHarness.js';
 async function judged() {
   const h = goalHarness(() => verdict('waiting', 'On a reply.'));
   const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
-  await h.daemon.goals.setProse(chatId, 'ship it');
+  await h.daemon.goals.add(chatId, 'ship it');
   await h.daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
   const goal = () => h.daemon.chatState.require(chatId).goalSet!;
   await until(() => goal().lastCheck !== undefined && goal().lastCheck !== null, 'the check');

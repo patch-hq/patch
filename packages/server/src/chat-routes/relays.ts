@@ -5,11 +5,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  GOAL_OUTLINE_PROTOCOL,
   GoalSetShape,
+  isOutline,
   parseDelayMs,
   ReminderEvery,
   SNOOZE_UNTIL_COMPLETE,
-  TodoItem,
   type WireEvent,
 } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
@@ -230,13 +231,15 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
   relay(app, deps, {
     path: '/api/chats/:id/goal',
     body: z.object({ goals: GoalSetShape.nullable() }).strict(),
+    mustSend: true,
+    refuse: (row, { goals }) => {
+      const protocol = deps.hostLink.protocolOf(row.hostId);
+      if (protocol === undefined || protocol >= GOAL_OUTLINE_PROTOCOL || !isOutline(goals))
+        return null;
+      const message = `${deps.registry.hostLabel(row.hostId)} is too old to keep this goal as it is written. Update it.`;
+      return { status: 409, body: { error: 'capability_unsupported', message } };
+    },
     frame: (chatId, b, by) => ({ type: 'chat.goal_request', chatId, goals: b.goals, ...by }),
-  });
-  // The whole task list: the host adopts it and tells the agent about the edit on its next turn.
-  relay(app, deps, {
-    path: '/api/chats/:id/todos',
-    body: z.object({ todos: z.array(TodoItem) }).strict(),
-    frame: (chatId, b, by) => ({ type: 'chat.todos_request', chatId, todos: b.todos, ...by }),
   });
   // A person trusts the chat's folder: account callers only, so no host or agent reaches it.
   relay(app, deps, {

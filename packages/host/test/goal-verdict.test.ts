@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyGoalInput } from '../src/chat/goalSet.js';
+import { applyGoalInput, type StoredGoalSet } from '../src/chat/goalSet.js';
 import { applyVerdict } from '../src/chat/goalVerdict.js';
 import { parseVerdict, verdictTool } from '../src/goalVerdictTool.js';
 import { PromptStore } from '../src/promptStore.js';
@@ -27,7 +27,6 @@ describe('applyVerdict', () => {
   it('completes a goal whose items are all marked done, and moves to the next', () => {
     const r = applyVerdict(
       set,
-      'a',
       {
         outcome: 'complete',
         items: [
@@ -40,7 +39,7 @@ describe('applyVerdict', () => {
     expect('error' in r).toBe(false);
     if ('error' in r) return;
     expect(r.set.current).toBe(1);
-    expect(r.goal.complete).toBe(true);
+    expect(r.set.goals[0]!.complete).toBe(true);
   });
 
   it('ends the set when the last goal completes', () => {
@@ -49,7 +48,7 @@ describe('applyVerdict', () => {
       { goals: [{ id: 'b', title: 'B', instructions: '', items: [] }] },
       1,
     );
-    const r = applyVerdict(last, 'b', { outcome: 'complete' }, 8);
+    const r = applyVerdict(last, { outcome: 'complete' }, 8);
     expect('set' in r && r.set.endedAt).toBe(8);
   });
 
@@ -67,19 +66,42 @@ describe('applyVerdict', () => {
     ['not_complete with no message', { outcome: 'not_complete' }, 'needs a message'],
     ['waiting with a blank message', { outcome: 'waiting', message: '  ' }, 'needs a message'],
   ] as const)('refuses %s', (_name, verdict, text) => {
-    const r = applyVerdict(set, 'a', verdict as never, 5);
+    const r = applyVerdict(set, verdict as never, 5);
     expect('error' in r && r.error).toContain(text);
   });
 
-  it('refuses a goal that is not the current one', () => {
-    const r = applyVerdict(set, 'b', { outcome: 'complete' }, 5);
-    expect('error' in r && r.error).toContain('no longer current');
+  describe('over several steps', () => {
+    const said: StoredGoalSet = {
+      ...set,
+      current: 1,
+      goals: set.goals.map((g, i) => (i === 0 ? { ...g, items: [], said: true as const } : g)),
+    };
+    const ids = (r: ReturnType<typeof applyVerdict>) =>
+      'set' in r ? r.set.goals.filter((g) => g.complete).map((g) => g.id) : r.error;
+
+    it('completes all of them at once', () => {
+      const r = applyVerdict(said, { outcome: 'complete' }, 5);
+      expect(ids(r)).toEqual(['a', 'b']);
+      expect('set' in r && r.set.endedAt).toBe(5);
+    });
+
+    it('completes the ones marked done and goes back to the first that is not', () => {
+      const items = [{ id: 'b', mark: 'done' as const, note: 'ok' }];
+      const r = applyVerdict(said, { outcome: 'not_complete', message: 'A is missing', items }, 5);
+      expect(ids(r)).toEqual(['b']);
+      expect('set' in r && r.set.current).toBe(0);
+      expect('set' in r && r.set.goals[0]).not.toHaveProperty('said');
+    });
+
+    it('refuses a completion that marks a step open', () => {
+      const items = [{ id: 'b', mark: 'open' as const, note: 'no' }];
+      expect(ids(applyVerdict(said, { outcome: 'complete', items }, 5))).toContain('b');
+    });
   });
 
   it('lists the goal’s own item ids when it refuses a foreign one', () => {
     const r = applyVerdict(
       set,
-      'a',
       { outcome: 'not_complete', message: 'm', items: [{ id: 'x', mark: 'done', note: '' }] },
       5,
     );

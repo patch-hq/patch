@@ -184,12 +184,12 @@ describe('a restricted turn that is over', () => {
     // What a restarted host reads from the ledger.
     expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(true);
     // A person's own goal and loop do not take the mark; what the agent arms does.
-    await t.daemon.goals.setProse(t.chatId, 'mine', undefined, true);
+    await t.daemon.goals.add(t.chatId, 'mine', { person: true });
     expect(t.daemon.chatState.get(t.chatId)?.goalSet?.restricted).toBeUndefined();
-    await t.daemon.goals.setProse(t.chatId, null, undefined, true);
-    await t.daemon.goals.setProse(t.chatId, 'its own');
+    await t.daemon.goals.set(t.chatId, null);
+    await t.daemon.goals.add(t.chatId, 'its own');
     expect(t.daemon.chatState.get(t.chatId)?.goalSet?.restricted).toBe(true);
-    await t.daemon.goals.setProse(t.chatId, null);
+    await t.daemon.goals.set(t.chatId, null);
     t.daemon.wakes.schedule(t.chatId, { in: '1h', message: 'mine' }, true);
     expect(t.daemon.wake.peek(t.chatId)?.restricted).toBeUndefined();
     t.daemon.wakes.cancel(t.chatId);
@@ -198,7 +198,6 @@ describe('a restricted turn that is over', () => {
     const at = { chatId: t.chatId };
     const goals = goalSetOf([{ text: 'g' }]);
     const loop = { message: 'go', every: '10m' };
-    const todos = [{ text: 'one', status: 'pending' as const }];
     const marks = async (by: { origin?: 'machine' }) => {
       await chatFrames['chat.goal_request'](from, {
         type: 'chat.goal_request',
@@ -207,19 +206,15 @@ describe('a restricted turn that is over', () => {
         ...by,
       });
       chatFrames['chat.loop_request'](from, { type: 'chat.loop_request', ...at, loop, ...by });
-      chatFrames['chat.todos_request'](from, { type: 'chat.todos_request', ...at, todos, ...by });
       const state = t.daemon.chatState.get(t.chatId);
-      const found = [
-        state?.goalSet?.restricted,
-        t.daemon.wake.peek(t.chatId)?.restricted,
-        state?.todosRestricted,
-      ];
-      await t.daemon.goals.setProse(t.chatId, null);
+      const found = [state?.goalSet?.restricted, t.daemon.wake.peek(t.chatId)?.restricted];
+      await t.daemon.goals.set(t.chatId, null);
       t.daemon.wakes.cancel(t.chatId);
       return found.map((mark) => mark === true);
     };
-    expect(await marks({})).toEqual([false, false, false]);
-    expect(await marks({ origin: 'machine' })).toEqual([true, true, true]);
+    expect(await marks({ origin: 'machine' })).toEqual([true, true]);
+    // A person's goal also starts the chat on it, as a turn of its own.
+    await answered(t, async () => expect(await marks({})).toEqual([false, false]));
     await prompt('l3', false);
     expect(restricted()).toBe(false);
     expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(false);

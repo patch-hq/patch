@@ -4,7 +4,7 @@
 // lists, `patch_peek`, the archive answer and the row line on web and phone agree.
 
 import type { ChatInFlight } from './events.js';
-import { goalSetOpen } from './goals.js';
+import { goalSetOpen, goalStep } from './goals.js';
 import type { ChatSummary } from './chat-summary.js';
 import { formatWakeAt } from './snooze-format.js';
 
@@ -25,8 +25,7 @@ export function pendingWork(row: InFlightSource): ChatInFlight {
     goal:
       row.goalSet && goalSetOpen(row.goalSet)
         ? {
-            title:
-              row.goalSet.goals[Math.min(row.goalSet.current, row.goalSet.goals.length - 1)]!.title,
+            title: goalStep(row.goalSet).title,
             phase: row.goalSet.phase,
           }
         : null,

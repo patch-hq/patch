@@ -99,28 +99,20 @@ describe('Composer send-button context menu', () => {
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('ship it');
   });
 
-  it('"Add to todo list" hands the text to onAddToTodo, clears the box and does not send', async () => {
-    const onAddToTodo = vi.fn(async () => true);
-    const onSend = open({ onAddToTodo });
-    fireEvent.click(screen.getByText('Add to todo list'));
-    await waitFor(() => expect(onAddToTodo).toHaveBeenCalledWith('ship it', []));
+  it('"Add to goal" hands the text over, clears the box and does not send', async () => {
+    const onAddToGoal = vi.fn();
+    const onSend = open({ onAddToGoal });
+    fireEvent.click(screen.getByText('Add to goal'));
+    expect(onAddToGoal).toHaveBeenCalledWith('ship it');
     await waitFor(() =>
       expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe(''),
     );
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('"Add to todo list" keeps the text when the add reports failure', async () => {
-    const onAddToTodo = vi.fn(async () => false);
-    open({ onAddToTodo });
-    fireEvent.click(screen.getByText('Add to todo list'));
-    await waitFor(() => expect(onAddToTodo).toHaveBeenCalled());
-    expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('ship it');
-  });
-
-  it('has no "Add to todo list" item when the surface cannot add to a list', () => {
+  it('has no "Add to goal" where there is no goal to add to', () => {
     open();
-    expect(screen.queryByText('Add to todo list')).toBeNull();
+    expect(screen.queryByText('Add to goal')).toBeNull();
   });
 });
 

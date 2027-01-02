@@ -53,11 +53,11 @@ const COPY: [
   ],
   [
     { type: 'goal', kind: 'started', index: 1, title: 'Ship it', done: 0, total: 0, goals: 3 },
-    { icon: 'target', label: 'Goal 2 of 3', detail: 'Ship it' },
+    { icon: 'target', label: 'Step 2 of 3', detail: 'Ship it' },
   ],
   [
     { type: 'goal', kind: 'met', index: 1, title: 'Ship it', done: 2, total: 2, goals: 3 },
-    { icon: 'target', label: 'Goal 2 of 3 complete', detail: 'Ship it', tone: 'ok' },
+    { icon: 'target', label: 'Step 2 of 3 done', detail: 'Ship it', tone: 'ok' },
   ],
   [
     {
@@ -70,7 +70,7 @@ const COPY: [
       goals: 3,
       last: { goals: 3, elapsedMs: 1000 },
     },
-    { icon: 'target', label: 'All goals complete', detail: 'Ship it', tone: 'ok' },
+    { icon: 'target', label: 'Goal complete', detail: 'Ship it', tone: 'ok' },
   ],
   [
     {
@@ -83,7 +83,7 @@ const COPY: [
       verdict: 'not_complete',
       message: 'The deploy is missing.',
     },
-    { icon: 'target', label: 'Not complete', tone: 'warn', body: true },
+    { icon: 'target', label: 'Changes needed', tone: 'warn', body: true },
   ],
   [
     {
@@ -132,7 +132,7 @@ const COPY: [
   ],
   [
     { type: 'trigger', source: 'goal', step: 'continue', detail: 'why', body: 'b' },
-    { icon: 'target', label: 'Goal not met', detail: 'why', tone: 'warn', body: true },
+    { icon: 'target', label: 'Changes needed', detail: 'why', tone: 'warn', body: true },
   ],
   [
     { type: 'goal_appeal', result: 'rejected', reason: 'no' },

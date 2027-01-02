@@ -116,7 +116,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       let clock = T0;
       const { daemon, folder, metaStore } = setup({ now: () => clock });
       const chatId = await daemon.spawner.spawn({ folder });
-      await daemon.goals.setProse(chatId, 'Get the quote');
+      await daemon.goals.add(chatId, 'Get the quote');
       await daemon.snooze.set(chatId, T0 + 60_000);
       clock = T0 + 60_000;
       await vi.advanceTimersByTimeAsync(60_000);

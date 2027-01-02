@@ -93,8 +93,6 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/chats/x/pin {"pinned":"x"}",
   "POST /api/chats/x/rename {"name":"x"}",
   "POST /api/chats/x/goal {"goals":"x"}",
-  "POST /api/chats/x/goal-draft {}",
-  "POST /api/chats/x/todos {"todos":"x"}",
   "POST /api/chats/x/decisions/x "x"",
   "POST /api/chats/x/reminder {"reminder":"x","every":null}",
   "POST /api/chats/x/loop {"loop":"x"}",

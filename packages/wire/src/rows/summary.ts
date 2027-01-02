@@ -228,7 +228,7 @@ function toolActivity(tool: string): [string, (n: number) => string] {
     case 'Skill':
       return ['skill', (n) => `used ${plural(n, 'skill', 'skills')}`];
     case 'TodoWrite':
-      return ['todo', () => 'updated the todo list'];
+      return ['todo', () => 'updated the goal'];
     case 'ToolSearch':
       return ['toolsearch', () => 'loaded tools'];
   }

@@ -23,7 +23,6 @@ describe('sendToNewChat', () => {
         goalSet: null,
         reminder: null,
         pendingWake: null,
-        todos: [],
         snoozedUntil: null,
       },
     ] as never);

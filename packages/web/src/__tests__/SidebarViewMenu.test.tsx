@@ -15,7 +15,6 @@ import { EXPERIMENTAL_ON } from './experimentalOn.js';
 function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow {
   const base: ChatRow = {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     effort: null,
     chatId,

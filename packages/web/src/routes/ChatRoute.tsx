@@ -19,6 +19,7 @@ import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import {
   type ChatRow,
   type Connection,
+  addToGoal,
   submitChange,
   useChatHistoryView,
   useChatStore,
@@ -42,7 +43,6 @@ import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
-import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
@@ -57,8 +57,6 @@ import { JobBar } from '../components/JobBar.js';
 import { EmptyChat } from '../components/EmptyChat.js';
 import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { addToTodoList } from '../lib/addToTodo.js';
-import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
@@ -166,16 +164,6 @@ function ChatPane({
   const answering = useAnswering(chatId);
   const denying = useDenying(chatId);
   const answerRef = useRef<Answerer | null>(null);
-
-  async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
-    try {
-      await addToTodoList(chatId, message, files);
-      return true;
-    } catch (err) {
-      pushError(errorCopy.failed('add task'), { detail: err as Error });
-      return false;
-    }
-  }
 
   async function handleStop(): Promise<void> {
     // Interrupt the in-flight turn; queued turns then drain as normal.
@@ -319,7 +307,6 @@ function ChatPane({
           </BlobChatIdContext.Provider>
         </ChatPreviews>
         <div className="chat-foot">
-          <TaskBar key={`tasks-${row.chatId}`} row={row} />
           {composerBlocked ? (
             <>
               <div className="composer-readonly" data-testid="composer-readonly">
@@ -348,7 +335,7 @@ function ChatPane({
                 onScheduleSend={async (message, at) => {
                   await api.setLoop(chatId, { message, at });
                 }}
-                onAddToTodo={handleAddToTodo}
+                onAddToGoal={(text) => addToGoal(chatId, text)}
                 {...(turnEdit
                   ? { editingTurn: { text: turnEdit.text, n: turnEdit.n, onCancel: endTurnEdit } }
                   : {})}

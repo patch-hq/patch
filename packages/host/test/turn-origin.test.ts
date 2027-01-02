@@ -39,7 +39,6 @@ const waitFor = (cond: () => boolean, ms = 3000): Promise<void> =>
   });
 
 type Env = { type: string; [k: string]: unknown };
-type TodoStatus = 'pending' | 'in_progress' | 'completed';
 
 const withoutReminder = (prompt: string): string =>
   withoutLabel(prompt).replace(/^(?:\[Note: [^\]\n]+\]\n[\s\S]*?\n\[End note\]\s*)+/, '');
@@ -56,31 +55,7 @@ function recordingBackend() {
   return { backend, prompts };
 }
 
-/** Emits a scripted TodoWrite list per prompt, to drive the auto-advance chain. */
-function todoBackend(script: Record<string, Array<[string, TodoStatus]>>) {
-  const backend: SdkBackend = {
-    async *run(opts): AsyncIterable<Env> {
-      const list = script[withoutReminder(opts.prompt)];
-      if (list) {
-        yield {
-          type: 'tool_use',
-          tool: {
-            name: 'TodoWrite',
-            args: {
-              todos: list.map(([content, status]) => ({ content, status, activeForm: content })),
-            },
-            callId: `tw-${Math.random().toString(36).slice(2, 8)}`,
-          },
-        };
-      }
-      yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
-      yield { type: 'result', sessionId: 'sess' };
-    },
-  };
-  return backend;
-}
-
-function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
+function setup(backend: SdkBackend) {
   const home = mkdtempSync(join(tmpdir(), 'patch-origin-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-originfolder-')));
   mkdirSync(folder, { recursive: true });
@@ -96,7 +71,6 @@ function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
     logger: silent,
     now: () => Date.now(),
     generateChatId: () => `chat-${++id}`,
-    autoAdvanceTodos: opts.autoAdvanceTodos ?? false,
   });
   return { daemon, metaStore, folder, events };
 }
@@ -173,32 +147,6 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const origins = settledOrigins(events, chatId);
     expect(origins).toHaveLength(3);
     expect(origins.every((o) => o === 'machine')).toBe(true);
-  });
-
-  it('a todo auto-advance turn settles as a machine turn, the user turn that started it does not', async () => {
-    const backend = todoBackend({
-      'do my chores': [
-        ['sweep', 'pending'],
-        ['mop', 'pending'],
-      ],
-      '[todo] sweep': [
-        ['sweep', 'completed'],
-        ['mop', 'pending'],
-      ],
-      '[todo] mop': [
-        ['sweep', 'completed'],
-        ['mop', 'completed'],
-      ],
-    });
-    const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
-    const chatId = await daemon.spawner.spawn({ folder });
-    await tick();
-
-    await daemon.intake.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
-    await waitFor(() => settledOrigins(events, chatId).length === 3);
-
-    // One request from the user, three turns: each settles as what it was.
-    expect(settledOrigins(events, chatId)).toEqual(['user', 'machine', 'machine']);
   });
 
   it("an agent's send_to lands as a machine turn in the receiving chat", async () => {

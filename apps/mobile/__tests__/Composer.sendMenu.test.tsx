@@ -1,5 +1,5 @@
 // Long-press on Send (chat-tidy Pad): send after this turn, interrupt and send,
-// schedule, add to todo list. And `sendTarget` (spec/15 § New chat flow): on the new-chat screen
+// schedule, add to goal. And `sendTarget` (spec/15 § New chat flow): on the new-chat screen
 // `chatId` is only the draft key, and the chat to send into is resolved (and created) by the first
 // send.
 
@@ -23,7 +23,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
-const { setLoop, setTodos } = vi.hoisted(() => ({ setLoop: vi.fn(), setTodos: vi.fn() }));
+const { setLoop, setGoal } = vi.hoisted(() => ({ setLoop: vi.fn(), setGoal: vi.fn() }));
 vi.mock('../src/lib/hookCheck', async (orig) => ({
   ...(await orig<typeof import('../src/lib/hookCheck')>()),
   checkHooks: async () => ({ decision: 'pass' as const, results: [] }),
@@ -33,7 +33,6 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
     setLoop,
-    setTodos,
   },
 }));
 const wsSend = vi.fn();
@@ -41,6 +40,7 @@ const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
 import { Composer } from '../src/components/Composer';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { toastText } from './helpers/errorTitle';
 
 // No provider today lacks the capability, so the gate is driven from here.
@@ -151,27 +151,17 @@ describe('Composer — the send menu', () => {
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
   });
 
-  it('adds the draft to the todo list instead of sending it', async () => {
+  it('adds the draft to the goal instead of sending it', async () => {
     seed();
-    setTodos.mockResolvedValue({});
+    mockClientApi({ setGoal });
     const r = openMenu('write docs');
-    await actAsync(() => {
-      findHost(r.root, byTestId('send-menu-todo')).props['onPress']();
-    });
-    expect(setTodos).toHaveBeenCalledWith('c1', [{ text: 'write docs', status: 'pending' }]);
+    await actAsync(() => findHost(r.root, byTestId('send-menu-goal')).props['onPress']());
+    expect(setGoal.mock.calls[0]!.slice(0, 2)).toEqual([
+      'c1',
+      { goals: [expect.objectContaining({ title: 'write docs' })] },
+    ]);
     expect(submitSpy).not.toHaveBeenCalled();
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
-  });
-
-  it('keeps the draft and says so when the todo list refuses it', async () => {
-    seed();
-    setTodos.mockRejectedValue(new Error('nope'));
-    const r = openMenu('write docs');
-    await actAsync(() => {
-      findHost(r.root, byTestId('send-menu-todo')).props['onPress']();
-    });
-    expect(findHost(r.root, byType('TextInput')).props['value']).toBe('write docs');
-    expect(JSON.stringify(useUiStore.getState().errors)).toContain('nope');
   });
 });
 

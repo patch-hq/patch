@@ -93,14 +93,14 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
   hostId: chatId === 'c-remote' ? 'host-laptop' : 'host-here',
   statusSummary: 'Drafting the planting plan',
   goalSet: goalSetView(
-    applyGoalInput(null, goalSetOf([{ text: 'A plan for spring' }]), NOW),
-    'working',
+    applyGoalInput(
+      null,
+      goalSetOf([{ text: 'A plan for spring' }, { text: 'order seeds' }, { text: 'measure beds' }]),
+      NOW,
+    ),
+    false,
+    false,
   ),
-  todos: [
-    { text: 'order seeds', status: 'pending' },
-    { text: 'sow peas', status: 'completed' },
-    { text: 'measure beds', status: 'in_progress' },
-  ],
   lastMessages: [
     {
       role: 'user',
@@ -497,7 +497,15 @@ describe('chat_status', () => {
   test('chat_status keeps every message and to-do whole, however many and however long', async () => {
     const long = 'word '.repeat(400).trim();
     const peek = vi.fn(async () => ({
-      todos: Array.from({ length: 9 }, (_, i) => ({ text: `todo ${i}`, status: 'pending' })),
+      goalSet: goalSetView(
+        applyGoalInput(
+          null,
+          goalSetOf(Array.from({ length: 10 }, (_, i) => ({ text: `todo ${i}` }))),
+          NOW,
+        ),
+        false,
+        false,
+      ),
       lastMessages: Array.from({ length: 7 }, (_, i) => ({
         role: 'assistant',
         sender: { kind: 'agent' },

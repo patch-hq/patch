@@ -4,7 +4,7 @@ import { hasOpenDecisions } from './decisions.js';
 import type { Waiting } from './runner/trackRunner.js';
 
 export type HostFactsHost = ChatPart<
-  'chatLog' | 'turnControl' | 'accounts' | 'sessionTurns',
+  'chatLog' | 'turnControl' | 'accounts' | 'sessionTurns' | 'goals',
   'hostId' | 'emit'
 >;
 
@@ -103,7 +103,10 @@ export class HostFacts {
       ...(b.label !== undefined ? { label: b.label } : {}),
     }));
     const lastEnd = turnControl.lastEnd(chatId);
-    const wait = sessionTurns.waitOf(chatId);
+    const judge = this.host.goals.reviewing(chatId);
+    // A goal whose review is held up is paused for the same reason its own turn would be.
+    const wait =
+      sessionTurns.waitOf(chatId) ?? (judge === undefined ? undefined : sessionTurns.waitOf(judge));
     return {
       chatId,
       turns: chatLog.openTurns(chatId),

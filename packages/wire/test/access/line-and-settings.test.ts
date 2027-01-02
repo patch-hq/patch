@@ -23,7 +23,6 @@ import {
   sentBy,
   SensitiveCard,
   SystemLine,
-  WIRE_PROTOCOL_VERSION,
   AGENT_ACCESS_PROTOCOL,
   type WireEventType,
 } from '../../src/index.js';
@@ -137,8 +136,7 @@ describe('agent access settings', () => {
     ).toThrow();
   });
 
-  test('the protocol is 36, and a host below it is too old to ask', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(36);
+  test('agent access came with protocol 36, and a host below it is too old to ask', () => {
     expect(AGENT_ACCESS_PROTOCOL).toBe(36);
   });
 });

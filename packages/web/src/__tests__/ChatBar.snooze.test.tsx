@@ -66,7 +66,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     goalSet: null,
     reminder: null,
     pendingWake: null,
-    todos: [],
     statusSummary: null,
     statusKind: null,
     statusDeclared: null,

@@ -40,7 +40,6 @@ function row(chatId: string, name: string, lastUpdated: number, over: Partial<Ch
     preview: null,
     statusKind: null,
     statusDeclared: null,
-    todos: [],
     folder: '/w',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',

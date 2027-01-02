@@ -52,7 +52,6 @@ const sent: WireEvent[] = [];
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId: 'c1',
     hostId: 'd1',

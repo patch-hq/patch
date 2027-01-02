@@ -1,11 +1,10 @@
 import type { JSX } from 'react';
 import { ArtifactOpenButton } from '../../components/ArtifactOpenButton.js';
-import { type TodoCardItem } from '@patch/wire';
 import { isVoiceTool } from '@patch/wire';
 import { isSvg, sentAttachments, useOpenPreview, type ChatEventEntry } from '@patch/client';
 import { PadCard } from '../../components/PadCard.js';
 import { ViewCard } from '../../components/ViewCard.js';
-import { FileText, LayoutTemplate, Check } from 'lucide-react';
+import { FileText, LayoutTemplate } from 'lucide-react';
 import { McpAppCard } from '../../components/McpAppCard.js';
 import { parseMcpToolName } from '../../lib/mcpApps.js';
 import { thumbUrl } from '../../lib/thumbUrl.js';
@@ -109,19 +108,4 @@ export function mcpAppCards(
     out.push(<McpAppCard key={`app-${call.key}`} chatId={chatId} call={call} result={result} />);
   }
   return out;
-}
-
-export function TodoCard({ items }: { items: TodoCardItem[] }): JSX.Element {
-  return (
-    <ul className="todo-card" data-testid="todo-card" aria-label="Plan">
-      {items.map((t, i) => (
-        <li key={i} className="todo-card-item" data-testid="todo-card-item" data-status={t.status}>
-          <span className="todo-card-mark" aria-hidden>
-            {t.status === 'completed' ? <Check size={12} strokeWidth={3} /> : null}
-          </span>
-          <span className="todo-card-text">{t.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
 }

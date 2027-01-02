@@ -10,7 +10,6 @@ const PLAIN: ChatMenuState = {
   active: true,
   disabled: false,
   hasGoal: false,
-  noTasks: false,
   hasThreads: false,
 };
 const ids = (chatId: string, over: Partial<ChatMenuState> = {}): string[] =>
@@ -43,9 +42,8 @@ describe('chatMenuItems', () => {
     ]);
   });
 
-  it('tasks and threads appear only when there is something to add or open', () => {
-    expect(ids('c1')).not.toContain('tasks');
-    expect(ids('c1', { noTasks: true })).toContain('tasks');
+  it('threads appear only when there is one to open', () => {
+    expect(ids('c1')).not.toContain('threads');
     expect(ids('c1', { hasThreads: true })).toContain('threads');
   });
 
@@ -87,7 +85,7 @@ describe('Untrust folder', () => {
 
 describe('chatMenuItems sections', () => {
   it('each item names its section, and Delete is on its own', () => {
-    const items = chatMenuItems('c1', { ...PLAIN, noTasks: true });
+    const items = chatMenuItems('c1', PLAIN);
     const sections = items.map((i) => i.section).filter((s, n, all) => s !== all[n - 1]);
     expect(sections).toEqual(['open', 'info', 'lifecycle', 'danger']);
     expect(items.filter((i) => i.section === 'danger').map((i) => i.id)).toEqual(['delete']);

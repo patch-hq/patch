@@ -1,7 +1,6 @@
 // What the chat says about itself, as pure functions of the chat's facts. The wire's
 // `describeChatStatus` decides what there is, in what order and which are chips; this adds what only
-// the phone knows (provider context, a task draft, a summoned empty goal) and dresses each entry
-// with its icon, detail and actions.
+// the phone knows (provider context) and dresses each entry with its icon, detail and actions.
 
 import React from 'react';
 import {
@@ -10,7 +9,6 @@ import {
   Bell,
   EyeOff,
   Info,
-  ListChecks,
   MessageSquareShare,
   Clock,
   Zap,
@@ -27,7 +25,6 @@ import { type ChatRow, type ProviderContextEntry, formatWakeCountdown } from '@p
 import { cancelWake, writeReminder } from '../../../lib/chatMeta';
 import { setChatHidden, toggleArchive, unsnoozeChat } from '../../../lib/chatRowActions';
 import { ContextDisclosure } from '../../ContextDisclosure';
-import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
 import type { StatusItem } from './types';
@@ -35,10 +32,6 @@ import type { StatusItem } from './types';
 /** Everything the builders read, gathered once by `useAboutContext`. */
 export interface AboutContext {
   row: ChatRow;
-  /** Task text queued in the draft; undefined when no draft is held. */
-  queuedTasks: number | undefined;
-  /** "Add tasks" has summoned the list. */
-  tasksSummoned: boolean;
   parentName: string | null | undefined;
   jobName: string | null;
   providerContext: Record<string, ProviderContextEntry> | undefined;
@@ -51,23 +44,17 @@ type Kind = AboutKind | 'context';
 export interface StatusEntry {
   kind: Kind;
   text: string;
-  /** Beside the text: tasks done of all. */
+  /** Beside the text. */
   count?: string | undefined;
   warn?: boolean | undefined;
 }
 
 const own = (kind: Kind, text: string, count?: string): StatusEntry => ({ kind, text, count });
 
-/** The chat's about entries (its goal is the strip's own chip), then what only the phone adds: the task list to summon and provider context. */
+/** The chat's about entries (its goal is the strip's own chip), then what only the phone adds: provider context. */
 export function aboutEntries(ctx: AboutContext, view: ChatStatusView): StatusEntry[] {
-  const { queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
-  const queued = queuedTasks ? ` · ${queuedTasks} queued` : '';
-  const entries: StatusEntry[] = [
-    ...view.about.map((e) => (e.kind === 'tasks' ? { ...e, text: e.text + queued } : e)),
-  ];
-  if (!entries.some((e) => e.kind === 'tasks') && (tasksSummoned || queuedTasks !== undefined)) {
-    entries.splice(0, 0, own('tasks', `Add tasks${queued}`));
-  }
+  const { providerContext, contextVerbosity } = ctx;
+  const entries: StatusEntry[] = [...view.about];
   if (providerContext && contextVerbosity !== 'off') {
     entries.push(own('context', 'Provider context', String(Object.keys(providerContext).length)));
   }
@@ -84,8 +71,6 @@ const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dre
 });
 
 const DRESS: Record<Kind, (ctx: AboutContext) => Dress> = {
-  tasks: ({ row }) =>
-    dress(ListChecks, 'status-tasks', { detail: React.createElement(TasksDetail, { row }) }),
   reminder: ({ row }) => {
     const every = row.reminderEvery;
     return dress(Bell, 'status-reminder', {

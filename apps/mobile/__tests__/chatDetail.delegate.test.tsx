@@ -201,7 +201,7 @@ describe('the agent row above the composer', () => {
     expect(findAllHost(r.root, byTestId('agent-row'))).toHaveLength(0);
     setAgents(['sub-1', 'draft the email']);
     expect(findAllHost(r.root, byTestId('agent-row'))).toHaveLength(1);
-    expect(findAllHost(r.root, byTestId('status-strip'))).toHaveLength(0);
+    expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
   });
 
   it('is a block per agent: the one waiting on the person first, a paused one by its label', () => {

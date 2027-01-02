@@ -2,6 +2,7 @@
 export const CHANGE_LABELS: Readonly<Record<string, string>> = {
   'chat.pin': 'Pin',
   'chat.rename': 'Rename',
+  'chat.goal': 'Goal',
   'chat.read': 'Mark read',
   'chat.snooze': 'Snooze',
   'chat.archive': 'Archive',

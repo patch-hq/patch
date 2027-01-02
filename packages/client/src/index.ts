@@ -12,6 +12,7 @@ export * from './lib/inboxEmpty.js';
 export * from './lib/inboxQueue.js';
 export * from './lib/chatListSaver.js';
 export * from './lib/questionAnswers.js';
+export * from './goal/draft.js';
 export * from './lib/slashParsers.js';
 export * from './lib/useQuestionActivity.js';
 export * from './lib/usage.js';

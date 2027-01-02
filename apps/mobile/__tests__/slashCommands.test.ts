@@ -13,7 +13,6 @@ function deps(over: Partial<SlashDeps> = {}) {
     reminder: 'old reminder' as string | null,
     reminderEvery: null,
     clearGoal: vi.fn(),
-    editGoal: vi.fn(),
     setReminder: vi.fn(),
     clearTimeline: vi.fn(),
     chooseModel: vi.fn(),
@@ -50,10 +49,9 @@ describe('slash commands', () => {
     expect(d.clearTimeline).toHaveBeenCalled();
   });
 
-  it('/goal <text> opens the goal editor on the text and sends nothing yet', () => {
+  it('/goal <text> goes out as typed, for the host to read', () => {
     const d = deps();
-    expect(runSlashCommand('/goal ship it', d)).toEqual({ handled: true });
-    expect(d.editGoal).toHaveBeenCalledWith('ship it', 'ship it');
+    expect(runSlashCommand('/goal ship it', d)).toEqual({ handled: false, text: '/goal ship it' });
     expect(d.clearGoal).not.toHaveBeenCalled();
   });
 
@@ -61,7 +59,6 @@ describe('slash commands', () => {
     const d = deps();
     expect(runSlashCommand('/goal', d)).toEqual({ handled: true });
     expect(d.clearGoal).toHaveBeenCalled();
-    expect(d.editGoal).not.toHaveBeenCalled();
   });
 
   it('/remind sets, clears, and reverts on failure — never sent as a turn', async () => {

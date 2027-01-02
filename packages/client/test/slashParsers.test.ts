@@ -4,7 +4,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseClearCommand,
-  parseGoalCommand,
   parseReminderCommand,
   parseLoopCommand,
   parseModelCommand,
@@ -17,14 +16,6 @@ import type { ModelOption } from '../src/index.js';
 // case-insensitively and whole, the text keeps its own case, and a bare command
 // is still a command with nothing after it.
 const texted = [
-  {
-    word: 'goal',
-    parse: parseGoalCommand,
-    isCommand: (r: ReturnType<typeof parseGoalCommand>) => r.isGoal,
-    text: (r: ReturnType<typeof parseGoalCommand>) => r.goal,
-    args: 'Keep the Casing',
-    glued: '/goalie save the shot',
-  },
   {
     word: 'remind',
     parse: parseReminderCommand,
@@ -94,49 +85,6 @@ describe('/clear', () => {
     ]) {
       expect(parseClearCommand(m)).toBe(false);
     }
-  });
-});
-
-describe('/goal', () => {
-  it('returns the trimmed goal, which is also the message to send', () => {
-    expect(parseGoalCommand('/goal Ship the release by Friday')).toEqual({
-      isGoal: true,
-      goal: 'Ship the release by Friday',
-      message: 'Ship the release by Friday',
-    });
-  });
-
-  it('reads clear and its synonyms as a clear, never as a goal named "clear"', () => {
-    for (const w of ['clear', 'CLEAR', 'off', 'none', 'cancel', 'remove', 'stop']) {
-      expect(parseGoalCommand(`/goal ${w}`)).toEqual({ isGoal: true, goal: null, message: '' });
-    }
-    expect(parseGoalCommand('please stop /goal clear')).toEqual({
-      isGoal: true,
-      goal: null,
-      message: 'please stop',
-    });
-  });
-
-  it('still sets a goal when the clear word is only part of longer text', () => {
-    expect(parseGoalCommand('/goal clear the backlog')).toEqual({
-      isGoal: true,
-      goal: 'clear the backlog',
-      message: 'clear the backlog',
-    });
-  });
-
-  it('matches /goal anywhere as its own word: text before stays in the message', () => {
-    expect(parseGoalCommand('please fix the build /goal all tests pass')).toEqual({
-      isGoal: true,
-      goal: 'all tests pass',
-      message: 'please fix the build all tests pass',
-    });
-    expect(parseGoalCommand('carry on /goal')).toEqual({
-      isGoal: true,
-      goal: null,
-      message: 'carry on',
-    });
-    expect(parseGoalCommand('see src/goal files').isGoal).toBe(false);
   });
 });
 

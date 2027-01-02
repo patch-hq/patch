@@ -11,7 +11,7 @@ function setup() {
     branches: { sessionOf: () => 's' },
     now: () => 1,
     hostFacts: { emit: mark('facts') },
-    todos: { mirrorWrite: mark('todos') },
+    goals: { listWritten: mark('goal') },
     agentChanges: { toolStarted: mark('editUse'), toolFinished: mark('editResult') },
     permissionMode: { of: () => 'default', automatic: (_c: string, m: string) => modes.push(m) },
     harnessOf: () => 'claude',
@@ -31,8 +31,8 @@ function setup() {
 describe('tool envelopes', () => {
   it('a tool call is emitted, then its side jobs run in order', () => {
     const { handler, run, calls } = setup();
-    handler.handle(run, { type: 'tool_use', tool: { name: 'Bash', callId: 'a', args: {} } });
-    expect(calls).toEqual(['chat.tool_call', 'facts', 'todos', 'editUse']);
+    handler.handle(run, { type: 'tool_use', tool: { name: 'TodoWrite', callId: 'a', args: {} } });
+    expect(calls).toEqual(['chat.tool_call', 'facts', 'goal', 'editUse']);
     expect(run.toolsInFlight.has('a')).toBe(true);
   });
 

@@ -19,8 +19,6 @@ EXTRA GUIDANCE FROM THE USER (follows the rules above):
 
 Be sceptical about anything the agent says it will do later.
 
-Check the changelog file itself.
-
 GOALS, in order:
 Ship the release  <- the goal you are judging
    - [done] Tests pass (id i1) — ran them

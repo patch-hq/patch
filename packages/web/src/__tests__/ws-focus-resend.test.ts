@@ -90,7 +90,6 @@ describe('Connection — auth.ok resends the currently-open chat focus', () => {
         goalSet: null,
         reminder: null,
         pendingWake: null,
-        todos: [],
       },
     ]);
     useChatStore.getState().applyEvent({

@@ -7,7 +7,7 @@
 //
 // A turn is the span from the agent starting a message to its `result`. A message the agent starts while
 // a turn is open joins it. The chat settles when the session says everything handed over has been worked
-// through, which is the one place closing words, title, todos, hooks and goals run.
+// through, which is the one place closing words, title, hooks and goals run.
 
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';

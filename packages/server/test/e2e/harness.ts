@@ -54,7 +54,6 @@ import { Outbox } from '../../../host/src/outbox.js';
 import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { describeHost } from '../../../host/src/host.js';
 import { ensureSpecialThread } from '../../../host/src/specialThreads.js';
-import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.js';
 // J1: the REAL host files handler (server↔host file-content round-trip was
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
 // is its destructive sibling (create / rename / delete — file-ops.e2e.test.ts).
@@ -616,10 +615,6 @@ function routeInboundFrame(
         saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),
       });
       return;
-    case 'patch.goal_draft.request':
-      // The goal "Snooze until complete" offers: the REAL host handler.
-      void handleGoalDraftRequest(event, daemon, send, silent);
-      return;
     case 'chat.queue_held':
       daemon.pending.setQueueHeld(event.chats, event.complete === true);
       return;
@@ -687,9 +682,6 @@ async function handleServerEvent(
         return;
       case 'chat.rename_request':
         await daemon.lifecycle.setName(event.chatId, event.name);
-        return;
-      case 'chat.todos_request':
-        daemon.todos.set(event.chatId, event.todos);
         return;
       case 'chat.goal_request':
         await daemon.goals.set(event.chatId, event.goals);

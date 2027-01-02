@@ -27,7 +27,7 @@ interface Options {
   /** Stopping is offered, so a just-sent turn shows Stop until it is seen running. */
   canStop: boolean;
   onScheduleSend: ((message: string, at: string) => Promise<void>) | undefined;
-  onAddToTodo: ((message: string, files: OutgoingFile[]) => Promise<boolean>) | undefined;
+  onAddToGoal: ((text: string) => void) | undefined;
 }
 
 /** Sending the composer's text and files: restore on failure, schedule and add-to-todo. */
@@ -40,7 +40,7 @@ export function useSendPipeline({
   running,
   canStop,
   onScheduleSend,
-  onAddToTodo,
+  onAddToGoal,
 }: Options) {
   // A sent turn shows Stop until the host is seen running it.
   const pendingSend = usePendingConfirm<true>({
@@ -139,15 +139,11 @@ export function useSendPipeline({
     }
   }
 
-  function addToTodo(): void {
+  function addToGoal(): void {
     const text = value.trim();
-    const held = att.all;
-    if (!onAddToTodo || (!text && held.length === 0)) return;
-    void onAddToTodo(text, outgoingFiles(att.scope.key, held)).then((ok) => {
-      if (ok === false) return;
-      setValue('');
-      if (held.length > 0) att.release(held);
-    });
+    if (!onAddToGoal || !text) return;
+    onAddToGoal(text);
+    setValue('');
   }
 
   return {
@@ -157,6 +153,6 @@ export function useSendPipeline({
     setScheduling,
     openSchedule,
     confirmSchedule,
-    addToTodo,
+    addToGoal,
   };
 }

@@ -67,7 +67,6 @@ type RowFixture = Omit<
 function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
   const merged: RowFixture = {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId: 'c1',
     hostId: 'd1',
@@ -2090,7 +2089,6 @@ describe('Sidebar with no chats', () => {
         model: null,
         effort: null,
         pendingWake: null,
-        todos: [],
         snoozedUntil: null,
       },
     ]);
@@ -2151,7 +2149,6 @@ describe('Sidebar — drop a file on a chat row', () => {
 function seedHostChat(chatId: string, name: string, hostId = 'd1'): void {
   const row: ChatRow = {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     effort: null,
     chatId,

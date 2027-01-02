@@ -535,7 +535,7 @@ was last sent in memory and asks the agent again when it changes.
 - What the agent says becomes the record: message chunks stream and close into
   one message, thought is kept apart, a tool call keeps the agent's own name and
   input and is settled by its update (a diff is recorded as the edit), and a
-  plan becomes the chat's task list. Each entry carries the agent's id for it
+  plan becomes the chat's goal (§ Task list). Each entry carries the agent's id for it
   (`nativeRef`): the tool call id, or the message id where the agent gives one,
   else one made from where the message began in the turn's output.
 - A permission request goes through Patch's permission flow. Under bypass every
@@ -1881,15 +1881,7 @@ Self-wake vs job vs `CronCreate`: a job (`08-triggers-and-jobs.md`) is an extern
 
 ## Task list
 
-The agent tracks its work with Claude Code's native TodoWrite tool. The host observes those tool calls and mirrors the list onto chat state as `todos` — `{text, status}` per item, status ∈ pending / in_progress / completed — carried on `chat.state` so every surface can show what the chat is working through (`14-design-web.md` § Main chat panel). The mirror follows the agent's list and is not persisted: a rehydrated chat starts empty until its next TodoWrite.
-
-History: the agent's TodoWrite replaces its whole list, so the mirror keeps the items finished earlier that a new list no longer names, ahead of the new items, so the list stays a record of what was done.
-
-Keeping the agent on the list. When a turn settles idle with items still incomplete, the host fires the head incomplete item back into the chat as a fresh `[todo]`-prefixed turn, so the agent works one focused item at a time instead of drifting. The fired turn's visible text says the line is one of the agent's own TodoWrite items and asks it to mark it in_progress now and completed once it is done; without that cue the agent does the work and leaves the item reading pending for ever.
-
-An item already fired that comes back still incomplete is not re-fired — the agent stopped for a reason (usually a question for the user), and re-firing would steamroll the user's turn. A whole turn was spent on it, so the host marks it in_progress rather than leaving it reading pending, which would claim it was never started. The host never marks an item completed: only the agent or the user closes one out.
-
-The user owns the list too. A surface rewrites it — edit an item's text, change its status, add or delete items — with `chat.todos_request`, which carries the whole list; the host adopts it wholesale, emits `chat.state`, and the auto-advance above then fires from the edited list. The agent's own TodoWrite state lives inside its session and cannot be written from outside, so the host tells it instead: the next turn on that chat begins with a visible note, part of the user's message in the chat's record, saying whether the user or another agent edited the list, naming the current list and asking the agent to call TodoWrite to adopt it. Without it the agent's next TodoWrite would silently overwrite the user's edit. The note is one-shot: it goes with the next turn and is then cleared. A task-list item may carry `attachments` (the same refs a composer send carries) beside its `text`: the user queues it from the composer's send menu, "Add to todo list" (`14-design-web.md` § Composer), which uploads the files and appends the item instead of sending, so an item can stand in for a whole prompt. When the item fires, the host sends its attachments with the `[todo]` turn; the agent's own TodoWrite carries none, so when the host mirrors a TodoWrite it keeps the attachments of the previous item with the same text. Surfaces queue new items in a local draft and send them in a single `chat.todos_request` when the user finishes entering them, so the host only ever sees the completed batch; the draft is never on the wire.
+The agent tracks its work with its provider's own list: Claude Code's `TodoWrite`, which the host switches on for every session (`CLAUDE_CODE_ENABLE_TODO_TOOLS`), or an ACP agent's plan. Patch keeps no second list. The host reads each call as it passes and folds it into the chat's goal (`04-chats-and-folders.md` § Goals — The agent's own list).
 
 ## MCP server
 

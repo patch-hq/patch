@@ -6,7 +6,8 @@ import { cronZoneLabel, describeCron } from '@patch/wire';
 import { inRunWindow, type Job, type JobTrigger, type RunWindow } from '@patch/wire/jobs';
 import { parseSchedule, recurrenceWords } from './schedule.js';
 import { WEEKDAYS, activeTime, hasLimits } from './activeTime.js';
-import { deepEqual, draftFromJob, type JobDraft } from './draft.js';
+import { deepEqual } from '../lib/deepEqual.js';
+import { draftFromJob, type JobDraft } from './draft.js';
 import { nowOf, onceTime, shapeOf, type FormContext } from './form.js';
 import {
   addDays,

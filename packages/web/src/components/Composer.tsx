@@ -16,7 +16,6 @@ import { backendIdForModel, accountServesModel, sendLabel, stopOffered } from '@
 import { useCompactActions } from '../lib/composerActionsLayout.js';
 import { startDictationMode } from '../lib/dictationMode.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
-import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
 import {
@@ -63,7 +62,7 @@ export interface ComposerProps {
   resolveChatId?(): Promise<string | null>;
   onScheduleSend?(message: string, at: string): Promise<void>;
   /** Queue the input on the chat's task list instead of sending; resolve `false` to keep it. */
-  onAddToTodo?(message: string, files: OutgoingFile[]): Promise<boolean>;
+  onAddToGoal?(text: string): void;
   /** Scopes attachments of a not-yet-created chat; defaults to `chatId`. */
   newChatDraftId?: string;
   onStartCall?(): void;
@@ -112,7 +111,7 @@ export function Composer({
   selectedModel,
   resolveChatId,
   onScheduleSend,
-  onAddToTodo,
+  onAddToGoal,
   newChatDraftId,
   onStartCall,
   showCall,
@@ -194,7 +193,7 @@ export function Composer({
     running,
     canStop: !!onStop,
     onScheduleSend,
-    onAddToTodo,
+    onAddToGoal,
   });
   // An answer pressed while dictation is still landing keeps the card it was pressed on.
   const heldAnswer = useRef<CardAnswering | undefined>(undefined);
@@ -265,13 +264,13 @@ export function Composer({
       icon: <Send size={ICON_SIZE} aria-hidden />,
       run: () => void send.submit(value, { afterTurn: true }),
     },
-    ...(onAddToTodo && !isNewChat && micState === 'idle'
+    ...(onAddToGoal && att.all.length === 0 && micState === 'idle'
       ? [
           {
-            id: 'add-to-todo',
-            label: 'Add to todo list',
+            id: 'add-to-goal',
+            label: 'Add to goal',
             icon: <ListPlus size={ICON_SIZE} aria-hidden />,
-            run: send.addToTodo,
+            run: send.addToGoal,
           },
         ]
       : []),

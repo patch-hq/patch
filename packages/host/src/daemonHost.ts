@@ -127,7 +127,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     availability: d.availability,
     generateTitle: aiJobs.generateTitle,
     goalModel: () => settings.goalModel,
-    draftGoal: aiJobs.draftGoal,
     summarizeToolRun: aiJobs.summarizeToolRun,
     summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,
     emit: d.emit,
@@ -154,8 +153,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       d.voiceReplies.turnStarted(chatId, localId);
       d.chatVoice.handoffStarted({ chatId, handoffId: localId });
     },
-    // Mirror each chat's TodoWrite list onto chat state; pending items fire as a fresh `[todo]` turn.
-    autoAdvanceTodos: true,
     checkAgentResponseHooks: true,
     directCallNote: (chatId) =>
       d.isDirectCall(chatId) ? prompts.text('voice.direct-call-reply') : undefined,

@@ -2,8 +2,6 @@ import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import { api } from '../../../api/rest';
 import { type ChatRow, useChatStore, usePreference } from '@patch/client';
-import { useTaskDraftStore } from '../../../stores/taskDraftStore';
-import { useUiStore } from '../../../stores/uiStore';
 import type { AboutContext } from './aboutBuilders';
 
 /** The job's name once loaded; a failure is returned for the caller to show. */
@@ -34,8 +32,6 @@ export function useAboutContext(
   jobName: string | null,
 ): AboutContext | null {
   const router = useRouter();
-  const queuedTasks = useTaskDraftStore((s) => s.drafts[chatId]?.queued.length);
-  const tasksSummoned = useUiStore((s) => s.taskAddChatId === chatId);
   const providerContext = useChatStore((s) => s.providerContext[chatId]);
   const parentId = row?.parentChatId;
   const parentName = useChatStore((s) =>
@@ -45,8 +41,6 @@ export function useAboutContext(
   if (!row) return null;
   return {
     row,
-    queuedTasks,
-    tasksSummoned,
     parentName,
     jobName,
     providerContext,

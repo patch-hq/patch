@@ -21,23 +21,21 @@ export function ChatChips({
   row,
   status,
   onArchiveItem,
-  onEditGoal,
 }: {
   row: ChatRow;
   status: ChatStatusView;
   onArchiveItem: (artifactId: string) => void;
-  onEditGoal: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState<{ kind: PopoverKind; anchor: HTMLElement } | null>(null);
   const toggle = (kind: PopoverKind) => (e: { currentTarget: HTMLElement }) =>
     setOpen(open?.kind === kind ? null : { kind, anchor: e.currentTarget });
   const close = (): void => setOpen(null);
-  const { goal, background, items } = status;
+  const { background, items } = status;
   const shown = open && { background: background.length > 0, items: items.length > 0 }[open.kind];
   return (
     <>
       <div className="chips" data-testid="chat-chips">
-        {goal ? <GoalRow row={row} onEdit={onEditGoal} /> : null}
+        <GoalRow row={row} />
       </div>
       {background.length > 0 ? (
         <button

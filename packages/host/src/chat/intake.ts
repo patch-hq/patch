@@ -1,8 +1,7 @@
 import { askFolderTrust } from '../permission/folderCard.js';
 import { PERMISSION_ID } from '../permission/late.js';
 import { type MaybeAsync } from '../session/maybeAsync.js';
-import { SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
-import { parseLeadingGoal } from '../goalCommand.js';
+import { parseGoalCommand, SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
 import { type SendInputOptions } from '../sendOptions.js';
 import type { ChatState } from '../chatState.js';
 import type { TurnEnd } from '../turnControl.js';
@@ -153,14 +152,16 @@ export class Intake {
     // A person's message into a folder nobody has decided about raises the card, after this message has answered what it answers: it must not cancel its own card. The message is taken now; its turn
     // starts once the card is answered (`trustDecided`), for nothing that handles a frame may wait for a person.
     if (person) this.askTrust(req.chatId);
-    // `/goal` is Patch's, not Claude Code's: a person's turn still leading with it sets the goal
-    // and sends only the text after it.
+    // `/goal` is Patch's, not Claude Code's: a person's turn with it adds to the goal and goes
+    // without the command.
     if (isPersonsMessage(req)) {
-      const lead = parseLeadingGoal(req.message);
-      if (lead !== null) {
-        await this.host.goals.setProse(req.chatId, lead.goal, undefined, true);
-        if (lead.message === '') return;
-        req.message = lead.message;
+      const command = parseGoalCommand(req.message);
+      if (command !== null) {
+        const by = { person: true };
+        if (command.goal === null) await this.host.goals.set(req.chatId, null, by);
+        else await this.host.goals.add(req.chatId, command.goal, by);
+        if (command.message === '') return;
+        req.message = command.message;
       }
     }
 

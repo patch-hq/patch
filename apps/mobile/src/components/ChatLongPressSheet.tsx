@@ -49,7 +49,7 @@ import {
   unsnoozeChat,
 } from '../lib/chatRowActions';
 import { confirmArchive } from '../lib/confirmArchive';
-import { showGoalEditor } from './goal/GoalEditorSheet';
+import { showGoal } from './goal/GoalSheet';
 import { space, typography, useTheme } from '../lib/theme';
 import { PressableRow } from './ui/PressableRow';
 import { Sheet } from './ui/Sheet';
@@ -135,7 +135,7 @@ export function ChatLongPressSheet(): React.ReactElement | null {
     !special && {
       icon: Target,
       label: row.goalSet ? 'Edit goal' : 'Set goal',
-      run: () => showGoalEditor({ chatId: row.chatId }),
+      run: () => showGoal(row.chatId),
     },
     tasksOn &&
       !special && {

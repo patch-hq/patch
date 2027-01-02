@@ -6,7 +6,7 @@ import type { AnswerTool } from '../sdkBackend.js';
 import type { Verdict } from './goalVerdict.js';
 import { prompts } from '../promptStore.js';
 import type { ChatPart } from './context.js';
-import { currentGoal } from './goalSet.js';
+import { stepsUnderReview, type StoredGoalSet } from './goalSet.js';
 import { JUDGE_LIMITS, JUDGE_NATIVE_TOOLS, JUDGE_PATCH_TOOLS } from './judgeLimits.js';
 
 export type JudgeChatsHost = ChatPart<
@@ -15,9 +15,9 @@ export type JudgeChatsHost = ChatPart<
 >;
 
 /**
- * A goal's judge chats (spec/04 § Goals): hidden, read-only chats whose own record is the judge's
- * memory. One per goal, made at its first check and kept until the goal leaves the set or the chat
- * goes; a check is one message to it.
+ * A goal's judge chat (spec/04 § Goals): a hidden, read-only chat whose own record is the judge's
+ * memory. Made at the goal's first review and kept while any step it reviewed is on the goal; a
+ * review is one message to it.
  */
 export class JudgeChats {
   constructor(
@@ -36,25 +36,26 @@ export class JudgeChats {
     return isEndpointModel(own) ? own! : goalModel();
   }
 
-  /** The judge chat for `goal`, made if the goal has none (or its chat has been cleaned away) and on the model in force. */
-  async ensure(chatId: string, goal: GoalView): Promise<string> {
+  /** The goal's judge chat, made if it has none (or its chat has been cleaned away) and on the model in force. */
+  async ensure(chatId: string, set: StoredGoalSet): Promise<string> {
     const { host } = this;
     const model = this.modelFor(chatId);
-    const existing = goal.judgeChatId;
+    const existing = set.goals.flatMap((g) => g.judgeChatId ?? []).at(-1) ?? null;
     if (existing !== null && host.metaStore.read(existing) !== undefined) {
       if (host.chatState.get(existing)?.model !== model)
         await host.settings.setModel(existing, model);
       return existing;
     }
     const parent = host.chatState.require(chatId);
+    const [step] = stepsUnderReview(set);
     return host.spawner.spawn({
       folder: parent.folder,
       model,
       permissionMode: 'default',
       subagent: {
         parentChatId: chatId,
-        label: `Judge · ${goal.title}`,
-        judge: { goalId: goal.id },
+        label: `Judge · ${step!.title}`,
+        judge: { goalId: step!.id },
       },
     });
   }
@@ -70,22 +71,21 @@ export class JudgeChats {
     });
   }
 
-  /** Judge chats the goals no longer name are deleted with their record. */
-  async discard(ids: readonly string[]): Promise<void> {
-    for (const id of ids) {
-      if (this.host.metaStore.read(id) !== undefined)
+  /** Deletes, with their record, the judge chats `before` named and `after` no longer does. */
+  async discard(before: readonly GoalView[], after: readonly GoalView[] = []): Promise<void> {
+    const kept = new Set(after.map((g) => g.judgeChatId));
+    for (const id of new Set(before.map((g) => g.judgeChatId))) {
+      if (id !== null && !kept.has(id) && this.host.metaStore.read(id) !== undefined)
         await this.host.lifecycle.setDeleted(id, true);
     }
   }
 
   /** What a judge chat's turn is told, or undefined for any other chat. */
   promptFor(chatId: string): string | undefined {
-    const judge = this.host.chatState.get(chatId)?.subagent?.judge;
-    if (judge === undefined) return undefined;
-    const parent = this.host.delegates.parentOf(chatId)!;
-    const set = this.host.chatState.get(parent)?.goalSet;
-    const goal = set === null || set === undefined ? undefined : currentGoal(set);
-    return goal?.id === judge.goalId ? judgeSystemPrompt(goal) : undefined;
+    if (!this.host.delegates.isJudge(chatId)) return undefined;
+    const set = this.host.chatState.get(this.host.delegates.parentOf(chatId)!)?.goalSet;
+    const steps = set ? stepsUnderReview(set).filter((g) => g.judgeChatId === chatId) : [];
+    return steps.length === 0 ? undefined : judgeSystemPrompt(steps);
   }
 
   /** What a judge chat's run is limited to, or nothing for any other chat. */

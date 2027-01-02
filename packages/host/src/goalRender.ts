@@ -10,12 +10,6 @@ export function renderAgentStatement(messages: ReadonlyArray<Message>, maxChars 
   return last.length > maxChars ? `…\n${tailCodePoints(last, maxChars)}` : last;
 }
 
-/** Render a bounded `role: content` transcript. */
-export function renderGoalTranscript(messages: ReadonlyArray<Message>, maxChars = 6000): string {
-  const text = messages.map((m) => `${m.role}: ${m.content}`).join('\n\n');
-  return text.length > maxChars ? `…\n${tailCodePoints(text, maxChars)}` : text;
-}
-
 export function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${cutAt(flat, max - 1).trimEnd()}…` : flat;

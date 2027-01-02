@@ -1,0 +1,164 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Working through the goal",
+   "path": "index.html"
+  },
+  {
+   "id": "edit",
+   "name": "Editing: type, Enter for a new line, Tab to move it under",
+   "path": "edit.html"
+  },
+  {
+   "id": "empty",
+   "name": "A new goal",
+   "path": "empty.html"
+  },
+  {
+   "id": "own",
+   "name": "A goal the agent set for itself",
+   "path": "own.html"
+  },
+  {
+   "id": "slash",
+   "name": "Typing /goal",
+   "path": "slash.html"
+  },
+  {
+   "id": "reviewing",
+   "name": "Being reviewed",
+   "path": "reviewing.html"
+  },
+  {
+   "id": "not-done",
+   "name": "The review found something missing",
+   "path": "not-done.html"
+  },
+  {
+   "id": "waiting",
+   "name": "Waiting for something",
+   "path": "waiting.html"
+  },
+  {
+   "id": "waiting-you",
+   "name": "Waiting for you",
+   "path": "waiting-you.html"
+  },
+  {
+   "id": "complete",
+   "name": "Goal complete",
+   "path": "complete.html"
+  },
+  {
+   "id": "long",
+   "name": "A long goal opens at the current step",
+   "path": "long.html"
+  },
+  {
+   "id": "states",
+   "name": "Every state: header button and step",
+   "path": "states.html"
+  },
+  {
+   "id": "move-before",
+   "name": "Today: a goal and a separate task list",
+   "path": "move-before.html"
+  },
+  {
+   "id": "move-after",
+   "name": "The same chat after the update",
+   "path": "move-after.html"
+  },
+  {
+   "id": "move-goals",
+   "name": "A chat with several goals after the update",
+   "path": "move-goals.html"
+  },
+  {
+   "id": "p-index",
+   "name": "Phone: working through the goal",
+   "path": "p-index.html"
+  },
+  {
+   "id": "p-edit",
+   "name": "Phone editing 1: tap any step and type",
+   "path": "p-edit.html"
+  },
+  {
+   "id": "p-edit-2",
+   "name": "Phone editing 2: return adds a step",
+   "path": "p-edit-2.html"
+  },
+  {
+   "id": "p-edit-3",
+   "name": "Phone editing 3: the arrow moves it under the step above",
+   "path": "p-edit-3.html"
+  },
+  {
+   "id": "p-edit-4",
+   "name": "Phone editing 4: a step can be as long as you like",
+   "path": "p-edit-4.html"
+  },
+  {
+   "id": "p-empty",
+   "name": "Phone: a new goal",
+   "path": "p-empty.html"
+  },
+  {
+   "id": "p-own",
+   "name": "Phone: a goal the agent set for itself",
+   "path": "p-own.html"
+  },
+  {
+   "id": "p-slash",
+   "name": "Phone: typing /goal",
+   "path": "p-slash.html"
+  },
+  {
+   "id": "p-reviewing",
+   "name": "Phone: being reviewed",
+   "path": "p-reviewing.html"
+  },
+  {
+   "id": "p-not-done",
+   "name": "Phone: the review found something missing",
+   "path": "p-not-done.html"
+  },
+  {
+   "id": "p-waiting",
+   "name": "Phone: waiting for something",
+   "path": "p-waiting.html"
+  },
+  {
+   "id": "p-waiting-you",
+   "name": "Phone: waiting for you",
+   "path": "p-waiting-you.html"
+  },
+  {
+   "id": "p-complete",
+   "name": "Phone: goal complete",
+   "path": "p-complete.html"
+  },
+  {
+   "id": "p-long",
+   "name": "Phone: a long goal opens at the current step",
+   "path": "p-long.html"
+  },
+  {
+   "id": "p-states",
+   "name": "Phone: every state: header button and step",
+   "path": "p-states.html"
+  },
+  {
+   "id": "p-move-after",
+   "name": "Phone: the same chat after the update",
+   "path": "p-move-after.html"
+  },
+  {
+   "id": "p-move-goals",
+   "name": "Phone: a chat with several goals after the update",
+   "path": "p-move-goals.html"
+  }
+ ]
+}

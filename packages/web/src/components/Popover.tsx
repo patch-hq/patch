@@ -33,6 +33,7 @@ export function Popover({
   className = '',
   maxHeight,
   matchWidth = false,
+  over = false,
   children,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
@@ -47,6 +48,8 @@ export function Popover({
   maxHeight?: number;
   /** Draw the panel exactly as wide as its anchor. */
   matchWidth?: boolean;
+  /** Lay the panel over its anchor, which it takes the place of, rather than beside it. */
+  over?: boolean;
   children: ReactNode;
 }): JSX.Element | null {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -87,9 +90,11 @@ export function Popover({
     ...(align === 'start'
       ? { left: left ?? rect.left }
       : { right: Math.max(EDGE, window.innerWidth - rect.right) }),
-    ...(placement.direction === 'down'
-      ? { top: rect.bottom + GAP }
-      : { bottom: window.innerHeight - rect.top + GAP }),
+    ...(over
+      ? { top: rect.top }
+      : placement.direction === 'down'
+        ? { top: rect.bottom + GAP }
+        : { bottom: window.innerHeight - rect.top + GAP }),
   };
   return createPortal(
     <div

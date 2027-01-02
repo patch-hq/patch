@@ -6,7 +6,7 @@ import { noteFor } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
-import { openGoalTitle } from './goalSet.js';
+import { openGoalTitle, openSteps } from './goalSet.js';
 
 export type VoiceHost = ChatPart<'chatLog' | 'permissions'>;
 
@@ -170,7 +170,7 @@ export class VoiceBridge {
       opening: spoken.find((m) => m.role === 'user')?.text ?? null,
       status: state.statusSummary,
       goal: openGoalTitle(meta.goalSet),
-      openTodos: state.todos.filter((t) => t.status !== 'completed').map((t) => t.text),
+      openTodos: openSteps(meta.goalSet),
       turns: turns.reverse(),
     };
   }

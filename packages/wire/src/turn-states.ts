@@ -264,5 +264,3 @@ export function goalPausedByStop(
 ): boolean {
   return status?.lastEnd ? endedByUserStop(status.lastEnd) && status.state !== 'running' : false;
 }
-
-export const GOAL_PAUSED_BY_STOP_TEXT = 'Paused because you stopped the chat';

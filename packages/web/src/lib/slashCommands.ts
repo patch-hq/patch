@@ -3,6 +3,7 @@ import {
   harnessForModel,
   isReservedSpecialThread,
   modelSupportsEffort,
+  parseGoalCommand,
   type ErrorTitle,
 } from '@patch/wire';
 import { jobsCopy } from '@patch/client';
@@ -16,16 +17,15 @@ import {
   getHostModels,
   matchModel,
   parseClearCommand,
-  parseGoalCommand,
   parseLoopCommand,
   parseModelCommand,
   parseReminderCommand,
   resolveStartAt,
   changeNow,
+  clearGoal,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { parseEffortCommand } from './effortCommand.js';
-import { setGoal } from '../components/goal/setGoal.js';
 import { matchJob, parseJobCommand } from './jobCommand.js';
 import { openPath } from './open.js';
 
@@ -73,24 +73,16 @@ const COMMANDS: SlashCommand[] = [
     },
   ),
 
-  // /goal <text> opens the editor on the text; confirming sets the goal and sends the text as the turn.
-  // A bare /goal clears it and sends nothing.
+  // /goal <text> is sent as it is typed, and the host adds it to the goal. A bare /goal clears it, which
+  // sends nothing, so it is done here.
   command(
     (m) => {
       const p = parseGoalCommand(m);
-      return p.isGoal ? p : null;
+      return p?.goal === null ? p : null;
     },
-    (p, { chatId, send }) => {
-      if (p.goal === null) {
-        void setGoal(chatId, null);
-        return p.message === '' ? undefined : { send: p.message };
-      }
-      const { message } = p;
-      useUiStore.getState().openGoalEditor({
-        chatId,
-        text: p.goal,
-        onConfirmed: () => message !== '' && send(message),
-      });
+    (p, { chatId }) => {
+      clearGoal(chatId);
+      return p.message === '' ? undefined : { send: p.message };
     },
   ),
 

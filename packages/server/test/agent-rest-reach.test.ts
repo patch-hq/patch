@@ -272,7 +272,6 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['POST', '/api/chats/child/send-to', { message: 'go' }],
         ['POST', '/api/threads/manager/send-to', { message: 'go' }],
         ['POST', '/api/chats/stranger/goal', { goal: 'go' }],
-        ['POST', '/api/chats/stranger/todos', { todos: ['go'] }],
         ['POST', '/api/chats/stranger/reminder', { text: 'go' }],
         ['POST', '/api/chats/stranger/loop', { every: '10m', message: 'go' }],
         ['POST', '/api/chats/stranger/continue', {}],
@@ -416,7 +415,6 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         [`/api/chats/${AGENT}/attachment`, {}],
         [`/api/chats/${AGENT}/attachments/detach`, { ids: ['f1'] }],
         [`/api/chats/${AGENT}/goal`, { goals: null }],
-        [`/api/chats/${AGENT}/todos`, { todos: [] }],
         [`/api/chats/${AGENT}/reminder`, { reminder: 'go' }],
         [`/api/chats/${AGENT}/loop`, { loop: { message: 'go', every: '10m' } }],
       ] as const) {
@@ -457,11 +455,10 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(starts).toEqual([{ kind: 'chat', chatId: AGENT, title: null }, undefined]);
   });
 
-  it('a goal, tasks or loop goes to the host with whether an agent set it', async () => {
+  it('a goal or loop goes to the host with whether an agent set it', async () => {
     await setMode('ask');
     const changes = [
       ['goal', { goals: null }],
-      ['todos', { todos: [] }],
       ['loop', { loop: { message: 'go', every: '10m' } }],
     ] as const;
     const before = rig.hostLink.sent.length;
@@ -473,9 +470,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     const origins = rig.hostLink.sent
       .slice(before)
       .flatMap(({ event }) =>
-        event.type === 'chat.goal_request' ||
-        event.type === 'chat.todos_request' ||
-        event.type === 'chat.loop_request'
+        event.type === 'chat.goal_request' || event.type === 'chat.loop_request'
           ? [event.origin]
           : [],
       );

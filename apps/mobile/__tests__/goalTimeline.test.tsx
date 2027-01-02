@@ -5,7 +5,8 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi } from 'vitest';
 import { isQuietLine, type DescribableLine } from '@patch/wire/rows';
-import { renderRN, findHost, byTestId, hasText } from './testUtils/render';
+import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
+import { routerMock } from './stubs/expo-router';
 import { type ChatEventEntry } from '@patch/client';
 import { LineRow } from '../src/components/chat/timeline/LineRow';
 
@@ -47,37 +48,31 @@ describe('goal lines', () => {
     expect(hasText(show(goalLine({ kind: 'impossible' })).root, 'Ship it')).toBe(true);
   });
 
-  it('a start is a line with its place in the set', () => {
+  it('a start is a line with its place in the goal', () => {
     const r = show(goalLine({ kind: 'started', index: 1, goals: 3 }));
-    expect(hasText(findHost(r.root, byTestId('goal-start')), 'Goal 2 of 3')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-start')), 'Step 2 of 3')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('goal-start')), 'Ship it')).toBe(true);
   });
 
-  it('a verdict is a labelled line with its message, and a failed one says it will run again', () => {
+  it('a review that wants changes says which, and opens the review', () => {
     const r = show(goalLine({ verdict: 'not_complete', message: 'Tests fail', judgeChatId: 'j1' }));
-    expect(hasText(findHost(r.root, byTestId('goal-check')), 'Not complete')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-check')), 'Tests fail')).toBe(true);
-    const f = show(goalLine({ verdict: 'failed' }));
-    expect(
-      hasText(f.root, 'The judge stopped before deciding. It runs again at the next stop.'),
-    ).toBe(true);
+    const line = findHost(r.root, byTestId('goal-check'));
+    expect(hasText(line, 'Changes needed')).toBe(true);
+    expect(hasText(line, 'Tests fail')).toBe(true);
+    act(() => findHost(r.root, byTestId('goal-judge-open')).props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/j1');
   });
 
-  it('a completion is a card with its ticked items; the last adds the all-complete card', () => {
-    const r = show(
-      goalLine({
-        kind: 'met',
-        index: 1,
-        goals: 2,
-        items: ['Built', 'Deployed'],
-        last: { goals: 2, elapsedMs: 3_720_000 },
-      }),
-    );
-    expect(hasText(findHost(r.root, byTestId('goal-complete')), 'Goal 2 of 2 complete')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-complete')), '✓  Deployed')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-all-complete')), '2 goals · 1 h 2 m')).toBe(
-      true,
-    );
+  it('a step done is a card; the last one is the whole goal’s', () => {
+    const met = { kind: 'met', index: 1, goals: 2, items: ['Built'] };
+    expect(
+      hasText(findHost(show(goalLine(met)).root, byTestId('goal-complete')), 'Step 2 of 2 done'),
+    ).toBe(true);
+    const r = show(goalLine({ ...met, last: { goals: 2, elapsedMs: 3_720_000 } }));
+    expect(queryHost(r.root, byTestId('goal-complete'))).toBeNull();
+    const card = findHost(r.root, byTestId('goal-all-complete'));
+    expect(hasText(card, 'Goal complete')).toBe(true);
+    expect(hasText(card, '2 steps, 1 h 2 m')).toBe(true);
   });
 
   it('a nudge or a question turn is a quiet line; a started one is too', () => {

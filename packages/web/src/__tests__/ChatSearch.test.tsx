@@ -38,7 +38,6 @@ function chat(
     jobId: null,
     snoozedUntil: null,
     pendingWake: null,
-    todos: [],
     ...over,
   } as never;
 }

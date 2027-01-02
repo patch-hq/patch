@@ -43,7 +43,6 @@ function seed(): void {
       goalSet: null,
       reminder: null,
       pendingWake: null,
-      todos: [],
     },
   ]);
 }

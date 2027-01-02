@@ -154,7 +154,6 @@ const FOLDER = '/home/tom/projects/portfolio';
 function portfolioRow(i: number): ChatRow {
   return {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId: `c${i}`,
     hostId: 'd1',

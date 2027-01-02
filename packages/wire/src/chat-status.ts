@@ -9,7 +9,7 @@ import type {
   PendingWake,
   RunningItem,
 } from './events.js';
-import { GOAL_PHASE_LABEL, goalPosition, type GoalSetView } from './goals.js';
+import { GOAL_PHASE_LABEL, goalFraction, goalStep, type GoalSetView } from './goals.js';
 import { count } from './plural.js';
 import { creditPause } from './turn-states.js';
 import { formatWakeAt } from './snooze-format.js';
@@ -82,7 +82,6 @@ export function mergeArtifacts(
 
 /** What the chat is about, in the order it is listed. */
 export const ABOUT_KINDS = [
-  'tasks',
   'reminder',
   'wake',
   'parent',
@@ -114,17 +113,13 @@ export const isLiveKind = (kind: string): kind is LiveKind =>
 
 export interface GoalEntry {
   text: string;
-  /** Position among the goals, when there is more than one. */
+  /** Steps done out of all of them, when there is more than one. */
   count?: string;
-  /** Needs the person's notice: the check failed. */
-  warn: boolean;
 }
 
 export interface AboutEntry {
   kind: AboutKind;
   text: string;
-  /** Beside the text: tasks done of all. */
-  count?: string;
   /** Needs the person's notice: a wake held for credit. */
   warn?: boolean;
 }
@@ -174,7 +169,6 @@ export interface ChatStatusInput {
   hidden?: boolean | undefined;
   snoozedUntil: number | null;
   chatStatus?: ChatStatusInfo | undefined;
-  todos: readonly { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
   reminder: string | null;
   pendingWake: Pick<PendingWake, 'message'> | null;
   parentChatId?: string | undefined;
@@ -215,16 +209,6 @@ const startedNewestFirst = (a: LiveItem, b: LiveItem): number =>
   (b.startedAt ?? 0) - (a.startedAt ?? 0);
 
 const aboutOf: Record<AboutKind, (i: ChatStatusInput, now: number) => AboutEntry[]> = {
-  tasks: (i) => {
-    if (i.todos.length === 0) return [];
-    const done = i.todos.filter((t) => t.status === 'completed').length;
-    const head =
-      i.todos.find((t) => t.status === 'in_progress') ??
-      i.todos.find((t) => t.status !== 'completed');
-    return [
-      { kind: 'tasks', text: head?.text ?? 'All tasks done', count: `${done}/${i.todos.length}` },
-    ];
-  },
   reminder: (i) => (i.reminder?.trim() ? [{ kind: 'reminder', text: i.reminder }] : []),
   wake: (i) =>
     i.pendingWake
@@ -254,13 +238,8 @@ const aboutOf: Record<AboutKind, (i: ChatStatusInput, now: number) => AboutEntry
 
 function goalOf(set: GoalSetView | null | undefined): GoalEntry | null {
   if (!set) return null;
-  const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
-  const position = goalPosition(set);
-  return {
-    text: shown.title,
-    ...(position !== null ? { count: position } : {}),
-    warn: set.phase === 'check_failed',
-  };
+  const count = goalFraction(set);
+  return { text: goalStep(set).title, ...(count !== null ? { count } : {}) };
 }
 
 /** Everything worth saying about the chat. */

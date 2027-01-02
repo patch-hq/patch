@@ -24,12 +24,7 @@ import { prefixKeepingCommandFirst } from '../leadCommand.js';
 import { noteBlock, noteFor, splitLeadingNotes } from '../notes.js';
 import { discoverSkills } from '../projectSkills.js';
 import { readFileSync } from 'node:fs';
-import {
-  buildGoalNote,
-  buildHiddenNote,
-  buildPeriodicReminder,
-  buildTodoEditNote,
-} from '../todos.js';
+import { buildGoalNote, buildHiddenNote, buildPeriodicReminder } from '../reminders.js';
 
 /**
  * Folded into a voice hand-off's turn: the request was spoken to the call's fast voice
@@ -163,12 +158,6 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
   const now = host.now();
   const rerun = skillRerunNote(host, state, input.message);
   if (rerun !== undefined) out.push(rerun);
-  // spec/02 § Task list — the list was edited from outside the chat; the agent's own TodoWrite
-  // state cannot be written from out here, so it is told once per edit.
-  if (state.todosEditedBy !== null) {
-    out.push(buildTodoEditNote(state.todos, state.todosEditedBy));
-    state.todosEditedBy = null;
-  }
   // spec/04 § Hidden — the user hid or showed this chat since the agent's last turn.
   if (state.hiddenNotice !== null) {
     out.push(buildHiddenNote(state.hiddenNotice));

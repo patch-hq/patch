@@ -20,7 +20,6 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     statusSummary: null,
     statusKind: null,
     statusDeclared: null,
-    todos: [],
     folder: '/w',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',

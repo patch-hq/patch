@@ -1,10 +1,8 @@
-import { Daemon } from '../chatRunner.js';
 import type { SessionHistory } from '../chat/sessionHistory.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { FolderRegistry } from '../folders.js';
 import type { FolderTrust } from '../folderTrust.js';
-import { draftGoalFor } from '../goalDraft.js';
 import { ModelCatalog } from '../modelCatalog.js';
 
 /** Lists a directory under a chat's pinned folder. */
@@ -168,32 +166,6 @@ export async function handleRecurrenceTranslateRequest(
       ok: false,
       error: message,
       ...(event.forSurfaceId !== undefined ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-  }
-}
-
-/** The goal "Until done" offers a chat with none; nothing is set, and a failure says why. */
-export async function handleGoalDraftRequest(
-  event: import('@patch/wire').PatchGoalDraftRequestEvent,
-  daemon: Daemon,
-  sender: (e: WireEvent) => void,
-  logger: Logger,
-): Promise<void> {
-  try {
-    const goal = await draftGoalFor(
-      daemon.opts.draftGoal,
-      event.chatId,
-      daemon.chatState.require(event.chatId),
-    );
-    sender({ type: 'patch.goal_draft.response', requestId: event.requestId, ok: true, goal });
-  } catch (err) {
-    const message = (err as Error).message;
-    logger.warn({ err: message, chatId: event.chatId }, 'patch.goal_draft.request: draft failed');
-    sender({
-      type: 'patch.goal_draft.response',
-      requestId: event.requestId,
-      ok: false,
-      error: message,
     });
   }
 }

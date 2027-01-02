@@ -5,7 +5,7 @@
 // archived chats are included, grouped after the active ones and labelled.
 
 import { stripVoiceTag } from '../chat/voiceBridge.js';
-import { GoalSetView, folderName, goalSetOpen, spokenTime } from '@patch/wire';
+import { GoalSetView, folderName, goalSetOpen, goalStep, spokenTime, stepDone } from '@patch/wire';
 import type { MessageSender } from '@patch/wire/rows';
 import { accountTimeZone } from '../accountTime.js';
 
@@ -243,12 +243,10 @@ interface ChatDetail {
   messages: Array<{ by: string; text: string; at: number | null }>;
 }
 
-/** The title of the goal a chat is on, from its `goalSet`; null once the set has ended or when there is none. */
-function goalSetLine(value: unknown): string | null {
+/** A chat's goal, or null once it has ended or when there is none. */
+function openGoal(value: unknown): GoalSetView | null {
   const parsed = GoalSetView.safeParse(value);
-  if (!parsed.success || !goalSetOpen(parsed.data)) return null;
-  const goal = parsed.data.goals[parsed.data.current];
-  return goal ? goal.title : null;
+  return parsed.success && goalSetOpen(parsed.data) ? parsed.data : null;
 }
 
 /** Who said a message, as the voice reads it. A server from before `sender` does not say who a user message is from. */
@@ -272,16 +270,20 @@ function chatDetail(chatState: unknown): ChatDetail {
   }
   const st = chatState as Record<string, unknown>;
   const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
-  const todos = Array.isArray(st['todos']) ? (st['todos'] as Array<Record<string, unknown>>) : [];
+  const goal = openGoal(st['goalSet']);
   const messages = Array.isArray(st['lastMessages'])
     ? (st['lastMessages'] as Array<Record<string, unknown>>)
     : [];
   return {
     status: text(st['statusSummary']),
-    goal: goalSetLine(st['goalSet']),
-    openTodos: todos.flatMap((t) =>
-      t['status'] !== 'completed' && typeof t['text'] === 'string' ? [t['text']] : [],
-    ),
+    goal: goal === null ? null : goalStep(goal).title,
+    openTodos:
+      goal === null
+        ? []
+        : goal.goals
+            .slice(goal.current + 1)
+            .filter((g) => !stepDone(g))
+            .map((g) => g.title),
     messages: messages.flatMap((m) =>
       (m['role'] === 'user' || m['role'] === 'assistant') && typeof m['content'] === 'string'
         ? [

@@ -65,11 +65,7 @@ export interface ChatSummary {
    * the wake bar on cold-start instead of waiting for the next live `chat.state`.
    */
   pendingWake: PendingWake | null;
-  /**
-   * The chat's task list (spec/02 § Task list), mirrored from the host's
-   * `chat.state`. Empty until the agent writes one. Lets a surface render the
-   * task bar on cold-start instead of waiting for the next live `chat.state`.
-   */
+  /** Retired: always empty. A surface from before the task list joined the goal requires it. */
   todos: TodoItem[];
   /** The chat's open decision cards (spec/09 § `patch_decide`), mirrored from the host's `chat.state`. */
   decisions: DecisionView[];

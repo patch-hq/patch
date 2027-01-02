@@ -78,6 +78,7 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
       'snoozeChat',
       ['a', 5, 's', signal],
     ],
+    ['chat.goal', { chatId: 'a', goals: null }, 'setGoal', ['a', null, signal]],
     ['chat.hide', { chatId: 'a', hidden: true }, 'hideChat', ['a', true, signal]],
     ['chat.archive', { chatId: 'a', archived: true }, 'archiveChat', ['a', true, signal]],
     ['chat.delete', { chatId: 'a', deleted: true }, 'deleteChat', ['a', signal]],
@@ -127,6 +128,11 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
       newRow('a', 'h1', '/f'),
     );
     expect(apply('chat.snooze', { snoozedUntil: 3 }).snoozedUntil).toBe(3);
+    const goals = { goals: [{ id: 'g1', title: 'Ship', items: [] }] };
+    const withGoal = apply('chat.goal', { goals });
+    expect(withGoal.goalSet?.goals).toMatchObject([{ id: 'g1', title: 'Ship' }]);
+    expect(apply('chat.goal', { goals: null }, withGoal).goalSet).toBeNull();
+    expect(apply('chat.goal', { goals }, withGoal)).toBe(withGoal);
     expect(apply('chat.hide', { hidden: true }).hidden).toBe(true);
     expect(apply('chat.archive', { archived: true }).status).toBe('archived');
     expect(apply('chat.archive', { archived: false }).status).toBe('active');

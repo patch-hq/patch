@@ -218,7 +218,7 @@ describe('toolRunNarrative', () => {
         { tool: 'ToolSearch' },
       ]),
     ).toBe(
-      'Searched the web 2 times, ran 1 agent, used 1 skill, edited 1 file, updated the todo list, loaded tools',
+      'Searched the web 2 times, ran 1 agent, used 1 skill, edited 1 file, updated the goal, loaded tools',
     );
   });
 

@@ -8,7 +8,6 @@ import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const TIMEOUT_MS = 5_000;
-const GOAL_DRAFT_TIMEOUT_MS = 90_000;
 /** A background id is a bare token; anything else never reaches a host. */
 const BACKGROUND_ID = /^[A-Za-z0-9_-]+$/;
 /** The wire schema's own ceiling: this runs on a poll. */
@@ -171,30 +170,5 @@ export function registerRunningRoutes(app: FastifyInstance, deps: ChatRoutesDeps
         return reply.code(200).send({ updated: out.answer.updated ?? false });
       },
     ),
-  );
-
-  // "Until done" on a chat with no goal offers one: the host writes it from the conversation and sets nothing.
-  app.post(
-    '/api/chats/:id/goal-draft',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (!(await knownChat(deps, reply, req.params.id))) return reply;
-      const out = hostAsks.unwrap(
-        await hostAsks.ask({
-          surfaceId: senderOf(auth),
-          timeoutMs: GOAL_DRAFT_TIMEOUT_MS,
-          frame: (requestId) => ({
-            type: 'patch.goal_draft.request',
-            requestId,
-            chatId: req.params.id,
-          }),
-        }),
-      );
-      if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
-      const { ok, goal, error } = out.answer;
-      if (!ok || goal === undefined) {
-        return reply.code(502).send({ error: error ?? 'could not draft a goal' });
-      }
-      return reply.code(200).send({ goal });
-    }),
   );
 }

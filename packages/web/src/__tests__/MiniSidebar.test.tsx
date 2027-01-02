@@ -30,7 +30,6 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
     lastUserActivity: now,
     pendingPermissions: [],
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     jobId: null,
     model: null,

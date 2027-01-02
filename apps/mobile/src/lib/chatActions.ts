@@ -32,8 +32,6 @@ interface ChatMenuState {
   disabled: boolean;
   /** The chat has a goal still being worked on. */
   hasGoal?: boolean;
-  /** The chat has no task list, so there is no task bar and "Add tasks" starts one. */
-  noTasks?: boolean;
   /** The chat has side threads to open. */
   hasThreads?: boolean;
   /** The Read aloud feature is switched on: its item is offered. */
@@ -52,7 +50,6 @@ const ON_PHONE: ReadonlySet<ChatMenuItemId> = new Set([
   'context',
   'goal',
   'wake',
-  'tasks',
   'threads',
   'copy-link',
   'disable',
@@ -91,7 +88,6 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     active: !state.archived,
     disabled: state.disabled,
     hasGoal: state.hasGoal ?? false,
-    noTasks: state.noTasks ?? false,
     hasThreads: state.hasThreads ?? false,
     canUntrustFolder: state.canUntrustFolder ?? false,
   }).filter((i) => ON_PHONE.has(i.id));
