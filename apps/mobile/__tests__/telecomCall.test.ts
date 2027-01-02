@@ -39,13 +39,14 @@ describe('the call is a Telecom call', () => {
     expect(telecom).toMatch(/fun hold\(\) \{[\s\S]*?release\(\)\s+\}/);
     expect(telecom).toMatch(/onSetInactive = \{[\s\S]*?release\(\)[\s\S]*?watchHold\(\)/);
     expect(telecom).toMatch(
-      /private fun release\(\) \{[\s\S]*?disconnect\(DisconnectCause\(DisconnectCause\.LOCAL\)\)/,
+      /private fun release\(\) \{[\s\S]*?registrations\.letGo\(DisconnectCause\.LOCAL\)[\s\S]*?hangUp\(c, DisconnectCause\.LOCAL\)/,
     );
+    expect(telecom).toContain('c.disconnect(DisconnectCause(cause))');
     expect(telecom).toMatch(
       /fun resume\(\) \{[\s\S]*?if \(!onHold\) return[\s\S]*?register\(name, to, /,
     );
-    // Our own disconnect is not the system hanging up.
-    expect(telecom).toContain('if (!releasing && !released && !ended) {');
+    // Our own disconnect is not the system hanging up: letting the call go makes it no longer current.
+    expect(telecom).toMatch(/fun ifCurrent/);
   });
 
   it('reads the phone own outputs while the call is let go, so a headset arriving can resume it', () => {
@@ -64,7 +65,7 @@ describe('the call is a Telecom call', () => {
 
   it('pauses on a hang-up from a headset button, a car or a watch, letting the call go so it can resume', () => {
     expect(telecom).toMatch(
-      /onDisconnect = \{[\s\S]*?if \(!releasing && !released && !ended\) \{\s+control = null\s+hold\(\)\s+onEvent\("hangup"\)/,
+      /onDisconnect = \{[\s\S]*?ifCurrent \{\s+registrations\.letGo\(DisconnectCause\.LOCAL\)\s+hold\(\)\s+onEvent\("hangup"\)/,
     );
     expect(service).toContain(
       'listener != null -> listener.invoke(if (event == "hangup") "pause" else event)',
