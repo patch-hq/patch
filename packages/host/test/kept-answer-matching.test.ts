@@ -60,7 +60,7 @@ async function kept(
     t: string = tool,
   ) => second.permissions.request(chatId, t, a, d, undefined, undefined, k);
   const open = () => second.permissions.requestsFor(chatId);
-  return { again, open };
+  return { again, open, daemon: second, chatId };
 }
 
 const settled = (p: Promise<unknown>): Promise<boolean> =>
@@ -104,5 +104,19 @@ describe('a kept answer', () => {
     expect(
       await settled(t.again({ command: 'ls' }, 'list', { callId: 'c1', family: 'edit.file' })),
     ).toBe(false);
+  });
+
+  it('ends with the turn it was kept for, so a later call asks', async () => {
+    const t = await kept('patch_browser_mouse', { x: 1 }, 'Use the browser');
+    t.daemon.permissions.turnEnded(t.chatId, t.daemon.events.branchIdFor(t.chatId));
+    expect(await settled(t.again())).toBe(false);
+    expect(t.open()).toHaveLength(1);
+  });
+
+  it('is never served to a restricted turn', async () => {
+    const t = await kept('patch_browser_mouse', { x: 1 }, 'Use the browser');
+    t.daemon.chatState.require(t.chatId).restricted = true;
+    expect(await settled(t.again())).toBe(false);
+    expect(t.open()).toHaveLength(1);
   });
 });

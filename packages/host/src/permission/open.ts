@@ -166,6 +166,7 @@ export class ChatPermissions extends Announcing {
       this.persist(chatId);
     } else {
       this.requests.set(requestId, { ...req, answer });
+      this.awaitingTurn.add(requestId);
       this.persist(chatId);
     }
   }
