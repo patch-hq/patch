@@ -12,23 +12,28 @@ export function DockFrame({
   chatId,
   testID,
   head,
+  alone = false,
   children,
 }: {
   chatId: string;
   testID: string;
   head: React.ReactNode;
+  /** No transcript above to leave room for, as on a call's screen: a question that waits does not halve it. */
+  alone?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
-  const questionWaits = useChatStore(
-    (s) => s.chats[chatId]?.pendingPermissions.some((p) => requestCard(p) === 'question') ?? false,
+  const halved = useChatStore(
+    (s) =>
+      !alone &&
+      (s.chats[chatId]?.pendingPermissions.some((p) => requestCard(p) === 'question') ?? false),
   );
   return (
     <View
       testID={testID}
       style={{
         flexShrink: 1,
-        ...(questionWaits ? { maxHeight: '50%' } : {}),
+        ...(halved ? { maxHeight: '50%' } : {}),
         minHeight: 0,
         marginHorizontal: 10,
         marginBottom: space.sm,

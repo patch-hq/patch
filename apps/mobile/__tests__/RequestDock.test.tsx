@@ -184,6 +184,10 @@ describe('a request in the dock', () => {
     expect(has(r, 'request-deny')).toBe(true);
     expect(has(r, 'request-levels')).toBe(false);
     expect(has(r, 'request-settings')).toBe(false);
+    // On a call's screen no transcript is above it, so a question that waits as well does not cut its buttons off.
+    ask('q1', { tool: 'AskUserQuestion', args: { questions: [] } });
+    const style = findHost(r.root, byTestId('request-card')).props['style'];
+    expect(style).not.toHaveProperty('maxHeight');
     press(r, 'request-allow');
     await vi.waitFor(() => expect(responses).toHaveLength(1));
     expect(responses[0]).not.toHaveProperty('level');

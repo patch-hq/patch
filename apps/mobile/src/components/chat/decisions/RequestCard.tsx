@@ -148,6 +148,7 @@ export function RequestCard({
     <DockFrame
       chatId={chatId}
       testID="request-card"
+      alone={onceOnly}
       head={
         <DockHead
           deckKey={deckKey}
