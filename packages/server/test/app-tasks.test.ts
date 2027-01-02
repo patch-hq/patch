@@ -61,12 +61,17 @@ describe('roundOf', () => {
     [
       'ended with a result',
       seen('done', row('idle'), work(1, 'completed'), [{ at: 9, needs: null }]),
-      { state: 'COMPLETED', ended: 'finished' },
+      { state: 'COMPLETED', ended: 'finished', result: { at: 9, needs: null } as never },
     ],
     [
       'ended asking for something in a post',
       seen('done', row('idle'), work(1, 'completed'), [{ at: 9, needs: 'Pick one' }]),
-      { state: 'COMPLETED', ended: 'stopped' },
+      { state: 'COMPLETED', ended: 'stopped', result: null },
+    ],
+    [
+      'waits for a sign-in',
+      seen('pending', row('waiting_for_sign_in'), work(1, null)),
+      { state: 'AUTH_REQUIRED', ended: null },
     ],
     [
       'was stopped',
@@ -248,6 +253,19 @@ describe('AppTasks', () => {
     await chat('c1', 'idle', { status: 'deleted' });
     await tasks.refresh(app.id, 't1');
     expect((await page()).tasks[0]).toMatchObject({ state: 'CANCELED', message: null });
+  });
+
+  it('keeps the result a task ended with, whatever is posted after', async () => {
+    const { chat, tie, page, tasks, app, store } = await rig();
+    await chat('c1', 'running');
+    await tie('t1', 'c1');
+    const { post } = store.post('c1', { about: 'Bus game', happened: 'It is built', needs: null });
+    await chat('c1', 'idle');
+    await tasks.refresh(app.id, 't1');
+    expect((await page()).tasks[0]).toMatchObject({ state: 'COMPLETED', result: post });
+    store.post('c1', { about: 'Bus game', happened: 'More', needs: 'Pick one' });
+    await tasks.refresh(app.id, 't1');
+    expect((await page()).tasks[0]!.result).toEqual(post);
   });
 
   it('forgets what an item did in a chat it is no longer tied to', async () => {

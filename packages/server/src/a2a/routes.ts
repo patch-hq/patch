@@ -37,33 +37,60 @@ export interface A2aDeps {
   logger: Logger;
 }
 
+const OFFLINE = "This chat's computer is offline. What is said here is from before it went.";
+
+/** The agent's last words, after a word on its computer when that is away: the standard has no status for it. */
+const statusParts = ({ message, offline }: ReadTask): object[] => [
+  ...(offline ? [{ text: OFFLINE, mediaType: 'text/plain' }] : []),
+  ...(message !== null ? [{ text: shownMessage(message), mediaType: 'text/markdown' }] : []),
+];
+
+/** What the agent gave as its result; a task without one came to rest with none. */
+const artifactsOf = ({ result }: ReadTask): object[] => {
+  if (result === null) return [];
+  const { id, about, happened, context, link } = result;
+  const words = [happened, context].filter((w) => w !== undefined);
+  return [
+    {
+      artifactId: id,
+      name: about,
+      parts: [
+        ...words.map((text) => ({ text, mediaType: 'text/markdown' })),
+        ...(link !== undefined ? [{ url: link }] : []),
+      ],
+    },
+  ];
+};
+
 type Method = (app: StoredApp, params: unknown) => Promise<object>;
 
 export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
   const { store, tasks, publicUrl } = deps;
 
-  const shown = (task: ReadTask) => {
+  const shown = (task: ReadTask, { artifacts }: { artifacts: boolean }) => {
     const item = store.item(task.appId, task.itemId);
     const contextId = task.chatId;
     const url = chatUrl(publicUrl(), task.chatId);
+    const parts = statusParts(task);
     return {
       id: task.taskId,
       contextId,
       status: {
         state: taskState(task.state),
         timestamp: new Date(task.statusAt).toISOString(),
-        ...(task.message !== null
+        ...(parts.length > 0
           ? {
               message: {
-                messageId: `${task.chatId}-${task.said}`,
+                messageId: [task.chatId, task.said, ...(task.offline ? ['offline'] : [])].join('-'),
                 contextId,
                 taskId: task.taskId,
                 role: 'ROLE_AGENT',
-                parts: [{ text: shownMessage(task.message), mediaType: 'text/markdown' }],
+                parts,
               },
             }
           : {}),
       },
+      ...(artifacts ? { artifacts: artifactsOf(task) } : {}),
       metadata: {
         [CHAT_EXTENSION]: {
           itemId: task.itemId,
@@ -88,10 +115,7 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
       limit: ask.pageSize,
     });
     return {
-      tasks: page.tasks.map((t) => ({
-        ...shown(t),
-        ...(ask.includeArtifacts ? { artifacts: [] } : {}),
-      })),
+      tasks: page.tasks.map((t) => shown(t, { artifacts: ask.includeArtifacts })),
       nextPageToken: page.more ? pageToken(page.tasks.at(-1)!) : '',
       pageSize: ask.pageSize,
       totalSize: page.total,
@@ -102,7 +126,7 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
     const { id } = parseParams(GetTaskParams, params);
     const task = await tasks.get(from.id, id);
     if (!task) throw new A2aError('TASK_NOT_FOUND', 'No such task');
-    return shown(task);
+    return shown(task, { artifacts: true });
   };
 
   const noNotices: Method = async () => {

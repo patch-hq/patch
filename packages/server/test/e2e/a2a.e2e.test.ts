@@ -76,7 +76,7 @@ const reaches = (client: Client, itemId: string, state: TaskState) =>
 
 describe('e2e: the official A2A kit reads a connected app', () => {
   it('lists its chats and reads one, each round of work a task of its own', async () => {
-    const { connect, client } = await rig({ turnDelayMs: 600 });
+    const { person, call, connect, client } = await rig({ turnDelayMs: 600 });
     const app = await connect('To do', true);
     const a2a = await client(app.key);
     const { chatId } = await app.start('t1', 'Bus game');
@@ -108,6 +108,18 @@ describe('e2e: the official A2A kit reads a connected app', () => {
       second!.id,
     ]);
     expect(await list(a2a, { status: TaskState.TASK_STATE_COMPLETED })).toEqual([first]);
+
+    // Work that ends with a result has it as its artifact; the first round came to rest without one.
+    expect(first.artifacts).toEqual([]);
+    await app.item('POST', 't1/messages', { message: 'Make it red' });
+    await reaches(a2a, 't1', TaskState.TASK_STATE_WORKING);
+    const posted = { chatId, about: 'Bus game', happened: 'It is red', needs: null };
+    await call(person, 'POST', '/api/app-items/post', posted);
+    await reaches(a2a, 't1', TaskState.TASK_STATE_COMPLETED);
+    const [third] = await list(a2a, { includeArtifacts: true });
+    expect(third!.artifacts).toMatchObject([
+      { name: 'Bus game', parts: [{ content: { $case: 'text', value: 'It is red' } }] },
+    ]);
   }, 40_000);
 
   it('gives nothing without the permission or the right key, and never another app’s chats', async () => {
@@ -150,6 +162,7 @@ describe('e2e: the official A2A kit reads a connected app', () => {
       8000,
       'it is offline',
     );
+    expect(words((await list(a2a))[0]!)).toContain('computer is offline');
     await h.waitHostOnline(8000);
     await reaches(a2a, 'cut', TaskState.TASK_STATE_COMPLETED);
     const [after, ...none] = await list(a2a);
