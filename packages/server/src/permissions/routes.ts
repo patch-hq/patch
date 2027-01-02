@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { needsPerson, type WireEvent } from '@patch/wire';
 import { CancelBody, CheckBody, SettingGroup, type ChatLevels } from '@patch/wire/access';
-import { isAgents, isPerson } from '../caller/caller.js';
+import { isPerson } from '../caller/caller.js';
 import { authed, hostAuthed } from '../http/authed.js';
 import type { Registry } from '../registry.js';
 import type { Approvals } from './approvals.js';
@@ -83,10 +83,10 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
     authed<One>(registry, async (req, reply, caller) => {
       const { chatId, group } = req.params;
       const { requestId } = req.query;
+      if (!isPerson(caller)) {
+        return reply.code(403).send(needsPerson('change what a chat is allowed'));
+      }
       if (requestId !== undefined) {
-        if (!isPerson(caller)) {
-          return reply.code(403).send(needsPerson('change what a chat is allowed'));
-        }
         const hostId = await hostOf(chatId);
         if (hostId === undefined) {
           return reply.code(404).send({ error: 'not_found', message: 'no such chat' });
@@ -97,9 +97,6 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
             .send({ error: 'host_offline', message: "the chat's computer is offline" });
         }
         return { ok: true };
-      }
-      if (!isPerson(caller) && !isAgents(caller)) {
-        return reply.code(403).send(needsPerson('change what a chat is allowed'));
       }
       const parsed = SettingGroup.safeParse(group);
       if (!parsed.success || !levels.take(chatId, parsed.data)) {

@@ -88,7 +88,15 @@ export function permissionsRig(
     restrictedTurns,
     promptText: defaultPromptText,
   });
-  const answers = sensitiveAnswers({ approvals, levels, effects, personsApp, gate, log: logger });
+  const answers = sensitiveAnswers({
+    approvals,
+    levels,
+    effects,
+    personsApp,
+    hostCards: { requestOf: () => undefined, knows: () => false },
+    gate,
+    log: logger,
+  });
   return {
     dir,
     errors,

@@ -57,33 +57,9 @@ const headOf = (use: Use, { details }: { details?: Detail[] }) => {
 
 const LASTS_WORDS = 'Every use until this turn ends';
 
-/** Each plain value in a JSON text, however deep. */
-const leaves = (json: string): string[] => {
-  const walk = (v: unknown): string[] =>
-    v !== null && typeof v === 'object'
-      ? Object.values(v).flatMap(walk)
-      : v === null
-        ? []
-        : [String(v)];
-  try {
-    return walk(JSON.parse(json));
-  } catch {
-    return [json];
-  }
-};
-
-/** What a request holds that no detail of its entry shows, as sent: a field is shown unless all its values already are. */
-function unnamed(sent: Readonly<Record<string, string>>, shown: readonly Detail[]): Detail[] {
-  const said = shown.map((d) => d.value).join('\n');
-  return Object.entries(sent).flatMap(([label, words]): Detail[] =>
-    said.includes(words) ||
-    (words.startsWith('{') || words.startsWith('[')
-      ? leaves(words).every((v) => said.includes(v))
-      : false)
-      ? []
-      : [{ label, value: words, kind: 'text' }],
-  );
-}
+/** What the agent sent, each field in its own words and set apart: its name is never one of Patch's labels, and none is left out. */
+const given = (sent: Readonly<Record<string, string>>): Detail[] =>
+  Object.entries(sent).map(([name, value]) => ({ label: `Sent: ${name}`, value, kind: 'quote' }));
 
 /**
  * The one card for a request, which may need several at once: the first gives the title and the rest are
@@ -113,7 +89,7 @@ export function cardOf(
   const listed = (
     groupOf(first) === 'files'
       ? uses.flatMap((u) => (checkedSubject(u), []))
-      : [...named, ...unnamed(sent ?? {}, named)]
+      : [...named, ...given(sent ?? {})]
   ).map(cleanDetail);
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {

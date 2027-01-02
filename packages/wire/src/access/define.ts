@@ -56,6 +56,8 @@ export interface RequestDef {
   every(subject: never): boolean;
   /** One approval is good for every such request until the turn ends, for this subject alone. */
   lasts(subject: never): boolean;
+  /** An agent's own tool call, which a terminal's chat view may allow once. Everything else is a person's app's to answer. */
+  byTerminal: boolean;
 }
 
 interface Spec<S extends z.ZodTypeAny> {
@@ -70,6 +72,7 @@ interface Spec<S extends z.ZodTypeAny> {
   reach?: Reach | ((subject: z.infer<S>) => Reach);
   every?: (subject: z.infer<S>) => boolean;
   lasts?: true | ((subject: z.infer<S>) => boolean);
+  byTerminal?: true;
 }
 
 const fn = <T, R>(value: R | ((subject: T) => R) | undefined, fallback: R): ((s: T) => R) =>
@@ -89,6 +92,7 @@ export function request<S extends z.ZodTypeAny>(spec: Spec<S>): RequestDef {
     lasts: (spec.lasts === true
       ? () => true
       : (spec.lasts ?? (() => false))) as RequestDef['lasts'],
+    byTerminal: spec.byTerminal === true,
     ...(buttons ? { buttons } : {}),
   };
 }

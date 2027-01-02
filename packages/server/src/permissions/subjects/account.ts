@@ -117,7 +117,7 @@ const shown = (value: unknown): string =>
   typeof value === 'string' ? orEmpty(value) : JSON.stringify(value, null, 2);
 
 /** Agent access itself, whether the write is to it or ends the device check: each is asked about alone, every time. */
-const widens = (path: string, value: unknown, now: SharedSettings): boolean =>
+const askedAlone = (path: string, value: unknown, now: SharedSettings): boolean =>
   PERSON_ONLY_SETTINGS.includes(path) ||
   (path === 'experimentalComputerUse' && value === false && now.experimentalComputerUse);
 
@@ -129,7 +129,7 @@ export const changeSettings: Subject = ({ body }, look) => {
   const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
   if (answers || (address !== '' && address !== now.voiceAppAddress)) return 'never';
   const runs = newlyRunEverywhere(field(body, 'claudeSettingsJson'), now.claudeSettingsJson);
-  const access = changes.filter(([path, value]) => widens(path, value, now));
+  const access = changes.filter(([path, value]) => askedAlone(path, value, now));
   const rest = changes.filter((change) => !access.includes(change));
   const uses: Use[] = [
     ...(rest.length > 0

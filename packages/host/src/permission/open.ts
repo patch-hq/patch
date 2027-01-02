@@ -3,7 +3,7 @@ import { ASK_USER_QUESTION } from '../chat/permissionPolicy.js';
 import { prompts } from '../promptStore.js';
 import { Announcing, type Raise } from './announce.js';
 import { decide, type PermissionAnswer } from './answer.js';
-import { isOwn, type PermissionResult } from './kept.js';
+import { isOwn, needsApp, type PermissionResult } from './kept.js';
 import type { LateRuns } from './late.js';
 import type { PermissionsHost, Request } from './requests.js';
 
@@ -50,8 +50,15 @@ export class ChatPermissions extends Announcing {
     }
     const { chatId, requestId } = req.ev;
     const tool = req.ev.request.tool;
-    if (isOwn(req) && ans.decision !== 'deny' && !ans.fromApp) {
+    if ((isOwn(req) || needsApp(req)) && ans.decision !== 'deny' && !ans.fromApp) {
       throw new Error(`"${tool}" on chat ${chatId} is approved only by the person in an app`);
+    }
+    if (
+      ans.level !== undefined &&
+      ans.decision !== 'deny' &&
+      !req.ev.request.levels?.some((offer) => offer.level === ans.level)
+    ) {
+      throw new Error(`"${tool}" on chat ${chatId} was not offered at the level "${ans.level}"`);
     }
     this.clock.clear(requestId);
     this.transient.delete(requestId);
@@ -132,7 +139,11 @@ export class ChatPermissions extends Announcing {
       this.persist(chatId);
       void this.host.sessionTurns
         .endProcess(req.heldBy, this.branchOf(req), 'token')
-        .then(() => this.settleLate(held, answer))
+        .then(() => {
+          // The process is gone; the turn the line starts is the one this was kept for.
+          if (held.carried !== undefined) this.awaitingTurn.add(requestId);
+          this.settleLate(held, answer);
+        })
         .catch((err: unknown) => {
           this.host.logger.error(
             { chatId, requestId, err },

@@ -168,6 +168,7 @@ describe('screen control tools', () => {
     daemon.permissions.respond({
       requestId: req.requestId,
       decision: 'approve_with_session_allow',
+      fromApp: true,
     });
     expect((await pending).isError).toBe(false);
     expect(mode()).toBe('enabled');

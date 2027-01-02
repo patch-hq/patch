@@ -997,6 +997,7 @@ export class SessionTurns {
     if (loop === undefined) return false;
     turns.loop = undefined;
     const { chatId } = loop.run;
+    this.host.permissions.turnEnded(chatId, turns.branchId);
     if (await loop.finish(err)) {
       try {
         this.host.opts.onTurnCommitted?.(chatId);

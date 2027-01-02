@@ -659,6 +659,11 @@ describe('an agent’s REST calls, held to the account setting by the server', (
           'New name': 'Report',
           'New page': PAGE,
           'New example data': '{\n  "n": 1\n}',
+          // Every field the agent sent is shown as sent, whatever else the card says of it.
+          'Sent: templateId': id,
+          'Sent: name': 'Report',
+          'Sent: html': PAGE,
+          'Sent: data': '{"n":1}',
         });
       }
       expect(await now(id)).toMatchObject({ name: 'Mine', data: null });

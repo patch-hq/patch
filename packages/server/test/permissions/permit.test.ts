@@ -407,8 +407,13 @@ describe('answering', () => {
     expect(r.approvals.waiting(id)).toBeUndefined();
   });
 
-  it('leaves a request that is not the server’s alone', async () => {
-    expect(await rig().answer('not-ours')).toBe('pass');
+  it('leaves the host its own denial, and refuses a terminal’s allow for a request nobody here knows', async () => {
+    const r = rig();
+    expect(await r.answer('not-ours', 'deny')).toBe('pass');
+    expect(await r.answer('not-ours', 'approve', { surfaceId: 'cli' })).toMatchObject({
+      refused: expect.any(String),
+    });
+    expect(await r.answer('not-ours')).toBe('pass');
   });
 });
 

@@ -142,7 +142,7 @@ describe('every route, asked for by an agent', () => {
     const { approvalId, card, levels } = ApprovalRequired.parse((await read(OTHER)).body);
     expect(card).toMatchObject({ request: 'chat.read', group: 'patch' });
     expect(levels.map((l) => l.level)).toContain('chat');
-    expect(card.details).toContainEqual({ label: 'limit', value: '5', kind: 'text' });
+    expect(card.details).toContainEqual({ label: 'Sent: limit', value: '5', kind: 'quote' });
     await cancel(approvalId);
   });
 

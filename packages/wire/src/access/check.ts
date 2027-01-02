@@ -2,7 +2,6 @@
 // answer; the host draws the card, waits, and runs its own work only after the server says so.
 
 import { z } from 'zod';
-import { SensitiveCard } from '../sensitive/card.js';
 import { AccessCard } from './card.js';
 import { LevelOffer } from './group.js';
 import { Use } from './requests/index.js';
@@ -75,36 +74,9 @@ export const listAskingFields = {
   ...askingFields,
 };
 
-/** On every answer to a request: why `ok` is false, when it is about agent access. `sensitive` is what a host from before agent access reads. */
-const accessAnswerField = {
+/** On every answer to a request: why `ok` is false, when it is about agent access. `sensitive` (`access/legacy.ts`) is what a host from before agent access reads. */
+export const accessAnswerField = {
   access: z.union([ApprovalRequired, Refusal]).optional(),
-};
-/** What a host from before agent access reads in place of `access`: its approval carries the old card and a deadline. */
-const LEGACY_REFUSALS = [
-  'sensitive_off',
-  'approval_denied',
-  'approval_expired',
-  'approval_not_given',
-  'approval_used',
-  'approval_too_long',
-  'approval_too_many',
-  'host_too_old',
-  'never_for_agents',
-] as const;
-const LegacyRefusal = z
-  .object({ error: z.enum(LEGACY_REFUSALS), message: z.string().min(1) })
-  .strict();
-const LegacyApprovalRequired = z
-  .object({
-    error: z.literal(APPROVAL_REQUIRED),
-    approvalId: z.string().min(1),
-    expiresAt: z.number().int().positive(),
-    card: SensitiveCard,
-  })
-  .strict();
-export const sensitiveAnswerField = {
-  sensitive: z.union([LegacyApprovalRequired, LegacyRefusal]).optional(),
-  ...accessAnswerField,
 };
 
 /**

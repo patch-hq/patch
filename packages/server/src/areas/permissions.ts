@@ -3,12 +3,14 @@ import type { FastifyInstance } from 'fastify';
 import type { CheckedDecision } from '@patch/wire';
 import type { Subject } from '../check/subject.js';
 import { personsApp } from '../caller/caller.js';
+import { chatsMoved } from '../permissions/ended-chats.js';
+import { HostCards } from '../permissions/host-cards.js';
 import { Levels } from '../permissions/levels.js';
 import type { CheckGate } from '../check/gate.js';
+import { levelWidens } from '../check/widens.js';
 import {
   answerSubject,
   sensitiveAnswers,
-  widens,
   type LevelEffects,
   type SensitiveAnswers,
 } from '../permissions/answers.js';
@@ -51,9 +53,14 @@ export function buildPermissionsArea(
   const levels = new Levels(join(accountDir, 'chat-levels.json'), log);
   const approvals = new Approvals(join(accountDir, 'approvals'), log);
   const restrictedTurns = new RestrictedTurns();
+  const hostCards = new HostCards();
   hostLink.watchSent?.((event) => restrictedTurns.delivered(event));
   // A card answered after the turn that asked is for the turn the answer starts.
   hostLink.onEvent((event) => {
+    if (event.type === 'chat.permission_request') {
+      hostCards.shown(event.requestId, event.chatId, event.request.access?.request);
+    }
+    if (event.type === 'chat.permission_response') hostCards.settled(event.requestId);
     if (event.type === 'chat.turn_ended') approvals.endLasting(event.chatId, { keepOpen: true });
   });
   let grantJob: ((jobId: string) => void) | undefined;
@@ -86,14 +93,19 @@ export function buildPermissionsArea(
     restrictedTurns,
     promptText: promptTextFrom(() => settings.current().promptOverrides),
   });
-  const unwatch = chatState.onSectionsMoved((moved) => {
-    for (const { chatId, status } of moved) {
-      if (status !== 'active') approvals.forgetChat(chatId);
-      if (status !== 'deleted') continue;
-      levels.forget(chatId);
-      restrictedTurns.forget(chatId);
-    }
-  });
+  const unwatch = chatState.onSectionsMoved((moved) =>
+    chatsMoved(
+      {
+        approvals,
+        hostCards,
+        levels,
+        restrictedTurns,
+        toHost: (hostId, event) => void hostLink.sendTo(hostId, '_server', event),
+        toApps: (event) => core.connections.sendToAll(event),
+      },
+      moved,
+    ),
+  );
   app.addHook('onClose', async () => unwatch());
   registerPermissionRoutes(app, {
     registry,
@@ -110,11 +122,19 @@ export function buildPermissionsArea(
       grantJob = grant;
       asks = alwaysAsks;
     },
-    answers: sensitiveAnswers({ approvals, levels, effects, personsApp: appOf, gate, log }),
+    answers: sensitiveAnswers({
+      approvals,
+      levels,
+      effects,
+      personsApp: appOf,
+      hostCards,
+      gate,
+      log,
+    }),
     answerSubject: (requestId, decision, level) => {
       const open = approvals.waiting(requestId);
       if (open) return answerSubject(open, decision, level);
-      return approvals.has(requestId) || !widens(level)
+      return approvals.has(requestId) || !levelWidens(level)
         ? undefined
         : answerSubject({ id: requestId, digest: '', card: null }, decision, level);
     },

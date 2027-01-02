@@ -61,6 +61,26 @@ it('tells the chat of a no when the agent has gone, and runs nothing', async () 
   expect(nameNow()).not.toBe('Refused late');
 });
 
+const closed = (requestId: string) =>
+  w.app.seen.filter(
+    (e) =>
+      e.type === 'chat.permission_response' &&
+      e.requestId === requestId &&
+      (e as { withdrawn?: boolean }).withdrawn === true,
+  );
+
+it('an archived chat closes its waiting card for the apps, and a late yes runs nothing', async () => {
+  const asked = rename('Archived while waiting').answer.catch(() => undefined);
+  const card = await w.app.card();
+  const { status } = await w.app.rest('POST', `/api/chats/${agent}/archive`, { archived: true });
+  expect(status).toBe(200);
+  await until(() => closed(card.requestId).length > 0, 5000, 'the card is closed');
+  await asked;
+  w.app.answer(card, 'approve');
+  await new Promise((r) => setTimeout(r, 300));
+  expect(nameNow()).not.toBe('Archived while waiting');
+}, 30_000);
+
 it('a page of the chat says which cards are open, one a restart put back included', async () => {
   type Page = Extract<WireEvent, { type: 'chat.history' }>;
   const pages = record(w.app.client, ['chat.history']) as Page[];

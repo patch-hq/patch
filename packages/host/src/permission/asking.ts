@@ -1,6 +1,11 @@
 // What an attempt at a request that may need a person is sent with, and the two ways the server answers it without running it.
 
-import { APPROVAL_REQUIRED, ApprovalRequired, Refusal as Refused } from '@patch/wire/access';
+import {
+  APPROVAL_REQUIRED,
+  ApprovalRequired,
+  LegacyApprovalRequired,
+  Refusal as Refused,
+} from '@patch/wire/access';
 import type { ServerApiAnswer } from '../accountsClient.js';
 import { Refusal } from '../control/refusal.js';
 
@@ -30,6 +35,15 @@ export const serverTooOld = (): Refusal =>
       'The Patch server is too old to be asked whether this is allowed. It needs updating. Nothing ran.',
   });
 
+/** A server below 36 asks with a card this host cannot answer, so the request is refused, not left waiting. */
+const isLegacyAsk = (body: unknown): boolean => LegacyApprovalRequired.safeParse(body).success;
+
+/** What a relayed answer says about a request that needs a person, if it is about one. */
+export function accessOf(answer: { access?: ApprovalRequired | Refused; sensitive?: unknown }) {
+  if (answer.access === undefined && isLegacyAsk(answer.sensitive)) throw serverTooOld();
+  return answer.access;
+}
+
 /** What a REST answer says about a request that needs a person, if it is about one. */
 export function accessIn({
   status,
@@ -37,6 +51,7 @@ export function accessIn({
 }: ServerApiAnswer): ApprovalRequired | Refused | undefined {
   if (status !== 403) return undefined;
   if ((body as { error?: unknown } | undefined)?.error === APPROVAL_REQUIRED) {
+    if (isLegacyAsk(body)) throw serverTooOld();
     return ApprovalRequired.parse(body);
   }
   const refusal = Refused.safeParse(body);

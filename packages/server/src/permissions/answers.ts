@@ -3,12 +3,14 @@
 
 import type { Logger } from 'pino';
 import type { ChatPermissionResponseEvent, CheckedDecision } from '@patch/wire';
-import { groupOf, type Level, type SettingGroup } from '@patch/wire/access';
+import { REQUESTS, groupOf, type Level, type SettingGroup } from '@patch/wire/access';
 import type { SurfaceCaller } from '../caller/caller.js';
 import type { CheckGate } from '../check/gate.js';
 import type { Subject } from '../check/subject.js';
+import { levelWidens } from '../check/widens.js';
 import { CHECK_WORDS } from '../check/words.js';
 import type { Approval, Approvals } from './approvals.js';
+import type { HostCards } from './host-cards.js';
 import type { Levels } from './levels.js';
 
 /** `pass`: hand it to the host as any answer. Otherwise nothing was recorded, and the words are for whoever answered. */
@@ -20,10 +22,6 @@ export type SensitiveAnswers = (
   from: { surfaceId: string; unproved?: boolean },
   viaNotification?: boolean,
 ) => Answered | Promise<Answered>;
-
-/** A level that changes a setting, which needs the device's check whatever the request is. */
-export const widens = (level: Level | undefined): boolean =>
-  level === 'all-agents' || level === 'job';
 
 /**
  * What a person's check is of, when they approve this waiting card: the level too, so a proof for once cannot
@@ -55,10 +53,11 @@ export function sensitiveAnswers(deps: {
   levels: Levels;
   effects: LevelEffects;
   personsApp: (surfaceId: string) => SurfaceCaller | undefined;
+  hostCards: Pick<HostCards, 'requestOf' | 'knows'>;
   gate: Pick<CheckGate, 'required' | 'verify'>;
   log: Pick<Logger, 'info'>;
 }): SensitiveAnswers {
-  const { approvals, levels, effects, personsApp, gate, log } = deps;
+  const { approvals, levels, effects, personsApp, hostCards, gate, log } = deps;
 
   /** The host applies what a level changes in its own request, but it is the person's answer, with the check, that lets it. */
   const widenedByHost = (
@@ -68,8 +67,9 @@ export function sensitiveAnswers(deps: {
     surfaceId: string,
     check: ChatPermissionResponseEvent['check'],
     viaNotification: boolean | undefined,
+    checked: boolean,
   ): Answered | Promise<Answered> => {
-    if (!gate.required()) return 'pass';
+    if (!checked || !gate.required()) return 'pass';
     if (viaNotification) return { refused: 'Open the chat to answer this.' };
     return gate
       .verify(
@@ -85,15 +85,28 @@ export function sensitiveAnswers(deps: {
     const given = decision ?? (approvedWord ? 'approve' : 'deny');
     // An app from before levels meant this once by "allow for this session".
     const said = given === 'approve_with_session_allow' ? 'approve' : given;
-    // A host holds its own requests, and an allow-once or a denial of one is its alone to hear.
-    if (!held && (said === 'deny' || !widens(level))) return 'pass';
+    // A host holds its own requests. Its denial is its alone to hear, and so is a terminal's allow-once of an agent's own tool
+    // call; what else it holds is a person's app's to allow, and at any level.
+    const kind = held ? undefined : hostCards.requestOf(requestId);
+    const ownTool = kind !== undefined && REQUESTS[kind].byTerminal;
+    // A card the host showed with no access request (a question, a plain tool) is the host's to hear, unless it widens.
+    const plain = !held && kind === undefined && hostCards.knows(requestId) && !levelWidens(level);
+    if (!held && (said === 'deny' || plain || (ownTool && level === undefined))) return 'pass';
     const app = from.unproved ? undefined : personsApp(from.surfaceId);
     if (!app) return { refused: 'Answer this in the Patch app, on the web or on a phone.' };
     if (said === 'approve_with_edits') {
       return { refused: 'This can be approved or denied, not changed.' };
     }
     if (!held && said !== 'deny')
-      return widenedByHost(requestId, said, level, app.surfaceId, check, viaNotification);
+      return widenedByHost(
+        requestId,
+        said,
+        level,
+        app.surfaceId,
+        check,
+        viaNotification,
+        levelWidens(level) || !ownTool,
+      );
     const open = approvals.waiting(requestId);
     // Answered already: the host is told, and asks the server what the answer was.
     if (!open) return 'pass';
