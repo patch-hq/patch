@@ -22,6 +22,7 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import { getWs } from '../src/api/ws';
 import {
   dockEntries,
+  openRequestOf,
   useChatStore,
   useCheckStore,
   useComposerDraftStore,
@@ -31,6 +32,7 @@ import {
 } from '@patch/client';
 import { SCREEN_CONTROL_TOOL, type DecisionView, type WireEvent } from '@patch/wire';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
+import { RequestCard } from '../src/components/chat/decisions/RequestCard';
 import { routerMock } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({
@@ -164,6 +166,27 @@ describe('a request in the dock', () => {
     expect(has(r, 'request-levels')).toBe(true);
     expect(placeholder(r)).toBe('Deny with a reason');
     expect(has(r, 'composer-actions-row')).toBe(false);
+  });
+
+  it('once only (Patch Voice): Allow once and Deny, no wider level, no way to Agent access settings', async () => {
+    ask('r1', { access: undefined });
+    const request = openRequestOf(
+      useChatStore.getState().chats['c1']!.pendingPermissions[0]!,
+      'c1',
+    );
+    expect(request.levels).toHaveLength(2);
+    const item = { kind: 'request' as const, id: 'r1', request };
+    const r = renderRN(
+      <RequestCard chatId="c1" deckKey="c1" item={item} items={[item]} onceOnly deny={() => {}} />,
+    );
+    clock += 1_000;
+    expect(has(r, 'request-allow')).toBe(true);
+    expect(has(r, 'request-deny')).toBe(true);
+    expect(has(r, 'request-levels')).toBe(false);
+    expect(has(r, 'request-settings')).toBe(false);
+    press(r, 'request-allow');
+    await vi.waitFor(() => expect(responses).toHaveLength(1));
+    expect(responses[0]).not.toHaveProperty('level');
   });
 
   it('has no arrow where the request offers no wider level', () => {

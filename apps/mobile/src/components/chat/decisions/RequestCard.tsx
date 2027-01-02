@@ -129,15 +129,18 @@ export function RequestCard({
   item,
   items,
   deny,
+  onceOnly = false,
 }: {
   chatId: string;
   deckKey: string;
   item: Extract<DockItem, { kind: 'request' }>;
   items: readonly DockItem[];
   deny: () => void;
+  /** Allow once and Deny only: no wider level, and no way to Agent access settings. A voice-only app's. */
+  onceOnly?: boolean;
 }): React.ReactElement {
   const colors = useTheme();
-  const { request } = item;
+  const request = onceOnly ? { ...item.request, levels: [] } : item.request;
   const { title, about, details } = request;
   // Counted from when it is first drawn: a press that lands as a card takes another's place is not for this one.
   React.useEffect(() => cardShown(request.requestId), [request.requestId]);
@@ -152,12 +155,14 @@ export function RequestCard({
           currentId={item.id}
           lead="Paused until you answer"
           actions={
-            <CardIcon
-              testID="request-settings"
-              label="Agent access settings"
-              icon={SlidersHorizontal}
-              onPress={() => router.push(AGENT_ACCESS_HREF)}
-            />
+            onceOnly ? null : (
+              <CardIcon
+                testID="request-settings"
+                label="Agent access settings"
+                icon={SlidersHorizontal}
+                onPress={() => router.push(AGENT_ACCESS_HREF)}
+              />
+            )
           }
         />
       }

@@ -49,6 +49,17 @@ export async function startCallCamera(facing: 'front' | 'back' = 'front'): Promi
   sendVideoFrame({ type: 'audio.video_state', on: true });
 }
 
+/** The camera button: turns video on or off, or says why it cannot. The call strip and Patch Voice's call panel share it. */
+export function toggleCallCamera(): void {
+  const support = callVideoSupport();
+  if (!support.supported) {
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
+  } else if (useVoiceStore.getState().callVideo !== null) stopCallVideo();
+  else void startCallCamera();
+}
+
 /** Turn the camera off. Safe when it is not on. */
 export function stopCallVideo(): void {
   if (useVoiceStore.getState().callVideo === null) return;
