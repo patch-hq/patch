@@ -20,7 +20,10 @@ export function registerVoice(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async (args) => run(contract.placeCall, { body: definedOnly({ ...args }) }),
+    async ({ message, ...rest }) => {
+      if (message === undefined) throw new Error('patch_call needs a message: why you are calling');
+      return run(contract.placeCall, { body: definedOnly({ ...rest, message }) });
+    },
   );
 
   server.registerTool(
