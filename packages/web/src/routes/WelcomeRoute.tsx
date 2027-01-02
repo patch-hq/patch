@@ -14,6 +14,7 @@
 import {
   anyProviderConnected,
   saveSettings,
+  startMode,
   usePreference,
   usePreferencesStore,
   usePresenceStore,
@@ -408,13 +409,17 @@ function useJustInstalled(installing: boolean, failed: boolean): boolean {
 function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
   const modeByProvider = usePreference((p) => p.permissionModes);
   const connectedIds = useConnectedProviderIds();
-  const value = modeByProvider[connectedIds[0] ?? ''] ?? 'default';
-  // One choice covers every connected provider's new chats.
+  // One choice covers every connected provider's new chats; with none connected yet (the
+  // step is shown before an AI is), it is every provider's, so the choice is not lost.
+  const covered = connectedIds.length > 0 ? connectedIds : PROVIDERS.map((p) => p.id as string);
+  const first = covered[0] ?? '';
+  // What a new chat really starts in until a mode is picked, not what would read well.
+  const value = modeByProvider[first] ?? startMode(first);
   const write = (mode: PermissionMode): Promise<boolean> =>
     saveSettings('permission mode', {
       permissionModes: {
         ...modeByProvider,
-        ...Object.fromEntries(connectedIds.map((id) => [id, mode])),
+        ...Object.fromEntries(covered.map((id) => [id, mode])),
       },
     });
   // Only what the connected providers can run, each described by what it does.
