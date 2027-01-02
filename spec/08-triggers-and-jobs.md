@@ -204,7 +204,7 @@ The delivery says what it is, so no surface reads the message's text to find out
 
 ## Outside content
 
-A run started by webhook text (a webhook job, a chat watch or a subscription: a `job` source with a `mark`) is **restricted** unless a person has set that job or subscription to Use my settings. The row is `Agent access` on its page: Always ask, where every one starts, or Use my settings, with a link to Settings → Agent access. The account's Work started by webhooks (`outsideContent`, Always ask or Use my settings, starting on Always ask) is the default for every job and subscription: on Use my settings no run is restricted, the server sends each without any mark it was stored with, and asks about a turn already restricted only what it would ask of any other. A host keeps the marks it holds itself, so a chat created restricted stays in Auto there. The host has one definition of restricted (`packages/host/src/chat/restriction.ts`):
+A run started by webhook text (a webhook job, a chat watch or a subscription: a `job` source with a `mark`) is **restricted** unless a person has set that job or subscription to Use my settings. The row is `Agent access` on its page: Always ask, where every one starts, or Use my settings, with a link to Settings → Agent access. While the account is on Use my settings the row shows that and cannot be changed. The account's Work started by webhooks (`outsideContent`, Always ask or Use my settings, starting on Always ask) is the default for every job and subscription: on Use my settings no run is restricted, the server sends each without any mark it was stored with, and asks about a turn already restricted only what it would ask of any other. A host keeps the marks it holds itself and lets none of them hold while it is set, from the next turn on, so going back to Always ask restores them. A chat created restricted keeps its folder's hooks, servers and allow rules out either way. The host has one definition of restricted (`packages/host/src/chat/restriction.ts`):
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its folder's attachments and its own folders (`10-auth.md` § The authority of a turn, with what that cannot see).
@@ -227,7 +227,7 @@ A server from before `restricted` does not load a job or subscription that says 
 
 The server states the grant on each run as it leaves (`source.access: 'full'`). A host below wire protocol 21 would ignore the restriction, so it is never handed a restricted run: the run fails with an error saying to update the host.
 
-Each request of a restricted turn stays until it is answered, as any does, and its card offers `this chat` and, on a job's run, `this job` (`10-auth.md` § Asking a person).
+Each request of a restricted turn stays until it is answered, as any does, and its card offers `this chat` and, on a run of a job that carries no mark of its own, `this job` (`10-auth.md` § Asking a person).
 
 ### What a restricted chat sends or schedules
 
@@ -241,8 +241,8 @@ The restriction follows the work. A chat created restricted, or a restricted tur
 - A view, page, pad or MCP app: once a restricted turn wrote it, or the data file its page shows, what it sends starts restricted work, whoever presses Send and whenever. An ordinary turn that writes a view, page or pad again whole ends that. An app goes by its tool, so a call from a restricted turn marks that tool's panels in the chat for good. The host keeps this in the chat's meta (`packages/host/src/chat/panels.ts`); a panel from before it did is not marked.
 - A notification's quick replies: the text is the agent's, so tapping one starts restricted work. What a person types into Reply is their own.
 - A voice call's hand-offs: the voice agent writes them, from what the chat read as well as what the user said.
-- Webhook watches and subscriptions set up or changed: their deliveries are restricted even on Use my settings.
-- Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even on Use my settings. A script action or a gate runs a command with no turn to hold back, so a person is asked for such a job each time.
+- Webhook watches and subscriptions set up or changed: their deliveries are restricted even when the subscription is on Use my settings, though not when the account is.
+- Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even when the job is on Use my settings, though not when the account is. A script action or a gate runs a command with no turn to hold back, so a person is asked for such a job each time.
 
 A host below wire protocol 21 does not read the mark, so it is never handed marked work: the send or run fails with an error saying to update it.
 

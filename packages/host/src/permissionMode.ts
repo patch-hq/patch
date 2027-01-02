@@ -9,6 +9,7 @@ import {
   newChatMode,
   resolvePermissionModeForModel,
   type ChatMessageEvent,
+  type OutsideContentMode,
   type PermissionMode,
 } from '@patch/wire';
 import type { ChatPart } from './chat/context.js';
@@ -43,6 +44,8 @@ export class ChatPermissionMode {
   private hostDefault: SdkPermissionMode;
   /** What each provider's new chats start in, as the account set it (`permissionModes`). Empty until one is set. */
   private modes: Readonly<Record<string, SdkPermissionMode>> = {};
+  /** What work outside content started is held to, as the account set it. */
+  private outsideContent: OutsideContentMode = 'ask';
   private readonly announcedDegrades = new Set<string>();
   /** Whether each branch's latest prompted turn was a restricted one; absent until asked or told. */
   private readonly restricted = new Map<string, boolean>();
@@ -75,6 +78,7 @@ export class ChatPermissionMode {
    * can act after it, and after a restart it is read from the branch's ledger.
    */
   inRestrictedTurn(chatId: string, branchId: string): boolean {
+    if (!this.marksHold()) return false;
     const key = turnKey(chatId, branchId);
     let restricted = this.restricted.get(key);
     if (restricted === undefined) {
@@ -90,6 +94,7 @@ export class ChatPermissionMode {
    * restricted turn started is restricted too, however long ago that turn was.
    */
   restrictedNow(chatId: string): boolean {
+    if (!this.marksHold()) return false;
     const caller = this.caller.getStore();
     if (caller?.chatId === chatId && !caller.answered) return true;
     if (this.host.chatState.get(chatId)?.restricted === true) return true;
@@ -137,6 +142,16 @@ export class ChatPermissionMode {
   /** What each provider's new chats start in; reaches no existing chat. */
   setModes(modes: Readonly<Record<string, SdkPermissionMode>>): void {
     this.modes = modes;
+  }
+
+  /** On `settings` every restricted mark is kept and none holds, so that going back to `ask` restores them. */
+  setOutsideContent(mode: OutsideContentMode): void {
+    this.outsideContent = mode;
+  }
+
+  /** Whether a restricted mark holds the work that carries it. */
+  marksHold(): boolean {
+    return this.outsideContent !== 'settings';
   }
 
   /**

@@ -227,7 +227,7 @@ put back before the host says what its chats wait on. An agent's process that ou
 the call, and that call takes up the card it had; if the person answered first, the answer is kept for it. A Patch
 request holds all that is needed to run it, so the host runs it once it is allowed and tells the chat in a Permission
 line (`10-auth.md` § Asking a person). A tool of the agent's own can only be run by the process that asked, so if that
-has gone the request ends as `Not run`, `The agent ended`. Nothing is allowed that the person did not allow. Each time the link comes up the host sends the requests it has open, ahead of its chats' states.
+has gone the request ends as `Not run`, `The agent ended`. Trust for a folder, and a request kept by a host from before it could be run later, have nothing left to answer them after a restart, and end the same way. Nothing is allowed that the person did not allow. Each time the link comes up the host sends the requests it has open, ahead of its chats' states.
 
 A script job's command runs detached in its own process group, with its output
 written to files and its exit code to a sidecar file, and its record is on disk

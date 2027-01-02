@@ -1,5 +1,6 @@
 import { DEFAULT_BEDTIME_END, addressWords, type SharedSettings } from '@patch/wire';
 import { PERSON_ONLY_SETTINGS, type Use } from '@patch/wire/access';
+import { describeChange } from '@patch/wire/settings';
 import { newlyRunEverywhere } from '../runs-everywhere.js';
 import {
   field,
@@ -121,9 +122,20 @@ const askedAlone = (path: string, value: unknown, now: SharedSettings): boolean 
   PERSON_ONLY_SETTINGS.includes(path) ||
   (path === 'experimentalComputerUse' && value === false && now.experimentalComputerUse);
 
+/** In the words of its rows on the settings pages, or as it was sent when they do not show the whole of it. */
+const accessChange = (path: string, value: unknown, now: SharedSettings): Use[] => {
+  const rows = describeChange(path, value, now);
+  return rows.length > 0
+    ? rows.map((row) => use('access.change', { setting: row.label, to: row.value }))
+    : [use('access.change', { setting: path, to: shown(value) })];
+};
+
 /** The person's own to decide, as the table says: who a call's microphone opens for, and where Patch Voice connects. */
 export const changeSettings: Subject = ({ body }, look) => {
-  const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
+  // Every value is on the card, so each is read by its name.
+  const changes = isRecord(body)
+    ? Object.keys(body).map((path): [string, unknown] => [path, field(body, path)])
+    : [];
   const now = look.settings();
   const address = field(body, 'voiceAppAddress') ?? '';
   const answers = !answersItself(now) && answersItself({ ...now, ...Object.fromEntries(changes) });
@@ -139,7 +151,7 @@ export const changeSettings: Subject = ({ body }, look) => {
           }),
         ]
       : []),
-    ...access.map(([path, value]) => use('access.change', { setting: path, to: shown(value) })),
+    ...access.flatMap(([path, value]) => accessChange(path, value, now)),
     ...(runs.length > 0
       ? [use('command.add', { runs: runs.join(', '), change: 'Claude Code settings' })]
       : []),

@@ -66,6 +66,9 @@
   color: var(--ink);
   box-shadow: var(--shadow-sm);
 }
+.wh-seg button:disabled {
+  cursor: default;
+}
 .wh-page > .wh-seg {
   margin: 0 0 18px;
 }

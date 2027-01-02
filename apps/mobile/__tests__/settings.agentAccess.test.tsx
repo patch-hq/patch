@@ -89,6 +89,17 @@ describe('Agent access (phone)', () => {
     });
   });
 
+  it('heads each group of rows with what it is about', async () => {
+    const root = await open();
+    for (const title of [
+      'Agents can',
+      'Use the screen, mouse and keyboard',
+      'Files and commands in new chats',
+      'Trusted folders',
+    ])
+      expect(hasText(root, title), title).toBe(true);
+  });
+
   it('Allow on accounts, keys and devices asks first: Cancel saves nothing, confirming saves it', async () => {
     const root = await open();
     await choose(root, 'access-accounts', 'allow');

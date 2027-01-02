@@ -1,5 +1,6 @@
 // "Let this chat run commands" lasts as it says: for every tool of that family and that chat, through a restart,
-// until it is undone, and never for a turn outside content started (spec/10 § Asking a person).
+// until it is undone. One given on an ordinary turn does not count in one outside content started, and one given there
+// counts in both (spec/10 § Asking a person).
 
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,7 +75,7 @@ describe('a request allowed for the chat', () => {
     expect(card(d, chatId).request.levels).toEqual([]);
     expect(() => allowChat(d, chatId)).toThrow(/not offered/);
     expect(d.permissions.hasPending(chatId)).toBe(true);
-    expect(d.permissions.levels.has(chatId, 'tool.use:id-linear-1')).toBe(false);
+    expect(d.permissions.levels.has(chatId, 'tool.use:id-linear-1', false)).toBe(false);
     // The same card allowed once, with no level, is answered.
     d.permissions.respond({
       requestId: card(d, chatId).requestId,
@@ -125,7 +126,7 @@ describe('a request allowed for the chat', () => {
     const again = host(home, []);
     again.startup.hydrate();
     expect(await ask(again, chatId)).toMatchObject({ approve: true });
-    expect(again.permissions.levels.has('another-chat', 'command.run')).toBe(false);
+    expect(again.permissions.levels.has('another-chat', 'command.run', false)).toBe(false);
   });
 
   it('ends when the person undoes it by the request that granted it, through a restart too', async () => {
@@ -134,7 +135,7 @@ describe('a request allowed for the chat', () => {
     const { requestId } = card(d, chatId);
     allowChat(d, chatId);
     d.permissions.levels.undo(chatId, 'another-request');
-    expect(d.permissions.levels.has(chatId, 'command.run')).toBe(true);
+    expect(d.permissions.levels.has(chatId, 'command.run', false)).toBe(true);
     d.permissions.levels.undo(chatId, requestId);
     const again = host(home, []);
     again.startup.hydrate();
@@ -343,5 +344,19 @@ describe('a screen card allowed for all agents', () => {
       fromApp: true,
     });
     expect(await asked).not.toHaveProperty('sessionAllow');
+  });
+
+  it('given on an ordinary turn does not count in a restricted one, and one given there does', async () => {
+    const { d, chatId } = await start();
+    void ask(d, chatId);
+    allowChat(d, chatId);
+    const branch = d.events.branchIdFor(chatId);
+    d.permissionMode.forTurn(chatId, undefined, '', branch, true);
+    void ask(d, chatId);
+    expect(d.permissions.hasPending(chatId)).toBe(true);
+    allowChat(d, chatId);
+    expect(await ask(d, chatId)).toMatchObject({ approve: true, by: 'user' });
+    d.permissionMode.forTurn(chatId, undefined, '', branch, false);
+    expect(await ask(d, chatId)).toMatchObject({ approve: true, by: 'user' });
   });
 });

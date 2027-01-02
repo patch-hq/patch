@@ -151,11 +151,13 @@ export function SwitchRow({
   value,
   onChange,
   testID,
+  disabled = false,
 }: {
   label: string;
   value: boolean;
   onChange: (v: boolean) => void;
   testID: string;
+  disabled?: boolean;
 }): React.ReactElement {
   const colors = useTheme();
   return (
@@ -164,7 +166,13 @@ export function SwitchRow({
         {label}
       </Text>
       <View style={{ flexDirection: 'row' }}>
-        <ToggleSwitch label={label} value={value} onChange={onChange} testID={testID} />
+        <ToggleSwitch
+          label={label}
+          value={value}
+          onChange={onChange}
+          testID={testID}
+          disabled={disabled}
+        />
       </View>
     </View>
   );

@@ -59,6 +59,8 @@ const OpenRequest = z
     running: z.literal(true).optional(),
     /** What a level for this chat would grant (`levelKeyOf`): set when one is offered. */
     grants: z.string().min(1).optional(),
+    /** Outside content started the turn that asked. */
+    restricted: z.literal(true).optional(),
     /** The chat level the person chose with the answer. */
     level: Level.optional(),
   })
@@ -95,3 +97,8 @@ export const needsApp = ({ ev }: Pick<OpenRequest, 'ev'>): boolean => {
   const kind = ev.request.access?.request;
   return kind !== undefined && !REQUESTS[kind].byTerminal;
 };
+
+/** Nothing is left to answer once the host that asked has gone: no call waits, and the host has no means to run it. */
+export const endsWithHost = (r: OpenRequest): boolean =>
+  r.answer === undefined &&
+  (isOwn(r) ? r.run === undefined : r.ev.request.access?.request === 'folder.trust');

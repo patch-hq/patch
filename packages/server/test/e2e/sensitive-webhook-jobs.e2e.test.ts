@@ -90,3 +90,23 @@ it('still asks on Always ask once the account goes back to it', async () => {
   w.app.answer(await w.app.card(), 'deny');
   expect((await asked.answer).status).toBe(403);
 });
+
+it('asks nothing in a chat already held to asking, once the account lets such work follow its settings', async () => {
+  await delivered(true);
+  await w.app.settings({ outsideContent: 'settings' });
+  await until(() => !restricted(), 5000, 'the computer lets the mark go');
+  const shown = w.app.cards().length;
+  expect((await rename('Marked before').answer).status).toBe(200);
+  expect(w.app.cards()).toHaveLength(shown);
+});
+
+it('this chat, allowed on such a run, is not asked about again in the next one', async () => {
+  await delivered(true);
+  const first = rename('First');
+  w.app.answer(await w.app.card(), 'approve', { level: 'chat' });
+  expect((await first.answer).status).toBe(200);
+  await delivered(true);
+  const shown = w.app.cards().length;
+  expect((await rename('Second').answer).status).toBe(200);
+  expect(w.app.cards()).toHaveLength(shown);
+});

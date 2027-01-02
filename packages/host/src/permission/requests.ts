@@ -9,6 +9,7 @@ import type { ChatPart } from '../chat/context.js';
 import { ASK_USER_QUESTION } from '../chat/permissionPolicy.js';
 import type { PermissionAnswer } from './answer.js';
 import {
+  endsWithHost,
   isOwn,
   needsApp,
   readOpenRequests,
@@ -51,7 +52,7 @@ export const asArgs = (args: unknown): Record<string, unknown> =>
 export abstract class Requests {
   /** Every request kept, by id. One with an `answer` is settled and only waits to be run or collected. */
   protected readonly requests = new Map<string, Request>();
-  /** Asked of this host's person and of nobody's call: not kept for a restart, which asks again when it matters. */
+  /** Asked of this host's person and of nobody's call: a message answers it. */
   protected readonly transient = new Set<string>();
 
   /** The kept answers whose turn is under way: the end of that turn ends them. */
@@ -132,14 +133,7 @@ export abstract class Requests {
   }
 
   protected persist(chatId: string): void {
-    const kept = [...this.requests.values()]
-      // A Patch request with nothing to run it by lives only as long as the call that waits on it.
-      .filter(
-        (r) =>
-          !this.transient.has(r.ev.requestId) &&
-          r.ev.chatId === chatId &&
-          (r.run !== undefined || !isOwn(r)),
-      );
+    const kept = [...this.requests.values()].filter((r) => r.ev.chatId === chatId);
     if (kept.length > 0) this.host.liveChats.add(chatId);
     writeOpenRequests(chatDirOf(this.host.metaStore, chatId), kept);
   }
@@ -154,8 +148,17 @@ export abstract class Requests {
     }
   }
 
-  /** Start the clock of what `restore` put back: a question has a fresh window. */
+  /** Close the cards of `restore` that nothing can act on, and start the clock of a question, which has a fresh window. */
   resume(chatId: string): void {
+    for (const r of [...this.requests.values()]) {
+      if (r.ev.chatId === chatId && !this.calls.has(r.ev.requestId) && endsWithHost(r))
+        this.respond({
+          requestId: r.ev.requestId,
+          decision: 'deny',
+          by: 'cancelled',
+          cause: 'ended',
+        });
+    }
     this.persist(chatId);
     this.clock.refresh(chatId);
   }

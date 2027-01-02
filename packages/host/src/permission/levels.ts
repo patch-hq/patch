@@ -10,7 +10,14 @@ import { chatDirOf } from '../meta.js';
 import type { PermissionsHost } from './requests.js';
 
 /** `key` is what `levelKeyOf` says: a request, or a connected server by its identity. */
-const Granted = z.object({ key: z.string().min(1), requestId: z.string().min(1) }).strict();
+const Granted = z
+  .object({
+    key: z.string().min(1),
+    requestId: z.string().min(1),
+    /** Given in a turn outside content started, so it counts in those too. */
+    restricted: z.literal(true).optional(),
+  })
+  .strict();
 const File = z.object({ version: z.literal(1), granted: z.array(Granted) }).strict();
 type Granted = z.infer<typeof Granted>;
 
@@ -49,13 +56,16 @@ export class ChatLevels {
     } else if (existsSync(this.path(chatId))) unlinkSync(this.path(chatId));
   }
 
-  has(chatId: string, key: string): boolean {
-    return this.of(chatId).some((g) => g.key === key);
+  /** `restricted`: outside content started the turn that asks. */
+  has(chatId: string, key: string, restricted: boolean): boolean {
+    return this.of(chatId).some((g) => g.key === key && (!restricted || g.restricted === true));
   }
 
   /** `requestId` is the request whose answer granted it, which is what a person's Undo names. */
-  grant(chatId: string, key: string, requestId: string): void {
-    if (!this.has(chatId, key)) this.save(chatId, [...this.of(chatId), { key, requestId }]);
+  grant(chatId: string, key: string, requestId: string, restricted: boolean): void {
+    if (this.has(chatId, key, restricted)) return;
+    const given = { key, requestId, ...(restricted ? { restricted: true as const } : {}) };
+    this.save(chatId, [...this.of(chatId), given]);
   }
 
   /** Takes back what `requestId` granted. */

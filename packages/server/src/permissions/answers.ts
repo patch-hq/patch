@@ -132,7 +132,7 @@ export function sensitiveAnswers(deps: {
     }
     const approveNow = (): Answered => {
       const group = groupOf(open.uses[0]!) as SettingGroup;
-      if (level === 'chat') levels.give(open.cardChatId, group);
+      if (level === 'chat') levels.give(open.cardChatId, group, open.restricted === true);
       if (level === 'all-agents') effects.allAgents(group);
       if (level === 'job' && open.job !== undefined) effects.job(open.job);
       approvals.answer(requestId, { approvedBy: app.surfaceId });

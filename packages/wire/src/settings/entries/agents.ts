@@ -3,6 +3,7 @@
 
 import {
   ACCESS_ROW_LABELS,
+  CONTROL_PATCH_HINT,
   ACCESS_SETTINGS,
   ACCESS_SETTING_LABELS,
   ACCOUNTS_ALLOW_WARNING,
@@ -25,6 +26,7 @@ const accessRow = (group: SettingGroup) =>
   choice({
     path: `agentAccess.${group}`,
     label: ACCESS_ROW_LABELS[group],
+    ...(group === 'patch' ? { hint: CONTROL_PATCH_HINT } : {}),
     control: { web: 'select', phone: 'picker' },
     options: ACCESS_SETTINGS.map((value) => ({
       value,
@@ -56,7 +58,7 @@ export const AGENT_ENTRIES = {
   'access-accounts': accessRow('accounts'),
   'access-browser': accessRow('browser'),
   'access-devices': accessRow('devices'),
-  'access-screens': custom({ label: 'Screen control' }),
+  'access-screens': custom({ label: 'Use the screen, mouse and keyboard' }),
   'access-files': custom({ label: 'Files and commands in new chats' }),
   'access-folders': custom({ label: 'Trusted folders' }),
   'outside-content': choice({

@@ -75,7 +75,6 @@ export type Permission =
 
 export interface PermissionDeps {
   setting: (group: SettingGroup) => AccessSetting;
-  /** Whether a turn outside content started asks about everything, or as any other does. */
   /** Whether work from this job or subscription, or from none, always asks; `marked` when it carries a restricted mark. */
   alwaysAsks: (jobId: string | undefined, marked: boolean) => boolean;
   chats: Pick<ChatState, 'open'>;
@@ -86,7 +85,7 @@ export interface PermissionDeps {
   personsApp: (surfaceId: string) => SurfaceCaller | undefined;
   levels: Levels;
   approvals: Approvals;
-  restrictedTurns: Pick<RestrictedTurns, 'has' | 'jobOf' | 'started' | 'onlyOutside'>;
+  restrictedTurns: Pick<RestrictedTurns, 'has' | 'jobOf' | 'grantable' | 'started' | 'onlyOutside'>;
   promptText: PromptText;
 }
 
@@ -162,7 +161,7 @@ export class Permissions {
             targets.every((row) => row && mayUnasked(lineageOf(source), lineageOf(row), u.request)),
           restricted,
           every,
-          level: this.deps.levels.has(cardChatId, group),
+          level: this.deps.levels.has(cardChatId, group, restricted),
         };
       }),
     );
@@ -207,7 +206,13 @@ export class Permissions {
       ...spend,
       uses,
       card,
-      levels: every ? [] : levelsOf(uses, { restricted, job: job !== undefined && groupsAllow }),
+      levels: every
+        ? []
+        : levelsOf(uses, {
+            restricted,
+            job: groupsAllow && this.deps.restrictedTurns.grantable(asker.chatId),
+          }),
+      ...(restricted ? { restricted: true as const } : {}),
       ...(job === undefined ? {} : { job }),
       ...(lastsOf(uses) ? { lasts: true } : {}),
     });
@@ -232,13 +237,14 @@ export class Permissions {
     if (chatId === HOST_CALLER_ID) return () => true;
     const source = await this.deps.chats.open(chatId);
     if (source?.hostId !== hostId) return () => false;
+    const restricted = this.isRestricted(asker);
     const everyChat = decideAll([
       {
         setting: this.deps.setting('patch'),
         own: false,
-        restricted: this.isRestricted(asker),
+        restricted,
         every: false,
-        level: this.deps.levels.has(await this.personsChat(source), 'patch'),
+        level: this.deps.levels.has(await this.personsChat(source), 'patch', restricted),
       },
     ]);
     if (everyChat === 'allow') return () => true;

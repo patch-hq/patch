@@ -81,7 +81,7 @@ describe('the chat a card is shown on', () => {
     expect(card.askedBy).toBe('Digger');
     expect(cardFrom(await asking(r, 'me')).card.askedBy).toBeUndefined();
     expect(r.approvals.waiting(approvalId)?.cardChatId).toBe('me');
-    r.levels.give('me', 'patch');
+    r.levels.give('me', 'patch', false);
     expect(await asking(r, 'deep')).toEqual({ ok: true });
   });
 
@@ -152,9 +152,46 @@ describe('who may ask, and what is asked about', () => {
     ).toBe('ok');
   });
 
+  it('a chat let do it on an ordinary turn still asks in one outside content started, and one let do it there does not', async () => {
+    const r = rig();
+    const marked = () => r.permissions.permit(send('other', 'x', as('me', { restricted: true })));
+    r.levels.give('me', 'patch', false);
+    expect(why(await r.permissions.permit(send('other')))).toBe('ok');
+    const { approvalId } = cardFrom(await marked());
+    await r.answers(
+      { requestId: approvalId, decision: 'approve', level: 'chat' } as never,
+      { surfaceId: 'phone' } as never,
+    );
+    expect(why(await marked())).toBe('ok');
+    expect(why(await r.permissions.permit(send('other')))).toBe('ok');
+  });
+
+  it('offers this job only on a run that the job’s own grant would free', async () => {
+    const r = rig('always');
+    const offered = async () =>
+      cardFrom(
+        await r.permissions.permit(send('other', 'x', as('me', { restricted: true }))),
+      ).levels.map((l) => l.level);
+    outsideContentStartedTurn(r, 'me', 'job-1');
+    expect(await offered()).toEqual(['chat', 'job']);
+    const own = rig('always');
+    own.restrictedTurns.delivered({
+      type: 'chat.input',
+      chatId: 'me',
+      message: 'm',
+      localId: 'l',
+      source: { kind: 'job', jobId: 'job-1', mark: 'm', restricted: true },
+    } as never);
+    expect(
+      cardFrom(
+        await own.permissions.permit(send('other', 'x', as('me', { restricted: true }))),
+      ).levels.map((l) => l.level),
+    ).toEqual(['chat']);
+  });
+
   it('refuses everything that is not its own work when Control Patch is Off, a level included', async () => {
     const r = rig('off');
-    r.levels.give('me', 'patch');
+    r.levels.give('me', 'patch', false);
     expect(why(await r.permissions.permit(send('other')))).toBe('sensitive_off');
     expect(await r.permissions.permit(send('child'))).toEqual({ ok: true });
   });
@@ -394,7 +431,7 @@ describe('answering', () => {
     expect(await r.answer(id, 'approve', { surfaceId: 'phone' }, undefined, false, 'chat')).toBe(
       'pass',
     );
-    expect(r.levels.has('me', 'patch')).toBe(true);
+    expect(r.levels.has('me', 'patch', false)).toBe(true);
     expect(await r.permissions.permit(send('other', 'again'))).toEqual({ ok: true });
   });
 
@@ -414,7 +451,7 @@ describe('answering', () => {
     const r = rig();
     const id = await asked(r);
     expect(await r.answer(id, 'approve_with_session_allow')).toBe('pass');
-    expect(r.levels.has('me', 'patch')).toBe(false);
+    expect(r.levels.has('me', 'patch', false)).toBe(false);
   });
 
   it('keeps the first of two answers, and cannot be answered with changes', async () => {
@@ -440,7 +477,7 @@ describe('what a listing shows', () => {
     const r = rig();
     const lineage = await r.permissions.sees({ hostId: 'h1', chatId: 'me' });
     expect([rows['child'], rows['other']].map((c) => lineage(c!))).toEqual([true, false]);
-    r.levels.give('me', 'patch');
+    r.levels.give('me', 'patch', false);
     const all = await r.permissions.sees({ hostId: 'h1', chatId: 'me' });
     expect(all(rows['other']!)).toBe(true);
     outsideContentStartedTurn(r);

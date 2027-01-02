@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
-import { OUTSIDE_ACCESS_WORDS } from '@patch/client';
+import { OUTSIDE_ACCESS_WORDS, useOutsideSetByAccount } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { Field } from '../jobs/editor/Field.js';
 import { useJobsQuery } from '../jobs/list/useJobsQuery.js';
@@ -16,6 +16,7 @@ export function OutsideAccessField({ jobId }: { jobId: string }): JSX.Element | 
     api.setOutsideAccess(jobId, useSettings),
   );
   const job = data?.jobs.find((j) => j.id === jobId);
+  const setByAccount = useOutsideSetByAccount();
   if (!job || job.action.type === 'script') return null;
   return (
     <Field label="Agent access">
@@ -23,7 +24,8 @@ export function OutsideAccessField({ jobId }: { jobId: string }): JSX.Element | 
         label="Agent access"
         testId="job-outside-access"
         options={WORDS}
-        value={job.outsideAccess === undefined ? WORDS[0] : WORDS[1]}
+        value={setByAccount || job.outsideAccess !== undefined ? WORDS[1] : WORDS[0]}
+        disabled={setByAccount}
         onChange={(next) => {
           if (!set.isPending) set.mutate(next === WORDS[1]);
         }}

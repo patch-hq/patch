@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { outsideAccessLabel } from '@patch/client';
+import { outsideAccessLabel, useOutsideSetByAccount } from '@patch/client';
 import type { OutsideAccess } from '@patch/wire/jobs';
 import { api } from '../../api/rest';
 import { useTheme } from '../../lib/theme';
@@ -17,6 +17,8 @@ export function OutsideAccessRow({
   changed: () => unknown;
 }): React.ReactElement {
   const colors = useTheme();
+  const setByAccount = useOutsideSetByAccount();
+  const shown = setByAccount ? 'granted' : access;
   const [error, setError] = React.useState<string | null>(null);
   const set = (full: boolean): void => {
     setError(null);
@@ -28,8 +30,9 @@ export function OutsideAccessRow({
   return (
     <View>
       <SwitchRow
-        label={`Outside content: ${outsideAccessLabel(access)}`}
-        value={access !== undefined}
+        label={`Outside content: ${outsideAccessLabel(shown)}`}
+        value={shown !== undefined}
+        disabled={setByAccount}
         onChange={set}
         testID={`outside-access-${id}`}
       />
