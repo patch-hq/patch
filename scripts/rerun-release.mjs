@@ -6,7 +6,7 @@
 // Any other failure is left for someone to read. So is one with a newer run behind it, which
 // carries the same commits: run again, the old one would push the newer out of the queue.
 //
-// Run by .github/workflows/rerun-release.yml as each of them ends.
+// Run by .github/workflows/rerun-release.yml as a release ends, or as a Mac app's last job asks.
 // Needs GITHUB_TOKEN (actions: write), GITHUB_REPOSITORY and RUN_ID.
 import { isMain } from './lib/is-main.mjs';
 
@@ -39,7 +39,13 @@ async function main() {
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
     return method === 'GET' ? res.json() : null;
   };
-  const run = await api('GET', `runs/${id}`);
+  // A Mac app asks from its own last job, moments before it ends.
+  let run = await api('GET', `runs/${id}`);
+  for (let look = 0; run.status !== 'completed'; look++) {
+    if (look === 36) throw new Error(`run ${id} was still going after three minutes`);
+    await new Promise((r) => setTimeout(r, 5000));
+    run = await api('GET', `runs/${id}`);
+  }
   const { jobs } = await api('GET', `runs/${id}/jobs?per_page=100`);
   const { workflow_runs: runs } = await api(
     'GET',

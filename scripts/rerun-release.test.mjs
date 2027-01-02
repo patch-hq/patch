@@ -26,10 +26,7 @@ test('a failure in a step of ours is left for someone to read', () => {
 });
 
 test('it is run again once only', () => {
-  assert.equal(
-    leftAlone({ ...failed, run_attempt: 2 }, [outage], [failed]),
-    'not a first failure',
-  );
+  assert.equal(leftAlone({ ...failed, run_attempt: 2 }, [outage], [failed]), 'not a first failure');
   assert.equal(
     leftAlone({ ...failed, conclusion: 'cancelled' }, [outage], [failed]),
     'not a first failure',
@@ -49,8 +46,31 @@ test('the job that can start runs uses no action and installs nothing', () => {
   assert.deepEqual(yml.match(/run: .*/g), ['run: |', 'run: node scripts/rerun-release.mjs']);
   // What it fetches is all the script needs.
   assert.deepEqual(read('./rerun-release.mjs').match(/from '.*'/g), ["from './lib/is-main.mjs'"]);
-  // It follows these two by name.
-  assert.match(yml, /workflows: \[release, mac app\]/);
+  // It follows this one by name.
+  assert.match(yml, /workflows: \[release\]/);
   assert.match(read('../.github/workflows/release.yml'), /^name: release$/m);
-  assert.match(read('../.github/workflows/mac-app.yml'), /^name: mac app$/m);
+});
+
+test('a Mac app asks for itself when any job of it failed, the first time only', () => {
+  const yml = readFileSync(new URL('../.github/workflows/mac-app.yml', import.meta.url), 'utf8');
+  const jobs = Object.fromEntries(
+    yml
+      .slice(yml.indexOf('\njobs:\n'))
+      .split(/\n(?= {2}[a-z][a-z-]*:\n)/)
+      .slice(1)
+      .map((text) => [text.match(/^ {2}([a-z-]+):/)[1], text]),
+  );
+  const needs = (name) =>
+    (jobs[name].match(/^ {4}needs: \[(.*)\]$/m)?.[1] ?? '').split(', ').filter(Boolean);
+  // failure() looks at every job this one waits for, near or far.
+  const seen = new Set();
+  const walk = (name) => needs(name).forEach((n) => seen.has(n) || (seen.add(n), walk(n)));
+  walk('again');
+  assert.deepEqual([...seen, 'again'].sort(), Object.keys(jobs).sort());
+  assert.match(
+    jobs.again,
+    /if: failure\(\) && github.run_attempt == 1 && github.ref == 'refs\/heads\/main'/,
+  );
+  assert.match(jobs.again, /gh workflow run rerun-release.yml .*-f "run=\$GITHUB_RUN_ID"/);
+  assert.equal(jobs.again.match(/uses:|secrets\./), null);
 });

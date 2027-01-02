@@ -23,6 +23,7 @@
 #   publish   puts all the apps into a copy of the newest release, signs that copy's manifest
 #             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
 #             release key and a write token, and installs nothing
+#   again     when one of them failed, asks rerun-release.yml whether to run it again
 #
 # A published release is never changed (scripts/publish-release.sh). A server sees a newer
 # release of the same version and takes it, checking the signature and every file as it
@@ -1061,3 +1062,17 @@ jobs:
             exit 1
           fi
           bash scripts/publish-release.sh publish "$app" assets
+
+  # Has rerun-release.yml look at a run that failed: if GitHub failed it before any step of ours,
+  # it is run again, once. It cannot follow this workflow by itself (see there).
+  again:
+    needs: [publish]
+    if: failure() && github.run_attempt == 1 && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rerun-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
