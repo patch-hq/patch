@@ -93,7 +93,7 @@ export function permissionsRig(
     levels,
     effects,
     personsApp,
-    hostCards: { requestOf: () => undefined },
+    hostCards: { requestOf: () => undefined, knows: () => false },
     gate,
     log: logger,
   });

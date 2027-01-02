@@ -53,7 +53,7 @@ export function sensitiveAnswers(deps: {
   levels: Levels;
   effects: LevelEffects;
   personsApp: (surfaceId: string) => SurfaceCaller | undefined;
-  hostCards: Pick<HostCards, 'requestOf'>;
+  hostCards: Pick<HostCards, 'requestOf' | 'knows'>;
   gate: Pick<CheckGate, 'required' | 'verify'>;
   log: Pick<Logger, 'info'>;
 }): SensitiveAnswers {
@@ -89,7 +89,9 @@ export function sensitiveAnswers(deps: {
     // call; what else it holds is a person's app's to allow, and at any level.
     const kind = held ? undefined : hostCards.requestOf(requestId);
     const ownTool = kind !== undefined && REQUESTS[kind].byTerminal;
-    if (!held && (said === 'deny' || (ownTool && level === undefined))) return 'pass';
+    // A card the host showed with no access request (a question, a plain tool) is the host's to hear, unless it widens.
+    const plain = !held && kind === undefined && hostCards.knows(requestId) && !levelWidens(level);
+    if (!held && (said === 'deny' || plain || (ownTool && level === undefined))) return 'pass';
     const app = from.unproved ? undefined : personsApp(from.surfaceId);
     if (!app) return { refused: 'Answer this in the Patch app, on the web or on a phone.' };
     if (said === 'approve_with_edits') {

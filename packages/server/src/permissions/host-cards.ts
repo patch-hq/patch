@@ -4,9 +4,9 @@
 import type { RequestId } from '@patch/wire/access';
 
 export class HostCards {
-  private readonly open = new Map<string, { chatId: string; request: RequestId }>();
+  private readonly open = new Map<string, { chatId: string; request: RequestId | undefined }>();
 
-  shown(requestId: string, chatId: string, request: RequestId): void {
+  shown(requestId: string, chatId: string, request: RequestId | undefined): void {
     this.open.set(requestId, { chatId, request });
   }
 
@@ -16,6 +16,11 @@ export class HostCards {
 
   forgetChat(chatId: string): void {
     for (const [id, card] of this.open) if (card.chatId === chatId) this.open.delete(id);
+  }
+
+  /** A card the host showed this server, whatever it is for: a question or a plain tool has no request to name. */
+  knows(requestId: string): boolean {
+    return this.open.has(requestId);
   }
 
   /** What the card is for, or nothing for one the host has not shown this server. */

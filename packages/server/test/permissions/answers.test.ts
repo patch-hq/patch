@@ -15,7 +15,7 @@ const rig = (required: boolean, shown?: RequestId) => {
     levels: {} as never,
     effects: {} as never,
     personsApp: (surfaceId) => (surfaceId === 'phone' ? ({ surfaceId } as never) : undefined),
-    hostCards: { requestOf: () => shown },
+    hostCards: { requestOf: () => shown, knows: () => shown !== undefined },
     gate: { required: () => required, verify } as never,
     log: { info: vi.fn() },
   });
