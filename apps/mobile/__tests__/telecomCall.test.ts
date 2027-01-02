@@ -49,6 +49,14 @@ describe('the call is a Telecom call', () => {
     expect(telecom).toMatch(/fun ifCurrent/);
   });
 
+  it('hangs up a call let go of while Android was still taking it, when it arrives', () => {
+    expect(telecom).toMatch(
+      /if \(!registrations\.arrived\(request, this\)\) \{\s+launch \{ hangUp\(this@addCall, /,
+    );
+    // Cancelling the scope would abandon the request, and leave Android holding the call.
+    expect(telecom).not.toContain('scope.cancel()');
+  });
+
   it('reads the phone own outputs while the call is let go, so a headset arriving can resume it', () => {
     expect(telecom).toMatch(/private fun release\(\) \{[\s\S]*?outputWatch\.start\(\)/);
     expect(telecom).toMatch(/fun resume\(\) \{[\s\S]*?outputWatch\.stop\(\)/);
