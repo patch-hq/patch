@@ -165,13 +165,13 @@ export function buildPromptGoldens(): Goldens {
   g['agent.tools-guidance.codex'] = toolsPromptForCodex(tools);
   g['agent.subagent-reply'] = sub;
   g['agent.manager-prompt'] = manager;
-  // appendedPromptFor: [tools guidance, Manager prompt (Manager only), subagent line], joined.
+  // appendedPromptFor: [tools guidance, Manager prompt (Manager only)], joined; a subagent gets its reply line alone.
   g['agent.append.claude.chat'] = join([tools]);
   g['agent.append.claude.manager'] = join([tools, manager]);
-  g['agent.append.claude.subagent'] = join([tools, sub]);
+  g['agent.append.claude.subagent'] = join([sub]);
   g['agent.append.codex.chat'] = toolsPromptForCodex(join([tools]));
   g['agent.append.codex.manager'] = toolsPromptForCodex(join([tools, manager]));
-  g['agent.append.codex.subagent'] = toolsPromptForCodex(join([tools, sub]));
+  g['agent.append.codex.subagent'] = toolsPromptForCodex(join([sub]));
   g['agent.append.claude.manager.tools-off'] = join(['', manager]);
   g['agent.append.acp'] = '';
   Object.assign(g, toolGoldens());
