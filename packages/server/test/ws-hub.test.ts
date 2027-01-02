@@ -1054,7 +1054,16 @@ describe('WS hub relay', () => {
         c.on('chat.history', (e) =>
           caughtUp.push(...e.entries.map((x) => `${e.chatId}:${(x as { seq: number }).seq}`)),
         );
-        c.send({ type: 'feed.resume', follow: [{ chatId: 'chat-a', after: -1 }] });
+        // feed.resume is handled asynchronously, so a heartbeat ack does not show the follow is in
+        // place. A position past the feed's own makes the hub send feed.reset, and it does so
+        // right before it registers the follow, so that frame is the signal.
+        const reset = c.waitFor('feed.reset');
+        c.send({
+          type: 'feed.resume',
+          after: 1_000_000,
+          follow: [{ chatId: 'chat-a', after: -1 }],
+        });
+        await reset;
         await settled(c);
 
         // Opening and leaving chat-c, or backgrounding, drops chat-c only.

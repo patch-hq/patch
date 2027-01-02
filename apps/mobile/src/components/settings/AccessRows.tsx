@@ -2,9 +2,16 @@
 // plain choice. The four groups are ordinary choice rows of the registry.
 
 import React from 'react';
-import { hostNameOf, setNewChatMode, useNewChatModes, usePresenceStore } from '@patch/client';
+import {
+  NO_SCREENS,
+  hostNameOf,
+  setNewChatMode,
+  useNewChatModes,
+  usePresenceStore,
+} from '@patch/client';
 import { folderName, shortHomePath } from '@patch/wire';
 import { FolderButton } from '../FolderButton';
+import { NoticeRow } from './hostText';
 import { sendToHost } from './hostSend';
 import { OptionPicker } from '../OptionPicker';
 import { Row } from '../ui/Row';
@@ -21,18 +28,21 @@ export function AccessScreens(): React.ReactElement | null {
     );
   if (error !== null)
     return <ErrorLine message={`Couldn’t check: ${error}`} onRetry={() => void retry()} />;
+  const shown = hosts.filter((h) => h.screen || h.error !== undefined);
+  if (shown.length === 0) return <NoticeRow testID="access-screens-none" text={NO_SCREENS} />;
   return (
     <>
-      {hosts
-        .filter((h) => h.screen)
-        .map((h) => (
-          <Row
-            key={h.hostId}
-            testID={`access-screen-${h.hostId}`}
-            title={h.name ?? h.hostId}
-            right={<ScreenModePicker host={h} busy={busy === h.hostId} run={run} />}
-          />
-        ))}
+      {shown.map((h) => (
+        <Row
+          key={h.hostId}
+          testID={`access-screen-${h.hostId}`}
+          title={h.name ?? h.hostId}
+          subtitle={h.screen ? undefined : h.error}
+          right={
+            h.screen ? <ScreenModePicker host={h} busy={busy === h.hostId} run={run} /> : undefined
+          }
+        />
+      ))}
     </>
   );
 }

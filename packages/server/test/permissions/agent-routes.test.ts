@@ -367,8 +367,7 @@ describe('every route, asked for by an agent', () => {
         expect(levels, `${mode} ${path}`).toEqual([]);
         if ('outsideContent' in body)
           expect(card.details.map((d) => `${d.label}: ${d.value}`)).toEqual([
-            'Setting: Work started by webhooks',
-            'To: Use my settings',
+            'Setting: Work started by webhooks: Use my settings',
           ]);
         await cancel(approvalId);
       }

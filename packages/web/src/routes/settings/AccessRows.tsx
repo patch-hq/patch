@@ -5,24 +5,38 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { folderName, shortHomePath } from '@patch/wire';
-import { setNewChatMode, useNewChatModes, usePresenceStore } from '@patch/client';
+import { NO_SCREENS, setNewChatMode, useNewChatModes, usePresenceStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { Select } from '../../components/Select.js';
 import { HostFolderPicker } from '../../components/HostFolderPicker.js';
-import { Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { LoadNote, Row } from './ui.js';
 import { hostLabel } from './hostScope.js';
 import { sendToHost } from './hostWrite.js';
 import { ScreenModeSelect } from './ComputerUseGroups.js';
 
 /** A row for each computer that reports screen control: the same setting as the computer's own page. */
 export function AccessScreensRows(): JSX.Element {
-  const { data } = useQuery({ queryKey: ['computer-use'], queryFn: () => api.computerUse() });
-  const hosts = (data?.hosts ?? []).filter((h) => h.screen);
+  const read = useQuery({ queryKey: ['computer-use'], queryFn: () => api.computerUse() });
+  const { view, retry } = useQueryView(read, ['computer-use']);
+  const hosts = (read.data?.hosts ?? []).filter((h) => h.screen || h.error !== undefined);
   return (
     <>
+      <LoadNote
+        view={view}
+        failed={`Couldn’t check: ${(read.error as Error | null)?.message}`}
+        onRetry={retry}
+        testid="access-screens-load"
+      />
+      {view === 'shown' && hosts.length === 0 ? <Row title={NO_SCREENS} /> : null}
       {hosts.map((h) => (
-        <Row key={h.hostId} title={h.name ?? h.hostId} testid={`access-screen-${h.hostId}`}>
-          <ScreenModeSelect host={h} />
+        <Row
+          key={h.hostId}
+          title={h.name ?? h.hostId}
+          sub={h.screen ? undefined : h.error}
+          testid={`access-screen-${h.hostId}`}
+        >
+          {h.screen ? <ScreenModeSelect host={h} /> : null}
         </Row>
       ))}
     </>

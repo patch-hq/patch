@@ -64,6 +64,9 @@ export async function setAgentAccess(
   return saveSettings(ACCESS_ROW_LABELS[group], { agentAccess: { ...current, [group]: value } });
 }
 
+/** In place of the screen rows when no computer has screen control. */
+export const NO_SCREENS = 'No computer has screen control';
+
 export interface NewChatModeRow {
   provider: string;
   label: string;

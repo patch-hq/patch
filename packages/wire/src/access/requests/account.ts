@@ -42,7 +42,8 @@ export const ACCOUNT_REQUESTS = {
     /** Otherwise one setting would give an agent all the others. */
     every: () => true,
     subject: strict({ setting: str, to: str }),
-    details: (s) => [...text('Setting', s.setting), ...text('To', s.to)],
+    /** One row each: a card draws two that are alike once, and several settings can be set to the same. */
+    details: (s) => text('Setting', `${s.setting}: ${s.to}`),
   }),
   'ai-account.change': request({
     ...accounts,
