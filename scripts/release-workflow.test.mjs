@@ -1315,8 +1315,15 @@ test('sign-voice.yml: what is handed over by the other repository is data, and o
     'node scripts/sign-voice-release.mjs in --version "$VERSION" --git-sha "$SHA" --tag "$TAG"',
   ]);
   // The artifact is taken by the id `verify` gave it; the code checked out is this repository's at the running commit.
-  assert.match(voice.sign, /artifact-ids: \$\{\{ needs\.verify\.outputs\.artifact \}\}/);
-  assert.match(voice.publish, /artifact-ids: \$\{\{ needs\.sign\.outputs\.artifact \}\}/);
+  // Asked for by id, an artifact lands in a folder of its own name unless the folders are merged.
+  assert.match(
+    voice.sign,
+    /artifact-ids: \$\{\{ needs\.verify\.outputs\.artifact \}\}\n +merge-multiple: true\n +path: in\n/,
+  );
+  assert.match(
+    voice.publish,
+    /artifact-ids: \$\{\{ needs\.sign\.outputs\.artifact \}\}\n +merge-multiple: true\n +path: signed\n/,
+  );
   assert.match(voice.sign, /ref: \$\{\{ github\.sha \}\}/);
   // verify checks where the build came from before anything is signed.
   for (const check of [

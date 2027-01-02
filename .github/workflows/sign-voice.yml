@@ -197,6 +197,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
           path: in
           # Downloaded by id, files would go under a folder named for the artifact.
           merge-multiple: true
@@ -297,6 +298,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
           path: signed
           merge-multiple: true
       - name: Tag the verified commit and publish the signed release to Patch Voice's repository
