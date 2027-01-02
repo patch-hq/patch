@@ -185,7 +185,7 @@ describe('patch_delegate', () => {
     });
   });
 
-  it('tells the child its final reply is delivered automatically, and tells no other chat', async () => {
+  it('tells the child its final reply is delivered automatically in place of the tools guidance, and tells no other chat', async () => {
     const { daemon, sdk, events, folder } = setup();
     editPrompts({ 'agent.tools-guidance': 'TOOLS' });
     const runs: Array<{ prompt?: string; toolsPrompt?: string | undefined }> = [];
@@ -198,12 +198,9 @@ describe('patch_delegate', () => {
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
     await daemon.delegates.prepare({ parentChatId, prompt: 'do it' }).run();
     await flushUntil(() => messagesOn(events, parentChatId).some((m) => m.role === 'user'));
-    expect(runs.find((r) => r.prompt === 'do it')?.toolsPrompt).toBe(
-      `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
-    );
-    expect(runs.filter((r) => r.prompt !== 'do it').map((r) => r.toolsPrompt)).not.toContain(
-      `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
-    );
+    expect(runs.find((r) => r.prompt === 'do it')?.toolsPrompt).toBe(SUBAGENT_REPLY_INSTRUCTION);
+    const others = runs.filter((r) => r.prompt !== 'do it').map((r) => r.toolsPrompt);
+    expect(new Set(others)).toEqual(new Set(['TOOLS']));
     expect(SUBAGENT_REPLY_INSTRUCTION).toBe(
       'Your final reply is delivered to the chat that started you automatically.',
     );

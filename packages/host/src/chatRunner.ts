@@ -1111,8 +1111,9 @@ export class Daemon implements ChatContext {
   }
 
   /**
-   * What a turn appends to the system prompt: the patch-tools guidance, then
-   * on the Manager's turns only the Manager prompt, and for a subagent its reply note.
+   * What a turn appends to the system prompt: the patch-tools guidance, then on the Manager's
+   * turns the Manager prompt. A subagent gets its reply note instead of the guidance, which
+   * is about reaching the user with tools it does not have.
    */
   appendedPromptFor(chatId: string): AppendedPiece[] {
     const judge = this.goals.judges.promptFor(chatId);
@@ -1120,11 +1121,14 @@ export class Daemon implements ChatContext {
     if (this.delegates.isJudge(chatId)) {
       return judge === undefined ? [] : [{ id: 'goal.judge.core', text: judge }];
     }
-    const candidates: Array<[string, string | undefined]> = [
-      ['agent.tools-guidance', prompts.text('agent.tools-guidance')],
-      ['agent.manager-prompt', this.specialThread.promptFor(chatId)],
-      ['agent.subagent-reply', this.delegates.replyInstruction(chatId)],
-    ];
+    const reply = this.delegates.replyInstruction(chatId);
+    const candidates: Array<[string, string | undefined]> =
+      reply === undefined
+        ? [
+            ['agent.tools-guidance', prompts.text('agent.tools-guidance')],
+            ['agent.manager-prompt', this.specialThread.promptFor(chatId)],
+          ]
+        : [['agent.subagent-reply', reply]];
     return candidates.flatMap(([id, text]) =>
       text !== undefined && text.trim() !== '' ? [{ id, text }] : [],
     );
