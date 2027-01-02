@@ -5,28 +5,29 @@ import { Ear, Phone, Settings } from 'lucide-react-native';
 import { AnchoredMenu } from '../AnchoredMenu';
 import { usePopover } from '../ui/Popover';
 import { mySurfaceId } from '../../lib/callSurface';
-import { endVoiceCall, startCall, startVoiceCall } from '../../lib/voiceCall';
-import { remoteCallsOf, useVoiceStore } from '../../stores/voiceStore';
-import { radii, space, useTheme } from '../../lib/theme';
+import { startCall, startVoiceCall } from '../../lib/voiceCall';
+import { callChatId, remoteCallsOf, useVoiceStore } from '../../stores/voiceStore';
+import { space, useTheme } from '../../lib/theme';
 
 /**
- * The chat's call control in its top bar (spec/07 § 2. Voice call, spec/15 § Chat detail): lit
- * while a call is on this chat, where a tap ends it; while a call is live on another chat a tap
- * moves that call here; otherwise a tap starts one and a long press opens Call, Hands-free and
- * Voice settings.
+ * The chat's call control in its top bar (spec/07 § 2. Voice call, spec/15 § Chat detail). A tap
+ * starts a call and a long press opens Call, Hands-free and Voice settings; while a call is live on
+ * another chat a tap moves that call here. Gone while this phone's call is on this chat: the call
+ * strip above has End.
  */
-export function ChatCallButton({ chatId }: { chatId: string }): React.ReactElement {
+export function ChatCallButton({ chatId }: { chatId: string }): React.ReactElement | null {
   const colors = useTheme();
   const router = useRouter();
   const button = usePopover();
-  const onCall = useVoiceStore((s) => s.activeSession?.chatId === chatId);
+  const onCall = useVoiceStore((s) => callChatId(s) === chatId);
   const elsewhere = useVoiceStore(
     (s) =>
       !onCall &&
       ((s.activeSession !== null && s.callPaused === null) ||
         remoteCallsOf(s.calls, mySurfaceId()).some((r) => r.chatId !== chatId)),
   );
-  const label = onCall ? 'End call' : elsewhere ? 'Switch the call here' : 'Call';
+  if (onCall) return null;
+  const label = elsewhere ? 'Switch the call here' : 'Call';
   return (
     <>
       <Pressable
@@ -34,20 +35,15 @@ export function ChatCallButton({ chatId }: { chatId: string }): React.ReactEleme
         testID="chat-call"
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ selected: onCall }}
-        onPress={() => (onCall ? endVoiceCall() : void startCall(chatId))}
+        onPress={() => void startCall(chatId)}
         onLongPress={() => {
-          // Mid-call the button only ends or moves the call: no menu to offer.
-          if (onCall || elsewhere) return;
+          // Mid-call the button only moves the call: no menu to offer.
+          if (elsewhere) return;
           button.open();
         }}
-        style={{
-          padding: space.sm,
-          borderRadius: radii.pill,
-          backgroundColor: onCall ? colors.leaf : 'transparent',
-        }}
+        style={{ padding: space.sm }}
       >
-        <Phone size={20} color={onCall ? colors.paper : colors.ink} />
+        <Phone size={20} color={colors.ink} />
       </Pressable>
       <AnchoredMenu
         of={button}

@@ -772,11 +772,11 @@ describe('endVoiceCall', () => {
       vi.mocked(callCommands.request).mockImplementationOnce(() => undefined);
       startVoiceCall('c1');
       await flush();
-      expect(useVoiceStore.getState()).toMatchObject({ callPlacing: true, activeSession: null });
+      expect(useVoiceStore.getState()).toMatchObject({ callPlacing: 'c1', activeSession: null });
       stopVoiceAudioServiceMock.mockClear();
       if (from === 'the app') endVoiceCall();
       else onVoiceServiceActionMock.mock.calls.at(-1)![0]('stop');
-      expect(useVoiceStore.getState().callPlacing).toBe(false);
+      expect(useVoiceStore.getState().callPlacing).toBeNull();
       expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
     },
   );

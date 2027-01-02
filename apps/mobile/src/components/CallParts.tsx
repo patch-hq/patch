@@ -108,6 +108,41 @@ const LABELS: Record<CallStatusIcon, string> = {
   lost: 'Connection lost',
 };
 
+/** A call being connected, in the status icon's place: a turning arc on a faint ring. */
+export function ConnectingRing(): React.ReactElement {
+  const colors = useTheme();
+  const turn = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(turn, {
+        toValue: 1,
+        duration: 1000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [turn]);
+  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  return (
+    <Animated.View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Connecting"
+      style={{
+        width: 20,
+        height: 20,
+        marginHorizontal: 1,
+        borderRadius: 10,
+        borderWidth: 2,
+        borderColor: colors.accentSoft,
+        borderTopColor: colors.leaf,
+        transform: [{ rotate }],
+      }}
+    />
+  );
+}
+
 /** What the line is doing, as the call strip's leading icon. */
 export function StatusIcon({ icon }: { icon: CallStatusIcon }): React.ReactElement {
   const colors = useTheme();

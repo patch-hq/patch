@@ -12,14 +12,14 @@
 // the air. The published APK's runtime is what tells the last one apart from
 // genuinely current: that build is INSTALLED in place, from here.
 
-import { usePresenceStore, useLinkDown, type HostPresence } from '@patch/client';
+import { usePresenceStore } from '@patch/client';
 import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import React from 'react';
 import { createAccountStore } from '@patch/client';
 import * as Application from 'expo-application';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
-import { describeStuckUpdate, type VersionReport } from '@patch/wire';
+import { type VersionReport } from '@patch/wire';
 import { api } from '../../api/rest';
 import { appProfile } from '../../lib/appProfile';
 import { mobileBuildInfo } from '../../lib/buildInfo';
@@ -29,7 +29,6 @@ import { refreshPublishedApk, usePublishedApkStore } from '../../lib/publishedAp
 import { updateSourceProblem } from '../../lib/updateSource';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
-import { sortedHosts } from './hostText';
 import { ErrorLine, RowValue, SettingsButton, ToggleSwitch, ValueRow } from './ui';
 import { Row } from '../ui/Row';
 import * as Clipboard from 'expo-clipboard';
@@ -67,17 +66,6 @@ export function useUpdatesBehind(): boolean {
     Object.values(s.hosts).some((h) => h.host?.updateAvailable === true),
   );
   return isUpdatePending || (apk?.needsInstall ?? false) || hostBehind;
-}
-
-function hostStatus(h: HostPresence, linkDown: boolean): string {
-  if (linkDown) return 'Not checked while offline';
-  if (!h.online) return 'Offline';
-  const stuck = h.host ? describeStuckUpdate(h.host) : undefined;
-  if (stuck) return stuck;
-  if (h.host?.updateRefused) return h.host.updateRefused;
-  if (h.host?.updateWaitingForCalls) return 'Update waits for the call to end';
-  if (h.host?.updatePending) return 'Update on its way';
-  return h.host?.updateAvailable ? 'Update available' : 'Up to date';
 }
 
 /** How long a reload may take to replace this page before it counts as not having happened. */
@@ -315,24 +303,6 @@ export function ReleaseChannel(): React.ReactElement | null {
         />
       }
     />
-  );
-}
-
-export function UpdatesHosts(): React.ReactElement {
-  const hosts = usePresenceStore((s) => s.hosts);
-  const linkDown = useLinkDown();
-  return (
-    <>
-      {sortedHosts(hosts).map(({ host: h, name }) => (
-        <Row
-          key={h.hostId}
-          title={name}
-          subtitle={hostStatus(h, linkDown)}
-          testID={`version-host-${h.hostId}`}
-          right={h.host ? <RowValue>{h.host.hostVersion}</RowValue> : null}
-        />
-      ))}
-    </>
   );
 }
 

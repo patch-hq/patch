@@ -1,0 +1,39 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Connecting, in its chat",
+   "path": "index.html"
+  },
+  {
+   "id": "elsewhere",
+   "name": "Connecting, on another screen",
+   "path": "elsewhere.html"
+  },
+  {
+   "id": "live",
+   "name": "Connected, in its chat",
+   "path": "live.html"
+  },
+  {
+   "id": "live-elsewhere",
+   "name": "Connected, on another screen",
+   "path": "live-elsewhere.html"
+  },
+  {
+   "id": "not-started",
+   "name": "Could not start (as now)",
+   "path": "not-started.html"
+  },
+  {
+   "id": "other-device",
+   "name": "Call on another device (as now)",
+   "path": "other-device.html"
+  },
+  {
+   "id": "update",
+   "name": "Update waiting for a call",
+   "path": "update.html"
+  }
+ ]
+}

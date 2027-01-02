@@ -104,7 +104,12 @@ beforeEach(() => {
   useMicLevelStore.getState().reset();
   route.pathname = '/';
   useChatStore.setState({ chats: {} });
-  useVoiceStore.setState({ activeSession: null, callError: null, callConnectedAt: null });
+  useVoiceStore.setState({
+    activeSession: null,
+    callPlacing: null,
+    callError: null,
+    callConnectedAt: null,
+  });
 });
 
 afterEach(() => {
@@ -135,14 +140,12 @@ describe('CallStrip', () => {
     expect(renderRN(<CallStrip />).toJSON()).toBeNull();
   });
 
-  it.each(['/', '/chats/thread_manager'])('keeps the chat title to one line on %s', (pathname) => {
-    route.pathname = pathname;
+  it('keeps the chat title to one line', () => {
     call();
     const r = renderRN(<CallStrip />);
     const title = findHost(r.root, byTestId('call-title'));
     const single = (i: { props: Record<string, unknown> }) => i.props['numberOfLines'] === 1;
     expect(single(title) || title.findAll(single).length > 0).toBe(true);
-    route.pathname = '/';
   });
 
   it('listening shows the waveform icon, the chat name and a timer that counts', () => {
@@ -184,7 +187,7 @@ describe('CallStrip', () => {
     expect(routerMock.navigate).toHaveBeenCalledWith('/chats/thread_manager');
     route.pathname = '/chats/thread_manager';
     actSync(() => r.update(<CallStrip />));
-    expect(findHost(r.root, byTestId('call-title')).props['onPress']).toBeUndefined();
+    expect(queryHost(r.root, byTestId('call-title'))).toBeNull();
   });
 
   it('not on the call’s chat from a screen that is not a chat, or another chat', () => {
@@ -279,6 +282,55 @@ describe('CallStrip', () => {
     expect(retrySpy).toHaveBeenCalledTimes(1);
     press(r, 'End call');
     expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    [
+      'before the host has answered',
+      () => {
+        call({ callPhase: 'connecting', callConnectedAt: null });
+        useVoiceStore.setState({ activeSession: null, callPlacing: 'c1' });
+      },
+    ],
+    [
+      'once the host has a record of it',
+      () =>
+        call({
+          activeSession: {
+            callId: 'k1',
+            sessionId: '',
+            chatId: 'c1',
+            audioUrl: '',
+            startedAt: T0,
+          },
+          callPhase: 'connecting',
+          callConnectedAt: null,
+        }),
+    ],
+  ])('connecting, %s', (_when, place) => {
+    beforeEach(() => {
+      useChatStore.setState({
+        chats: { c1: { chatId: 'c1', name: 'Trip', folder: '/x' } as never },
+      });
+      place();
+    });
+
+    it('shows the ring, the chat to go to and End, and nothing else', () => {
+      const r = renderRN(<CallStrip />);
+      expect(queryHost(r.root, byLabel('Connecting'))).not.toBeNull();
+      expect(textOf(findHost(r.root, byTestId('call-strip')))).toBe('Trip');
+      for (const id of ['call-mute', 'call-pause', 'call-output', 'call-timer', 'call-word'])
+        expect(queryHost(r.root, byTestId(id))).toBeNull();
+      press(r, 'End call');
+      expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not repeat the name on the call’s own chat', () => {
+      route.pathname = '/chats/c1';
+      const r = renderRN(<CallStrip />);
+      expect(textOf(findHost(r.root, byTestId('call-strip')))).toBe('');
+      expect(queryHost(r.root, byTestId('call-end'))).not.toBeNull();
+    });
   });
 
   it('connecting has no timer yet', () => {

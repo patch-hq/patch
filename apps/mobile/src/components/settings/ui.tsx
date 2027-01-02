@@ -18,7 +18,7 @@ import { Spinner } from '../ui/Spinner';
  * `quiet` the ordinary bordered button; `danger` red text with no border;
  * `ghost` a borderless muted one (the ⋯ on a row).
  */
-type ButtonVariant = 'primary' | 'danger' | 'quiet' | 'ghost';
+type ButtonVariant = 'primary' | 'danger' | 'end' | 'quiet' | 'ghost';
 
 export function SettingsButton({
   ref,
@@ -38,10 +38,13 @@ export function SettingsButton({
   accessibilityLabel?: string;
 }): React.ReactElement {
   const colors = useTheme();
-  const bg = variant === 'primary' ? colors.leaf : 'transparent';
-  const border = variant === 'primary' ? colors.leaf : variant === 'quiet' ? colors.divider : bg;
+  const filled = { primary: colors.leaf, end: colors.red, danger: null, quiet: null, ghost: null }[
+    variant
+  ];
+  const bg = filled ?? 'transparent';
+  const border = variant === 'quiet' ? colors.divider : bg;
   const fg =
-    variant === 'primary'
+    filled !== null
       ? colors.onAccent
       : variant === 'danger'
         ? colors.red
@@ -58,7 +61,7 @@ export function SettingsButton({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        backgroundColor: pressed && variant !== 'primary' ? colors.bgSoft : bg,
+        backgroundColor: pressed && filled === null ? colors.bgSoft : bg,
         borderWidth: 1,
         borderColor: border,
         paddingVertical: space.xs + 2,
