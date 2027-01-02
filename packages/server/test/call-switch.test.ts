@@ -76,6 +76,7 @@ function build(
     opts.mode ?? 'always',
   );
   const calls = new CallRelay({
+    isConnected: () => true,
     logger,
     sendToAll: () => 0,
     onMissed: () => undefined,

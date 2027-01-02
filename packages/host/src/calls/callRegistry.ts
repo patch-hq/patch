@@ -531,12 +531,16 @@ export class CallRegistry {
     return record.state === 'connecting';
   }
 
-  /** A surface has no connection left: a direct call it held has lost its line. An agent call's line is its own audio socket. */
+  /**
+   * A surface has no connection left, so a call it held has lost its line: a direct call, whose line
+   * runs on the surface, and a voice agent call it has not dialled yet. Once dialled, an agent call's
+   * line is its own audio socket.
+   */
   surfaceGone(surfaceId: string): void {
     for (const record of this.snapshot()) {
       if (
         record.surfaceId === surfaceId &&
-        record.kind === 'direct' &&
+        (record.kind === 'direct' || record.sessionId === null) &&
         (record.state === 'connecting' || record.state === 'live')
       ) {
         this.change(record, 'lost', { lostAt: this.now() });

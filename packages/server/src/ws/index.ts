@@ -65,6 +65,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     onMissed: (record) => deps.onCallMissed?.(record),
     onRingEnded: (record) => deps.onCallRingEnded?.(record),
     sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
+    isConnected: (surfaceId) => connections.connsFor(surfaceId).length > 0,
     hostOfChat: async (chatId) => (await chatState.open(chatId))?.hostId,
     onRecordsChanged: () => connections.surfaceCalls.recordsChanged(),
     ...(deps.callsPath !== undefined ? { path: deps.callsPath } : {}),

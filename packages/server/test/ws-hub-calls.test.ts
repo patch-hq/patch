@@ -152,6 +152,48 @@ describe('WS hub — live voice calls', () => {
     await client.close();
   });
 
+  describe('a call whose device is not connected (spec/07 § Dropped calls)', () => {
+    const gone = (): unknown[] => sentToHost('call.surface_gone').map((f) => f.event);
+    const held = (surfaceId: string, over: Partial<CallRecord> = {}): CallRecord =>
+      record({ kind: 'direct', state: 'connecting', sessionId: null, surfaceId, ...over });
+
+    it('its host is told when the device dropped before the call had a record', async () => {
+      const { client, surfaceId } = await connect();
+      await client.close();
+      await settle();
+      expect(gone()).toEqual([]);
+      await hostLink.emit({ type: 'call.record', record: held(surfaceId) });
+      await settle();
+      expect(gone()).toEqual([{ type: 'call.surface_gone', surfaceId }]);
+    });
+
+    it('its host is told when it states a call whose device left while the host was away', async () => {
+      await hostLink.emit({
+        type: 'call.set',
+        hostId: 'd1',
+        records: [held('phone-1', { state: 'live' })],
+      });
+      await settle();
+      expect(gone()).toEqual([{ type: 'call.surface_gone', surfaceId: 'phone-1' }]);
+    });
+
+    it('nothing is said of a device that is here, nor of a call already lost or paused', async () => {
+      const { client, surfaceId } = await connect();
+      await hostLink.emit({ type: 'call.record', record: held(surfaceId) });
+      await hostLink.emit({
+        type: 'call.record',
+        record: held('away', { callId: 'call-2', state: 'lost', lostAt: Date.now() }),
+      });
+      await hostLink.emit({
+        type: 'call.record',
+        record: held('away', { callId: 'call-3', state: 'paused', pauseReason: 'button' }),
+      });
+      await settle();
+      expect(gone()).toEqual([]);
+      await client.close();
+    });
+  });
+
   describe('commands', () => {
     it("go to the call's host, stamped with the sender, and are answered once handed on", async () => {
       await hostLink.emit({ type: 'call.record', record: record() });
@@ -299,11 +341,16 @@ describe('WS hub — live voice calls', () => {
     });
 
     it('is not told for a surface that held no call', async () => {
-      await hostLink.emit({ type: 'call.record', record: record() });
+      const holder = await connect();
+      await hostLink.emit({
+        type: 'call.record',
+        record: record({ surfaceId: holder.surfaceId }),
+      });
       const { client } = await connect();
       await client.close();
       await settle();
       expect(sentToHost('call.surface_gone')).toEqual([]);
+      await holder.client.close();
     });
   });
 });

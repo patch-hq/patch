@@ -476,16 +476,41 @@ describe('the line', () => {
     expect(emitted.at(-1)).toMatchObject({ state: 'ended', endReason: 'ended_by_agent' });
   });
 
-  test('a direct call goes live when its holder says, and lost when its surface is gone, not an agent call', () => {
+  test('a direct call goes live when its holder says, and is lost when its surface is gone', () => {
     const { calls } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
-    calls.command(cmd({ op: 'start', chatId: 'c2', surfaceId: 'phone', surfaceKind: 'mobile' }));
     calls.directLive('call-1');
     expect(calls.get('call-1')?.state).toBe('live');
     calls.surfaceGone('phone');
-    expect(calls.get('call-2')?.state).toBe('connecting');
+    expect(calls.get('call-1')?.state).toBe('live');
     calls.surfaceGone('web');
     expect(calls.get('call-1')).toMatchObject({ state: 'lost' });
+  });
+
+  test.each(['direct', 'agent'] as const)(
+    'a %s call whose surface is gone before it opened a line ends after one resume window',
+    (kind) => {
+      const { calls, emitted } = build();
+      calls.command(cmd({ op: 'start', chatId: 'c1', kind }));
+      calls.surfaceGone('web');
+      vi.advanceTimersByTime(WINDOW);
+      expect(calls.snapshot()).toEqual([]);
+      expect(emitted.at(-1)).toMatchObject({ state: 'ended', endReason: 'line_lost' });
+    },
+  );
+
+  test('an agent call that has been dialled keeps its line when its surface is gone', () => {
+    const { calls } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.dial({
+      callId: 'call-1',
+      sessionId: 's1',
+      chatId: 'c1',
+      surfaceId: 'web',
+      surfaceKind: 'web',
+    });
+    calls.surfaceGone('web');
+    expect(calls.get('call-1')?.state).toBe('connecting');
   });
 
   test('a direct call going live is new only the first time, and only for a direct call', () => {

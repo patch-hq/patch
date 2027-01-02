@@ -94,6 +94,7 @@ describe('a chat nobody has opened since the server restarted', () => {
   it('takes a call command by way of its host, read from the roster', async () => {
     const sendToHost = vi.fn(() => true);
     const relay = new CallRelay({
+      isConnected: () => true,
       hostOfChat: async (chatId: string) => (chatId === CHAT ? HOST : undefined),
       sendToHost,
       sendToAll: () => undefined,
@@ -111,6 +112,7 @@ describe('a chat nobody has opened since the server restarted', () => {
 
   it('says later, and acks nothing, for a command whose host link is down', async () => {
     const relay = new CallRelay({
+      isConnected: () => true,
       hostOfChat: async () => HOST,
       sendToHost: () => false,
       sendToAll: () => undefined,
