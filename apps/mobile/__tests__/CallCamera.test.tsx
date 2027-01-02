@@ -139,6 +139,18 @@ describe('the floating self-preview', () => {
     ).toBe('front');
   });
 
+  it('keeps clear of what the screen draws at the foot: the room it is told, not the composer’s', () => {
+    const r = renderRN(<CallCamera clearance={200} />);
+    mounted.push(r);
+    layout(r);
+    actSync(() => undefined);
+    // Dragged to the bottom, it stops above the clearance.
+    drag(r, 0, 5_000);
+    const s = style(r);
+    expect(s.top + s.height).toBeLessThanOrEqual(WINDOW.height - 200);
+    expect(s.top + s.height).toBeLessThan(WINDOW.height - COMPOSER_CLEARANCE);
+  });
+
   it('is gone when the camera is off, the call is paused or the call failed', () => {
     const r = mount();
     layout(r);

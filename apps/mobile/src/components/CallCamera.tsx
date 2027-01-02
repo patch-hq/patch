@@ -35,14 +35,19 @@ export const COMPOSER_CLEARANCE = 96;
 const TAP_SLOP = 8;
 
 /** Mounted only while the camera is on and the call is live: unmounting is what turns the camera off. */
-export function CallCamera(): React.ReactElement | null {
+export function CallCamera({
+  clearance = COMPOSER_CLEARANCE,
+}: {
+  /** The room kept at the foot for what the screen draws there: the composer, or Patch Voice's call panel. */
+  clearance?: number;
+}): React.ReactElement | null {
   const on = useVoiceStore((s) => s.callVideo) !== null;
   const paused = useVoiceStore((s) => s.callPaused) !== null;
   const failed = useVoiceStore((s) => s.callError) !== null;
-  return on && !paused && !failed ? <CameraPreview /> : null;
+  return on && !paused && !failed ? <CameraPreview clearance={clearance} /> : null;
 }
 
-function CameraPreview(): React.ReactElement | null {
+function CameraPreview({ clearance }: { clearance: number }): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
   const sharpness = usePreference((p) => p.videoSharpness ?? 'low');
   const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
@@ -167,7 +172,7 @@ function CameraPreview(): React.ReactElement | null {
       pointerEvents="box-none"
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
-        setArea({ width, height: Math.max(0, height - COMPOSER_CLEARANCE) });
+        setArea({ width, height: Math.max(0, height - clearance) });
       }}
       style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
     >

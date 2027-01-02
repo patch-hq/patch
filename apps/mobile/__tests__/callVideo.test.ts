@@ -30,6 +30,7 @@ import {
   startCallCamera,
   startVideoCall,
   stopCallVideo,
+  toggleCallCamera,
 } from '../src/lib/callVideo';
 import { toastText } from './helpers/errorTitle';
 
@@ -61,6 +62,18 @@ describe('the camera on a call', () => {
     await startCallCamera();
     expect(useVoiceStore.getState().callVideo).toEqual({ facing: 'front' });
     expect(h.sent).toContainEqual({ type: 'audio.video_state', on: true });
+  });
+
+  it('the camera button turns it on, then off, and says why it cannot on an engine with no video', async () => {
+    toggleCallCamera();
+    await vi.waitFor(() => expect(useVoiceStore.getState().callVideo).toEqual({ facing: 'front' }));
+    toggleCallCamera();
+    expect(useVoiceStore.getState().callVideo).toBeNull();
+    expect(h.sent).toContainEqual({ type: 'audio.video_state', on: false });
+    agent('elevenlabs');
+    toggleCallCamera();
+    expect(useVoiceStore.getState().callVideo).toBeNull();
+    expect(errors()).toHaveLength(1);
   });
 
   it('switches between the front and back camera', async () => {

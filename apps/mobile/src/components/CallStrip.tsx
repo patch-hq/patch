@@ -35,12 +35,10 @@ import {
   type CallTint,
 } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
-import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
 import { usePopover } from './ui/Popover';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
 import { useChatStore, useExperimental, useNow } from '@patch/client';
-import { useUiStore } from '../stores/uiStore';
 import {
   endVoiceCall,
   pauseVoiceCall,
@@ -49,7 +47,7 @@ import {
   setCallMode,
   setCallMuted,
 } from '../lib/voiceCall';
-import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
+import { callVideoSupport, flipCallCamera, toggleCallCamera } from '../lib/callVideo';
 import { callChatHref, onCallScreen } from '../lib/appProfile';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
@@ -306,15 +304,7 @@ export function CallStrip(): React.ReactElement | null {
                   label={video !== null ? 'Turn camera off' : 'Turn camera on'}
                   icon={Video}
                   look={video !== null ? 'on' : 'plain'}
-                  onPress={() => {
-                    const support = callVideoSupport();
-                    if (!support.supported)
-                      useUiStore
-                        .getState()
-                        .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
-                    else if (video !== null) stopCallVideo();
-                    else void startCallCamera();
-                  }}
+                  onPress={toggleCallCamera}
                 />
               ) : null}
               {video !== null ? (

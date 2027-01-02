@@ -47,6 +47,14 @@ export const needsCheck = (r: Pick<OpenRequest, 'group'>, a: RequestAnswer): boo
 /** Whether a notification button or a spoken yes may answer it: only the host's own tools. */
 export const canAnswerAway = (r: Pick<OpenRequest, 'group'>): boolean => OWN_TOOL.includes(r.group);
 
+/**
+ * Whether Patch raised this request itself (a folder to trust, the screen, a request for agent access), which only
+ * the Patch app answers. A voice-only app shows that it is waiting and leaves it; the server refuses its answer
+ * either way (`packages/server/src/permissions/voice-answers.ts`), so this is only what the screen says.
+ */
+export const raisedByPatch = (p: Pick<PendingPermission, 'access' | 'sensitive'>): boolean =>
+  p.access !== undefined || p.sensitive !== undefined;
+
 export function openRequestOf(
   p: PendingPermission,
   chatId: string,
