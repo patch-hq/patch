@@ -81,7 +81,8 @@ const CallBody = z
   .object({
     /** When omitted, the calling chat is the call target. */
     chatId: z.string().min(1).optional(),
-    message: z.string().min(1).optional(),
+    /** Why the agent is calling: the ring shows it and the call opens with it. */
+    message: z.string().trim().min(1),
     /** Accepted for older callers; voice devices are not rung for calls. */
     deviceId: z.string().min(1).optional(),
   })

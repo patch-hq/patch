@@ -884,7 +884,6 @@ describe('a chat and those related to it', () => {
     ['turn off', 'chat.change', 'POST', (id) => `/chats/${id}/disable`, () => ({ disabled: true })],
     ['resume now', 'chat.change', 'POST', (id) => `/chats/${id}/resume-now`],
     ['continue', 'chat.change', 'POST', (id) => `/chats/${id}/continue-turn`],
-    ['ring', 'call.change', 'POST', () => '/internal/call', (chatId) => ({ chatId })],
   ];
   const READS: Array<[name: string, ...door: Door]> = [
     ['files', 'GET', (id) => `/internal/files/${id}`],

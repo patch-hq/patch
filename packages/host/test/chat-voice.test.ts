@@ -37,12 +37,11 @@ function setup(
     isDirectCall?: (chatId: string) => boolean;
     callOpen?: (callId: string) => boolean;
     callFromPreviousRun?: (callId: string) => boolean;
-    directCallOn?: (chatId: string) => string | undefined;
     gate?: ReturnType<typeof testGate>;
     related?: () => boolean;
     isRestricted?: () => boolean;
     callRefusal?: () => string | null;
-    endDirectCall?: (callId: string) => void;
+    endCallRecord?: (chatId: string) => boolean;
     endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
   } = {},
 ) {
@@ -822,19 +821,16 @@ describe('chat voice glue', () => {
     expect(daemon.voice.consume(chatB)).not.toContain('Call switched');
   });
 
-  it('end call: an app call ends through the audio server, a direct call by its record', async () => {
+  it('end call: an app call ends through the audio server, any other call by its record', async () => {
     const ended: string[] = [];
-    const direct = new Map<string, string>();
     const { glue } = setup({
-      directCallOn: (chatId: string) => direct.get(chatId),
-      endDirectCall: (callId: string) => ended.push(callId),
+      endCallRecord: (chatId: string) => chatId === 'chat-b' && ended.push(chatId) > 0,
       endOpenCall: async () => false,
     });
     expect(await glue.endCall('chat-a', 'bye')).toBe(false);
     expect(ended).toEqual([]);
-    direct.set('chat-a', 'call-1');
-    expect(await glue.endCall('chat-a', 'bye')).toBe(true);
-    expect(ended).toEqual(['call-1']);
+    expect(await glue.endCall('chat-b', 'bye')).toBe(true);
+    expect(ended).toEqual(['chat-b']);
   });
 
   it('move call: a direct call, which has no session here, moves by its record', async () => {

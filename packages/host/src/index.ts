@@ -506,8 +506,7 @@ async function startHost(
     isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
     callOpen: (callId) => calls.get(callId) !== undefined,
     callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
-    directCallOn: (chatId) => calls.directCallOn(chatId),
-    endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
+    endCallRecord: (chatId) => calls.endByAgent(chatId),
     switchCall: remote.switchCallViaServer,
     callRecords: {
       get: (callId) => calls.get(callId),

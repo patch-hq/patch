@@ -2602,7 +2602,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
         method: 'POST',
         url: '/internal/call',
         headers: chatAuth('nope'),
-        payload: {},
+        payload: { message: 'pick up' },
       });
       expect(res.statusCode).toBe(404);
     } finally {
@@ -2622,14 +2622,14 @@ describe('C1 Control IPC: POST /internal/call', () => {
         method: 'POST',
         url: '/internal/call',
         headers: chatAuth(chatId),
-        payload: {},
+        payload: { message: 'pick up' },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/call',
         headers: chatAuth(chatId),
-        payload: {},
+        payload: { message: 'pick up' },
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -2637,38 +2637,22 @@ describe('C1 Control IPC: POST /internal/call', () => {
     }
   });
 
-  it('emits a message field only when one was given', async () => {
+  it.each([{}, { message: '   ' }])('rings nobody without a reason: %j', async (payload) => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
     const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        emitWire: (e) => upstream.push(e),
-      }),
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, emitWire: (e) => upstream.push(e) }),
     );
     try {
-      const noMessage = await app.inject({
+      const res = await app.inject({
         method: 'POST',
         url: '/internal/call',
         headers: chatAuth(chatId),
-        payload: {},
+        payload,
       });
-      expect(noMessage.statusCode).toBe(200);
-      const evNoMsg = upstream.find((e) => e.type === 'patch.call');
-      expect(evNoMsg && 'message' in evNoMsg ? evNoMsg.message : undefined).toBeUndefined();
-
-      upstream.length = 0;
-      const withMessage = await app.inject({
-        method: 'POST',
-        url: '/internal/call',
-        headers: chatAuth(chatId),
-        payload: { message: 'pick up' },
-      });
-      expect(withMessage.statusCode).toBe(200);
-      expect(upstream.find((e) => e.type === 'patch.call')).toMatchObject({ message: 'pick up' });
+      expect(res.statusCode).toBe(400);
+      expect(upstream.filter((e) => e.type === 'patch.call')).toEqual([]);
     } finally {
       await app.close();
     }
@@ -2683,7 +2667,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
         method: 'POST',
         url: '/internal/call',
         headers: chatAuth(chatId),
-        payload: {},
+        payload: { message: 'pick up' },
       });
       expect(res.statusCode).toBe(200);
     } finally {

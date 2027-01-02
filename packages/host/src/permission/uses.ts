@@ -52,10 +52,6 @@ export const chatChange = (chat: string, change: string, value?: string): Use =>
   request: 'chat.change',
   subject: { chat, change, ...(value !== undefined ? { value } : {}) },
 });
-export const chatVoice = (chat: string, change: string): Use => ({
-  request: 'call.change',
-  subject: { chat, change },
-});
 /** What a request to the screens and the TV needs of its own: a change to the TV's bedtime, by a tool or on a call. */
 export const bedtimeUse = ({
   bedtimeStart: start,

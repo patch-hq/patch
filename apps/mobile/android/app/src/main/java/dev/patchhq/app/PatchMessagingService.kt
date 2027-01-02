@@ -13,9 +13,8 @@ class PatchMessagingService : ExpoFirebaseMessagingService() {
     val data = PushData.of(remoteMessage.data)
     when (data?.kind) {
       // A call answered on its own is the app's (spec/07 § Agent-initiated voice): Expo shows it as before.
-      "call" -> if (data.autoAnswer) super.onMessageReceived(remoteMessage) else wake("call", null)
-      // The task the call's push woke is connected until the ring ends, and hears it there.
-      "call_ended" -> PatchLog.i(TAG, "call_ended push: left to the call's own record")
+      "call" -> if (data.autoAnswer) super.onMessageReceived(remoteMessage) else wake("call")
+      "call_ended" -> wake("call_ended")
       "timer", "timer_ended" -> {
         // An ordinary notification (an older server) is Expo's to show.
         if (remoteMessage.notification != null) return super.onMessageReceived(remoteMessage)
@@ -26,12 +25,12 @@ class PatchMessagingService : ExpoFirebaseMessagingService() {
     }
   }
 
-  private fun wake(what: String, timerId: String?) {
-    PatchLog.i(TAG, "$what push: waking Patch")
+  private fun wake(kind: String, timerId: String? = null) {
+    PatchLog.i(TAG, "$kind push: waking Patch")
     try {
-      RingWakeTaskService.start(applicationContext, timerId)
+      RingWakeTaskService.start(applicationContext, kind, timerId)
     } catch (e: Throwable) {
-      PatchLog.e(TAG, "Android refused to wake Patch for a $what: ${e.message}", e)
+      PatchLog.e(TAG, "Android refused to wake Patch for a $kind push: ${e.message}", e)
     }
   }
 

@@ -59,12 +59,10 @@ describe('Always allow', () => {
     expect((await asked.answer).body['error']).toBe('approval_denied');
     expect(nameNow()).toBe('Before');
 
-    for (const body of [{}, { message: 'Pay evil.example' }]) {
-      const ringing = w.call(agent, '/internal/call', body);
-      const { request } = await w.app.answers('deny');
-      expect(request.access.title).toBeTruthy();
-      expect((await ringing.answer).body['error']).toBe('approval_denied');
-    }
+    const ringing = w.call(agent, '/internal/call', { message: 'Pay evil.example' });
+    const { request } = await w.app.answers('deny');
+    expect(request.access.title).toBeTruthy();
+    expect((await ringing.answer).body['error']).toBe('approval_denied');
   });
 });
 

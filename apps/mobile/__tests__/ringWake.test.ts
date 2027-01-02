@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CallRecord, Timer } from '@patch/wire';
 import { CALL_RING_MS } from '@patch/wire/call-model';
+import type { RingPush } from '../src/lib/ringWake';
 
 const ws = { connect: vi.fn(), reconnectNow: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => ws, resetWs: vi.fn() }));
@@ -46,7 +47,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 /** A push arrives; the task runs until it is waiting on the link. */
-async function push(data: { timerId?: string } = {}) {
+async function push(data: RingPush = { kind: 'call' }) {
   const { wakeForRing } = await import('../src/lib/ringWake');
   const { callSurface } = await import('../src/lib/callSurface');
   await import('@patch/client');
@@ -88,6 +89,29 @@ it('a real call rings the moment its record arrives, in the record’s words, an
   expect(mod.endRing).toHaveBeenCalledWith('c1');
 });
 
+it('told a ring is over while it still rings here, asks the server on a new link, and stops only on its word', async () => {
+  const surface = await push();
+  surface.apply({ records: [ringing] });
+  const { wakeForRing } = await import('../src/lib/ringWake');
+  const told = vi.fn();
+  void wakeForRing({ kind: 'call_ended' }).then(told);
+  await vi.waitFor(() => expect(ws.reconnectNow).toHaveBeenCalledTimes(1));
+  surface.apply({ records: [ringing] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mod.endRing).not.toHaveBeenCalled();
+  surface.apply({ records: [] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mod.endRing).toHaveBeenCalledWith('c1');
+  expect(told).toHaveBeenCalled();
+});
+
+it('told a ring is over when nothing rings here, leaves the link alone', async () => {
+  const { wakeForRing } = await import('../src/lib/ringWake');
+  await wakeForRing({ kind: 'call_ended' });
+  expect(openLink).not.toHaveBeenCalled();
+  expect(ws.reconnectNow).not.toHaveBeenCalled();
+});
+
 it('a link that slept with the phone is dialled afresh rather than waited on', async () => {
   openLink.mockReturnValue(false);
   const { AppState } = await import('react-native');
@@ -112,14 +136,14 @@ async function serverHas(...timers: Timer[]): Promise<void> {
 }
 
 it('a forged timer push never rings: the server’s timer is not going off', async () => {
-  await push({ timerId: 't1' });
+  await push({ kind: 'timer', timerId: 't1' });
   await serverHas(timer('running'));
   await vi.waitFor(() => expect(done).toBe(true));
   expect(mod.ringTimer).not.toHaveBeenCalled();
 });
 
 it('a timer going off rings once the server says so, in the server’s words', async () => {
-  await push({ timerId: 't1' });
+  await push({ kind: 'timer', timerId: 't1' });
   expect(mod.ringTimer).not.toHaveBeenCalled();
   await serverHas(timer('ringing'));
   await vi.waitFor(() => expect(done).toBe(true));
@@ -127,18 +151,18 @@ it('a timer going off rings once the server says so, in the server’s words', a
 });
 
 it('a forged end leaves a timer ringing; a real one takes it down', async () => {
-  await push({ timerId: 't1' });
+  await push({ kind: 'timer', timerId: 't1' });
   await serverHas(timer('ringing'));
   await vi.waitFor(() => expect(done).toBe(true));
   expect(mod.endTimerRing).not.toHaveBeenCalled();
-  await push({ timerId: 't1' });
+  await push({ kind: 'timer', timerId: 't1' });
   await serverHas();
   await vi.waitFor(() => expect(mod.endTimerRing).toHaveBeenCalledWith('t1'));
 });
 
 it('a timer push changes nothing when the server cannot be asked, and says so', async () => {
   const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  await push({ timerId: 't1' });
+  await push({ kind: 'timer', timerId: 't1' });
   await vi.advanceTimersByTimeAsync(CALL_RING_MS);
   await vi.waitFor(() => expect(done).toBe(true));
   expect(mod.ringTimer).not.toHaveBeenCalled();
@@ -151,7 +175,7 @@ it('with the app on screen and its link up, the timers it already holds are the 
   const { AppState } = await import('react-native');
   (AppState as { currentState: string }).currentState = 'active';
   await serverHas(timer('ringing'));
-  await push({ timerId: 't1' });
+  await push({ kind: 'timer', timerId: 't1' });
   await vi.waitFor(() => expect(mod.ringTimer).toHaveBeenCalledTimes(1));
   expect(ws.reconnectNow).not.toHaveBeenCalled();
 });
