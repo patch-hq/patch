@@ -4,11 +4,13 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { appOfRequest, chatUrl, originOf, shownMessage } from '../app-items/shown.js';
+import { appOfRequest, chatUrl, originOf } from '../app-items/shown.js';
 import { AppItemError, type AppItemStore, type StoredApp } from '../app-items/store.js';
 import type { AppTasks } from '../app-items/tasks.js';
 import type { ReadTask } from '../app-items/tasks-ops.js';
 import { agentCard } from './card.js';
+import { eventStream } from './stream.js';
+import { artifactsOf, eventsOf, statusOf } from './tasks.js';
 import {
   A2A_VERSION,
   A2aError,
@@ -22,7 +24,7 @@ import {
   rpcError,
   rpcRequest,
   rpcResult,
-  taskState,
+  SubscribeToTaskParams,
   type RpcId,
 } from './protocol.js';
 
@@ -31,65 +33,31 @@ const BODY_LIMIT = 64 * 1024;
 
 export interface A2aDeps {
   store: AppItemStore;
-  tasks: Pick<AppTasks, 'get' | 'page'>;
+  tasks: Pick<AppTasks, 'get' | 'page' | 'watch'>;
   publicUrl: () => string;
   version: string;
   logger: Logger;
 }
 
-const OFFLINE = "This chat's computer is offline. What is said here is from before it went.";
-
-/** The agent's last words, after a word on its computer when that is away: the standard has no status for it. */
-const statusParts = ({ message, offline }: ReadTask): object[] => [
-  ...(offline ? [{ text: OFFLINE, mediaType: 'text/plain' }] : []),
-  ...(message !== null ? [{ text: shownMessage(message), mediaType: 'text/markdown' }] : []),
-];
-
-/** What the agent gave as its result; a task without one came to rest with none. */
-const artifactsOf = ({ result }: ReadTask): object[] => {
-  if (result === null) return [];
-  const { id, about, happened, context, link } = result;
-  const words = [happened, context].filter((w) => w !== undefined);
-  return [
-    {
-      artifactId: id,
-      name: about,
-      parts: [
-        ...words.map((text) => ({ text, mediaType: 'text/markdown' })),
-        ...(link !== undefined ? [{ url: link }] : []),
-      ],
-    },
-  ];
-};
-
 type Method = (app: StoredApp, params: unknown) => Promise<object>;
+/** Gives its results to `tell` until it calls `end` or is stopped. Rejects while it has given none. */
+type StreamMethod = (
+  app: StoredApp,
+  params: unknown,
+  tell: (result: object) => void,
+  end: () => void,
+) => Promise<() => void>;
 
 export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
   const { store, tasks, publicUrl } = deps;
 
   const shown = (task: ReadTask, { artifacts }: { artifacts: boolean }) => {
     const item = store.item(task.appId, task.itemId);
-    const contextId = task.chatId;
     const url = chatUrl(publicUrl(), task.chatId);
-    const parts = statusParts(task);
     return {
       id: task.taskId,
-      contextId,
-      status: {
-        state: taskState(task.state),
-        timestamp: new Date(task.statusAt).toISOString(),
-        ...(parts.length > 0
-          ? {
-              message: {
-                messageId: [task.chatId, task.said, ...(task.offline ? ['offline'] : [])].join('-'),
-                contextId,
-                taskId: task.taskId,
-                role: 'ROLE_AGENT',
-                parts,
-              },
-            }
-          : {}),
-      },
+      contextId: task.chatId,
+      status: statusOf(task),
       ...(artifacts ? { artifacts: artifactsOf(task) } : {}),
       metadata: {
         [CHAT_EXTENSION]: {
@@ -129,6 +97,21 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
     return shown(task, { artifacts: true });
   };
 
+  const subscribeToTask: StreamMethod = async (from, params, tell, end) => {
+    const { id } = parseParams(SubscribeToTaskParams, params);
+    const watch = await tasks.watch(from.id, id, (task) => {
+      if (task !== null) eventsOf(task).forEach(tell);
+      if (task === null || task.ended !== null) end();
+    });
+    if (!watch) throw new A2aError('TASK_NOT_FOUND', 'No such task');
+    if (watch.task.ended !== null) {
+      watch.stop();
+      throw new A2aError('UNSUPPORTED_OPERATION', 'The task has ended');
+    }
+    tell({ task: shown(watch.task, { artifacts: true }) });
+    return watch.stop;
+  };
+
   const noNotices: Method = async () => {
     throw new A2aError('PUSH_NOTIFICATION_NOT_SUPPORTED', 'This agent sends no notifications');
   };
@@ -141,6 +124,8 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
     ['ListTaskPushNotificationConfigs', noNotices],
     ['DeleteTaskPushNotificationConfig', noNotices],
   ]);
+
+  const streams = new Map<string, StreamMethod>([['SubscribeToTask', subscribeToTask]]);
 
   const callerOf = (req: FastifyRequest): StoredApp => {
     const from = appOfRequest(store, req);
@@ -201,12 +186,19 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
           const call = rpcRequest(req.body ?? '');
           id = call.id;
           checkVersion(req);
+          reply.header('a2a-extensions', CHAT_EXTENSION);
+          const stream = streams.get(call.method);
+          if (stream) {
+            return await eventStream(reply, (tell, end) =>
+              stream(from, call.params, (result) => tell(rpcResult(id, result)), end),
+            );
+          }
           const method = methods.get(call.method);
           if (!method) {
             throw new A2aError('UNSUPPORTED_OPERATION', `${call.method} is not supported`);
           }
           const result = await method(from, call.params);
-          return reply.header('a2a-extensions', CHAT_EXTENSION).send(rpcResult(id, result));
+          return reply.send(rpcResult(id, result));
         } catch (err) {
           const { status, error } = refused(err);
           if (status === 401) reply.header('www-authenticate', 'Bearer');

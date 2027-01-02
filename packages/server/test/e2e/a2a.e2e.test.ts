@@ -2,7 +2,13 @@
 // chats from a real server with a real host.
 
 import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
-import { GetTaskRequest, ListTasksRequest, TaskState, type Task } from '@a2a-js/sdk';
+import {
+  GetTaskRequest,
+  ListTasksRequest,
+  SubscribeToTaskRequest,
+  TaskState,
+  type Task,
+} from '@a2a-js/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppItemView } from '@patch/wire';
 import { CHAT_EXTENSION } from '../../src/a2a/protocol.js';
@@ -120,6 +126,34 @@ describe('e2e: the official A2A kit reads a connected app', () => {
     expect(third!.artifacts).toMatchObject([
       { name: 'Bus game', parts: [{ content: { $case: 'text', value: 'It is red' } }] },
     ]);
+  }, 40_000);
+
+  it('follows a task live to its end, for each who asks', async () => {
+    const { person, call, connect, client } = await rig({ turnDelayMs: 2500 });
+    const app = await connect('To do', true);
+    const a2a = await client(app.key);
+    const { chatId } = await app.start('t1', 'Bus game');
+    await reaches(a2a, 't1', TaskState.TASK_STATE_WORKING);
+    const [{ id } = { id: '' }] = await list(a2a);
+    const follow = async () => {
+      const seen: string[] = [];
+      for await (const { payload } of a2a.resubscribeTask(
+        SubscribeToTaskRequest.fromJSON({ id }),
+      )) {
+        if (payload?.$case === 'statusUpdate') {
+          seen.push(TaskState[payload.value.status!.state]!);
+        } else seen.push(payload!.$case);
+      }
+      return seen;
+    };
+    const both = Promise.all([follow(), follow()]);
+    const posted = { chatId, about: 'Bus game', happened: 'It is built', needs: null };
+    await call(person, 'POST', '/api/app-items/post', posted);
+    const [one, two] = await both;
+    expect(one![0]).toBe('task');
+    expect(one!.slice(-2)).toEqual(['artifactUpdate', 'TASK_STATE_COMPLETED']);
+    expect(two!.slice(-2)).toEqual(one!.slice(-2));
+    await expect(follow()).rejects.toThrow(/has ended/);
   }, 40_000);
 
   it('gives nothing without the permission or the right key, and never another app’s chats', async () => {

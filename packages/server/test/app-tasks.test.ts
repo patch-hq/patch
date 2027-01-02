@@ -268,6 +268,55 @@ describe('AppTasks', () => {
     expect((await page()).tasks[0]!.result).toEqual(post);
   });
 
+  it('tells each watcher of every change in order, and of nothing once it stops', async () => {
+    const { account, chat, tie, page, tasks, app } = await rig();
+    await chat('c1', 'running');
+    await tie('t1', 'c1');
+    const { taskId } = (await page()).tasks[0]!;
+    const heard: Record<string, unknown[]> = { a: [], b: [], gone: [] };
+    const watch = (who: string) =>
+      tasks.watch(app.id, taskId, (t) => heard[who]!.push(t && [t.state, t.message]));
+    expect((await watch('a'))!.task).toMatchObject({ taskId, state: 'WORKING' });
+    await watch('b');
+    (await watch('gone'))!.stop();
+    expect(await tasks.watch('another-app', taskId, () => undefined)).toBeNull();
+    await account.records.append([message('c1', 1, 'Halfway')]);
+    await tasks.refresh(app.id, 't1');
+    await tasks.refresh(app.id, 't1');
+    await chat('c1', 'idle');
+    await tasks.refresh(app.id, 't1');
+    const all = [
+      ['WORKING', 'Halfway'],
+      ['COMPLETED', 'Halfway'],
+    ];
+    expect(heard).toEqual({ a: all, b: all, gone: [] });
+  });
+
+  it.each(['untied', 'moved to another chat', 'removed app', 'permission off', 'server stopping'])(
+    'a watch ends when its task can no longer be read: %s',
+    async (how) => {
+      const { chat, tie, page, tasks, app, store } = await rig();
+      await chat('c1', 'running');
+      await chat('c2', 'running');
+      await tie('t1', 'c1');
+      await tie('t2', 'c1');
+      const ends = { t1: 0, t2: 0 };
+      for (const { itemId, taskId } of (await page()).tasks) {
+        await tasks.watch(app.id, taskId, (t) => {
+          if (t === null) ends[itemId as keyof typeof ends]++;
+        });
+      }
+      if (how === 'untied') await tasks.forget(app.id, 't1', () => store.untie(app.id, 't1'));
+      else if (how === 'moved to another chat') await tie('t1', 'c2');
+      else if (how === 'removed app')
+        await tasks.forget(app.id, null, () => store.removeApp(app.id));
+      else if (how === 'permission off') tasks.endWatches(app.id, null);
+      else await tasks.stop();
+      const one = how === 'untied' || how === 'moved to another chat';
+      expect(ends).toEqual({ t1: 1, t2: one ? 0 : 1 });
+    },
+  );
+
   it('forgets what an item did in a chat it is no longer tied to', async () => {
     const { chat, tie, page, tasks, app, store } = await rig();
     await chat('c1', 'running');

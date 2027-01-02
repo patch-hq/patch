@@ -11,7 +11,7 @@ export const agentCard = (origin: string, version: string) => ({
     { url: `${origin}${RPC_PATH}`, protocolBinding: 'JSONRPC', protocolVersion: A2A_VERSION },
   ],
   capabilities: {
-    streaming: false,
+    streaming: true,
     pushNotifications: false,
     extendedAgentCard: false,
     extensions: [

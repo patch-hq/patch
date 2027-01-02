@@ -35,6 +35,9 @@ export interface TaskPage {
   total: number;
 }
 
+/** Takes the task each time it is recorded, and null when it can no longer be read. */
+type Watcher = (task: ReadTask | null) => void;
+
 const NO_RECORD: RecordedWork = { turn: null, said: null, through: -1 };
 
 /** Everything a task's status says but its message. */
@@ -46,6 +49,8 @@ export class AppTasks {
   private last: Promise<unknown> = Promise.resolve();
   /** Looks that have not begun, which a further change to the same item is part of. */
   private readonly waiting = new Map<string, Promise<boolean>>();
+
+  private readonly watchers = new Map<Watcher, { appId: string; itemId: string; taskId: string }>();
 
   private stopped = false;
 
@@ -71,6 +76,7 @@ export class AppTasks {
   forget(appId: string, itemId: string | null, also: () => void): Promise<void> {
     return this.next(async () => {
       await this.o.db.write(APP_TASKS.forget, { appId, itemId });
+      this.endWatches(appId, itemId);
       also();
     });
   }
@@ -82,7 +88,7 @@ export class AppTasks {
 
   async get(appId: string, taskId: string): Promise<ReadTask | null> {
     await this.settled();
-    return JSON.parse(await this.o.db.read(APP_TASKS.get, { appId, taskId })) as ReadTask | null;
+    return this.read(appId, taskId);
   }
 
   /** Newest status first. */
@@ -95,6 +101,44 @@ export class AppTasks {
   async stop(): Promise<void> {
     this.stopped = true;
     await this.settled();
+    for (const watcher of [...this.watchers.keys()]) this.endWatch(watcher);
+  }
+
+  /** A task as it stands, and every change to it after that in order. Null when the app has no such task. */
+  watch(
+    appId: string,
+    taskId: string,
+    watcher: Watcher,
+  ): Promise<{ task: ReadTask; stop: () => void } | null> {
+    return this.next(async () => {
+      const task = this.stopped ? null : await this.read(appId, taskId);
+      if (task === null) return null;
+      this.watchers.set(watcher, { appId, itemId: task.itemId, taskId });
+      return { task, stop: () => void this.watchers.delete(watcher) };
+    });
+  }
+
+  /** Ends the watches on an item's tasks, or on all of an app's. */
+  endWatches(appId: string, itemId: string | null): void {
+    for (const [watcher, on] of [...this.watchers]) {
+      if (on.appId === appId && (itemId === null || on.itemId === itemId)) this.endWatch(watcher);
+    }
+  }
+
+  private endWatch(watcher: Watcher): void {
+    this.watchers.delete(watcher);
+    watcher(null);
+  }
+
+  private async read(appId: string, taskId: string): Promise<ReadTask | null> {
+    return JSON.parse(await this.o.db.read(APP_TASKS.get, { appId, taskId })) as ReadTask | null;
+  }
+
+  private async tellWatchers(appId: string, taskId: string): Promise<void> {
+    const on = [...this.watchers].filter(([, w]) => w.taskId === taskId);
+    if (on.length === 0) return;
+    const task = await this.read(appId, taskId);
+    for (const [watcher] of on) watcher(task);
   }
 
   private next<T>(run: () => Promise<T>): Promise<T> {
@@ -113,7 +157,10 @@ export class AppTasks {
     ) as StoredTask | null;
     // Tied to another chat since: what was done in the last one is no longer the app's to see.
     const moved = held !== null && held.chatId !== chatId;
-    if (moved) await db.write(APP_TASKS.forget, { appId, itemId });
+    if (moved) {
+      await db.write(APP_TASKS.forget, { appId, itemId });
+      this.endWatches(appId, itemId);
+    }
     const last = moved || held === null ? undefined : held;
 
     const row = await roster.get(chatId);
@@ -143,6 +190,7 @@ export class AppTasks {
     if (!stands && task.said === last.said) return false;
     const { statusAt: _was, ...put } = task;
     await db.write(APP_TASKS.put, { ...put, now: now() });
+    await this.tellWatchers(appId, task.taskId);
     return stands;
   }
 }

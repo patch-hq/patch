@@ -43,7 +43,7 @@ export interface AppItemRoutesDeps {
   store: AppItemStore;
   subscriptions: ChatSubscriptions;
   updates: AppUpdates;
-  tasks: Pick<AppTasks, 'refresh' | 'forget'>;
+  tasks: Pick<AppTasks, 'refresh' | 'forget' | 'endWatches'>;
   chats: ItemChats;
   options: () => Promise<AppOptions>;
   publicUrl: () => string;
@@ -252,9 +252,11 @@ export function registerAppItemRoutes(app: FastifyInstance, deps: AppItemRoutesD
   app.patch(
     '/api/apps/:id',
     authed<{ Params: { id: string } }>(deps.registry, (req, reply) =>
-      answer(reply, () => ({
-        app: shown(store.changeApp(req.params.id, parse(ConnectedAppChange, req.body))),
-      })),
+      answer(reply, () => {
+        const changed = store.changeApp(req.params.id, parse(ConnectedAppChange, req.body));
+        if (changed.usesA2a !== true) tasks.endWatches(changed.id, null);
+        return { app: shown(changed) };
+      }),
     ),
   );
 
