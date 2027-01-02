@@ -45,7 +45,8 @@ function read(): Persisted {
 }
 
 interface FilesUiState extends Persisted {
-  quickOpen: boolean;
+  /** The ⌘P box is open, on this host; on the explorer's when none is named. */
+  quickOpen: { hostId?: string } | null;
   newFile: NewFileDraft | null;
   setMode(mode: SidebarMode): void;
   toggleMode(): void;
@@ -53,7 +54,8 @@ interface FilesUiState extends Persisted {
   setHost(hostId: string): void;
   /** Show Files, rooted at `path` on `hostId`, opening the sidebar if it is shut. */
   showFolder(hostId: string, path: string): void;
-  setQuickOpen(open: boolean): void;
+  openQuickOpen(hostId?: string): void;
+  closeQuickOpen(): void;
   /** Open the New file dialog. */
   askNewFile(draft?: NewFileDraft): void;
   closeNewFile(): void;
@@ -67,7 +69,7 @@ export const useFilesUiStore = create<FilesUiState>((set, get) => {
   };
   return {
     ...read(),
-    quickOpen: false,
+    quickOpen: null,
     newFile: null,
     setMode: (mode) => save({ mode }),
     toggleMode: () => save({ mode: get().mode === 'files' ? 'chats' : 'files' }),
@@ -78,8 +80,9 @@ export const useFilesUiStore = create<FilesUiState>((set, get) => {
       save({ mode: 'files', hostId });
       useUiStore.getState().setSidebarCollapsed(false);
     },
-    setQuickOpen: (quickOpen) => set({ quickOpen }),
-    askNewFile: (newFile = {}) => set({ newFile, quickOpen: false }),
+    openQuickOpen: (hostId) => set({ quickOpen: hostId === undefined ? {} : { hostId } }),
+    closeQuickOpen: () => set({ quickOpen: null }),
+    askNewFile: (newFile = {}) => set({ newFile, quickOpen: null }),
     closeNewFile: () => set({ newFile: null }),
   };
 });
