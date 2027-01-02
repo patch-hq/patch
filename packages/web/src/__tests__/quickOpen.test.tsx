@@ -3,9 +3,11 @@ import { useNavStore, usePlacesStore, useSearchStore } from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuickOpen } from '../files/QuickOpen.js';
 import { useFilesUiStore } from '../files/filesUiStore.js';
+import { findFromTab } from '../files/tabPlace.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 
 const idle = useSearchStore.getState().names;
-const start = vi.fn<(request: { kind: string }) => void>();
+const start = vi.fn<(request: { kind: string; hostId: string; root: string }) => void>();
 
 beforeEach(() => {
   start.mockClear();
@@ -17,8 +19,9 @@ beforeEach(() => {
     names: idle,
     content: idle,
   });
-  useNavStore.setState({ location: { d1: '/proj' } });
-  useFilesUiStore.setState({ hostId: 'd1', quickOpen: true, newFile: null });
+  useNavStore.setState({ location: { d1: '/proj', d2: '/home/me' } });
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
+  useFilesUiStore.setState({ hostId: 'd1', quickOpen: {}, newFile: null });
 });
 
 describe('⌘P', () => {
@@ -56,7 +59,7 @@ describe('⌘P', () => {
     expect(newRow()?.textContent).toBe('New file');
     fireEvent.click(newRow()!);
     expect(useFilesUiStore.getState()).toMatchObject({
-      quickOpen: false,
+      quickOpen: null,
       newFile: { place: { hostId: 'd1', folder: '/proj' }, name: '' },
     });
   });
@@ -76,6 +79,24 @@ describe('⌘P', () => {
       place: { hostId: 'd1', folder: '/proj/docs' },
       name: 'ideas.md',
     });
+  });
+
+  const searched = () => start.mock.calls.map(([{ hostId, root }]) => `${hostId}:${root}`);
+
+  it('searches the host of the file in front, not the one the sidebar was left on', () => {
+    useLayoutStore.getState().place({ kind: 'file', hostId: 'd2', path: '/home/me/a.md' }, 'open');
+    findFromTab();
+    render(<QuickOpen />);
+    type('todo');
+    expect(searched()).toEqual(['d2:/home/me', 'd2:/home/me']);
+  });
+
+  it('searches the sidebar host from a page that is on none', () => {
+    useLayoutStore.getState().place({ kind: 'settings' }, 'open');
+    findFromTab();
+    render(<QuickOpen />);
+    type('todo');
+    expect(searched()).toEqual(['d1:/proj', 'd1:/proj']);
   });
 
   it('puts opening a typed path ahead of making it', () => {

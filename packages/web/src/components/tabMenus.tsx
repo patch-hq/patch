@@ -9,9 +9,10 @@ import { newChatPath } from '../lib/newChat.js';
 import { openPath, openRef } from '../lib/open.js';
 import { chatIdOf, activeTab } from '../model/select.js';
 import type { Ref, Tab, Workspace } from '../model/types.js';
-import { parentOf, useChatRow, useChatStore, useExperimental } from '@patch/client';
+import { useChatRow, useChatStore, useExperimental } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useFilesUiStore } from '../files/filesUiStore.js';
+import { placeOf } from '../files/tabPlace.js';
 import { usePads } from '../lib/pads.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { renameChat } from './chatActions.js';
@@ -25,13 +26,6 @@ const iconOf = (ref: Ref): JSX.Element => {
   const Icon = TAB_KINDS[ref.kind].icon;
   return <Icon size={16} aria-hidden />;
 };
-
-/** The folder `ref` is in: a file's own, a chat's; none for a page. */
-function placeOf(ref: Ref): { hostId: string; folder: string } | undefined {
-  if (ref.kind === 'file') return { hostId: ref.hostId, folder: parentOf(ref.path) };
-  const chat = useChatStore.getState().chats[chatIdOf(ref) ?? ''];
-  return chat?.hostId ? { hostId: chat.hostId, folder: chat.folder } : undefined;
-}
 
 /**
  * The + menu: a new chat or file, the active tab's chat's things (its tools, artifacts and

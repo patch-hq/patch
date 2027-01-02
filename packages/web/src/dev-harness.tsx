@@ -115,6 +115,7 @@ import { PaneTree } from './components/PaneTree.js';
 import { useFilesUiStore } from './files/filesUiStore.js';
 import { NewFileDialog } from './files/NewFileDialog.js';
 import { QuickOpen } from './files/QuickOpen.js';
+import { findFromTab } from './files/tabPlace.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
 import { DEFAULT_SHARED_SETTINGS, type TaskArea, type TaskItem, type TaskOp } from '@patch/wire';
@@ -4906,7 +4907,7 @@ function recordingHandlers(): ShortcutHandlers {
     },
     onQuickOpen: () => {
       record('quickOpen')();
-      useFilesUiStore.getState().setQuickOpen(true);
+      findFromTab();
     },
     // ⌃` (spec/14 § Panes and tabs): recorded AND wired to the real layoutStore action.
     onToggleTerminal: () => {

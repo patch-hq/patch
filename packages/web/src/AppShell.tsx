@@ -130,6 +130,7 @@ import { startComponentTaskSync } from './lib/componentTasks.js';
 import { useFilesUiStore } from './files/filesUiStore.js';
 import { NewFileDialog } from './files/NewFileDialog.js';
 import { QuickOpen } from './files/QuickOpen.js';
+import { findFromTab } from './files/tabPlace.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
 // The last dictate-chord press went to a Pad, so its release is not a voice note's.
@@ -540,7 +541,7 @@ export function AppShell(): JSX.Element {
         useFilesUiStore.getState().toggleMode();
       },
       onQuickOpen: () => {
-        useFilesUiStore.getState().setQuickOpen(true);
+        findFromTab();
       },
       onToggleTerminal: () => {
         if (!experimentalOn('experimentalTerminal')) return;

@@ -124,6 +124,28 @@ test.describe('Files', () => {
     expect(host.files.has('/etc/ideas.md')).toBe(true);
   });
 
+  test('find searches the host of the file in front, not the one the sidebar was left on', async ({
+    page,
+  }) => {
+    await fakeHost(page, SEED);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        'patch.files.ui.v1',
+        JSON.stringify({ mode: 'chats', hostId: 'elsewhere' }),
+      ),
+    );
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await expect(page.getByRole('button', { name: 'New tab' })).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+p');
+    await expect(page.getByTestId('quick-open-scope')).not.toContainText('elsewhere');
+    await page.getByTestId('quick-open-input').fill(`${HOME}/todo.txt`);
+    await page.getByTestId('quick-open-path').click();
+    await expect(page.locator('.cm-content')).toContainText('water the plants');
+    await page.keyboard.press('ControlOrMeta+p');
+    await expect(page.getByTestId('quick-open-scope')).not.toContainText('elsewhere');
+    await expect(page.getByTestId('quick-open-new')).toBeVisible();
+  });
+
   test('find makes a file at a typed path that is not there', async ({ page }) => {
     const host = await fakeHost(page, SEED);
     await page.goto(HARNESS);

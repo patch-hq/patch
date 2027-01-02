@@ -238,23 +238,20 @@ function Box({
   );
 }
 
-/** ⌘P: a file name, a line of text, or a typed path, under the explorer's root, or a new file there (spec/14 § Find). */
+/** ⌘P: a file name, a line of text, or a typed path, under its host's tree root, or a new file there (spec/14 § Find). */
 export function QuickOpen(): JSX.Element | null {
   const open = useFilesUiStore((s) => s.quickOpen);
   // Nothing is read for ⌘P until it opens.
-  return open ? <OpenQuickOpen /> : null;
+  return open ? <OpenQuickOpen on={open.hostId} /> : null;
 }
 
-function OpenQuickOpen(): JSX.Element | null {
-  const hostId = useExplorerHost();
+function OpenQuickOpen({ on }: { on: string | undefined }): JSX.Element | null {
+  const explorerHost = useExplorerHost();
+  const hostId = on ?? explorerHost;
   const root = useExplorerRoot(hostId);
   if (!hostId || !root) return null;
   return createPortal(
-    <Box
-      hostId={hostId}
-      root={root}
-      close={() => useFilesUiStore.getState().setQuickOpen(false)}
-    />,
+    <Box hostId={hostId} root={root} close={() => useFilesUiStore.getState().closeQuickOpen()} />,
     document.body,
   );
 }

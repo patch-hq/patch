@@ -95,7 +95,7 @@ export function FilesSidebar(): JSX.Element {
           title={shortcutTitle('Find a file', findGlyphs)}
           aria-label="Find a file"
           data-testid="find-button"
-          onClick={() => useFilesUiStore.getState().setQuickOpen(true)}
+          onClick={() => useFilesUiStore.getState().openQuickOpen()}
         >
           <Search size={15} aria-hidden />
         </button>
