@@ -442,15 +442,15 @@ describe('patch-tools MCP server — full client round-trip', () => {
       arguments: { folder, goal: 'spawned goal' },
     })) as { content: { text: string }[] };
     const { chatId } = JSON.parse(spawn.content[0]!.text) as { chatId: string };
-    const read = (): string | null =>
-      daemon.chatState.get(chatId)?.goalSet?.goals[0]?.title ?? null;
-    expect(read()).toBe('spawned goal');
+    const read = (): string[] | undefined =>
+      daemon.chatState.get(chatId)?.goalSet?.goals.map((g) => g.title);
+    expect(read()).toEqual(['spawned goal']);
 
     await client.callTool({
       name: 'patch_send_to',
       arguments: { chatId, message: 'hi', goal: 'sent goal' },
     });
-    expect(read()).toBe('sent goal');
+    expect(read()).toEqual(['spawned goal', 'sent goal']);
   });
 
   it('patch_list_chats + patch_history return shape', async () => {

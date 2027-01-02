@@ -61,8 +61,12 @@ const goal = (kind: string): DescribableLine =>
   }) as unknown as DescribableLine;
 
 describe('goal rows', () => {
-  it('a check with a judge chat has one link, Open, which goes to that chat', async () => {
-    const line = { ...goal('checked'), verdict: 'waiting', judgeChatId: 'j1' } as DescribableLine;
+  it('a review that asked for changes links to the chat that reviewed it', async () => {
+    const line = {
+      ...goal('checked'),
+      verdict: 'not_complete',
+      judgeChatId: 'j1',
+    } as DescribableLine;
     const r = show(line, 12);
     await actAsync(() => findHost(r.root, byTestId('goal-judge-open')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/chats/j1');

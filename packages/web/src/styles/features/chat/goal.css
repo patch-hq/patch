@@ -111,7 +111,7 @@
   max-width: calc(100vw - 16px);
   padding: 0;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--text-min);
 }
 .goal-top {
   flex: none;
@@ -146,6 +146,7 @@
 }
 /* A thin line down each level a line is nested in. */
 .goal-item {
+  --depth: 0;
   --indent: calc(var(--depth) * 24px);
   padding-left: var(--indent);
   background: repeating-linear-gradient(
