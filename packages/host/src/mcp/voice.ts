@@ -14,14 +14,10 @@ export function registerVoice(ctx: ToolCtx): void {
           'Rings the user phone-style, dropping them into a voice call against this chat on accept.',
       },
       description:
-        'Ring the user phone-style (concurrent push + desktop ring; first surface to accept wins). On accept, drops the user into a sustained voice call against the calling chat, which opens with your message as the reason you called. Unanswered after 30s or with every surface offline, it falls back to a push notification carrying the reason text. When the user has turned agent calls off, nothing rings and the result says so (rang: false); you may then offer to turn them on with patch_offer_feature. Declined or unanswered, you are told in a later [call] turn. patch_end_call cancels a call that is still ringing. Use sparingly — a call demands attention. Pass chatId to ring on behalf of another chat; otherwise rings for the calling chat.',
+        'Ring the user phone-style (concurrent push + desktop ring; first surface to accept wins). On accept, drops the user into a sustained voice call against the calling chat, which opens with your message as the reason you called. Unanswered after 30s or with every surface offline, it falls back to a push notification carrying the reason text. When the user has turned agent calls off, nothing rings and the result says so (rang: false); you may then offer to turn them on with patch_offer_feature. Declined or unanswered, you are told in a later [call] turn. Use sparingly — a call demands attention. Pass chatId to ring on behalf of another chat; otherwise rings for the calling chat.',
       inputSchema: {
         chatId: z.string().min(1).optional(),
-        message: z
-          .string()
-          .trim()
-          .min(1)
-          .describe('Why you are calling: shown while it rings, and what the call opens with.'),
+        message: z.string().min(1).optional(),
       },
     },
     async (args) => run(contract.placeCall, { body: definedOnly({ ...args }) }),
@@ -31,11 +27,10 @@ export function registerVoice(ctx: ToolCtx): void {
     'patch_end_call',
     {
       _meta: {
-        blurb:
-          'Hangs up the voice call on this chat, open or still ringing, with an optional spoken goodbye.',
+        blurb: 'Hangs up the open voice call on this chat, with an optional spoken goodbye.',
       },
       description:
-        'Hang up the open voice call on this chat once the conversation is finished. Pass message to say a short goodbye first. Also cancels a patch_call that is still ringing. Returns ended:false when there is no call. Never end a call while the user is still mid-thought or has asked for something you have not done.',
+        'Hang up the open voice call on this chat once the conversation is finished. Pass message to say a short goodbye first. Returns ended:false when no call is open. Never end a call while the user is still mid-thought or has asked for something you have not done.',
       inputSchema: {
         chatId: z
           .string()
