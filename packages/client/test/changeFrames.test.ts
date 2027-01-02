@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TryLater } from '@patch/outbox';
 import {
   answerEchoed,
+  api,
+  callStartRefused,
   forkEdit,
   changeFrames,
   changeKinds,
@@ -26,6 +28,7 @@ beforeEach(() => {
   changeFrames.takesChanges(true);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   changeFrames.dropped();
   for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
 });
@@ -337,6 +340,68 @@ describe('a command for a call', () => {
     await settle();
     expect(toasts.errors).toHaveLength(1);
     expect(outbox.list()).toHaveLength(0);
+  });
+});
+
+describe('a call started on a chat still being made', () => {
+  const spawn = { chatId: 'n1', hostId: 'h1', folder: '/f' };
+  const start = () =>
+    submitChange('call.command', {
+      type: 'call.command',
+      requestId: 'start-1',
+      op: 'start',
+      chatId: 'n1',
+      askedAt: Date.now(),
+    });
+  const spawning = () => {
+    let made!: () => void;
+    let refused!: (e: Error) => void;
+    vi.spyOn(api, 'createChat').mockReturnValue(
+      new Promise((resolve, reject) => {
+        made = () => resolve({ chatId: 'n1', folder: '/f', status: 'pending' });
+        refused = reject;
+      }),
+    );
+    return { made: () => made(), refused: (e: Error) => refused(e) };
+  };
+  const starts = () => wire.sent.filter((e) => (e as { id?: string }).id === 'start-1');
+
+  it('goes only once the chat is made', async () => {
+    const chat = spawning();
+    await submitChange('chat.spawn', spawn);
+    await start();
+    await settle();
+    expect(starts()).toHaveLength(0);
+    chat.made();
+    await settle();
+    expect(starts()).toHaveLength(1);
+  });
+
+  it('is not sent when the chat is refused: the chat says why, and the call stops waiting', async () => {
+    const chat = spawning();
+    const stopped = vi.fn();
+    const off = callStartRefused.subscribe(stopped);
+    await submitChange('chat.spawn', spawn);
+    await start();
+    chat.refused(new Error('no'));
+    await settle();
+    off();
+    expect(starts()).toHaveLength(0);
+    expect(toasts.errors).toHaveLength(0);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    expect(outbox.list().map((e) => e.kind === 'change' && e.name)).toEqual(['chat.spawn']);
+  });
+
+  it('is not sent when it was hung up before the chat was made', async () => {
+    const chat = spawning();
+    await submitChange('chat.spawn', spawn);
+    await start();
+    await settle();
+    outbox.discard('call/n1', 'start-1');
+    chat.made();
+    await settle();
+    expect(starts()).toHaveLength(0);
+    expect(toasts.errors).toHaveLength(0);
   });
 });
 

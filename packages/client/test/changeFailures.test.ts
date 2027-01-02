@@ -6,6 +6,7 @@ import {
   ApiError,
   api,
   asOutboxFailure,
+  noAnswer,
   outbox,
   submitChange,
   hostReturned,
@@ -76,6 +77,21 @@ describe('asOutboxFailure', () => {
 });
 
 describe('a change in the outbox', () => {
+  it('a new chat whose request got no answer is held, not refused, and is made when the link returns', async () => {
+    const createChat = vi
+      .spyOn(api, 'createChat')
+      .mockRejectedValueOnce(noAnswer(new TypeError('Network request failed')))
+      .mockResolvedValue({ chatId: 'n1', folder: '/f', status: 'pending' });
+    await submitChange('chat.spawn', { chatId: 'n1', hostId: 'h1', folder: '/f' });
+    await flush();
+    expect(outbox.list()).toHaveLength(1);
+    expect(outbox.list()[0]!.failure).toBeUndefined();
+    outbox.reconnected();
+    await flush();
+    expect(createChat).toHaveBeenCalledTimes(2);
+    expect(outbox.list()).toHaveLength(0);
+  });
+
   const lane = 'chat-tl';
   const pin = () => submitChange('chat.pin', { chatId: lane, pinned: true });
 
