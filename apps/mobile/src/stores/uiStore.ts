@@ -55,12 +55,6 @@ interface UiState {
   errors: UiError[];
   /** Conditions raised through `pushError` and not yet ended. */
   conditions: ToastCondition[];
-  /**
-   * The chat whose task bar the ⋯ menu's "Add tasks" summoned (a chat with no
-   * list shows no bar), or null. Cleared when that bar is collapsed empty.
-   */
-  taskAddChatId: string | null;
-  setTaskAddChatId(chatId: string | null): void;
   /** The "What the agent received" sheet: the chat, and the record `seq` it was opened at. */
   contextSheet: { chatId: string; seq?: number } | null;
   openContextSheet(target: { chatId: string; seq?: number } | null): void;
@@ -84,13 +78,9 @@ let _id = 0;
 export const useUiStore = createAccountStore<UiState>((set, get) => ({
   errors: [],
   conditions: [],
-  taskAddChatId: null,
   contextSheet: null,
   openContextSheet(target) {
     set({ contextSheet: target });
-  },
-  setTaskAddChatId(chatId) {
-    set({ taskAddChatId: chatId });
   },
   pushError(errorTitle, opts) {
     // A host that is away is a state the status line and the surface that asked already show, never a toast.

@@ -40,10 +40,10 @@ export function SendMenu({
     ...(menu.canSchedule
       ? [{ id: 'schedule', label: 'Schedule…', icon: Clock, testID: 'send-menu-schedule' }]
       : []),
-    ...(menu.canTodo
+    ...(menu.canAddToGoal
       ? [
           { divider: true as const },
-          { id: 'todo', label: 'Add to todo list', icon: ListPlus, testID: 'send-menu-todo' },
+          { id: 'goal', label: 'Add to goal', icon: ListPlus, testID: 'send-menu-goal' },
         ]
       : []),
   ];
@@ -56,7 +56,7 @@ export function SendMenu({
           if (id === 'after-turn') send.sendDraft({ afterTurn: true });
           else if (id === 'interrupt') send.sendDraft({ interrupt: true });
           else if (id === 'schedule') setScheduling(true);
-          else if (id === 'todo') void send.addToTodo();
+          else if (id === 'goal') send.addToGoal();
         }}
       />
       <ScheduleSheet

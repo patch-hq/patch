@@ -29,7 +29,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     statusDeclared: null,
     pendingPermissions: [],
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     jobId: null,
     ...overrides,

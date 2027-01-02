@@ -24,7 +24,6 @@ mockClientApi({
 function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow {
   const base: ChatRow = {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     effort: null,
     chatId,

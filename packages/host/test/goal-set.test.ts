@@ -30,19 +30,28 @@ describe('editing a goal set', () => {
     expect(set.endedAt).toBeUndefined();
   });
 
-  it('keeps the marks of items whose id and text are unchanged, and resets the rest', () => {
-    const first = applyGoalInput(null, input(goal('a', 'A', 'build', 'test')), 1);
+  it('keeps what a line was through a change of its text, and takes a person’s tick', () => {
+    const first = applyGoalInput(null, input(goal('a', 'A', 'build', 'test'), goal('b')), 1);
     const marked: StoredGoalSet = {
       ...first,
-      goals: [
-        {
-          ...first.goals[0]!,
-          items: first.goals[0]!.items.map((i) => ({ ...i, mark: 'done' as const, note: 'ok' })),
-        },
-      ],
+      goals: first.goals.map((g) => ({
+        ...g,
+        items: g.items.map((i) => ({ ...i, mark: 'done' as const, note: 'ok', depth: 2 })),
+      })),
     };
-    const edited = applyGoalInput(marked, input(goal('a', 'A', 'build', 'test again')), 2);
-    expect(edited.goals[0]!.items.map((i) => i.mark)).toEqual(['done', 'open']);
+    const edit = input(goal('a', 'A', 'build it', 'test'), goal('b'));
+    const kept = applyGoalInput(marked, edit, 2).goals[0]!.items;
+    expect(kept.map((i) => [i.text, i.mark, i.depth])).toEqual([
+      ['build it', 'done', 2],
+      ['test', 'done', 2],
+    ]);
+    const ticked = applyGoalInput(
+      marked,
+      { goals: [{ ...edit.goals[0]!, done: true }, edit.goals[1]!] },
+      2,
+    );
+    expect(ticked.goals[0]!.complete).toBe(true);
+    expect(ticked.current).toBe(1);
   });
 
   it('starts at the first goal not complete, and reopens a finished set when a goal is added', () => {
@@ -100,9 +109,6 @@ describe('the phase a surface shows', () => {
   });
   it('shows what the last check found once the chat is at rest', () => {
     expect(goalPhase({ ...open, lastCheck: { at: 1, result: 'waiting' } }, true)).toBe('waiting');
-    expect(goalPhase({ ...open, lastCheck: { at: 1, result: 'failed' } }, true)).toBe(
-      'check_failed',
-    );
     expect(goalPhase({ ...open, lastCheck: { at: 1, result: 'not_complete' } }, true)).toBe(
       'working',
     );
@@ -110,7 +116,49 @@ describe('the phase a surface shows', () => {
   it('is complete once every goal is, and the view carries no check bookkeeping', () => {
     const done = mark(open, 'a');
     expect(goalPhase(done, true)).toBe('complete');
-    expect(goalSetView(done, 'complete')).not.toHaveProperty('checkedTurnId');
+    expect(goalSetView(done, true, false)).not.toHaveProperty('checkedTurnId');
+  });
+  it('says when it is being reviewed, and when it waits for the person', () => {
+    const waiting: StoredGoalSet = { ...open, lastCheck: { at: 1, result: 'waiting' } };
+    expect(goalSetView(waiting, true, true)).toMatchObject({ waitingForYou: true });
+    expect(goalSetView(waiting, true, false)).not.toHaveProperty('waitingForYou');
+    const checked: StoredGoalSet = { ...waiting, check: { turnId: 't', startedAt: 1 } };
+    expect(goalSetView(checked, true, true)).toMatchObject({ phase: 'working', reviewing: true });
+  });
+});
+
+describe('a task list kept beside the goal', () => {
+  const todos = [
+    { text: 'read', status: 'completed' },
+    { text: 'write', status: 'in_progress' },
+  ];
+  const moved = (goalSet: StoredGoalSet | null) =>
+    StoredGoalSet.parse(migrateGoalSet({ goalSet, todos, updatedAt: 5 })['goalSet']);
+
+  it('goes under the step being worked on', () => {
+    const set = moved(applyGoalInput(null, input(goal('a', 'A', 'x'), goal('b')), 1));
+    expect(set.goals.map((g) => g.title)).toEqual(['A', 'b']);
+    expect(set.goals[0]!.items.map((i) => [i.text, i.mark])).toEqual([
+      ['x', 'open'],
+      ['read', 'done'],
+      ['write', 'open'],
+    ]);
+  });
+
+  it('becomes the steps of a chat with no goal, the same on every read', () => {
+    const set = moved(null);
+    expect(set.goals.map((g) => [g.title, g.complete])).toEqual([
+      ['read', true],
+      ['write', false],
+    ]);
+    expect(set.current).toBe(1);
+    expect(moved(null)).toEqual(set);
+  });
+
+  it('follows the steps of a goal already finished', () => {
+    const set = moved(mark(applyGoalInput(null, input(goal('a')), 1), 'a'));
+    expect(set.goals.map((g) => g.title)).toEqual(['a', 'read', 'write']);
+    expect(set.endedAt).toBeUndefined();
   });
 });
 

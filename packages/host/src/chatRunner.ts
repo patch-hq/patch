@@ -47,7 +47,6 @@ import { reaches } from './keyGuard.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
 import { ChatSnooze } from './chat/snooze.js';
 import { GoalRunner } from './chat/goalRunner.js';
-import { ChatTodos } from './chat/todos.js';
 import { ChatDecisions } from './chat/decisions.js';
 import { AgentResponseHooks } from './chat/agentResponseHooks.js';
 import { PendingWork } from './chat/pendingWork.js';
@@ -345,7 +344,6 @@ export class Daemon implements ChatContext {
     // turn that might otherwise arm a timer, so the order here is the order that matters.
     this.lifecycle = new ChatLifecycle(this);
     this.goals = new GoalRunner(this);
-    this.todos = new ChatTodos(this);
     this.decisions = new ChatDecisions(this);
     this.agentHooks = new AgentResponseHooks(this);
     // Seed the mutable harness config from the initial opts (Task 3).
@@ -408,7 +406,6 @@ export class Daemon implements ChatContext {
   readonly snooze: ChatSnooze;
   readonly lifecycle: ChatLifecycle;
   readonly goals: GoalRunner;
-  readonly todos: ChatTodos;
   readonly decisions: ChatDecisions;
   readonly panels = new ChatPanels(this);
   readonly agentHooks: AgentResponseHooks;

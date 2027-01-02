@@ -20,7 +20,6 @@ import {
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
-import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { loadSnoozedChats } from './lib/queryRows.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
 import { SidebarExpandButton } from './components/SidebarExpandButton.js';
@@ -659,7 +658,6 @@ export function AppShell(): JSX.Element {
       <ShortcutCheatSheet />
       <ErrorToasts />
       <SnoozeSheet />
-      <GoalEditorHost />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />

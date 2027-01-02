@@ -31,9 +31,11 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 30); an app
  * proves its device key as it connects (`auth.challenge`, 31); a host runs a job's command as the chat that wrote it
  * (`runAs` on `job.exec_request`, 32); a host reports and clears the provider's session data for a server that asks (`patch.session_history.request`, and `archivedSessionHistoryDays` in the shared settings, 33); an app checks itself before an approval while Computer use is on, and a host says its
- * Screen control mode (`check`, `screenMode`, 34); DeepInfra is one speech engine with a model (`deepinfra`, `deepinfraModel`) in place of one engine per model, so a host below 35 is dropped (35); agent access is asked for by request, in groups with levels (`agentAccess`, `permissionModes`, `request.levels`, the Permission line), and a host below 36 has its agents' requests refused `host_too_old` (36). A peer below the minimum is told to update and dropped.
+ * Screen control mode (`check`, `screenMode`, 34); DeepInfra is one speech engine with a model (`deepinfra`, `deepinfraModel`) in place of one engine per model, so a host below 35 is dropped (35); agent access is asked for by request, in groups with levels (`agentAccess`, `permissionModes`, `request.levels`, the Permission line), and a host below 36 has its agents' requests refused `host_too_old` (36); a goal is an outline, whose lines say how deep they sit and what a person ticked (`depth`, `done`, 37). A peer below the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 36;
+export const WIRE_PROTOCOL_VERSION = 37;
+/** The host protocol that reads `depth` and `done` on a goal's lines. An older host would drop them, so it is sent none. */
+export const GOAL_OUTLINE_PROTOCOL = 37;
 /** The host protocol that asks for agent access by request (`@patch/wire/access`). A request from a host below it is answered `host_too_old` before it is read. */
 export const AGENT_ACCESS_PROTOCOL = 36;
 /** The host protocol that reads `archivedSessionHistoryDays` and answers `patch.session_history.request`. An older host's snapshot is sent neither, and a request for it is refused. */
@@ -337,7 +339,8 @@ export * from './background-task.js';
 export * from './ask-pairs.js';
 export * from './peer-asks.js';
 export * from './goals.js';
-export * from './goal-editor.js';
+export * from './goal-command.js';
+export * from './goal-outline.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14
 // § Manager view). Shared by the desktop strip and the phone's Chats tab.
 export * from './snooze.js';

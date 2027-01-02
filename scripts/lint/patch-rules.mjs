@@ -129,6 +129,7 @@ const webUiOwner = selectorRule([
       'components/ModelPicker.tsx',
       'components/UsagePopover.tsx',
       'components/chips/ChipPopover.tsx',
+      'components/goal/GoalRow.tsx',
       'routes/webhooks/GroupsMenu.tsx',
     ],
     message: 'A button that opens a panel is a MenuButton, not a hand-rolled Popover.',

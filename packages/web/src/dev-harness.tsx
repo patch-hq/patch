@@ -36,7 +36,6 @@ import { PromptModal } from './components/PromptModal.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
-import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { GOAL_ROWS, seedGoalChats, workingGoal } from './dev-harness-goals.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
@@ -385,9 +384,8 @@ useChatStore.getState().hydrate([
     lastUpdated: 5,
     lastActivityAt: 5,
   },
-  // A goal plus a task list (spec/02 § Task list, spec/14 § Main chat panel) —
-  // drives the goal-bar / task-bar e2e. Kept on its own fixture so the wake-bar
-  // and transcript-spacing specs' chats keep their existing bar stack.
+  // A goal being worked on. Kept on its own fixture so the wake-bar and
+  // transcript-spacing specs' chats keep their existing bar stack.
   {
     chatId: 'chat_tasks',
     hostId: 'd1',
@@ -402,11 +400,6 @@ useChatStore.getState().hydrate([
     lastUpdated: 6,
     lastActivityAt: 6,
     goalSet: workingGoal(),
-    todos: [
-      { text: 'read the current indexer', status: 'completed' as const },
-      { text: 'rebuild the index', status: 'in_progress' as const },
-      { text: 'schedule it nightly', status: 'pending' as const },
-    ],
   },
   // Open decision cards (spec/09 § patch_decide, spec/14 § Decision cards) —
   // drives the decision-cards e2e: one card of every kind, so the deck steps
@@ -2187,7 +2180,6 @@ const singleToolEntries: ChatEventEntry[] = [
   },
   { seq: 7, kind: 'message', role: 'assistant', content: 'It polls every 30s.' },
   { seq: 8, kind: 'message', role: 'user', content: 'fetch the changelog' },
-  // Not TodoWrite: that now renders as a checklist card, not a tool row.
   {
     seq: 9,
     kind: 'tool_call',
@@ -5141,7 +5133,6 @@ function Harness(): JSX.Element {
         <FeatureSetupModal />
         <VoicePickerModal />
         <SnoozeSheet />
-        <GoalEditorHost />
         <TooltipHost />
         <DevErrorOverlay />
       </MemoryRouter>

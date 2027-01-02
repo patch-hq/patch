@@ -17,45 +17,13 @@ const note = (
   ...e,
 });
 
-const TODO_EDITOR_SLOT = {
-  name: 'who',
-  meaning: '"The user" or "Another agent"',
-  required: false,
-};
-
 export const NOTE_ENTRIES: readonly PromptEntry[] = [
-  note({
-    id: 'note.todo-list-updated',
-    title: 'Note: the task list was edited',
-    noteLabel: { text: 'Todo list updated' },
-    default: `{who} edited this chat's task list. It is now, in order:
-{items}
-This replaces your own list. Call TodoWrite with exactly these items and statuses before continuing, then work the list as usual.`,
-    slots: [
-      TODO_EDITOR_SLOT,
-      { name: 'items', meaning: 'the numbered items with their status', required: true },
-    ],
-  }),
-  note({
-    id: 'note.todo-list-emptied',
-    title: 'Note: the task list was emptied',
-    noteLabel: { text: 'Todo list updated' },
-    default: `{who} emptied this chat's task list. Call TodoWrite with an empty list to match, then continue.`,
-    slots: [TODO_EDITOR_SLOT],
-  }),
-  note({
-    id: 'note.todo-fired',
-    title: 'Note: a task list item fired',
-    noteLabel: { text: 'Todo item fired' },
-    default: `This turn was fired from this chat's task list, from the item {item} — an item on your own TodoWrite list. Call TodoWrite to mark it in_progress now, and again to mark it completed the moment it is genuinely done; the list does not advance past it until you do. If you cannot finish it, leave it incomplete and say what you need.`,
-    slots: [{ name: 'item', meaning: 'the item text, quoted', required: true }],
-  }),
   note({
     id: 'note.goal-set',
     title: 'Note: a goal was set',
     noteLabel: { text: 'Goal set' },
     default: `A goal has been set on this chat: {goal}
-Keep working until this condition is met. When this chat stops, the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly.`,
+Keep working until this condition is met. When this chat stops, the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly. If you keep a to-do list, make it match this one, in the same words, before continuing.`,
     slots: [{ name: 'goal', meaning: 'the goal text', required: true }],
   }),
   note({

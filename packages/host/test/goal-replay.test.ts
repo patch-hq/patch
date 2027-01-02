@@ -52,7 +52,7 @@ describe('goal rows, live and replayed', () => {
       ++checks === 1 ? verdict('not_complete', 'build it') : verdict('complete'),
     );
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, 'ship it');
+    await daemon.goals.add(chatId, 'ship it');
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(
       () => daemon.chatState.require(chatId).goalSet?.endedAt !== undefined,

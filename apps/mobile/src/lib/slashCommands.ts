@@ -1,18 +1,21 @@
 // The composer's built-in slash commands (spec/04 § Goals, § Model; patch/todo.md
 // `/remind`; 02-host.md § Self-wake `/loop`; `/clear`), parsed by
 // the grammar shared with web (@patch/client slashParsers). Each runs INSTEAD of sending a turn, except
-// `/goal <text>`, which opens the goal editor on the text; confirming sets the
-// goal and sends the text as the turn.
+// `/goal <text>`, which is sent as it is typed and added to the goal by the host.
 
-import { errorCopy, type ErrorTitle, type ReminderEvery } from '@patch/wire';
+import {
+  errorCopy,
+  GOAL_COMMAND_DESCRIPTION,
+  GOAL_COMMAND_NAME,
+  parseGoalCommand,
+  type ErrorTitle,
+  type ReminderEvery,
+} from '@patch/wire';
 import {
   CLEAR_COMMAND_DESCRIPTION,
   CLEAR_COMMAND_NAME,
-  GOAL_COMMAND_DESCRIPTION,
-  GOAL_COMMAND_NAME,
   matchModel,
   parseClearCommand,
-  parseGoalCommand,
   parseLoopCommand,
   parseModelCommand,
   parseReminderCommand,
@@ -38,7 +41,6 @@ export interface SlashDeps {
   reminder: string | null;
   reminderEvery: ReminderEvery | null;
   clearGoal(): void;
-  editGoal(goal: string, message: string): void;
   setReminder(reminder: string | null, every?: ReminderEvery | null): void;
   clearTimeline(): void;
   chooseModel(modelId: string): void;
@@ -66,10 +68,9 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
   }
 
   const goal = parseGoalCommand(text);
-  if (goal.isGoal) {
-    if (goal.goal === null) d.clearGoal();
-    else d.editGoal(goal.goal, goal.message);
-    return { handled: true };
+  if (goal?.goal === null) {
+    d.clearGoal();
+    return goal.message === '' ? { handled: true } : { handled: false, text: goal.message };
   }
 
   const reminder = parseReminderCommand(text);

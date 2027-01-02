@@ -163,7 +163,7 @@ export function rowOnState(
     // The items belong to the summary they came with: a new summary replaces them.
     statusItems: e.statusSummary !== undefined ? (e.statusItems ?? []) : was.statusItems,
     pendingWake: e.pendingWake !== undefined ? e.pendingWake : was.pendingWake,
-    todos: e.todos ?? was.todos,
+    todos: [],
     decisions: e.decisions ?? was.decisions,
     hostId: was.hostId || (e.hostId ?? ''),
     permissionMode: e.permissionMode,
@@ -250,7 +250,7 @@ export function stateEventOf(
     statusKind: row.statusKind,
     statusDeclared: row.statusDeclared,
     statusItems: row.statusItems,
-    todos: row.todos,
+    todos: [],
     decisions: row.decisions,
     pendingWake: row.pendingWake,
     ...(row.model ? { model: row.model } : {}),

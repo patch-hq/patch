@@ -85,7 +85,6 @@ vi.mock('../lib/voiceController.js', () => ({
 function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
   return {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId,
     hostId: 'd1',

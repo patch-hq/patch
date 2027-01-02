@@ -262,18 +262,10 @@ export interface ErrorToast {
   status?: number;
 }
 
-/** The goal editor opened on a chat; `text` pre-fills a new goal, `onConfirmed` runs once it is set. */
-export interface GoalEditorTarget {
-  chatId: string;
-  text?: string;
-  onConfirmed?: () => void;
-}
-
 interface UiState {
-  /** The open goal editor, or `null`. Held here so it outlives the menu that opened it. */
-  goalEditor: GoalEditorTarget | null;
-  openGoalEditor(target: GoalEditorTarget): void;
-  closeGoalEditor(): void;
+  /** The chat whose goal is open in its header, or `null`. Held here so a menu can open it. */
+  goalOpenChatId: string | null;
+  setGoalOpenChatId(chatId: string | null): void;
   /** The open Snooze sheet, or `null`. Held here so it outlives the menu that opened it. */
   snoozeSheet: SnoozeTarget | null;
   openSnoozeSheet(target: SnoozeTarget): void;
@@ -346,12 +338,6 @@ interface UiState {
   toolsPanelChatId: string | null;
   /** The "What the agent received" column: the chat, and the record `seq` it was opened at. */
   contextPanel: { chatId: string; seq?: number } | null;
-  /**
-   * The chat whose task bar was summoned from the ⋯ menu's "Add tasks" (a chat
-   * with no list shows no bar), or null. The bar opens its add row for it and
-   * clears this when collapsed.
-   */
-  taskAddChatId: string | null;
   errors: ErrorToast[];
   /** Conditions raised through `pushError` and not yet ended. */
   conditions: ToastCondition[];
@@ -396,7 +382,6 @@ interface UiState {
   /** Open the Tools panel for a chat (pass null to close). */
   setToolsPanelChatId(chatId: string | null): void;
   openContextPanel(target: { chatId: string; seq?: number } | null): void;
-  setTaskAddChatId(chatId: string | null): void;
   /**
    * Open the custom confirm modal and resolve to the user's choice (true =
    * confirmed, false = cancelled/dismissed). Replaces `window.confirm()`.
@@ -468,7 +453,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   runningListShowEnded: loadBool(RUNNING_LIST_SHOW_ENDED_KEY),
   toolsPanelChatId: null,
   contextPanel: null,
-  taskAddChatId: null,
   errors: [],
   conditions: [],
   endCondition(condition) {
@@ -599,9 +583,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   openContextPanel(target) {
     set({ contextPanel: target });
-  },
-  setTaskAddChatId(chatId) {
-    set({ taskAddChatId: chatId });
   },
   confirm(opts) {
     // Only one confirm at a time: if one is still pending, cancel it (false)
@@ -742,12 +723,9 @@ export const useUiStore = create<UiState>((set, get) => ({
       ],
     });
   },
-  goalEditor: null,
-  openGoalEditor(target) {
-    set({ goalEditor: target });
-  },
-  closeGoalEditor() {
-    set({ goalEditor: null });
+  goalOpenChatId: null,
+  setGoalOpenChatId(chatId) {
+    set({ goalOpenChatId: chatId });
   },
   snoozeSheet: null,
   openSnoozeSheet(target) {

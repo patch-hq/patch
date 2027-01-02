@@ -15,7 +15,6 @@ import type {
   SensitiveCard,
   SnoozeRecord,
   StatusKind,
-  TodoItem,
   DecisionView,
 } from '@patch/wire';
 
@@ -92,12 +91,6 @@ export interface ChatRow {
    * armed; clears when the wake fires or is cancelled.
    */
   pendingWake: PendingWake | null;
-  /**
-   * The chat's task list (spec/02 § Task list), mirrored from the agent's native
-   * TodoWrite and editable from here. Drives the task bar above the transcript.
-   * Empty until the agent writes a list.
-   */
-  todos: TodoItem[];
   /** The chat's open decision cards (spec/09 § `patch_decide`), pinned on the composer. */
   decisions?: DecisionView[];
   /**

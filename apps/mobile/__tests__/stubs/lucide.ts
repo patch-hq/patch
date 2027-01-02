@@ -152,3 +152,5 @@ export const Funnel = icon('Funnel');
 export const Braces = icon('Braces');
 export const Maximize2 = icon('Maximize2');
 export const Calendar = icon('Calendar');
+export const IndentDecrease = icon('IndentDecrease');
+export const IndentIncrease = icon('IndentIncrease');

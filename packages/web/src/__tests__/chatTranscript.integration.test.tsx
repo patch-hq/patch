@@ -81,7 +81,6 @@ function echoTurn(fake: FakeWs, chatId: string, text: string, seq: number): void
 function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
   return {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId,
     hostId: 'd1',

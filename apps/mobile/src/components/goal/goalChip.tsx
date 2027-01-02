@@ -1,19 +1,15 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { goalStateChip, type GoalChipTone, type GoalSetView } from '@patch/wire';
+import type { goalStateChip, GoalChipTone } from '@patch/wire';
 import { fonts, radii, space, textMin, useTheme, type ThemeColors } from '../../lib/theme';
 
 const TONE = (c: ThemeColors): Record<GoalChipTone, { bg: string; fg: string }> => ({
-  wait: { bg: c.bgSoft, fg: c.ink2 },
-  bad: { bg: c.dangerTint, fg: c.red },
+  busy: { bg: c.bgSoft, fg: c.ink2 },
+  wait: { bg: c.permissionTint, fg: c.permission },
   ok: { bg: c.accentTint, fg: c.leafSoft },
 });
 
-/** The state of a goal set as a chip; nothing while it is simply being worked on. */
-export function goalChipOf(set: GoalSetView): ReturnType<typeof goalStateChip> {
-  return goalStateChip(set);
-}
-
+/** The state of a goal beside it. */
 export function GoalStateChip({
   chip,
 }: {

@@ -11,7 +11,7 @@
 // - Open a file pushes the Open a file screen; Find in chat opens the find bar.
 // - Tools and Threads push their full-screen pages; the Manager's
 //   menu adds Manager settings.
-// - Set goal… opens the goal editor; Add tasks summons the status rows; Loop or wake… opens its sheet.
+// - Set goal… opens the goal; Loop or wake… opens its sheet.
 // - Copy link copies the chat's address for use outside the app.
 // - Disable / Enable and Clear context are the special-thread switches, same
 //   routes as web; the Manager's Auto-notify is the account-wide reach.
@@ -52,7 +52,7 @@ import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
 import { confirmArchive } from '../lib/confirmArchive';
 import { goalSetOpen } from '@patch/wire';
-import { showGoalEditor } from './goal/GoalEditorSheet';
+import { showGoal } from './goal/GoalSheet';
 import { useOpenFileScreen } from '../lib/workspace';
 
 /** Items whose test handles predate the grouped menu. */
@@ -98,7 +98,6 @@ export function ChatActionsMenu({
     hidden: row !== undefined && isHidden(row),
     disabled: row?.disabled ?? false,
     hasGoal: goalSetOpen(row?.goalSet),
-    noTasks: row !== undefined && row.todos.length === 0,
     hasThreads,
     readAloud,
     readAll,
@@ -168,14 +167,11 @@ export function ChatActionsMenu({
       case 'tools':
         router.push(chatToolsRoute(chatId));
         return;
-      case 'tasks':
-        useUiStore.getState().setTaskAddChatId(chatId);
-        return;
       case 'context':
         useUiStore.getState().openContextSheet({ chatId });
         return;
       case 'goal':
-        showGoalEditor({ chatId });
+        showGoal(chatId);
         return;
       case 'threads':
         router.push(`/chats/${chatId}/threads`);

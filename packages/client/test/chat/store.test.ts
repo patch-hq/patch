@@ -502,63 +502,6 @@ describe('chatStore reducer', () => {
     expect(row?.statusKind).toBe('complete');
   });
 
-  it('chat.state carries the task list, and an OMITTED list is preserved (spec/02 § Task list)', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    expect(useChatStore.getState().chats['c1']?.todos).toEqual([]);
-
-    s.applyEvent({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'running', since: 0 },
-      lastUpdated: 10,
-      lastActivityAt: 10,
-      todos: [
-        { text: 'rebuild the index', status: 'in_progress' as const },
-        { text: 'schedule it nightly', status: 'pending' as const },
-      ],
-    });
-    expect(useChatStore.getState().chats['c1']?.todos).toEqual([
-      { text: 'rebuild the index', status: 'in_progress' },
-      { text: 'schedule it nightly', status: 'pending' },
-    ]);
-
-    // A back-compat payload that omits `todos` must not wipe the known list…
-    s.applyEvent({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 11,
-      lastActivityAt: 11,
-    });
-    expect(useChatStore.getState().chats['c1']?.todos).toHaveLength(2);
-
-    // …but an explicitly EMPTY list clears it (the agent finished/dropped it).
-    s.applyEvent({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 12,
-      lastActivityAt: 12,
-      todos: [],
-    });
-    expect(useChatStore.getState().chats['c1']?.todos).toEqual([]);
-  });
-
-  it('setTodos replaces the row’s task list wholesale', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.patchRow('c1', { todos: [{ text: 'benchmark it', status: 'pending' }] });
-    expect(useChatStore.getState().chats['c1']?.todos).toEqual([
-      { text: 'benchmark it', status: 'pending' },
-    ]);
-    s.patchRow('c1', { todos: [] });
-    expect(useChatStore.getState().chats['c1']?.todos).toEqual([]);
-  });
-
   it('local archive flips status optimistically', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.spawned',

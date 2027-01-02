@@ -25,7 +25,6 @@ import { EXPERIMENTAL_ON } from './experimentalOn.js';
 function seedChat(chatId: string, name: string): void {
   const row: ChatRow = {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId,
     hostId: 'd1',

@@ -21,7 +21,6 @@ import {
   rootBranch,
   ReminderEvery,
   SnoozeRecord,
-  TodoItem,
 } from '@patch/wire';
 
 export const ChatMeta = z
@@ -51,13 +50,6 @@ export const ChatMeta = z
     reminder: z.string().nullable().optional(),
     /** How often the reminder is re-injected into the agent (spec/04 § Reminders). */
     reminderEvery: ReminderEvery.nullable().optional(),
-    /**
-     * The chat's task list. Persisted so a host restart does not empty it —
-     * otherwise a surface that adds one item to the (now empty) list sends back
-     * a one-item list that replaces everything the user had. Optional for
-     * back-compat with meta files written before this field existed.
-     */
-    todos: z.array(TodoItem).optional(),
     /** The chat's decision cards, open and recently settled (spec/09 § `patch_decide`). */
     decisions: z.array(StoredDecision).optional(),
     /**
@@ -347,8 +339,6 @@ export const ChatMeta = z
     disabledTools: z.array(z.string().min(1)).optional(),
     /** Outside content created it: its folder's settings are never loaded (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
-    /** A restricted turn wrote the todo list: the turns it starts are restricted until it is done. */
-    todosRestricted: z.literal(true).optional(),
     /** The panels a restricted turn wrote (`ChatPanels`): what they send is restricted. */
     restrictedPanels: z.array(z.string()).optional(),
     /**

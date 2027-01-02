@@ -11,6 +11,7 @@ import {
   ROW_SETTLE_MS,
 } from '@patch/client';
 import { confirmArchive } from '../lib/confirmArchive.js';
+import { openRef } from '../lib/open.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
 import { focusedChatId } from '../model/select.js';
@@ -300,7 +301,10 @@ export const ChatRowView = memo(function ChatRowView({
         id: 'set-goal',
         label: goalSetOpen(row.goalSet) ? 'Edit goal' : 'Set goal',
         icon: <Target size={14} aria-hidden />,
-        run: () => useUiStore.getState().openGoalEditor({ chatId: row.chatId }),
+        run: () => {
+          openRef({ kind: 'chat', chatId: row.chatId });
+          useUiStore.getState().setGoalOpenChatId(row.chatId);
+        },
       },
       ...(tasksOnNow() ? [moveToTaskItem(row.chatId, title)] : []),
       ...(snoozed

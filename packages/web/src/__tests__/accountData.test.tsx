@@ -65,7 +65,7 @@ afterEach(() => {
 async function leaveSomethingUnsent(): Promise<void> {
   await outbox.enqueue(turn);
   useComposerDraftStore.getState().setDraft('c1', 'a draft');
-  window.localStorage.setItem('patch.task-drafts.v1', '{"c1":{"queued":["t"],"typed":""}}');
+  window.localStorage.setItem('patch.goalDraft:c1', '{"base":[],"lines":[]}');
   await putBlob('k1', new File(['x'], 'a.png'));
   await saveChatList([{ chatId: 'c1', status: 'active', lastUpdated: 1 } as unknown as ChatRow]);
 }
@@ -83,7 +83,7 @@ describe('a session the server refuses', () => {
     expect(loadCredential()).toBeNull();
     expect(outbox.list()).toHaveLength(1);
     expect(outboxKeys()).toHaveLength(1);
-    expect(window.localStorage.getItem('patch.task-drafts.v1')).not.toBeNull();
+    expect(window.localStorage.getItem('patch.goalDraft:c1')).not.toBeNull();
     expect(Object.keys(window.localStorage).some((k) => k.startsWith('patch.composerDraft:'))).toBe(
       true,
     );
@@ -107,7 +107,7 @@ describe('a session the server refuses', () => {
     expect(outbox.list()).toHaveLength(0);
     expect(outboxKeys()).toHaveLength(0);
     expect(useComposerDraftStore.getState().drafts).toEqual({});
-    expect(window.localStorage.getItem('patch.task-drafts.v1')).toBeNull();
+    expect(window.localStorage.getItem('patch.goalDraft:c1')).toBeNull();
     expect(await getBlob('k1')).toBeUndefined();
     expect(await loadChatList()).toBeNull();
     await connect();

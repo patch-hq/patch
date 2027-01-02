@@ -5,7 +5,7 @@
 
 import type { PermissionMode } from '../permission-mode.js';
 import type { SystemLine, SystemLineOf } from '../line.js';
-import type { GoalTriggerKind, GoalVerdict } from '../goals.js';
+import { goalOrdinal, type GoalTriggerKind, type GoalVerdict } from '../goals.js';
 import { compactionFigures } from './summary.js';
 
 /** The icon vocabulary; each surface draws these from its own set. */
@@ -99,21 +99,21 @@ const APPEAL: Record<SystemLineOf<'goal_appeal'>['result'], { label: string; ton
 
 const GOAL_STEP: Record<GoalTriggerKind, { label: string; tone: LineTone }> = {
   started: { label: 'Goal started', tone: 'neutral' },
-  continue: { label: 'Goal not met', tone: 'warn' },
+  continue: { label: 'Changes needed', tone: 'warn' },
   question: { label: 'Goal question', tone: 'neutral' },
 };
 
 const CHECK_VERDICT: Record<GoalVerdict, { label: string; tone: LineTone }> = {
-  not_complete: { label: 'Not complete', tone: 'warn' },
+  not_complete: { label: 'Changes needed', tone: 'warn' },
   waiting: { label: 'Waiting', tone: 'neutral' },
   failed: { label: 'Check failed', tone: 'bad' },
 };
 
 const CHECK_FAILED = 'The judge stopped before deciding. It runs again at the next stop.';
 
-/** "Goal 2 of 3"; a line written before goals were counted keeps its old words. */
-const goalOf = (line: SystemLineOf<'goal'>, old: string, now: string): string =>
-  line.goals === undefined ? old : `Goal ${line.index + 1} of ${line.goals}${now}`;
+/** "Step 2 of 3"; a line written before steps were counted keeps its old words. */
+const stepOf = (line: SystemLineOf<'goal'>, old: string, now: string): string =>
+  line.goals === undefined ? old : `${goalOrdinal(line)}${now}`;
 
 function describeGoal(line: SystemLineOf<'goal'>): LineView {
   const title = line.title;
@@ -121,7 +121,7 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
     case 'started':
       return withBody(
         withDetail(
-          { icon: 'target', label: goalOf(line, 'Goal started', ''), tone: 'neutral' },
+          { icon: 'target', label: stepOf(line, 'Goal started', ''), tone: 'neutral' },
           title,
         ),
         line.told ?? '',
@@ -154,7 +154,7 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
         withDetail(
           {
             icon: 'target',
-            label: line.last ? 'All goals complete' : goalOf(line, 'Goal met', ' complete'),
+            label: line.last ? 'Goal complete' : stepOf(line, 'Goal met', ' done'),
             tone: 'ok',
           },
           title,

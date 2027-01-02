@@ -97,7 +97,7 @@ describe('periodic reminder injection', () => {
 describe('the periodic reminder is disclosed in the transcript', () => {
   it('labels it "Reminder"', async () => {
     const { extractNotes } = await import('../src/notes.js');
-    const { buildPeriodicReminder } = await import('../src/todos.js');
+    const { buildPeriodicReminder } = await import('../src/reminders.js');
     expect(extractNotes(buildPeriodicReminder('Principles') + 'hi')[0]?.label).toBe('Reminder');
   });
 });

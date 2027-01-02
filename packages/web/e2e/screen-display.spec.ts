@@ -74,7 +74,6 @@ const chatOf = (chatId: string, name: string, state: string, over: object = {}):
   goal: null,
   reminder: null,
   pendingWake: null,
-  todos: [],
   hostId: 'h1',
   folder: '/work',
   permissionMode: 'default',

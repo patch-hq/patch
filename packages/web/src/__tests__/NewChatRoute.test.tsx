@@ -79,7 +79,6 @@ function makeRow(
 ) {
   return {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     effort: null,
     chatId,

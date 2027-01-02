@@ -4,13 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { escapeNoteText, extractNotes, noteBlock, splitLeadingNotes } from '../src/notes.js';
-import {
-  buildGoalNote,
-  buildHiddenNote,
-  buildPeriodicReminder,
-  buildTodoEditNote,
-  buildTodoFireNote,
-} from '../src/todos.js';
+import { buildGoalNote, buildHiddenNote, buildPeriodicReminder } from '../src/reminders.js';
 import { voiceHandoffReminder } from '../src/chat/prompt.js';
 
 describe('noteBlock / splitLeadingNotes', () => {
@@ -55,8 +49,6 @@ describe('noteBlock / splitLeadingNotes', () => {
 
 describe('every note Patch sends the model is plain visible text, not a <system-reminder>', () => {
   const sent: [string, string, string][] = [
-    ['Todo list updated', 'edit', buildTodoEditNote([{ text: 'a', status: 'pending' }], 'person')],
-    ['Todo item fired', 'fire', buildTodoFireNote('a')],
     ['Goal set', 'goal', buildGoalNote('ship it')],
     ['Goal cleared', 'goal cleared', buildGoalNote(null)],
     ['Reminder', 'periodic reminder', buildPeriodicReminder('drink water')],

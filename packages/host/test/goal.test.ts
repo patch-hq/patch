@@ -11,8 +11,6 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { draftGoalFor } from '../src/goalDraft.js';
-import { parseLeadingGoal } from '../src/goalCommand.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -52,7 +50,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
-    await daemon.goals.setProse(chatId, 'Ship the release by Friday');
+    await daemon.goals.add(chatId, 'Ship the release by Friday');
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
@@ -81,10 +79,10 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
   it('clears the goal when set to null', async () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, 'do the thing');
+    await daemon.goals.add(chatId, 'do the thing');
     events.length = 0;
 
-    await daemon.goals.setProse(chatId, null);
+    await daemon.goals.set(chatId, null);
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet).toBe(null);
@@ -94,7 +92,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, 'persisted goal');
+    await daemon.goals.add(chatId, 'persisted goal');
 
     // A brand-new Host reading the same meta store hydrates the goal.
     const events: WireEvent[] = [];
@@ -119,49 +117,6 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
 
   it('throws ChatNotFoundError for an unknown chat', async () => {
     const { daemon } = setup();
-    await expect(daemon.goals.setProse('nope', 'x')).rejects.toThrow(ChatNotFoundError);
-  });
-});
-
-describe('draftGoalFor', () => {
-  const talk = {
-    lastMessages: [{ role: 'user', content: 'refactor it', seq: 1, ts: 0 }],
-    folder: '/w',
-  };
-
-  it('offers the drafted goal and sets nothing', async () => {
-    const draft = async () => 'Finish the refactor';
-    await expect(draftGoalFor(draft, 'c1', talk as never)).resolves.toBe('Finish the refactor');
-  });
-
-  it('says so when there is no conversation to draft from', async () => {
-    const draft = async () => 'x';
-    await expect(draftGoalFor(draft, 'c1', { ...talk, lastMessages: [] } as never)).rejects.toThrow(
-      /no conversation/,
-    );
-  });
-
-  it('says so when the draft fails', async () => {
-    await expect(draftGoalFor(async () => null, 'c1', talk as never)).rejects.toThrow(
-      /could not draft/,
-    );
-  });
-});
-
-describe('parseLeadingGoal', () => {
-  it('ignores text that does not start with /goal', () => {
-    expect(parseLeadingGoal('set a /goal later')).toBeNull();
-    expect(parseLeadingGoal('/goalpost')).toBeNull();
-    expect(parseLeadingGoal('hello')).toBeNull();
-  });
-  it('takes the text after /goal as goal and turn', () => {
-    expect(parseLeadingGoal('/goal ship it')).toEqual({ goal: 'ship it', message: 'ship it' });
-    expect(parseLeadingGoal('  /GOAL ship\nit ')).toEqual({
-      goal: 'ship\nit',
-      message: 'ship\nit',
-    });
-  });
-  it('treats a bare /goal as a clear with nothing to send', () => {
-    expect(parseLeadingGoal('/goal')).toEqual({ goal: null, message: '' });
+    await expect(daemon.goals.add('nope', 'x')).rejects.toThrow(ChatNotFoundError);
   });
 });

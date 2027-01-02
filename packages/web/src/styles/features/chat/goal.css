@@ -1,26 +1,4 @@
-/* Goal UI (spec/04 § Goals): goal rows in the status list and the goal editor. */
-.g-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-.g-list li {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-}
-.g-list .m {
-  flex: none;
-  width: 16px;
-  text-align: center;
-  color: var(--ink-3);
-}
-.g-list li.ask .m {
-  color: var(--amber);
-}
-
+/* The goal (spec/14 § Goal): the header's button, the outline it opens, and its lines in the timeline. */
 /* The chat header's goal: never an icon alone; the title gives way only once the bar runs out of room.
    Its dot sits under the tab's: the same inset, less the border. */
 .goal-row {
@@ -57,16 +35,38 @@
   background: radial-gradient(circle, currentColor 38%, transparent 42%);
 }
 .goal-row[data-tone='wait'] .goal-dot {
-  color: var(--ink-3);
-}
-.goal-row[data-tone='you'] .goal-dot {
   color: var(--permission);
+}
+.goal-row[data-tone='busy'] .goal-dot {
+  border-color: var(--line);
+  border-top-color: var(--goal-met);
+  background: none;
+  animation: goal-spin 1s linear infinite;
+}
+@keyframes goal-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal-row .goal-dot,
+  .goal-item .goal-mark {
+    animation: none;
+  }
 }
 .goal-row[data-tone='ok'] .goal-dot {
   color: var(--goal-met);
 }
-.goal-row[data-tone='bad'] .goal-dot {
-  color: var(--danger);
+.goal-row.empty {
+  color: var(--ink-3);
+}
+.goal-row.empty .goal-dot {
+  border-color: var(--ink-3);
+  background: none;
+}
+.goal-anchor {
+  display: flex;
+  min-width: 0;
 }
 .goal-pos {
   flex: none;
@@ -90,7 +90,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.goal-state.you {
+.goal-state.wait {
   background: var(--permission-tint);
   color: var(--permission);
 }
@@ -98,110 +98,136 @@
   background: var(--accent-tint);
   color: var(--accent-strong);
 }
-.goal-state.bad,
 .goal-lab.bad {
   background: var(--danger-tint);
   color: var(--danger);
 }
 
-/* The panel under the goal row. */
-.goal-panel {
+/* Opened, the button is the top row of one box and the steps are under it. */
+.goal-pop {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) 10px;
-  overflow-wrap: anywhere;
+  width: 520px;
+  max-width: calc(100vw - 16px);
+  padding: 0;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
 }
-.goal-panel-head {
+.goal-top {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  justify-content: space-between;
+  padding-right: 2px;
+  border-bottom: 1px solid var(--line-soft);
 }
-.goal-panel-head h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 1.15em;
+.goal-top .goal-row {
+  height: calc(var(--space-xxl) - 1px);
+  padding-left: calc(var(--space-md) - 1px);
+  border: 0;
+  background: none;
 }
-.goal-seq,
-.goal-items {
+.goal-top .goal-title {
+  display: inline;
+  font-weight: 600;
+}
+.goal-top .goal-pos {
+  font-weight: 400;
+}
+.goal-outline {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 6px var(--space-md) 10px;
+  min-height: 0;
+  max-height: 560px;
+  overflow-y: auto;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.goal-seq > li {
-  padding: var(--space-sm) 0;
-  border-top: 1px solid var(--line-soft);
+/* A thin line down each level a line is nested in. */
+.goal-item {
+  --indent: calc(var(--depth) * 24px);
+  padding-left: var(--indent);
+  background: repeating-linear-gradient(
+      to right,
+      transparent 0 7px,
+      var(--line-soft) 7px 8px,
+      transparent 8px 24px
+    )
+    left / var(--indent) 100% no-repeat;
 }
-.goal-seq > li.past {
-  color: var(--ink-3);
-}
-.goal-seq-head {
+.goal-item-row {
   display: flex;
-  gap: 10px;
-  align-items: center;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-xs);
+  margin: 0 calc(-1 * var(--space-xs));
+  border-radius: 6px;
 }
-.goal-num {
+.goal-item-row:focus-within {
+  background: var(--accent-tint);
+}
+.goal-mark {
   flex: none;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--line);
-  border-radius: 50%;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.goal-num.d {
-  background: var(--goal-met);
-  border-color: var(--goal-met);
-  color: var(--on-accent);
-}
-.goal-num.c {
-  border-color: var(--goal-met);
-  color: var(--accent-strong);
-  font-weight: 700;
-}
-.goal-items {
-  margin: 6px 0 0 var(--space-xxl);
-}
-.goal-items li {
-  display: flex;
-  gap: var(--space-sm);
-  padding: var(--space-xs) 0;
-}
-.goal-items .m {
-  flex: none;
   width: 16px;
-  color: var(--ink-3);
+  height: 16px;
+  margin-top: 1.75px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 50%;
+  background: none;
+  color: var(--on-accent);
+  cursor: pointer;
 }
-.goal-items li.done .m {
-  color: var(--goal-met);
+.goal-item[data-state='done'] .goal-mark {
+  border-color: var(--goal-met);
+  background: var(--goal-met);
 }
-.goal-items .nt {
-  display: block;
-  color: var(--ink-3);
+.goal-item[data-state='working'] .goal-mark {
+  border: 2px solid var(--goal-working);
+  background: radial-gradient(circle, var(--goal-working) 38%, transparent 42%);
 }
-.goal-sec {
-  margin-top: var(--space-sm);
-  font-weight: 600;
-  color: var(--ink-3);
+.goal-item[data-state='waiting'] .goal-mark {
+  border: 2px solid var(--permission);
+  background: radial-gradient(circle, var(--permission) 38%, transparent 42%);
 }
-.goal-check {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.goal-item[data-state='reviewing'] .goal-mark {
+  border: 2px solid var(--line);
+  border-top-color: var(--goal-met);
+  animation: goal-spin 1s linear infinite;
 }
-.goal-check .sp {
+.goal-text {
   flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: inherit;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
 }
-.goal-check-time {
+.goal-text::placeholder {
   color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
 }
-.goal-check-msg {
-  margin: 0;
+.goal-item:is([data-state='working'], [data-state='waiting'], [data-state='reviewing']) .goal-text {
+  font-weight: 600;
+}
+.goal-item[data-state='done'] .goal-text {
+  color: var(--ink-3);
+}
+.goal-note {
+  margin: 0 0 6px 24px;
   color: var(--ink-2);
+}
+.goal-note b {
+  font-weight: 600;
 }
 
 /* Goal lines in the timeline: a start line, one line per check, and the completion cards. */
@@ -211,6 +237,7 @@
   gap: 10px;
   align-items: flex-start;
   margin: var(--space-md) 0;
+  font-size: var(--text-min);
   line-height: 1.45;
 }
 .goal-check-line {
@@ -239,10 +266,6 @@
   border-radius: var(--radius-xs);
   padding: 1px var(--space-sm);
 }
-.goal-check-line q {
-  color: var(--ink);
-  quotes: none;
-}
 .goal-check-line .goal-open {
   margin-left: auto;
   white-space: nowrap;
@@ -267,7 +290,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 1.1em;
+  font-size: 15px;
   font-weight: 650;
   color: var(--accent-strong);
 }
@@ -281,16 +304,11 @@
   background: var(--goal-met);
   color: var(--on-accent);
 }
-.goal-event-sub,
-.goal-event ul {
+.goal-event-sub {
+  font-size: var(--text-min);
   margin: var(--space-xs) 0 0 34px;
   padding: 0;
-  list-style: none;
   color: var(--ink-2);
-}
-.goal-event li::before {
-  content: '✓  ';
-  color: var(--goal-met);
 }
 .goal-event.all {
   padding: 18px 20px;
@@ -304,167 +322,6 @@
 .goal-event.all .goal-tick {
   background: var(--on-accent);
   color: var(--goal-met);
-}
-
-/* Goal editor (spec/04 § Goals): the modal and the snooze step share it. */
-.goal-edit-modal {
-  width: 90%;
-  max-width: 620px;
-  max-height: 86vh;
-  overflow: auto;
-}
-.ge-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.ge-form .modal-actions {
-  position: sticky;
-  bottom: 0;
-  padding: var(--space-sm) 0;
-  background: var(--bg-panel);
-}
-.ge {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-.gc-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.gc {
-  display: flex;
-  gap: var(--space-md);
-  padding: var(--space-md) 0;
-  border-top: 1px solid var(--line-soft);
-}
-.gc-n {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--bg-soft);
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-.gc-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-.gc-x,
-.ge-more {
-  padding: 0;
-  border: 0;
-  background-color: transparent;
-  font: inherit;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.gc-x {
-  display: inline-flex;
-  align-self: flex-start;
-}
-.ge-more {
-  align-self: flex-start;
-  color: var(--accent);
-}
-.gc-t,
-.gc-cl input {
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font: inherit;
-  color: var(--ink);
-}
-.gc-t::placeholder {
-  color: var(--ink-3);
-}
-.gc-t {
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 24px;
-  padding: 1px 0;
-  line-height: 1.45;
-  resize: none;
-  field-sizing: content;
-}
-.gc-i {
-  color: var(--ink-2);
-  border-top: 1px solid var(--line-soft);
-  padding-top: 6px;
-}
-.gc-cl {
-  list-style: none;
-  margin: 2px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.gc-cl li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 0;
-  color: var(--ink-2);
-}
-.gc-cl input {
-  flex: 1;
-  min-width: 0;
-}
-.gc-cl .bx {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--ink-3);
-  border-radius: var(--radius-xs);
-}
-.gc-add,
-.gc-cl li.new .status-link {
-  align-self: flex-start;
-  color: var(--accent);
-}
-
-/* ---------- Inline click-to-edit text (goal bar, task rows) ---------- */
-
-.ny {
-  border: 1px solid var(--line-soft);
-  border-radius: 14px;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-.ny-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg) 6px;
-  font-weight: 600;
-  color: var(--amber);
-}
-.ny-head > span:first-child {
-  white-space: nowrap;
-}
-.ny-head .src {
-  margin-left: auto;
-  font-weight: 400;
-  color: var(--ink-3);
-}
-.ny .modal-actions {
-  padding: 0 var(--space-md) 10px;
-}
-.ny .g-list {
-  gap: 6px;
-  padding: 2px var(--space-lg) var(--space-md);
-  max-height: 40vh;
-  overflow-y: auto;
 }
 
 .goal-open {

@@ -283,17 +283,6 @@ export interface HostOptions {
   /** The model every goal's judge chat runs on (Settings → Goals), read per check. Absent: no goal is checked, and the check says so. */
   goalModel?: () => string;
   /**
-   * Writes the goal the editor offers from a chat's conversation
-   * (`goalDraft.ts`). Null when it cannot, and the request then fails. Optional
-   * so existing host tests never touch the SDK.
-   */
-  draftGoal?: (input: {
-    chatId: string;
-    transcript: string;
-    folder: string;
-    chatModel?: string;
-  }) => Promise<string | null>;
-  /**
    * Branch send-back summariser (spec/04 § Send back; `branchSendBackGen.ts`).
    * Same cheap-model shape as `summarizeToolRun`. THROWS on failure (NO
    * FALLBACK) — the caller records the attempt either way. Optional so
@@ -323,16 +312,6 @@ export interface HostOptions {
    * front of a Manager session's first turn. Rejects when the server cannot be asked.
    */
   openChatsRoster?: () => Promise<string>;
-  /**
-   * Enable the todo auto-advance manager (patch/todo.md § Features to add —
-   * "todo list"). When set, the host mirrors each chat's native TodoWrite list
-   * onto chat state AND, once a turn settles with items still pending, fires the
-   * next pending item back into the chat as a fresh `[todo]` turn — so the agent
-   * works its list one focused turn at a time. OPTIONAL, defaults to false, so
-   * existing host tests observe no TodoWrite mirroring or self-firing and are
-   * unaffected. Production wires this on.
-   */
-  autoAdvanceTodos?: boolean;
   /** How often a watch's output or an agent's activity is restated in the running list; default 15 s. */
   runningQuietMs?: number;
   /**

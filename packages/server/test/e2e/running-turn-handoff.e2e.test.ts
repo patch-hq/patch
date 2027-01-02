@@ -110,7 +110,7 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
   const chatId = (res.json() as { chatId: string }).chatId;
   client.send({ type: 'chat.focus_change', chatId });
   await until(() => harness.daemon.chatState.has(chatId), 3000, 'chat on the host');
-  if (opts.goal) await harness.daemon.goals.setProse(chatId, opts.goal);
+  if (opts.goal) await harness.daemon.goals.add(chatId, opts.goal);
 
   // The control socket the MCP child talks to, in front of the real Daemon.
   const sock = join(mkdtempSync(join(tmpdir(), 'ph-')), 'c.sock');

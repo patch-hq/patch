@@ -1,0 +1,79 @@
+/* The plan: one list behind the header's button. Uses the app's own tokens (real.css). */
+.chip-popover.plan-pop { width: 520px; max-width: calc(100vw - 32px); max-height: none !important; padding: 0; overflow: visible; border-radius: var(--radius-sm); font-size: 13px; }
+.plan { position: relative; display: flex; flex-direction: column; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; min-height: 0; }
+.plan-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 2px 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.plan-head .n { flex: 1; }
+.plan .ib { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; color: var(--ink-3); border-radius: 6px; cursor: pointer; }
+.ol { list-style: none; margin: 0; padding: 0; }
+.plan > .ol { padding: 8px 12px 10px; overflow-y: auto; max-height: 560px; }
+.ol .ol { margin-left: 7px; padding-left: 17px; border-left: 1px solid var(--line-soft); }
+.ol li > .rw { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
+.ol .tx { flex: 1; min-width: 0; outline: none; white-space: pre-wrap; cursor: text; min-height: 1.5em; }
+.ol .tx:empty::before { content: attr(data-ph); color: var(--ink-3); }
+.ol li.now > .rw > .tx { font-weight: 600; }
+.ol li.done > .rw > .tx { color: var(--ink-3); }
+.pm { flex: none; width: 16px; height: 16px; margin-top: 1.75px; display: grid; place-items: center; box-sizing: border-box; border-radius: 50%; border: 1.5px solid #bdb4a1; color: #fff; background: none; padding: 0; cursor: pointer; }
+.pm.done { background: var(--goal-met); border-color: var(--goal-met); }
+.pm.now { border: 2px solid var(--goal-working); background: radial-gradient(circle, var(--goal-working) 38%, transparent 42%); }
+.pm.chk { border: 2px solid var(--line); border-top-color: var(--goal-met); animation: pspin2 1s linear infinite; }
+.pm.wait { border: 2px solid var(--permission); background: radial-gradient(circle, var(--permission) 38%, transparent 42%); }
+@keyframes pspin2 { to { transform: rotate(360deg); } }
+.nt { margin: 0 0 6px 24px; color: var(--ink-2); }
+.nt b { font-weight: 600; }
+.nt a { color: var(--accent); text-decoration: underline; margin-left: 6px; white-space: nowrap; cursor: pointer; }
+.states { padding: 28px 40px; overflow: auto; height: 100%; box-sizing: border-box; font-size: 16px; }
+.states table { border-collapse: collapse; width: 100%; max-width: 1060px; margin: 0 auto; }
+.states td { border-top: 1px solid var(--line-soft); padding: 12px 20px 12px 0; vertical-align: middle; }
+.states tr:first-child td { border-top: 0; }
+.states td:first-child { width: 150px; font-weight: 600; } .states td:nth-child(2) { width: 430px; }
+.states .goal-row { max-width: 420px; cursor: default; }
+.say { margin: 0 0 22px; font-size: 16px; line-height: 1.55; }
+.say.me { margin-left: auto; width: fit-content; max-width: 78%; background: var(--accent-tint); border: 1px solid var(--accent-soft, #cfddc1); border-radius: 14px; padding: 10px 14px; }
+.quiet { display: flex; gap: 10px; align-items: center; color: var(--ink-3); margin: 0 0 22px; }
+.goal-check-line, .goal-start, .goal-event { margin-bottom: 22px; }
+.slash { position: absolute; left: 0; right: 0; max-width: 780px; margin: 0 auto; bottom: calc(100% + 8px); background: var(--bg-elevated); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px #281e0f1f; z-index: 4; }
+@media (max-width: 759px) { .sb, .sidebar, .sidebar-backdrop { display: none !important; } }
+/* phone */
+.p-strip2 { display: flex; gap: 8px; padding: 8px 12px 0; }
+.p-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--paper-raised); border: 1px solid var(--divider); border-radius: 999px; padding: 4px 12px 4px 10px; font-size: 14px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.p-chip svg { color: var(--leaf); }
+.p-chip .goal-state { border-radius: 999px; padding: 1px 8px; font-weight: 600; font-size: 14px; background: var(--bg-soft); color: var(--ink2); margin-right: -6px; }
+.p-chip .goal-state.ok { background: var(--accent-tint); color: var(--leaf-soft); } .p-chip .goal-state.bad { background: #f7e3dd; color: var(--red); }
+.p-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; z-index: 6; background: var(--paper-raised); border-radius: 18px 18px 0 0; max-height: 86%; display: flex; flex-direction: column; padding-bottom: 24px; }
+.p-sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--divider); margin: 10px auto 2px; flex: none; }
+.p-sheet .plan { min-height: 0; } .p-sheet .plan > .ol { max-height: none; min-height: 0; padding: 2px 16px 12px; }
+.p-sheet .plan-head { padding: 4px 8px 4px 16px; font-size: 14px; } .p-sheet .plan-head h2 { margin: 0; font: 500 19px/1.2 Fraunces, Georgia, serif; color: var(--ink); }
+.p-body { --line: var(--divider); --ink-2: var(--ink2); --ink-3: var(--ink3); --accent: var(--leaf); --accent-strong: var(--leaf-soft); --goal-met: var(--leaf); --goal-working: #c96a12; --danger: var(--red); }
+.p-body .goal-check-line { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
+.p-body .goal-lab, .p-body .goal-start-n { font-weight: 600; font-size: 14px; border-radius: 6px; padding: 1px 8px; background: var(--bg-soft); color: var(--ink2); }
+.p-body .goal-lab.bad { background: #f7e3dd; color: var(--red); }
+.p-body .goal-start-n { background: var(--accent-tint); color: var(--leaf-soft); white-space: nowrap; }
+.p-body .goal-start { display: flex; gap: 8px; align-items: baseline; margin: 0; }
+.p-body .goal-open { color: var(--leaf); text-decoration: underline; }
+.p-body .goal-event { border: 1px solid var(--leaf); background: var(--accent-tint); border-radius: 14px; padding: 12px 14px; margin: 0; }
+.p-body .goal-event-head { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--leaf-soft); }
+.p-body .goal-tick { width: 22px; height: 22px; border-radius: 50%; background: var(--leaf); color: #fff; display: grid; place-items: center; }
+.p-body .goal-event-sub { margin-left: 30px; }
+.p-body .quiet { margin: 0; font-size: 14px; }
+.p-states { padding: 16px; display: flex; flex-direction: column; gap: 0; }
+.p-states > div { border-top: 1px solid var(--line-soft); padding: 12px 0; } .p-states > div:first-child { border: 0; }
+.p-body .plan { font-size: 14px; } .p-body .ol .rw { padding: 8px 0; gap: 10px; } .p-body .pm { width: 18px; height: 18px; margin-top: 1.5px; }
+.p-body .nt { margin-left: 28px; } .p-body .plan .ib { width: 44px; height: 44px; }
+.kb { display: flex; border-top: 1px solid var(--line-soft); padding: 2px 8px; color: var(--ink2); } .kb button { width: 48px; height: 44px; display: grid; place-items: center; }
+.goal-row.empty { color: var(--ink-3); }
+.states .ol, .p-states .ol { padding: 0; }
+.p-chip .goal-state.you { background: #e9e6f7; color: var(--permission); }
+.goal-row.empty .goal-dot { border-color: var(--ink-3); background: none; }
+/* Open, the button and the steps are one box: the button's own row, then the list. */
+.plan-top { display: flex; align-items: center; justify-content: space-between; height: 31px; padding-right: 2px; border-bottom: 1px solid var(--line-soft); }
+.plan-top .goal-row { height: 30px; border: 0; background: none; border-radius: 0; }
+.plan-top .ib { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; color: var(--ink-3); cursor: pointer; }
+.plan-top .goal-title { font-weight: 600; color: var(--ink); } .plan-top .goal-pos { font-weight: 400; }
+.plan-pop .plan > .ol { padding-top: 6px; }
+.goal-start, .goal-check-line, .goal-event, .goal-event-sub, .goal-open, .goal-lab, .goal-start-n, .quiet { font-size: 14px !important; } .goal-event-head { font-size: 15px !important; }
+.keys { margin: 0 0 -24px; padding: 8px 4px 26px; background: #e4e1d9; display: flex; flex-direction: column; gap: 9px; flex: none; }
+.keys div { display: flex; justify-content: center; gap: 5px; }
+.keys i { font-style: normal; font-size: 19px; flex: 0 1 33px; height: 42px; display: grid; place-items: center; background: #fff; border-radius: 6px; color: var(--ink); }
+.keys i.w { flex: 1 1 46px; background: #cfcabd; font-size: 16px; } .keys i.sp { flex: 5 1 150px; } .keys i.ret { background: var(--leaf); color: #fff; }
+.p-sheet:has(.keys) { max-height: 92%; } .p-body .tx { caret-color: var(--leaf); }
+.rw.ed { background: var(--accent-tint); border-radius: 6px; box-shadow: 0 0 0 4px var(--accent-tint); clip-path: inset(0 -4px); }

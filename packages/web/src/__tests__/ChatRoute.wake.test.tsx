@@ -232,7 +232,6 @@ describe('ChatRoute — pending self-wake bar', () => {
         lastUpdated: NOW + 60_000,
         lastActivityAt: NOW + 60_000,
         pendingWake: null,
-        todos: [],
       });
     });
     expect(screen.queryByTestId('wake-bar')).not.toBeInTheDocument();

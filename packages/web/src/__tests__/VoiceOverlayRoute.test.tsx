@@ -37,7 +37,6 @@ describe('VoiceOverlayRoute', () => {
       chats: {
         'chat-1': {
           pendingWake: null,
-          todos: [],
           snoozedUntil: null,
           chatId: 'chat-1',
           hostId: 'd1',
@@ -173,7 +172,6 @@ describe('VoiceOverlayRoute', () => {
       chats: {
         'chat-9': {
           pendingWake: null,
-          todos: [],
           snoozedUntil: null,
           chatId: 'chat-9',
           hostId: 'd1',

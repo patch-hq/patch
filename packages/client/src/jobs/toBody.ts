@@ -10,7 +10,8 @@ import type {
   WebhookAddressPatch,
 } from '@patch/wire/jobs';
 import { buildFilterFromDateRange, parseDateRangeFromFilter } from './dateRangeFilter.js';
-import { deepEqual, draftFromJob, type JobDraft } from './draft.js';
+import { deepEqual } from '../lib/deepEqual.js';
+import { draftFromJob, type JobDraft } from './draft.js';
 
 /** Changes to the address the job names, saved before the job so the job sees them. */
 export interface AddressChange {

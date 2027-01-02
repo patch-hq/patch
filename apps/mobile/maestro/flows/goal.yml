@@ -1,4 +1,4 @@
-# Maestro flow: set a goal from a chat's long-press sheet and see its row.
+# Maestro flow: write a goal from a chat's long-press sheet, close it, and see it kept.
 #
 # Pre-req: a paired device with at least one chat on the Chats tab.
 #
@@ -12,19 +12,20 @@ appId: dev.patchhq.app
     point: '50%,30%'
 - tapOn: 'Set goal'
 - assertVisible:
-    id: 'goal-editor-sheet'
-- tapOn:
-    id: 'goal-text'
+    id: 'goal-sheet'
 - inputText: 'Tidy the notes'
-- takeScreenshot: goal-01-editor
+- pressKey: Enter
+- inputText: 'Sort by date'
 - tapOn:
-    id: 'goal-confirm'
+    id: 'goal-indent'
+- takeScreenshot: goal-01-editing
+- back
+- back
 - assertVisible: 'Chats'
 - tapOn:
     point: '50%,30%'
 - tapOn:
-    id: 'status-icon-goal'
+    id: 'goal-chip'
 - assertVisible: 'Tidy the notes'
-- tapOn: 'Tidy the notes'
-- assertVisible: 'Edit goal'
-- takeScreenshot: goal-02-row
+- assertVisible: 'Sort by date'
+- takeScreenshot: goal-02-kept

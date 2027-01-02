@@ -3,7 +3,13 @@
 // account, and then everything of the first is gone before the second can read or send.
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { outbox, signOutWarning, unsentWork, usePresenceStore } from '@patch/client';
+import {
+  outbox,
+  signOutWarning,
+  unsentWork,
+  usePresenceStore,
+  useGoalDraftStore,
+} from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/api/rest', () => ({ api: { revoke: vi.fn().mockResolvedValue(undefined) } }));
@@ -15,7 +21,6 @@ import { deactivateThisDevice } from '../src/lib/signOut';
 import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { resumeOutbox } from '../src/lib/hookGate';
 import { useUiStore } from '../src/stores/uiStore';
-import { useTaskDraftStore } from '../src/stores/taskDraftStore';
 import { useComposerDraftStore } from '@patch/client';
 import { captureSends, resetOutbox } from './testUtils/outbox';
 import { __fileNames } from './stubs/expo-file-system';
@@ -35,7 +40,8 @@ afterEach(() => resetOutbox());
 async function leaveSomethingUnsent(): Promise<void> {
   await outbox.enqueue(turn());
   useComposerDraftStore.getState().setDraft('c1', 'a draft');
-  useTaskDraftStore.getState().set('c1', { queued: ['a task'], typed: '' });
+  useGoalDraftStore.setState({ drafts: { c1: { base: [], lines: [] } } });
+  store().set('patch.goalDraft:c1', '{"base":[],"lines":[]}');
 }
 
 const outboxKeys = (): string[] =>
@@ -51,8 +57,8 @@ describe('a session the server refuses', () => {
     expect(outbox.list()).toHaveLength(1);
     expect(outboxKeys()).toHaveLength(1);
     expect(useComposerDraftStore.getState().drafts['c1']).toBe('a draft');
-    expect(useTaskDraftStore.getState().drafts['c1']).toBeDefined();
-    expect(store().getString('patch.task-drafts.v1')).toBeDefined();
+    expect(useGoalDraftStore.getState().drafts['c1']).toBeDefined();
+    expect(store().getString('patch.goalDraft:c1')).toBeDefined();
   });
 
   it('sends the unsent message when the same account signs in again', async () => {
@@ -96,7 +102,7 @@ describe('a session the server refuses', () => {
     expect(outbox.list()).toHaveLength(0);
     expect(outboxKeys()).toHaveLength(0);
     expect(useComposerDraftStore.getState().drafts).toEqual({});
-    expect(useTaskDraftStore.getState().drafts).toEqual({});
+    expect(useGoalDraftStore.getState().drafts).toEqual({});
     const sent = captureSends();
     usePresenceStore.setState({ connection: 'connected' });
     await resumeOutbox();
@@ -143,7 +149,7 @@ describe('leaving by hand', () => {
     await deactivateThisDevice();
     expect(outbox.list()).toHaveLength(0);
     expect(outboxKeys()).toHaveLength(0);
-    expect(useTaskDraftStore.getState().drafts).toEqual({});
+    expect(useGoalDraftStore.getState().drafts).toEqual({});
     await pairCredential(credentialFor('A'), ROUTE);
     expect(outbox.list()).toHaveLength(0);
   });

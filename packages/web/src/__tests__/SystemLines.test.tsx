@@ -136,7 +136,7 @@ describe('SystemLines', () => {
       expect(screen.queryByTestId('note-prompt-link')).toBeNull();
     });
 
-    it('a goal check reads the judge chat read-only, with its message', () => {
+    it('a review that wants changes says which, and opens the review', () => {
       draw([
         {
           type: 'goal',
@@ -150,53 +150,37 @@ describe('SystemLines', () => {
           judgeChatId: 'j1',
         },
       ]);
-      expect(screen.getByTestId('goal-check')).toHaveTextContent('Not complete');
+      expect(screen.getByTestId('goal-check')).toHaveTextContent('Changes needed');
       expect(screen.getByTestId('goal-check')).toHaveTextContent('Tests still fail');
       expect(screen.getByTestId('goal-judge-open')).toBeInTheDocument();
     });
 
-    it('a failed check says the judge stopped and will run again', () => {
-      draw([
-        {
-          type: 'goal',
-          kind: 'checked',
-          index: 0,
-          title: 'Ship',
-          done: 0,
-          total: 0,
-          verdict: 'failed',
-        },
-      ]);
-      expect(screen.getByTestId('goal-check')).toHaveTextContent(
-        'The judge stopped before deciding. It runs again at the next stop.',
+    it('a step done is a card; the last one is the whole goal’s', () => {
+      const met: SystemLine = {
+        type: 'goal',
+        kind: 'met',
+        index: 1,
+        goals: 2,
+        title: 'Ship',
+        done: 2,
+        total: 2,
+        items: ['Built', 'Deployed'],
+      };
+      draw([met]);
+      expect(screen.getByTestId('goal-complete')).toHaveTextContent('Step 2 of 2 done');
+      cleanup();
+      draw([{ ...met, last: { goals: 2, elapsedMs: 3_720_000 } }]);
+      expect(screen.queryByTestId('goal-complete')).toBeNull();
+      expect(screen.getByTestId('goal-all-complete')).toHaveTextContent(
+        'Goal complete2 steps, 1 h 2 m',
       );
-      expect(screen.queryByTestId('goal-judge-open')).toBeNull();
     });
 
-    it('a goal completing is a card with its ticked items; the last one adds the all-complete card', () => {
-      draw([
-        {
-          type: 'goal',
-          kind: 'met',
-          index: 1,
-          goals: 2,
-          title: 'Ship',
-          done: 2,
-          total: 2,
-          items: ['Built', 'Deployed'],
-          last: { goals: 2, elapsedMs: 3_720_000 },
-        },
-      ]);
-      expect(screen.getByTestId('goal-complete')).toHaveTextContent('Goal 2 of 2 complete');
-      expect(screen.getByTestId('goal-complete').querySelectorAll('li')).toHaveLength(2);
-      expect(screen.getByTestId('goal-all-complete')).toHaveTextContent('2 goals · 1 h 2 m');
-    });
-
-    it('a goal starting is a start line with its place in the set', () => {
+    it('a step starting is a line with its place in the goal', () => {
       draw([
         { type: 'goal', kind: 'started', index: 0, goals: 3, title: 'Ship', done: 0, total: 0 },
       ]);
-      expect(screen.getByTestId('goal-start')).toHaveTextContent('Goal 1 of 3');
+      expect(screen.getByTestId('goal-start')).toHaveTextContent('Step 1 of 3');
     });
   });
 

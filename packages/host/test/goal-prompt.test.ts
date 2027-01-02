@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { GoalView } from '@patch/wire';
 import { judgeSystemPrompt } from '../src/goalPrompt.js';
 import { PromptStore } from '../src/promptStore.js';
-import { buildGoalNote } from '../src/todos.js';
+import { buildGoalNote } from '../src/reminders.js';
 
 const goal = (over: Partial<GoalView> = {}): GoalView => ({
   id: 'g1',
@@ -17,29 +17,30 @@ const goal = (over: Partial<GoalView> = {}): GoalView => ({
 });
 
 describe('the judge prompt', () => {
-  it('names the goal and its items with their ids, and only that goal', () => {
-    const p = judgeSystemPrompt(goal());
+  it('names the step and its lines with their ids', () => {
+    const p = judgeSystemPrompt([goal()]);
     expect(p).toContain('ship it');
     expect(p).toContain('(id i1)');
+    expect(p).not.toContain('(id g1)');
   });
 
-  it('adds the goal’s own instructions after the guidance header', () => {
-    expect(judgeSystemPrompt(goal())).not.toContain('Be strict');
-    expect(judgeSystemPrompt(goal({ instructions: 'Be strict' }))).toContain('Be strict');
+  it('names each step by its id when it rules on several', () => {
+    const p = judgeSystemPrompt([goal(), goal({ id: 'g2', title: 'tell people', items: [] })]);
+    expect(p).toContain('ship it (id g1)');
+    expect(p).toContain('tell people (id g2)');
   });
 
-  it('puts the user’s global guidance before the goal’s', () => {
+  it('adds the user’s guidance', () => {
     const store = new PromptStore({
       overrides: () => ({
         'goal.judge.guidance': { text: 'Global rule', baseHash: 'x', editedAt: 0 },
       }),
     });
-    const p = judgeSystemPrompt(goal({ instructions: 'Goal rule' }), store);
-    expect(p.indexOf('Global rule')).toBeLessThan(p.indexOf('Goal rule'));
+    expect(judgeSystemPrompt([goal()], store)).toContain('Global rule');
   });
 
   it('speaks of no removed concept', () => {
-    const p = judgeSystemPrompt(goal());
+    const p = judgeSystemPrompt([goal()]);
     for (const gone of ['not_met', 'appeal', 'HISTORY FILE', 'stringency']) {
       expect(p).not.toContain(gone);
     }

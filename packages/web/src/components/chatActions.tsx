@@ -17,7 +17,6 @@ import {
   EyeOff,
   GitFork,
   Link,
-  ListPlus,
   Pencil,
   Pin,
   Power,
@@ -114,7 +113,6 @@ async function change(
 export function useChatMenu(row: ChatRow): {
   items: ContextMenuItem[];
   dialogs: JSX.Element | null;
-  editGoal: () => void;
 } {
   const [dialog, setDialog] = useState<'wake' | 'move' | null>(null);
   const graph = useChatStore((s) => s.branchGraphs[row.chatId]);
@@ -123,7 +121,6 @@ export function useChatMenu(row: ChatRow): {
   const { chatId } = row;
   const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
-  const editGoal = (): void => ui.openGoalEditor({ chatId });
   const readAloudOn = useExperimental('experimentalReadAloud');
   const readAll = useReadAloud((s) => s.readAll);
 
@@ -142,9 +139,8 @@ export function useChatMenu(row: ChatRow): {
       run: () => ui.openContextPanel({ chatId }),
     },
     pin: { icon: <Pin size={ICON} aria-hidden />, run: () => pinChat(chatId, !row.pinned) },
-    goal: { icon: <Target size={ICON} aria-hidden />, run: editGoal },
+    goal: { icon: <Target size={ICON} aria-hidden />, run: () => ui.setGoalOpenChatId(chatId) },
     wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
-    tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },
     threads: { icon: <GitFork size={ICON} aria-hidden />, run: openThread },
     'read-all': {
       icon: <Volume2 size={ICON} aria-hidden />,
@@ -201,7 +197,6 @@ export function useChatMenu(row: ChatRow): {
     active: row.status === 'active',
     disabled: row.disabled ?? false,
     hasGoal: goalSetOpen(row.goalSet),
-    noTasks: row.todos.length === 0,
     hasThreads: branches.length > 0,
     ...(readAloudOn ? { readAll } : {}),
     canUntrustFolder: row.folderCanUntrust === true,
@@ -209,7 +204,7 @@ export function useChatMenu(row: ChatRow): {
     const action = doing[id];
     return action ? [{ id, label, ...action }] : [];
   });
-  return { items, dialogs: dialogs(), editGoal };
+  return { items, dialogs: dialogs() };
 
   function dialogs(): JSX.Element | null {
     const close = (): void => setDialog(null);

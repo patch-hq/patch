@@ -47,7 +47,6 @@ function seedChat(chatId: string, permissionMode: PermissionMode, running = fals
     goalSet: null,
     reminder: null,
     pendingWake: null,
-    todos: [],
     statusSummary: null,
     statusKind: null,
     statusDeclared: null,

@@ -14,19 +14,11 @@ import { LinkFileCard, ViewFileCard } from './FileCards';
 import { ReadStrip } from './ReadStrip';
 import { SentToCard } from './AgentCards';
 import { SkillToolCallItem } from './SkillToolCallItem';
-import { TodoCard } from './TodoCard';
 import { ToolBox, boxTime } from '../../ToolBox';
 import { ToolResultBody } from './ToolResultBody';
 import { UnifiedDiff, diffFromToolCall } from '../../UnifiedDiff';
 import { copyableText } from '../../../lib/messageText';
-import {
-  labelForRun,
-  parseAskHuman,
-  sendToCall,
-  todoCardItems,
-  toolLabel,
-  toolSource,
-} from '@patch/wire';
+import { labelForRun, parseAskHuman, sendToCall, toolLabel, toolSource } from '@patch/wire';
 import { showMessageActions } from '../../MessageActions';
 import { readFiles, toolCallSummary } from '@patch/wire/rows';
 import { turnStartOf } from '@patch/wire';
@@ -45,7 +37,7 @@ export function ToolCallItem({
   sendTargets?: readonly { chatId: string; failed: boolean }[];
 }): React.ReactElement {
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId) || undefined;
-  // Cards for delegate / view_file / link_file / TodoWrite / ask_human / send_to / Skill calls. An invalid
+  // Cards for delegate / view_file / link_file / ask_human / send_to / Skill calls. An invalid
   // ack or args fall through to the ordinary row. Hooks live only above the branches; the ordinary
   // row is its own component.
   if (
@@ -64,8 +56,6 @@ export function ToolCallItem({
       ? linkFilePayload(result.toolResult)
       : null;
   if (linkFile) return <LinkFileCard link={linkFile} hostId={hostId} />;
-  const todoItems = entry.tool === 'TodoWrite' ? todoCardItems(entry.toolArgs) : null;
-  if (todoItems) return <TodoCard items={todoItems} />;
   const askHuman =
     entry.tool && toolLabel(entry.tool) === 'patch_ask_human'
       ? parseAskHuman(entry.toolArgs)

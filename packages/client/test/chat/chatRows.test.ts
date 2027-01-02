@@ -23,12 +23,17 @@ describe('mergeRow', () => {
     const base = {
       ...newRow('c1', 'h1', '/p'),
       goalSet: goalSetOf('ship'),
-      todos: [{ text: 'a', status: 'pending' as const }],
+      statusItems: ['a'],
       hidden: true,
     };
-    const merged = mergeRow(base, { goalSet: null, todos: [], hidden: false, reminder: undefined });
+    const merged = mergeRow(base, {
+      goalSet: null,
+      statusItems: [],
+      hidden: false,
+      reminder: undefined,
+    });
     expect(merged.goalSet).toBeNull();
-    expect(merged.todos).toEqual([]);
+    expect(merged.statusItems).toEqual([]);
     expect(merged.hidden).toBe(false);
     expect(merged.reminder).toBeNull();
   });
@@ -87,7 +92,7 @@ describe('mergeSnapshotRow', () => {
   it('builds a new row from defaults', () => {
     const row = mergeSnapshotRow(undefined, incoming());
     expect(row.readSeq).toBeUndefined();
-    expect(row.todos).toEqual([]);
+    expect(row.goalSet).toBeNull();
     expect(row.awaitingState).toBeUndefined();
   });
 });

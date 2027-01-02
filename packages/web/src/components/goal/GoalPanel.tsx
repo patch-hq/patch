@@ -1,104 +1,116 @@
-import type { JSX } from 'react';
-import { goalSetOpen, type GoalSetView } from '@patch/wire';
-import { formatClock } from '../../lib/formatDateTime.js';
-import { setGoal } from './setGoal.js';
+import { useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  goalLineStates,
+  goalNote,
+  goalStep,
+  removeLine,
+  setLineText,
+  shiftLine,
+  splitLine,
+  tickLine,
+  type GoalLine,
+  type GoalLines,
+  type GoalSetView,
+} from '@patch/wire';
+import { newGoalLineId, useGoalOutline } from '@patch/client';
+import { openRef } from '../../lib/open.js';
+import { GoalLineRow, type LineMove } from './GoalLineRow.js';
 
-const CHECK_LABEL = {
-  complete: 'Complete',
-  not_complete: 'Not complete',
-  waiting: 'Waiting',
-  failed: 'Check failed',
-} as const;
+/** Where the caret goes after an edit that moved it to another line. */
+interface Caret {
+  id: string;
+  at: 'start' | 'end';
+}
 
-/** The goals in order, the current goal's checklist with the judge's notes, and the last check. */
+/** The goal's steps as one outline to type in (spec/14 § Goal). */
 export function GoalPanel({
   chatId,
   set,
-  onEdit,
-  onOpenJudge,
 }: {
   chatId: string;
-  set: GoalSetView;
-  onEdit: () => void;
-  onOpenJudge: (judgeChatId: string) => void;
+  set: GoalSetView | null;
 }): JSX.Element {
-  const current = set.goals[Math.min(set.current, set.goals.length - 1)]!;
-  const check = set.lastCheck;
+  const { lines, edit } = useGoalOutline(chatId, set);
+  const states = useMemo(() => goalLineStates(set), [set]);
+  const note = set && goalNote(set);
+  const current = set && goalStep(set).id;
+  const fields = useRef(new Map<string, HTMLTextAreaElement>());
+  const [caret, setCaret] = useState<Caret | null>(
+    set === null ? { id: lines[0]!.id, at: 'end' } : null,
+  );
+
+  useLayoutEffect(() => {
+    if (current !== null) fields.current.get(current)?.scrollIntoView({ block: 'center' });
+    // Only as it opens: a goal that moves on underneath must not move what is being read.
+  }, []);
+  useLayoutEffect(() => {
+    const field = caret && fields.current.get(caret.id);
+    if (!field) return;
+    field.focus();
+    const at = caret.at === 'start' ? 0 : field.value.length;
+    field.setSelectionRange(at, at);
+  }, [caret]);
+
+  const put = (next: GoalLines, to?: Caret): void => {
+    edit(next);
+    if (to) setCaret(to);
+  };
+  const move = (line: GoalLine, what: LineMove): void => {
+    switch (what.kind) {
+      case 'text':
+        return put(setLineText(lines, line.id, what.text));
+      case 'split': {
+        const next = splitLine(lines, line.id, what.pieces, newGoalLineId);
+        return put(next.lines, { id: next.focus, at: what.caret });
+      }
+      case 'shift':
+        return put(shiftLine(lines, line.id, what.by));
+      case 'remove': {
+        const next = removeLine(lines, line.id);
+        return put(next.lines, { id: next.focus, at: 'end' });
+      }
+      case 'go': {
+        const to = lines[lines.indexOf(line) + what.by];
+        return to && setCaret({ id: to.id, at: 'end' });
+      }
+      case 'tick':
+        return put(tickLine(lines, line.id, what.done));
+    }
+  };
+
   return (
-    <div className="goal-panel" data-testid="goal-controls">
-      <div className="goal-panel-head">
-        <h2>Goal</h2>
-        {goalSetOpen(set) ? (
-          <button type="button" className="btn" data-testid="goal-edit-link" onClick={onEdit}>
-            Edit
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="icon-btn"
-          data-testid="goal-clear-btn"
-          aria-label="Clear goal"
-          onClick={() => void setGoal(chatId, null)}
+    <ul className="goal-outline" data-testid="goal-outline">
+      {lines.map((line) => (
+        <GoalLineRow
+          key={line.id}
+          line={line}
+          state={
+            line.done === undefined ? (states.get(line.id) ?? 'todo') : line.done ? 'done' : 'todo'
+          }
+          placeholder={lines.length === 1 ? 'What should get done?' : ''}
+          field={(el) => {
+            if (el) fields.current.set(line.id, el);
+            else fields.current.delete(line.id);
+          }}
+          onMove={(what) => move(line, what)}
         >
-          ×
-        </button>
-      </div>
-      <ol className="goal-seq" data-testid="goal-list">
-        {set.goals.map((goal, i) => {
-          const isCurrent = goal === current && !goal.complete;
-          return (
-            <li
-              key={goal.id}
-              className={goal.complete ? 'past' : ''}
-              data-testid="goal-list-goal"
-              aria-current={isCurrent ? 'step' : undefined}
-            >
-              <div className="goal-seq-head">
-                <span className={`goal-num${goal.complete ? ' d' : isCurrent ? ' c' : ''}`}>
-                  {goal.complete ? '✓' : i + 1}
-                </span>
-                {isCurrent ? <b>{goal.title}</b> : goal.title}
-              </div>
-              {isCurrent && goal.items.length > 0 ? (
-                <ul className="goal-items">
-                  {goal.items.map((item) => (
-                    <li key={item.id} className={item.mark} data-mark={item.mark}>
-                      <span className="m">{item.mark === 'done' ? '✓' : '○'}</span>
-                      <span>
-                        {item.text}
-                        {item.note ? <span className="nt">{item.note}</span> : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+          {note && line.id === current ? (
+            <p className="goal-note" data-testid="goal-note">
+              <b>{note.label}</b> {note.text}
+              {note.judgeChatId !== null ? (
+                <button
+                  type="button"
+                  className="goal-open"
+                  data-testid="goal-judge-open"
+                  onClick={() => openRef({ kind: 'chat', chatId: note.judgeChatId! })}
+                >
+                  View review
+                </button>
               ) : null}
-            </li>
-          );
-        })}
-      </ol>
-      {check ? (
-        <>
-          <div className="goal-sec">Last check</div>
-          <div className="goal-check" data-testid="goal-last-check">
-            <span className="goal-check-time">{formatClock(check.at)}</span>
-            <span className={`goal-lab ${check.result === 'failed' ? 'bad' : ''}`}>
-              {CHECK_LABEL[check.result]}
-            </span>
-            <span className="sp" />
-            {current.judgeChatId ? (
-              <button
-                type="button"
-                className="goal-open"
-                data-testid="goal-judge-open"
-                onClick={() => onOpenJudge(current.judgeChatId!)}
-              >
-                View check
-              </button>
-            ) : null}
-          </div>
-          {check.message ? <p className="goal-check-msg">“{check.message}”</p> : null}
-        </>
-      ) : null}
-    </div>
+            </p>
+          ) : null}
+        </GoalLineRow>
+      ))}
+    </ul>
   );
 }

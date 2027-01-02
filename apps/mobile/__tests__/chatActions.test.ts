@@ -26,11 +26,6 @@ const PLAIN = {
 };
 
 describe('chatKebabItems', () => {
-  it('offers Add tasks only while the chat has no list', () => {
-    expect(chatKebabItems('01HXREGULARCHATID', { ...PLAIN, noTasks: true })).toContain('Add tasks');
-    expect(chatKebabItems('01HXREGULARCHATID', PLAIN)).not.toContain('Add tasks');
-  });
-
   it('a regular chat: Talk, Open, then This chat with Delete last', () => {
     const items = chatKebabItems('01HXREGULARCHATID', PLAIN);
     expect(items).toEqual([
@@ -164,7 +159,7 @@ describe('openNewChatHere', () => {
 
 describe('chatKebabItems sections', () => {
   it('keeps each section contiguous, in the order the menu draws them', () => {
-    const seen = kebabItems('01HXREGULARCHATID', { ...PLAIN, noTasks: true, hasThreads: true })
+    const seen = kebabItems('01HXREGULARCHATID', { ...PLAIN, hasThreads: true })
       .map((i) => i.section)
       .filter((s, i, all) => s !== all[i - 1]);
     expect(seen).toEqual(['talk', 'open', 'chat']);

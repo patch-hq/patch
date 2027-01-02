@@ -10,7 +10,6 @@ import {
   goalFraction,
   goalLineIsEvent,
   goalOrdinal,
-  goalPosition,
   goalSetOpen,
   type GoalView,
 } from '../src/index.js';
@@ -66,12 +65,6 @@ describe('goal helpers', () => {
     expect(
       goalCounts({ items: [item('a', 'done'), item('b', 'open'), item('c', 'done')] }),
     ).toEqual({ done: 2, total: 3 });
-  });
-
-  it('shows a position only for more than one goal, and stops at the last when finished', () => {
-    expect(goalPosition({ goals: [view()], current: 0 })).toBeNull();
-    expect(goalPosition({ goals: [view(), view({ id: 'h' })], current: 0 })).toBe('1 of 2');
-    expect(goalPosition({ goals: [view(), view({ id: 'h' })], current: 2 })).toBe('2 of 2');
   });
 });
 
@@ -193,10 +186,10 @@ describe('the goal line', () => {
 });
 
 describe('goal screen helpers', () => {
-  it('goalFraction is the goal being worked on, clamped once complete', () => {
-    const goals = [{}, {}, {}, {}] as GoalSetView['goals'];
-    expect(goalFraction({ goals, current: 2 })).toBe('3/4');
-    expect(goalFraction({ goals, current: 4 })).toBe('4/4');
+  it('goalFraction counts the steps done, those said to be included, and says nothing of one', () => {
+    const goals = [view({ complete: true }), view({ said: true }), view(), view()];
+    expect(goalFraction({ goals })).toBe('2/4');
+    expect(goalFraction({ goals: [view()] })).toBeNull();
   });
   it('goalLineIsEvent: starts, completions and judged checks only', () => {
     expect(goalLineIsEvent({ kind: 'started' })).toBe(true);
@@ -206,7 +199,7 @@ describe('goal screen helpers', () => {
     expect(goalLineIsEvent({ kind: 'impossible' })).toBe(false);
   });
   it('goalOrdinal and formatGoalDuration', () => {
-    expect(goalOrdinal({ index: 1, goals: 4 })).toBe('Goal 2 of 4');
+    expect(goalOrdinal({ index: 1, goals: 4 })).toBe('Step 2 of 4');
     expect(goalOrdinal({ index: 1 })).toBe('Goal');
     expect(formatGoalDuration(372 * 60_000)).toBe('6 h 12 m');
     expect(formatGoalDuration(5_000)).toBe('1 m');

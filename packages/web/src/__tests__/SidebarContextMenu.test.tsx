@@ -38,7 +38,6 @@ import { EXPERIMENTAL_ON } from './experimentalOn.js';
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
     pendingWake: null,
-    todos: [],
     snoozedUntil: null,
     chatId: 'c1',
     hostId: 'd1',
@@ -178,12 +177,12 @@ describe('sidebar row context menu', () => {
     expect(create.mock.calls[0]![0]).not.toHaveProperty('preferredAccountId');
   });
 
-  it('Edit goal opens the goal editor on the chat', () => {
+  it('Edit goal opens the chat at its goal', () => {
     useChatStore.getState().hydrate([rowFixture({ goalSet: goalSetOf('old goal') })]);
     renderSidebar();
     rightClick(screen.getByTestId('chat-row-c1'));
     fireEvent.click(screen.getByText('Edit goal'));
-    expect(useUiStore.getState().goalEditor).toEqual({ chatId: 'c1' });
+    expect(useUiStore.getState().goalOpenChatId).toBe('c1');
   });
 
   it('archives through the SAME path as the hover tool, and closes', async () => {

@@ -70,9 +70,9 @@ describe('a check', () => {
       { judgeReads: () => checks === 0 },
     );
     const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
-    await h.daemon.goals.setProse(chatId, 'ship it');
+    await h.daemon.goals.add(chatId, 'ship it');
     await h.daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-    await until(() => state(h, chatId).goalSet?.lastCheck?.result === 'failed', 'the second check');
+    await until(() => state(h, chatId).lastError != null, 'the second check');
     expect(h.judged[1]!.replies[0]).toContain(`has not read the working chat (${chatId})`);
     expect(state(h, chatId).goalSet!.endedAt).toBeUndefined();
   });
@@ -169,7 +169,7 @@ describe('a check', () => {
       },
     });
     const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
-    await h.daemon.goals.setProse(chatId, 'ship it');
+    await h.daemon.goals.add(chatId, 'ship it');
     await h.daemon.intake
       .sendInput({ chatId, message: 'go', localId: 'L1' })
       .catch(() => undefined);
@@ -179,21 +179,26 @@ describe('a check', () => {
 });
 
 describe('a check that does not decide', () => {
-  it('is shown as failed, is not repeated for the same stop, and runs again after new work', async () => {
+  it('is asked for once more in the same stop', async () => {
     let n = 0;
     const h = await started(() => (++n === 1 ? null : verdict('complete')));
     await stop(h);
-    await until(() => state(h, h.chatId).goalSet?.lastCheck?.result === 'failed', 'failure');
+    await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the second ask');
+    expect(h.judged).toHaveLength(2);
+    expect(state(h, h.chatId).lastError ?? null).toBeNull();
+  });
+
+  it('is an error on the chat after that, and the goal is reviewed again at the next stop', async () => {
+    let n = 0;
+    const h = await started(() => (++n <= 2 ? null : verdict('complete')));
+    await stop(h);
+    await until(() => state(h, h.chatId).lastError != null, 'the error');
     await tick(100);
-    expect(h.judged).toHaveLength(1);
-    expect(state(h, h.chatId).goalSet!.check).toBeNull();
+    expect(h.judged).toHaveLength(2);
+    expect(h.daemon.stateEvent.build(h.chatId)?.goalSet).toMatchObject({ phase: 'working' });
 
     await stop(h, 'more', 'L2');
-    await until(
-      () => state(h, h.chatId).goalSet?.endedAt !== undefined,
-      'the retry at the next stop',
-    );
-    expect(h.judged).toHaveLength(2);
+    await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the next review');
   });
 
   it('lets the judge correct a refused verdict inside its own run', async () => {
@@ -230,7 +235,7 @@ describe('a judge chat’s life', () => {
     await stop(h);
     await until(() => state(h, h.chatId).goalSet?.lastCheck !== null, 'a check');
     const judgeChatId = judgeOf(h);
-    await h.daemon.goals.setProse(h.chatId, null);
+    await h.daemon.goals.set(h.chatId, null);
     expect(state(h, judgeChatId).status).toBe('deleted');
   });
 

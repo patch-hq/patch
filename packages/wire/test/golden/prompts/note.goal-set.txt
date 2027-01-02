@@ -1,5 +1,5 @@
 [Note: Goal set]
 A goal has been set on this chat: Ship the release
-Keep working until this condition is met. When this chat stops, the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly.
+Keep working until this condition is met. When this chat stops, the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly. If you keep a to-do list, make it match this one, in the same words, before continuing.
 [End note]
 

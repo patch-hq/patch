@@ -31,7 +31,6 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     folder: '/work/proj',
     name: 'A chat',
     pinned: false,
-    todos: [],
     goal: null,
     reminder: null,
     pendingWake: null,
@@ -165,7 +164,7 @@ describe('a chat that needs the user', () => {
     render(
       <QuietBar
         row={row({ chatStatus: waiting, goalSet: set('working') })}
-        goal={{ text: 'Ship', warn: false }}
+        goal={{ text: 'Ship' }}
       />,
     );
     expect(screen.queryByTestId('goal-state')).toBeNull();
@@ -175,7 +174,7 @@ describe('a chat that needs the user', () => {
     render(
       <QuietBar
         row={row({ chatStatus: waiting, goalSet: set('complete') })}
-        goal={{ text: 'Ship', warn: false }}
+        goal={{ text: 'Ship' }}
       />,
     );
     expect(screen.getByTestId('goal-state')).toHaveTextContent('Complete');

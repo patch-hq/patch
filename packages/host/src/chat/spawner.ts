@@ -92,7 +92,7 @@ export class ChatSpawner {
       goal === undefined
         ? undefined
         : (chatId) =>
-            this.host.goals.setProse(chatId, goal).catch((err: unknown) => {
+            this.host.goals.add(chatId, goal).catch((err: unknown) => {
               throw new SpawnGoalError(chatId, err);
             }),
     );

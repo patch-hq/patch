@@ -229,7 +229,7 @@ function ChatRowView({
   row,
   position = 'only',
   project,
-  trailing = row.goalSet ? goalFraction(row.goalSet) : compactTime(row.lastUserActivity),
+  trailing = (row.goalSet && goalFraction(row.goalSet)) ?? compactTime(row.lastUserActivity),
   selection,
   onLongPress,
 }: Props): React.ReactElement {

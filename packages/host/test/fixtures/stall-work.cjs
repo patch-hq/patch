@@ -30,7 +30,12 @@ async function chainedWorkThatNeverYields(ms) {
   }
 }
 
-module.exports = { outerFunctionThatCallsTheLongLoop, blockOnASynchronousChild, holdTheLoopInANamedFunction, chainedWorkThatNeverYields };
+module.exports = {
+  outerFunctionThatCallsTheLongLoop,
+  blockOnASynchronousChild,
+  holdTheLoopInANamedFunction,
+  chainedWorkThatNeverYields,
+};
 
 function hashItSynchronously(ms) {
   const crypto = require('node:crypto');

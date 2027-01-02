@@ -10,9 +10,7 @@ import { describeChatStatus } from '@patch/wire';
 
 function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutContext {
   return {
-    row: { chatId: 'c1', todos: [], status: 'active', ...row } as ChatRow,
-    queuedTasks: undefined,
-    tasksSummoned: false,
+    row: { chatId: 'c1', status: 'active', ...row } as ChatRow,
     parentName: undefined,
     jobName: null,
     providerContext: undefined,
@@ -52,13 +50,6 @@ describe('about builders', () => {
   it('ignores a blank reminder', () => {
     expect(ids(ctx({ reminder: '  ' }))).toEqual([]);
     expect(ids(ctx({ reminder: 'Stand up' }))).toEqual(['reminder']);
-  });
-
-  it('shows an empty task list only when summoned or a draft is held', () => {
-    expect(ids(ctx({}))).toEqual([]);
-    expect(ids(ctx({}, { tasksSummoned: true }))).toEqual(['tasks']);
-    const c = ctx({}, { queuedTasks: 2 });
-    expect(aboutItems(entries(c), c)[0]?.summary).toBe('Add tasks · 2 queued');
   });
 
   it('names the parent chat and navigates to it', () => {

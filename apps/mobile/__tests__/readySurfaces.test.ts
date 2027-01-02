@@ -69,7 +69,6 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     statusDeclared: null,
     goal: null,
     reminder: null,
-    todos: [],
     disabled: false,
     lastUserActivity: 0,
     ...overrides,

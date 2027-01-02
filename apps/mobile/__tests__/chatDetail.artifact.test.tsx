@@ -492,7 +492,7 @@ describe('Artifact status', () => {
 
   it('shows nothing for a chat that has published nothing', () => {
     const r = renderRN(<Chat />);
-    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
   });
 
   it('is one count chip, however many artifacts; its sheet lists them newest first', () => {

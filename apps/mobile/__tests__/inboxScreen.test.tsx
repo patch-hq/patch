@@ -62,7 +62,6 @@ const row = (chatId: string, name: string, over: Partial<ChatRow> = {}): ChatRow
     lastUpdated: 1,
     lastSeq: 1,
     readSeq: 1,
-    todos: [],
     pendingPermissions: [],
     ...over,
   }) as unknown as ChatRow;

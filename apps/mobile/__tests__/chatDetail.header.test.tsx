@@ -9,7 +9,7 @@
 // gate for Manager / a regular chat.
 
 import { useActiveChatStore } from '../src/stores/activeChatStore';
-import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
+import { GoalSheet } from '../src/components/goal/GoalSheet';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SPECIAL_THREAD_IDS, type ChatSummaryRow } from '@patch/wire';
@@ -464,18 +464,18 @@ describe('chat-detail — ⋯ menu items that act on the chat itself', () => {
     );
   }
 
-  it('Set goal… opens the goal editor', () => {
+  it('Set goal… opens the goal', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(
       <>
         <ChatDetailScreen />
-        <GoalEditorSheet />
+        <GoalSheet />
       </>,
     );
     pressItem(r, 'Set goal…');
-    expect(findHost(r.root, byTestId('goal-editor-sheet'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('goal-sheet'))).toBeTruthy();
   });
 
   it('Threads shows only for a chat with side threads, and opens its threads page', () => {
@@ -660,7 +660,6 @@ describe('chat-detail — kebab menu', () => {
       'What the agent received',
       'Set goal…',
       'Loop or wake…',
-      'Add tasks',
       'Copy link',
       'Snooze…',
       'Unarchive',
@@ -692,7 +691,6 @@ describe('chat-detail — kebab menu', () => {
       'What the agent received',
       'Set goal…',
       'Loop or wake…',
-      'Add tasks',
       'Copy link',
       'Clear context',
       'Move to…',
@@ -802,7 +800,7 @@ describe('chat-detail — kebab menu', () => {
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
   });
 
-  it('mounts the goal and the status bars above the transcript (goal, tasks, archived)', () => {
+  it('mounts the goal and the status bars above the transcript (goal, archived)', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -816,7 +814,6 @@ describe('chat-detail — kebab menu', () => {
         pinnedAt: null,
         lastUpdated: 1,
         goalSet: goalSetFixture(),
-        todos: [{ text: 'Port TaskBar', status: 'in_progress' }],
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
@@ -826,7 +823,6 @@ describe('chat-detail — kebab menu', () => {
     expect(
       queryHost(findHost(r.root, byTestId('status-strip')), byTestId('goal-chip')),
     ).not.toBeNull();
-    expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
     expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });
 });

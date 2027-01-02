@@ -16,13 +16,11 @@ import type {
   HarnessId,
   ReminderEvery,
   StatusKind,
-  TodoItem,
   TurnOrigin,
 } from '@patch/wire';
 import { harnessOfModel } from './harnesses.js';
 import type { ChatMeta, NewChatMeta } from './meta.js';
 import { ChatNotFoundError } from './chat/errors.js';
-import type { TodoEditor, TodoRef } from './todos.js';
 import type { StoredGoalSet } from './chat/goalSet.js';
 import type { StoredDecision } from './chat/decisions.js';
 
@@ -134,29 +132,8 @@ export interface ChatState {
     items?: string[];
     at: number;
   } | null;
-  /**
-   * The chat's todo list (patch/todo.md § Features to add — "todo list"),
-   * mirrored from the agent's native TodoWrite tool calls. Drives the "keep the
-   * agent focused" auto-advance. In-memory only — it reflects the latest turn's
-   * TodoWrite state and is not persisted across a host restart. Empty until
-   * the agent first writes a todo list.
-   */
-  todos: TodoItem[];
   /** Decision cards, open and recently settled; persisted (spec/09 § `patch_decide`). */
   decisions: StoredDecision[];
-  /**
-   * The text of the todo the host last auto-fired into this chat (or `null`).
-   * Guards against re-firing a head item the agent left pending — see
-   * `selectNextTodo`. In-memory only.
-   */
-  lastFiredTodo: TodoRef | null;
-  /**
-   * Who rewrote the task list since the agent's last turn (spec/02 § Task list). The agent's
-   * own TodoWrite state lives inside its session, so the host can only tell
-   * it: the next turn is prefixed with a note naming the edited
-   * list, and this clears. In-memory only.
-   */
-  todosEditedBy: TodoEditor | null;
   /**
    * Set when the chat was hidden or shown (spec/04 § Hidden) and the agent has
    * not been told yet: the next turn is prefixed with a note
@@ -305,8 +282,6 @@ export interface ChatState {
   spawnedByChatId?: string;
   /** Mirrored from `meta.restricted`. */
   restricted?: true;
-  /** Mirrored from `meta.todosRestricted`. */
-  todosRestricted?: true;
   createdAt: number;
   /**
    * ms epoch of the user's own last activity on this chat (spec/14 § Sidebar
@@ -384,10 +359,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     // restore it from: the closing text belongs to a turn this process never
     // ran, so a rehydrated chat has none until its next turn settles.
     turnSummary: null,
-    todos: meta.todos ?? [],
     decisions: meta.decisions ?? [],
-    lastFiredTodo: null,
-    todosEditedBy: null,
     hiddenNotice: null,
     skillsRun: new Set(),
     goalNotice: null,
@@ -434,7 +406,6 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     subagent: meta.subagent,
     ...(meta.spawnedByChatId !== undefined ? { spawnedByChatId: meta.spawnedByChatId } : {}),
     ...(meta.restricted ? { restricted: meta.restricted } : {}),
-    ...(meta.todosRestricted ? { todosRestricted: meta.todosRestricted } : {}),
   };
 }
 

@@ -4,6 +4,7 @@
 // does not show stays on the server untouched because a save only sends what
 // changed against it.
 
+import { deepEqual } from '../lib/deepEqual.js';
 import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@patch/wire/jobs';
 import { parseDateRangeFromFilter } from './dateRangeFilter.js';
 import { blankAddress, type AddressDraft } from './webhookCheck.js';
@@ -124,18 +125,6 @@ export function followsDraft(parent: Job, on: FollowCondition = 'success'): JobD
     trigger: { type: 'follows', jobId: parent.id, on },
     action: { type: 'spawn', ...place, prompt: '' },
   });
-}
-
-export function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ka = Object.keys(a);
-  if (ka.length !== Object.keys(b).length) return false;
-  return ka.every(
-    (k) =>
-      k in b && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
-  );
 }
 
 /** Unsaved changes. The schedule text is a view of the trigger, not data, unless it is not yet one. */

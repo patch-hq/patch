@@ -436,7 +436,6 @@ A turn is `host` when the host started it for the chat rather than a person did:
 | Host-started turn                             | Why it is silent                                                                                                 |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | A self-wake firing (`02-host.md` § Self-wake) | This is the loop that checks something every few minutes. It is the whole reason the rule exists.                |
-| The todo list advancing to its next item      | One request the user made becomes many turns; they would get a notification per item rather than per request.    |
 | Another agent's `patch_send_to` landing       | The destination of a `send_to` is an agent, not a human (§ `notify` vs `send_to`). Nobody is waiting on the tap. |
 
 Everything else is `user`: a composer turn from any surface, a voice turn, a fork or a side thread. Origin is a property of the turn, not of the chat — a watcher chat that loops silently all day still notifies the moment the user types into it themselves.

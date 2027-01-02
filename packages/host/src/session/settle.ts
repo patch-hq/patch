@@ -10,7 +10,6 @@ export type SettleHost = ChatPart<
   | 'permissions'
   | 'turnOrigins'
   | 'lifecycle'
-  | 'todos'
   | 'agentHooks'
   | 'goals'
   | 'delegates'
@@ -113,8 +112,7 @@ export function settleChat(host: SettleHost, run: TurnRun): boolean {
     userMessage: unmarked(run.prompt, run.req.job?.mark),
     reply: state && lastAssistantMessage(state)?.content,
   });
-  // Only once settled idle: the next todo and the response hooks each start more work.
-  host.todos.advance(chatId);
+  // Only once settled idle: the response hooks start more work.
   if (host.opts.checkAgentResponseHooks === true) host.agentHooks.check(chatId);
   return true;
 }

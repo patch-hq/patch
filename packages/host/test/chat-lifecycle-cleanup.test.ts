@@ -53,7 +53,7 @@ describe('a goal verdict that arrives after archiving', () => {
       return verdictArgs('not_complete', 'nope');
     });
     const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
-    await h.daemon.goals.setProse(chatId, 'goal x');
+    await h.daemon.goals.add(chatId, 'goal x');
     await h.daemon.intake.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
     await until(() => h.judged.length === 1, 'the judge to be asked');
     expect(h.prompts).toHaveLength(1);

@@ -8,9 +8,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
-import { byTestId, textOf } from './testUtils/render';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 
 vi.mock('../src/lib/hookCheck', async (orig) => ({
   ...(await orig<typeof import('../src/lib/hookCheck')>()),
@@ -20,15 +18,16 @@ vi.mock('../src/api/rest', () => ({
   api: {
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
-    setGoal: vi.fn().mockResolvedValue({}),
     setReminder: vi.fn().mockResolvedValue({}),
     setLoop: vi.fn().mockResolvedValue({}),
     models: vi.fn().mockResolvedValue({ models: [] }),
   },
 }));
 
+import { mockClientApi } from './testUtils/mockClientApi';
 import { Composer } from '../src/components/Composer';
 
+const setGoal = vi.fn();
 let submitSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   __clearAllMmkv();
@@ -56,7 +55,8 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   seedSettings();
   submitSpy = captureSends();
-  vi.mocked(api.setGoal).mockClear();
+  setGoal.mockClear();
+  mockClientApi({ setGoal });
   vi.mocked(api.setLoop).mockClear();
 });
 afterEach(() => submitSpy.mockRestore());
@@ -80,36 +80,17 @@ describe('Composer slash commands', () => {
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
   });
 
-  it('/goal <text> opens the editor on the text; Confirm sets the goal and sends the text as the turn', async () => {
-    const r = renderRN(
-      <>
-        <Composer chatId="c1" folder="work" />
-        <GoalEditorSheet />
-      </>,
-    );
-    findHost(r.root, byType('TextInput')).props['onChangeText']('/goal tidy the notes');
-    findHost(r.root, byLabel('Send message')).props['onPress']();
-    await flushMicrotasks();
-    expect(api.setGoal).not.toHaveBeenCalled();
-    expect(submitSpy).not.toHaveBeenCalled();
-    expect(findHost(r.root, byTestId('goal-text')).props['value']).toBe('tidy the notes');
-    expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Confirm');
-    findHost(r.root, byTestId('goal-confirm')).props['onPress']();
-    await flushMicrotasks();
-    expect(api.setGoal).toHaveBeenCalledWith(
-      'c1',
-      expect.objectContaining({
-        goals: [expect.objectContaining({ title: 'tidy the notes' })],
-      }),
-    );
+  it('/goal <text> is sent as typed: the host adds it to the goal', async () => {
+    await send('/goal tidy the notes');
+    expect(setGoal).not.toHaveBeenCalled();
     expect(submitSpy).toHaveBeenCalledTimes(1);
     const msg = (useChatStore.getState().timelines['c1'] ?? []).find((e) => e.kind === 'message');
-    expect(msg?.content).toBe('tidy the notes');
+    expect(msg?.content).toBe('/goal tidy the notes');
   });
 
   it('bare /goal clears the goal and sends nothing', async () => {
     await send('/goal');
-    expect(api.setGoal).toHaveBeenCalledWith('c1', null);
+    expect(setGoal.mock.calls[0]!.slice(0, 2)).toEqual(['c1', null]);
     expect(submitSpy).not.toHaveBeenCalled();
   });
 

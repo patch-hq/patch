@@ -10,17 +10,16 @@ export function registerGoals(ctx: ToolCtx): void {
     {
       _meta: {
         blurb:
-          "Sets this chat's goals in order; Patch's judge marks the current one when the chat stops.",
+          "Sets this chat's goal as ordered steps; Patch's judge reviews each when the chat stops.",
       },
       description:
-        "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from " +
-        'the composer. One set per chat; calling this again REPLACES whatever goals were set before. ' +
-        'Each goal is text, and a goal with `items` is a checklist whose items are the definition of done; ' +
-        'goals run in order, each starting when the one before is met. When the chat has stopped, ' +
-        "Patch's own judge marks the current goal's items against the conversation: work left continues " +
-        'with its reason as guidance, and when every item is done the next goal starts. Unlike the composer ' +
+        "Set THIS chat's goal: an ordered list of steps, the same one the user edits and your own to-do " +
+        'list joins. Calling this again REPLACES the steps. Each of `goals` is a step, and its `items` are ' +
+        'the lines under it, its definition of done. When the chat has stopped, ' +
+        "Patch's own judge reviews the step against the conversation: work left continues " +
+        'with its reason as guidance, and when the step is done the next one starts. Unlike the composer ' +
         'command, calling this tool does NOT also send the text as a turn — it only arms the judge, since ' +
-        'you are already mid-conversation. Visible to the user the whole time, in a row above the chat.',
+        'you are already mid-conversation. Visible to the user the whole time, above the chat.',
       inputSchema: {
         goals: z
           .array(
@@ -43,8 +42,8 @@ export function registerGoals(ctx: ToolCtx): void {
         blurb: "Reads this chat's active goal + live progress, or its most recently finished one.",
       },
       description:
-        "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done), " +
-        'which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).',
+        "Read THIS chat's goal: each step with the lines under it and their marks and notes (open, done), " +
+        'which step is current, and the phase (working, waiting, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).',
       inputSchema: {},
     },
     async () => run(contract.goalGet, {}),

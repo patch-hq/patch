@@ -12,7 +12,7 @@ vi.mock('../api/rest.js', () => ({
   api: { chatJobTicks: vi.fn(async () => ({ jobs: [] })) },
 }));
 
-const row = { chatId: 'c1', status: 'active', todos: [], running: [] } as unknown as ChatRow;
+const row = { chatId: 'c1', status: 'active', running: [] } as unknown as ChatRow;
 const live = (id: string): LiveItem => ({ id, kind: 'watch', label: id });
 const item = (id: string, kind: 'artifact' | 'pad'): ArtifactRef => ({
   artifactId: id,
@@ -38,7 +38,7 @@ const status = (over: Partial<ChatStatusView>): ChatStatusView => ({
 function renderChips(over: Partial<ChatStatusView>): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ChatChips row={row} status={status(over)} onArchiveItem={() => {}} onEditGoal={() => {}} />
+      <ChatChips row={row} status={status(over)} onArchiveItem={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -46,8 +46,9 @@ function renderChips(over: Partial<ChatStatusView>): void {
 describe('ChatChips', () => {
   afterEach(cleanup);
 
-  it('draws nothing but the empty row for a quiet chat', () => {
+  it('draws only the goal button for a quiet chat', () => {
     renderChips({});
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Goal');
     expect(screen.queryByTestId('background-chip')).toBeNull();
     expect(screen.queryByTestId('items-chip')).toBeNull();
   });

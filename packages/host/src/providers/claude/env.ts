@@ -311,6 +311,10 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   env['CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS'] = String(IDLE_COMPACT_NEVER_TOKENS);
   delete env['CLAUDE_CODE_SLEEP_COMPACT'];
   delete env['CLAUDE_CODE_SLEEP_COMPACT_AFTER_MS'];
+  // Claude Code leaves its to-do list off for recent models. Patch keeps the chat's goal from it
+  // (spec/04 § Goals), and reads the tool that writes the list whole, not the one-task-a-call set.
+  env['CLAUDE_CODE_ENABLE_TODO_TOOLS'] = '1';
+  env['CLAUDE_CODE_ENABLE_TASKS'] = '0';
   env['MCP_TIMEOUT'] ??= String(MCP_CONNECT_WAIT_MS);
   // patch_browser_handoff blocks on a person, up to its 3600s cap; a call that
   // outlives Claude Code's per-call limit is reported to the agent as a failure

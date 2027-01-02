@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential, type SurfaceKind } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { GOAL_OUTLINE_PROTOCOL, type WireEvent } from '@patch/wire';
 import { hostSnapshot, turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -1543,6 +1543,44 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('refuses sub-steps and ticks for a host too old to keep them, and passes what it can', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    try {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      const post = (goals: unknown) =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/chats/c1/goal',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload: { goals },
+        });
+      const nested = {
+        goals: [
+          {
+            id: 'g1',
+            title: 'Ship',
+            instructions: '',
+            items: [{ id: 'i1', text: 'Build', depth: 2 }],
+          },
+        ],
+      };
+      const old = vi.spyOn(hostLink, 'protocolOf').mockReturnValue(GOAL_OUTLINE_PROTOCOL - 1);
+      const refused = await post(nested);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: 'capability_unsupported' });
+      expect(
+        (await post({ goals: [{ id: 'g1', title: 'Ship', instructions: '', items: [] }] }))
+          .statusCode,
+      ).toBe(200);
+      old.mockReturnValue(GOAL_OUTLINE_PROTOCOL);
+      expect((await post(nested)).statusCode).toBe(200);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('mirrors the goal set from the host chat.state onto the chat summary, and a null clears it', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -1746,38 +1784,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/todos forwards chat.todos_request (spec/02 § Task list)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/todos',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          todos: [
-            { text: 'rebuild the index', status: 'in_progress' },
-            { text: 'schedule it nightly', status: 'pending' },
-          ],
-        },
-      });
-      expect(res.statusCode).toBe(200);
-      const sent = hostLink.sent.find((s) => s.event.type === 'chat.todos_request');
-      expect(sent).toBeDefined();
-      if (sent && sent.event.type === 'chat.todos_request') {
-        expect(sent.event.chatId).toBe('c1');
-        expect(sent.event.todos).toEqual([
-          { text: 'rebuild the index', status: 'in_progress' },
-          { text: 'schedule it nightly', status: 'pending' },
-        ]);
-      }
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('POST /api/chats/:id/decisions/:id forwards an answer to an open card and refuses one not open (spec/09 § patch_decide)', async () => {
     const { registry, jwt } = await bootstrap('mobile');
     const hostLink = new InProcessHostLink();
@@ -1823,72 +1829,6 @@ describe('chat REST routes', () => {
         400,
       );
       expect((await post('d1', { action: 'dismiss' })).statusCode).toBe(200);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/todos accepts an emptied list', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/todos',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { todos: [] },
-      });
-      expect(res.statusCode).toBe(200);
-      const sent = hostLink.sent.find((s) => s.event.type === 'chat.todos_request');
-      expect(sent && sent.event.type === 'chat.todos_request' && sent.event.todos).toEqual([]);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/todos rejects an unknown status with 400', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/todos',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { todos: [{ text: 'x', status: 'blocked' }] },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.todos_request')).toBeUndefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats carries the task list the host last reported', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      await hostLink.emit({
-        type: 'chat.state',
-        chatId: 'c1',
-        lastUpdated: 1,
-        todos: [{ text: 'rebuild the index', status: 'in_progress' }],
-      });
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      const row = (res.json() as { chats: { chatId: string; todos: unknown }[] }).chats.find(
-        (c) => c.chatId === 'c1',
-      );
-      expect(row?.todos).toEqual([{ text: 'rebuild the index', status: 'in_progress' }]);
     } finally {
       await built.app.close();
     }
@@ -3299,17 +3239,6 @@ describe('chat REST routes', () => {
       });
       expect(res.statusCode).toBe(404);
       expect(hostLink.sent.find((s) => s.event.type === 'chat.loop_request')).toBeUndefined();
-    });
-
-    it('POST /api/chats/:id/todos returns 404 on unknown chat', async () => {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/todos',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { todos: [] },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.todos_request')).toBeUndefined();
     });
 
     it('POST /api/chats/:id/rename returns 404 on unknown chat', async () => {

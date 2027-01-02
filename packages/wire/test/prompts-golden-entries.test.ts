@@ -11,11 +11,6 @@ import { goldenPrompt } from './golden/index.js';
 const WHOLE: ReadonlyArray<readonly [string, Record<string, string>, string]> = [
   ['goal.verdict.ack', {}, 'goal.judge.verdict-ack'],
   ['goal.judge.core', { tools: '' }, 'goal.judge.core.trust'],
-  [
-    'goal.draft',
-    { transcript: 'User: please get the supplier quote\nAgent: looking now' },
-    'goal.draft',
-  ],
 ];
 
 describe('catalogue entries match the golden prompts', () => {

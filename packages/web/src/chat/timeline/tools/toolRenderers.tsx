@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { CalendarClock, ExternalLink } from 'lucide-react';
-import { parseAskHuman, sendToCall, todoCardItems, toolLabel } from '@patch/wire';
+import { parseAskHuman, sendToCall, toolLabel } from '@patch/wire';
 import { linkFilePayload, viewFilePayload, type ChatEventEntry } from '@patch/client';
 import { AskHumanCard } from '../../../components/AskHumanCard.js';
 import { canOpenLink, ContentLink } from '../../../components/ContentLink.js';
@@ -9,7 +9,6 @@ import { ReportCard } from '../../../components/ReportCard.js';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { useSkillTarget } from '../../../components/SkillRef.js';
 import { ToolDisclosure, boxTime } from '../../../components/ToolDisclosure.js';
-import { TodoCard } from '../MessageAttachments.js';
 import { SentToCard } from '../NoticeLines.js';
 import { DelegateToolCall } from './DelegateToolCall.js';
 import { LinkFileCard } from './LinkFileCard.js';
@@ -177,12 +176,6 @@ const RENDERERS: Record<string, ToolRenderer> = {
     card: ({ result, chatId }) => {
       const link = result && linkFilePayload(result.toolResult);
       return link ? <LinkFileCard link={link} chatId={chatId} /> : null;
-    },
-  },
-  TodoWrite: {
-    card: ({ entry }) => {
-      const items = todoCardItems(entry.toolArgs);
-      return items ? <TodoCard items={items} /> : null;
     },
   },
   patch_ask_human: {

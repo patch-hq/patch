@@ -9,7 +9,7 @@ import type { TrackRunner } from './runner/trackRunner.js';
 export interface TurnPolicy {
   /** Its events and its running and settled `chat.state` frames go out live; otherwise they are only logged. */
   broadcast: boolean;
-  /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, todos, hooks, goal). */
+  /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, hooks, goal). */
   settlesChat: boolean;
 }
 

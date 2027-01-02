@@ -11,7 +11,6 @@ import {
   type GoalSetInput,
   type PermissionMode,
   type ReminderEvery,
-  type TodoItem,
   type ChatSummaryRow,
   type SortOrder,
 } from '@patch/wire';
@@ -228,26 +227,12 @@ export const chatsApi = {
       body: { name },
     }),
   // spec/04 § Goals: set (or clear, with null) the chat's goals.
-  setGoal: (chatId: string, goals: GoalSetInput | null) =>
+  setGoal: (chatId: string, goals: GoalSetInput | null, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/goal`, {
       method: 'POST',
       repeatable: true,
+      signal,
       body: { goals },
-    }),
-  // spec/04 § Snooze — the goal "Snooze until complete" offers a chat with none. Sets nothing.
-  draftGoal: (chatId: string) =>
-    request<{ goal: string }>(`/api/chats/${encodeURIComponent(chatId)}/goal-draft`, {
-      method: 'POST',
-      repeatable: true,
-      body: {},
-    }),
-  // spec/02 § Task list — replace the chat's task list with `todos` (the WHOLE
-  // list, not a delta). The host adopts it and tells the agent on its next turn.
-  setTodos: (chatId: string, todos: TodoItem[]) =>
-    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/todos`, {
-      method: 'POST',
-      repeatable: true,
-      body: { todos },
     }),
   // spec/09 § `patch_decide` — settle an open decision card: answer it or dismiss it.
   settleDecision: (chatId: string, decisionId: string, action: DecisionAction) =>

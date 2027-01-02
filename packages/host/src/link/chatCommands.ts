@@ -21,14 +21,17 @@ export interface StopOptions {
   withBranches?: boolean;
 }
 
-/** Delivers a message, arming `goal` on the chat first when there is one. */
+/** Delivers a message, adding `goal` to the chat's own first when there is one. */
 export async function submitWithGoal(
   daemon: Pick<Daemon, 'goals' | 'admission'>,
   goal: string | undefined,
   input: SendInputOptions,
 ): Promise<void> {
   if (goal !== undefined) {
-    await daemon.goals.setProse(input.chatId, goal, input.restricted, isPersonsMessage(input));
+    await daemon.goals.add(input.chatId, goal, {
+      restricted: input.restricted,
+      person: isPersonsMessage(input),
+    });
   }
   await daemon.admission.submitInput(input);
 }
@@ -64,7 +67,10 @@ export function createChatCommands(
     /** True when a usage-limit pause was waiting. Logged either way, so "I pressed it and nothing happened" is answerable. */
     resumeNow(id: string): boolean {
       const chatId = target(id);
-      const resumed = daemon.sessionTurns.resumeNow(chatId);
+      const judge = daemon.goals.reviewing(chatId);
+      const resumed =
+        daemon.sessionTurns.resumeNow(chatId) ||
+        (judge !== undefined && daemon.sessionTurns.resumeNow(judge));
       logger.info({ chatId, resumed }, 'manual resume from a usage-limit pause');
       return resumed;
     },
@@ -100,9 +106,7 @@ export function createChatCommands(
     clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
 
     goal: (id: string, goals: GoalSetInput | null, byPerson: boolean) =>
-      daemon.goals.set(target(id), goals, undefined, byPerson),
-    todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1], byPerson: boolean) =>
-      daemon.todos.set(target(id), todos, byPerson),
+      daemon.goals.set(target(id), goals, { person: byPerson, start: byPerson }),
     decision: (id: string, decisionId: string, action: DecisionAction, from?: ChatSender) =>
       daemon.decisions.settle(target(id), decisionId, action, { from }),
     /** `null` cancels the chat's pending wake. */
@@ -155,7 +159,6 @@ export const chatFrames = {
     c.snooze(e.chatId, e.snoozedUntil, e.setId !== undefined ? { setId: e.setId } : {}),
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
   'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals, personAsked(e)),
-  'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos, personAsked(e)),
   'chat.decision_request': (c, { type: _t, chatId, decisionId, from, ...action }) =>
     c.decision(chatId, decisionId, action, from),
   'chat.loop_request': (c, e) =>

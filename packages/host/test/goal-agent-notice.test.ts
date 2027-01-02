@@ -43,7 +43,7 @@ describe('the agent is told its goal was set or cleared', () => {
   it('prefixes the next turn with the goal, once', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, 'Ship the release');
+    await daemon.goals.add(chatId, 'Ship the release');
     await daemon.intake.sendInput({
       chatId,
       message: 'carry on',
@@ -72,30 +72,31 @@ describe('the agent is told its goal was set or cleared', () => {
   it('tells it when the goal is cleared', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, 'Ship the release');
+    await daemon.goals.add(chatId, 'Ship the release');
     await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1', origin: 'machine' });
     await tick();
-    await daemon.goals.setProse(chatId, null);
+    await daemon.goals.set(chatId, null);
     await daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2', origin: 'machine' });
     await tick();
     expect(prompts[1]).toMatch(/goal.*cleared/i);
   });
 
-  it('only announces the latest goal when it is replaced before the next turn', async () => {
+  it('announces the goal as it stands when it changes twice before the next turn', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, 'first goal');
-    await daemon.goals.setProse(chatId, 'second goal');
+    await daemon.goals.add(chatId, 'first goal');
+    await daemon.goals.add(chatId, 'second goal');
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).toContain('second goal');
-    expect(prompts[0]).not.toContain('first goal');
+    expect(prompts[0]).toContain('1. first goal');
+    expect(prompts[0]!.match(/A goal has been set/g)).toHaveLength(1);
   });
 
   it('says nothing when the goal is re-set to what it already was', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(chatId, null);
+    await daemon.goals.set(chatId, null);
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).not.toMatch(/goal/i);
@@ -105,7 +106,7 @@ describe('the agent is told its goal was set or cleared', () => {
 describe('the goal note is labelled in the record', () => {
   it('labels set and cleared notes', async () => {
     const { extractNotes } = await import('../src/notes.js');
-    const { buildGoalNote } = await import('../src/todos.js');
+    const { buildGoalNote } = await import('../src/reminders.js');
     expect(extractNotes(buildGoalNote('Ship it') + 'hi')[0]?.label).toBe('Goal set');
     expect(extractNotes(buildGoalNote(null) + 'hi')[0]?.label).toBe('Goal cleared');
   });

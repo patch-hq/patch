@@ -89,13 +89,11 @@ describe('a turn the agent had begun, ended before the host heard it start', () 
     expect(daemon.intake.pumping.has(chatId)).toBe(false);
   });
 
-  it('starts no to-do and leaves the goal held', async () => {
+  it('leaves the goal held', async () => {
     const { daemon, chatId, sent, hear } = await setup();
-    const advance = vi.spyOn(daemon.todos, 'advance');
     const stopped = daemon.stopChat(chatId, 'user');
     hear();
     await Promise.all([sent, stopped]);
-    expect(advance).not.toHaveBeenCalled();
     expect(daemon.turnControl.holdsGoal(chatId)).toBe(true);
     expect(daemon.turnControl.endedBy(chatId)).toBe('user');
   });

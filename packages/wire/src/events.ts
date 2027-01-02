@@ -681,23 +681,11 @@ export const DraftAttachmentRef = z
   .strict();
 export type DraftAttachmentRef = z.infer<typeof DraftAttachmentRef>;
 
-/**
- * A single item on a chat's todo list (patch/todo.md § Features to add — "todo
- * list"). The host mirrors the agent's native TodoWrite list onto chat state
- * so surfaces can render it, and uses it to keep the agent focused: when a turn
- * settles with items still pending, it fires the next one back as a fresh turn.
- * `text` is the item's content; `status` mirrors TodoWrite's own lifecycle.
- */
+/** Retired with the task list, which is now part of the goal (spec/04 § Goals): kept for what an older peer sends. */
 export const TodoItem = z
   .object({
     text: z.string().min(1),
     status: z.enum(['pending', 'in_progress', 'completed']),
-    /**
-     * Files the user attached when queueing the item from the composer ("Add to
-     * todo list"). Refs only, uploaded like composer attachments; the host
-     * sends them with the item's turn when it fires, so an item can stand in
-     * for a full prompt.
-     */
     attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
   })
   .strict();
@@ -2255,12 +2243,7 @@ export const ChatStateEvent = z
      * `statusSummary` stays the headline. Empty or absent when it lists nothing.
      */
     statusItems: z.array(z.string()).optional(),
-    /**
-     * The chat's todo list (patch/todo.md § Features to add — "todo list"),
-     * mirrored from the agent's native TodoWrite so surfaces can show what it is
-     * working through. In-memory only (reflects the latest turn); absent ⇒
-     * unchanged.
-     */
+    /** Retired: a host sends none, and the task list of an older one is not shown. */
     todos: z.array(TodoItem).optional(),
     /**
      * The chat's open decision cards (spec/09 § `patch_decide`), oldest first.
@@ -6689,8 +6672,8 @@ export const ChatDeleteRequestEvent = z
 export type ChatDeleteRequestEvent = z.infer<typeof ChatDeleteRequestEvent>;
 
 /**
- * Surface → host set-goals (patch/todo.md — `/goal`). Replaces the chat's goal
- * set with `goals` (`null` clears it). The host persists it to meta.json and
+ * Surface → host: a person's edit of the chat's goal (spec/04 § Goals). Replaces it
+ * with `goals` (`null` clears it). The host persists it to meta.json and
  * echoes a `chat.state` carrying `goalSet`, so every surface shows it at the top
  * of the chat. Mirrors the pin/archive request shape.
  */
@@ -6705,12 +6688,7 @@ export const ChatGoalRequestEvent = z
   .strict();
 export type ChatGoalRequestEvent = z.infer<typeof ChatGoalRequestEvent>;
 
-/**
- * Surface → host set-task-list (spec/02 § Task list). Carries the WHOLE list,
- * not a delta — the host adopts it wholesale, echoes a `chat.state` carrying
- * `todos`, and tells the agent about the edit on its next turn (the agent's own
- * TodoWrite state cannot be written from outside). Mirrors the goal request shape.
- */
+/** Retired: no surface sends it any more. The type stays so a server that still relays it is accepted and ignored rather than refused. */
 export const ChatTodosRequestEvent = z
   .object({
     type: z.literal('chat.todos_request'),
@@ -9184,13 +9162,7 @@ export type PatchRecurrenceTranslateResponseEvent = z.infer<
   typeof PatchRecurrenceTranslateResponseEvent
 >;
 
-// `patch.goal_draft.request` is server-originated: it backs
-// `POST /api/chats/:id/goal-draft`, the goal that "Until done" offers a
-// chat that has none (spec/04 § Snooze). The host writes the goal from the chat's
-// own conversation and only returns it; nothing is set until the user accepts or
-// edits it. NO FALLBACK: a draft that could not be written is `ok:false` with a
-// reason, never an empty or invented goal.
-
+/** Retired with its response: nothing asks a host to write a goal any more. The types stay because the contract keeps every event it has had. */
 export const PatchGoalDraftRequestEvent = z
   .object({
     type: z.literal('patch.goal_draft.request'),

@@ -34,7 +34,7 @@ export type EnvelopeHost = ChatPart<
   | 'panels'
   | 'permissionMode'
   | 'permissions'
-  | 'todos'
+  | 'goals'
   | 'chatEvents'
   | 'stopChat',
   'onRateLimit' | 'hostId'
@@ -175,11 +175,11 @@ export class EnvelopeHandler {
     }
   }
 
-  /** What a tool call sets off in the chat around it: todos, plan mode and which files an agent is writing. */
+  /** What a tool call sets off in the chat around it: the goal, plan mode and which files an agent is writing. */
   private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
     const { host } = this;
     host.hostFacts.emit(chatId);
-    host.todos.mirrorWrite(chatId, tool.name, tool.args);
+    if (tool.name === 'TodoWrite') host.goals.listWritten(chatId, tool.args);
     // The agent's own `EnterPlanMode` is an immediate SDK mode change, not an approval like `ExitPlanMode`: record it, or the composer
     // keeps showing the configured mode while the SDK gates every tool call. The mode to restore is kept only on a fresh entry.
     if (tool.name === 'EnterPlanMode') {

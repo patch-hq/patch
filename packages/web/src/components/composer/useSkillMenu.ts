@@ -7,12 +7,8 @@ import {
   providerForModel,
 } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import {
-  CLEAR_COMMAND_DESCRIPTION,
-  CLEAR_COMMAND_NAME,
-  GOAL_COMMAND_DESCRIPTION,
-  GOAL_COMMAND_NAME,
-} from '@patch/client';
+import { CLEAR_COMMAND_DESCRIPTION, CLEAR_COMMAND_NAME } from '@patch/client';
+import { GOAL_COMMAND_DESCRIPTION, GOAL_COMMAND_NAME } from '@patch/wire';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { JOB_COMMAND_DESCRIPTION, JOB_COMMAND_NAME } from '../../lib/jobCommand.js';
 import {

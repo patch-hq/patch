@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
-// A chat's goals (spec/04 § Goals): an ordered list of goals, each a title with optional checklist
-// items. `GoalSetInput` is all a request carries; `GoalSetView` is the same set with the judge's
-// marks, which is what `chat.state` carries.
+// A chat's goal (spec/04 § Goals): an outline of steps. On the wire a top-level step is an entry of
+// `goals` and the lines under it are its `items`, in order, each with its `depth`. `GoalSetInput` is
+// all a request carries; `GoalSetView` is the same outline with what is done, which is what
+// `chat.state` carries.
 
 /** How often a chat's reminder comes round: every `n` of the agent's turns, or every `n` minutes (checked as a turn starts). */
 export const ReminderEvery = z
@@ -12,16 +13,22 @@ export type ReminderEvery = z.infer<typeof ReminderEvery>;
 
 const id = z.string().min(1);
 
-export const GoalItemInput = z.object({ id, text: z.string().min(1) }).strict();
+/** How far under its step a line sits: 1 is directly under it. Left out, it is 1, or what it was. */
+const depth = z.number().int().min(1).optional();
+/** A person ticked or unticked the line. Left out, it stays as it was. */
+const done = z.boolean().optional();
+
+export const GoalItemInput = z.object({ id, text: z.string().min(1), depth, done }).strict();
 export type GoalItemInput = z.infer<typeof GoalItemInput>;
 
 export const GoalInput = z
   .object({
     id,
     title: z.string().min(1),
-    /** Extra guidance for this goal's judge, after the user's global instructions. */
+    /** Retired: always empty. A peer from when a goal carried guidance for its judge requires it. */
     instructions: z.string(),
-    items: z.array(GoalItemInput).max(200),
+    items: z.array(GoalItemInput).max(1000),
+    done,
   })
   .strict();
 export type GoalInput = z.infer<typeof GoalInput>;
@@ -41,7 +48,7 @@ function fromLegacyGoalSet(raw: unknown): unknown {
 }
 
 export const GoalSetShape = z
-  .object({ goals: z.array(GoalInput).min(1).max(50) })
+  .object({ goals: z.array(GoalInput).min(1).max(1000) })
   .strict()
   .superRefine((set, ctx) => {
     const seen = new Set<string>();
@@ -61,7 +68,15 @@ export const GoalMark = z.enum(['open', 'done']);
 export type GoalMark = z.infer<typeof GoalMark>;
 
 export const GoalItemView = z
-  .object({ id, text: z.string().min(1), mark: GoalMark, note: z.string() })
+  .object({
+    id,
+    text: z.string().min(1),
+    mark: GoalMark,
+    note: z.string(),
+    depth,
+    /** The agent says it is on this line now. */
+    doing: z.literal(true).optional(),
+  })
   .strict();
 export type GoalItemView = z.infer<typeof GoalItemView>;
 
@@ -69,11 +84,14 @@ export const GoalView = z
   .object({
     id,
     title: z.string().min(1),
+    /** Retired: always empty, as on `GoalInput`. */
     instructions: z.string(),
     items: z.array(GoalItemView),
-    /** The hidden chat holding this goal's checks; null until its first check. */
+    /** The hidden chat that reviews this step; null until its first review. */
     judgeChatId: id.nullable(),
     complete: z.boolean(),
+    /** The agent says this step is done and its review has not ruled yet. */
+    said: z.literal(true).optional(),
   })
   .strict();
 export type GoalView = z.infer<typeof GoalView>;
@@ -87,15 +105,20 @@ export const GoalLastCheck = z
   .strict();
 export type GoalLastCheck = z.infer<typeof GoalLastCheck>;
 
+/** `check_failed` is only read, from a host that stopped a goal when its review never ruled. */
 export const GoalPhase = z.enum(['working', 'waiting', 'check_failed', 'complete']);
 export type GoalPhase = z.infer<typeof GoalPhase>;
 
 export const GoalSetView = z
   .object({
     goals: z.array(GoalView).min(1),
-    /** Index of the goal being worked on; past the last goal once the set is complete. */
+    /** Index of the step being worked on; past the last once every step is done, or said to be. */
     current: z.number().int().nonnegative(),
     phase: GoalPhase,
+    /** A review is running, of the steps `goalUnderReview` names. */
+    reviewing: z.literal(true).optional(),
+    /** What a waiting goal waits for is the person. */
+    waitingForYou: z.literal(true).optional(),
     lastCheck: GoalLastCheck.nullable(),
     startedAt: z.number().int(),
     endedAt: z.number().int().optional(),
@@ -154,15 +177,29 @@ export function goalCounts(goal: Pick<GoalView, 'items'>): { done: number; total
   };
 }
 
-/** "1 of 2": which goal the set is on, or null when the set is a single goal. */
-export function goalPosition(set: Pick<GoalSetView, 'goals' | 'current'>): string | null {
-  if (set.goals.length < 2) return null;
-  return `${Math.min(set.current + 1, set.goals.length)} of ${set.goals.length}`;
+type Steps = Pick<GoalSetView, 'goals' | 'current'>;
+
+/** A step that reads as done: reviewed, or said to be by the agent. */
+export const stepDone = (step: Pick<GoalView, 'complete' | 'said'>): boolean =>
+  step.complete || step.said === true;
+
+/** The steps a review covers: from the first not yet reviewed to the one being worked on. */
+export function goalUnderReview(set: Steps): { from: number; to: number } {
+  const from = set.goals.findIndex((g) => !g.complete);
+  return from === -1
+    ? { from: set.goals.length, to: set.goals.length }
+    : { from, to: Math.min(set.current, set.goals.length - 1) + 1 };
 }
 
-/** "3/4": the goal being worked on out of the set's goals; the last goal once the set is complete. */
-export function goalFraction(set: Pick<GoalSetView, 'goals' | 'current'>): string {
-  return `${Math.min(set.current + 1, set.goals.length)}/${set.goals.length}`;
+/** "2/5": the steps done out of all of them, or null for a goal of one step. */
+export function goalFraction(set: Pick<GoalSetView, 'goals'>): string | null {
+  if (set.goals.length < 2) return null;
+  return `${set.goals.filter(stepDone).length}/${set.goals.length}`;
+}
+
+/** The step the goal is on: what stands for it wherever there is room for one line. */
+export function goalStep<T extends Steps>(set: T): T['goals'][number] {
+  return set.goals[Math.min(set.current, set.goals.length - 1)]!;
 }
 
 /** Whether a goal line has a design of its own (a start line, a verdict, a completion); older lines read as plain system lines. */
@@ -174,9 +211,9 @@ export function goalLineIsEvent(line: Pick<GoalLineFields, 'kind' | 'verdict'>):
   );
 }
 
-/** "Goal 2 of 4", or "Goal" for a line written before goals were counted. */
+/** "Step 2 of 4", or "Goal" for a goal of one step or a line written before steps were counted. */
 export function goalOrdinal(line: Pick<GoalLineFields, 'index' | 'goals'>): string {
-  return line.goals === undefined ? 'Goal' : `Goal ${line.index + 1} of ${line.goals}`;
+  return (line.goals ?? 1) < 2 ? 'Goal' : `Step ${line.index + 1} of ${line.goals}`;
 }
 
 /** "6 h 12 m": how long a set ran. */
@@ -188,7 +225,7 @@ export function formatGoalDuration(ms: number): string {
 /** A set still being worked on: not yet complete. */
 const OPEN_PHASES: ReadonlySet<string> = new Set<GoalPhase>(['working', 'waiting', 'check_failed']);
 
-/** A set still being pursued: working, waiting or after a failed check. Anything else, an old phase included, is closed. */
+/** A goal still being pursued. Anything else, an old phase included, is closed. */
 export function goalSetOpen(set: Pick<GoalSetView, 'phase'> | null | undefined): boolean {
   return set != null && OPEN_PHASES.has(set.phase);
 }
@@ -253,21 +290,23 @@ const LegacyGoalSet = z.object({
   endedAt: z.number().int().optional(),
 });
 
-export type GoalChipTone = 'wait' | 'bad' | 'ok';
+export type GoalChipTone = 'wait' | 'busy' | 'ok';
 
-/** The state chip on a goal row: only for a goal that is waiting, failed its check or is complete. Working has none. */
+/** The state beside a goal: only when it is not simply being worked on. */
 export function goalStateChip(
-  set: Pick<GoalSetView, 'phase'>,
+  set: Pick<GoalSetView, 'phase' | 'reviewing' | 'waitingForYou'>,
 ): { label: string; tone: GoalChipTone } | null {
   if (set.phase === 'complete') return { label: 'Complete', tone: 'ok' };
-  if (set.phase === 'check_failed') return { label: 'Check failed', tone: 'bad' };
-  if (set.phase === 'waiting') return { label: 'Waiting', tone: 'wait' };
+  if (set.reviewing) return { label: 'Reviewing', tone: 'busy' };
+  if (set.phase === 'waiting') {
+    return { label: set.waitingForYou ? 'Waiting for you' : 'Waiting', tone: 'wait' };
+  }
   return null;
 }
 
 export const GOAL_PHASE_LABEL: Record<GoalPhase, string> = {
   working: 'Working',
   waiting: 'Waiting',
-  check_failed: 'Check failed',
+  check_failed: 'Working',
   complete: 'Complete',
 };

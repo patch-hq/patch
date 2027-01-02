@@ -11,7 +11,8 @@
 // left alone until the person touches this control.
 
 import type { Queueing } from '@patch/wire/jobs';
-import { deepEqual, type JobDraft } from './draft.js';
+import { deepEqual } from '../lib/deepEqual.js';
+import { type JobDraft } from './draft.js';
 
 export type RunningMode = 'parallel' | 'queue' | 'append';
 

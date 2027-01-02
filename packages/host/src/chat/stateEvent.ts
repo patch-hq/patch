@@ -6,7 +6,7 @@ import {
   type PendingWake,
 } from '@patch/wire';
 import type { ChatPart } from './context.js';
-import { goalPhase, goalSetView } from './goalSet.js';
+import { goalSetView } from './goalSet.js';
 import { decisionViews, openDecisions } from './decisions.js';
 import { makePreviewSnippet } from './prompt.js';
 import { stoppedByField } from './events.js';
@@ -204,11 +204,10 @@ export class StateEventBuilder {
     const { goalSet } = s;
     return {
       goalSet: goalSet
-        ? goalSetView(goalSet, goalPhase(goalSet, this.host.pending.atRest(s.chatId)))
+        ? goalSetView(goalSet, this.host.pending.atRest(s.chatId), openDecisions(s).length > 0)
         : null,
       reminder: s.reminder,
       reminderEvery: s.reminderEvery,
-      todos: s.todos,
       decisions: decisionViews(s),
     };
   }

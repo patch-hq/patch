@@ -45,7 +45,6 @@ import {
   autoBashDeniedMessage,
   questionExpiredMessage,
 } from '../../src/chat/permissionPolicy.js';
-import { buildPrompt as buildGoalDraftPrompt } from '../../src/goalDraft.js';
 import { judgeSystemPrompt } from '../../src/goalPrompt.js';
 import { verdictTool } from '../../src/goalVerdictTool.js';
 import { PromptStore, prompts as promptStore } from '../../src/promptStore.js';
@@ -87,13 +86,7 @@ import {
 import { detachDenyMessage } from '../../src/providers/claude/permissions.js';
 import { buildPrompt as buildTitlePrompt } from '../../src/titleGen.js';
 import { buildToolRunPrompt } from '../../src/toolRunGen.js';
-import {
-  buildGoalNote,
-  buildHiddenNote,
-  buildPeriodicReminder,
-  buildTodoEditNote,
-  buildTodoFireNote,
-} from '../../src/todos.js';
+import { buildGoalNote, buildHiddenNote, buildPeriodicReminder } from '../../src/reminders.js';
 import { toolsPromptForCodex } from '../../src/toolsPrompt.js';
 import { testChatToken } from '../helpers/controlDeps.js';
 
@@ -185,22 +178,14 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Goal judge ----------------------------------------------------------------------------
   g['goal.judge.core.trust'] = promptStore.render('goal.judge.core', { tools: '' });
-  g['goal.judge.prompt'] = judgeSystemPrompt(GOAL);
-  g['goal.judge.prompt.guidance'] = judgeSystemPrompt(
-    { ...GOAL, instructions: 'Check the changelog file itself.' },
-    withGuidance,
-  );
+  g['goal.judge.prompt'] = judgeSystemPrompt([GOAL]);
+  g['goal.judge.prompt.guidance'] = judgeSystemPrompt([GOAL], withGuidance);
   g['goal.judge.verdict-tool'] = JSON.stringify(
     verdictTool(() => ({ ok: true, text: '' })),
     null,
     2,
   );
   g['goal.judge.verdict-ack'] = promptStore.text('goal.verdict.ack');
-  g['goal.draft'] = buildGoalDraftPrompt({
-    chatId: 'chat-1',
-    folder: '/work/app',
-    transcript: 'User: please get the supplier quote\nAgent: looking now',
-  });
   g['goal.nudge.not-met'] = promptStore.render('goal.nudge.not-met', {
     goal: 'Ship the release',
     reason: 'The changelog is still missing.',
@@ -452,19 +437,6 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Notes added to a chat (each builds `[Note: label] ... [End note]`) ----------------------
   g['note.frame'] = noteBlock('Label', 'Body text.');
-  g['note.todo-list-updated'] = buildTodoEditNote(
-    [
-      { text: 'Write tests', status: 'completed' },
-      { text: 'Ship it', status: 'pending', attachments: [{}] as never },
-    ] as never,
-    'person',
-  );
-  g['note.todo-list-updated.by-agent'] = buildTodoEditNote(
-    [{ text: 'Ship it', status: 'pending' }],
-    'agent',
-  );
-  g['note.todo-list-updated.empty'] = buildTodoEditNote([], 'person');
-  g['note.todo-fired'] = buildTodoFireNote('Ship it');
   g['note.goal-set'] = buildGoalNote('Ship the release');
   g['note.goal-cleared'] = buildGoalNote(null);
   g['note.periodic-reminder'] = buildPeriodicReminder('Drink water.');

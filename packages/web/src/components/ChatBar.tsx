@@ -74,10 +74,10 @@ export function ChatBar({
   const connected = usePresenceStore((s) => s.connection) === 'connected';
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const voiceDisabled = !connected || !hostOnline;
-  const { items, dialogs, editGoal } = useChatMenu(row);
+  const { items, dialogs } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
-      <ChatChips row={row} status={status} onArchiveItem={onArchiveItem} onEditGoal={editGoal} />
+      <ChatChips row={row} status={status} onArchiveItem={onArchiveItem} />
       {chatId === SPECIAL_THREAD_IDS.manager ? (
         <>
           <button

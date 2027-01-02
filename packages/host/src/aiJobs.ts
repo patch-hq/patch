@@ -2,7 +2,6 @@ import type { Logger } from 'pino';
 import type { HostSettings } from './hostSettings.js';
 import type { AccountService } from './providerAdapters.js';
 import { type SdkBackend } from './sdkBackend.js';
-import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
 import { makeToolRunSummarizer } from './toolRunGen.js';
 import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
@@ -38,14 +37,6 @@ export function createAiJobs(d: AiJobsDeps) {
       logger,
     }),
     generateTitle: makeTitleGenerator({
-      sdkBackend,
-      runOnAccountWithCredit: d.runOnBackgroundAccount,
-      smallJobModels,
-      codex: own,
-      endpoint: own,
-      logger,
-    }),
-    draftGoal: makeGoalDrafter({
       sdkBackend,
       runOnAccountWithCredit: d.runOnBackgroundAccount,
       smallJobModels,

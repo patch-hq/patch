@@ -376,7 +376,7 @@ describe('a reply an agent asks for', () => {
 });
 
 describe('patch_peek carries where a chat says it stands', () => {
-  it('its status line, goals and to-dos, for a chat on any host', async () => {
+  it('its status line and goal, for a chat on any host', async () => {
     const { store: records } = await openStore();
     const row = {
       chatId: 'c-laptop',
@@ -394,7 +394,6 @@ describe('patch_peek carries where a chat says it stands', () => {
       activeBranchId: 'c-laptop-b0',
       statusSummary: 'Tests green',
       goalSet: goalSet(),
-      todos: [{ text: 'tag the release', status: 'pending' }],
     } as unknown as ChatSummary;
     await records.append([msg(0, 'assistant', 'All 212 pass.')]);
     const out = await peekChat(
@@ -412,7 +411,6 @@ describe('patch_peek carries where a chat says it stands', () => {
     expect(out.result.chat_state).toMatchObject({
       statusSummary: 'Tests green',
       goalSet: goalSet(),
-      todos: [{ text: 'tag the release', status: 'pending' }],
       lastMessages: [{ role: 'assistant', content: 'All 212 pass.' }],
     });
   });

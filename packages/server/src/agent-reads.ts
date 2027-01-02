@@ -102,7 +102,6 @@ export async function peekChat(
     statusItems: row.statusItems,
     goalSet: row.goalSet,
     inFlight: inFlightOf(row, deps.subscriptions),
-    todos: row.todos,
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,

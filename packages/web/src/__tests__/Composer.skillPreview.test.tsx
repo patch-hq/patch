@@ -39,7 +39,6 @@ function seedChat(folder = '/proj'): void {
       goalSet: null,
       reminder: null,
       pendingWake: null,
-      todos: [],
     },
   ]);
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import { formatGoalDuration, goalOrdinal, type SystemLineOf } from '@patch/wire';
+import { count, formatGoalDuration, goalOrdinal, type SystemLineOf } from '@patch/wire';
 import { describeLine } from '@patch/wire/rows';
 import { FORMAT } from '../chat/timeline/lineIcons';
 import { useRouter, type Href } from 'expo-router';
@@ -9,7 +9,10 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/th
 
 type Line = SystemLineOf<'goal'>;
 
-function Complete({ line, all }: { line: Line; all: boolean }): React.ReactElement {
+/** A finished step, or the whole goal once the last one is: one card either way. */
+function Complete({ line }: { line: Line }): React.ReactElement {
+  const { last } = line;
+  const all = last !== undefined;
   const colors = useTheme();
   const ink = all ? colors.onAccent : colors.leafSoft;
   return (
@@ -40,26 +43,14 @@ function Complete({ line, all }: { line: Line; all: boolean }): React.ReactEleme
           <Check size={14} color={all ? colors.leaf : colors.onAccent} />
         </View>
         <Text style={{ ...typography.rowTitle, flex: 1, color: ink }}>
-          {all ? 'All goals complete' : `${goalOrdinal(line)} complete`}
+          {all ? 'Goal complete' : `${goalOrdinal(line)} done`}
         </Text>
       </View>
-      {all && line.last ? (
-        <Text style={{ ...typography.secondary, color: ink, marginLeft: 32 }}>
-          {`${line.last.goals} ${line.last.goals === 1 ? 'goal' : 'goals'} · ${formatGoalDuration(line.last.elapsedMs)}`}
-        </Text>
-      ) : (
-        <>
-          <Text style={{ ...typography.secondary, color: colors.ink2, marginLeft: 32 }}>
-            {line.title}
-          </Text>
-          {line.items?.map((item, i) => (
-            <Text
-              key={i}
-              style={{ ...typography.secondary, color: colors.ink2, marginLeft: 32 }}
-            >{`✓  ${item}`}</Text>
-          ))}
-        </>
-      )}
+      <Text style={{ ...typography.secondary, color: all ? ink : colors.ink2, marginLeft: 32 }}>
+        {last
+          ? `${count(last.goals, 'step', 'steps')}, ${formatGoalDuration(last.elapsedMs)}`
+          : line.title}
+      </Text>
     </View>
   );
 }
@@ -89,14 +80,7 @@ export function GoalLine({ line }: { line: Line }): React.ReactElement {
       </View>
     );
   }
-  if (line.kind === 'met') {
-    return (
-      <>
-        <Complete line={line} all={false} />
-        {line.last ? <Complete line={line} all /> : null}
-      </>
-    );
-  }
+  if (line.kind === 'met') return <Complete line={line} />;
   const view = describeLine(line, FORMAT);
   const text = view.body && 'text' in view.body ? view.body.text : '';
   const bad = view.tone === 'bad';
@@ -121,7 +105,7 @@ export function GoalLine({ line }: { line: Line }): React.ReactElement {
           </Text>
         </View>
         <View style={{ flex: 1 }} />
-        {line.judgeChatId ? (
+        {line.judgeChatId && line.verdict === 'not_complete' ? (
           <Pressable
             testID="goal-judge-open"
             accessibilityRole="button"
@@ -135,14 +119,12 @@ export function GoalLine({ line }: { line: Line }): React.ReactElement {
                 textDecorationLine: 'underline',
               }}
             >
-              View check
+              View review
             </Text>
           </Pressable>
         ) : null}
       </View>
-      <Text style={{ ...typography.secondary, color: colors.ink }}>
-        {line.verdict === 'not_complete' ? `“${text}”` : text}
-      </Text>
+      <Text style={{ ...typography.secondary, color: colors.ink }}>{text}</Text>
     </View>
   );
 }

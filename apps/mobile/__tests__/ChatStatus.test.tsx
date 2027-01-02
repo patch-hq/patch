@@ -7,7 +7,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
-import { errorCopy, type RunningItem, type TodoItem } from '@patch/wire';
+import { errorCopy, type RunningItem } from '@patch/wire';
 import {
   renderRN,
   findHost,
@@ -31,7 +31,6 @@ import { useUiStore } from '../src/stores/uiStore';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet, tapRow } from './testUtils/status';
-import { toastText } from './helpers/errorTitle';
 import { putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
@@ -42,9 +41,7 @@ const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
 const apiMocks = vi.hoisted(() => ({
-  setGoal: vi.fn(async () => undefined),
   setReminder: vi.fn(async () => undefined),
-  setTodos: vi.fn(async () => undefined),
   archiveChat: vi.fn(async () => undefined),
   hideChat: vi.fn(async (): Promise<unknown> => undefined),
   setLoop: vi.fn(async (..._a: unknown[]): Promise<unknown> => undefined),
@@ -89,12 +86,6 @@ describe('status line and sheet', () => {
     ]);
   }
 
-  const TODOS: TodoItem[] = [
-    { text: 'Read the spec', status: 'completed' },
-    { text: 'Rebuild the index', status: 'in_progress' },
-    { text: 'Ship it', status: 'pending' },
-  ];
-
   const settle = async (): Promise<void> => {
     await Promise.resolve();
     await Promise.resolve();
@@ -112,10 +103,10 @@ describe('status line and sheet', () => {
   });
 
   describe('ChatStatus — an ordinary chat', () => {
-    it('renders no line, no sheet and nothing else when there is nothing to say', () => {
+    it('is only the goal button when there is nothing to say', () => {
       seed();
       const r = renderRN(<Harness />);
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
       expect(findAllHost(r.root, (i) => i.props.testID?.startsWith('status-aware')).length).toBe(0);
       expect(queryHost(r.root, byTestId('status-sheet'))).toBeNull();
     });
@@ -123,13 +114,12 @@ describe('status line and sheet', () => {
 
   describe('ChatStatus — tiers', () => {
     it('shows about-items as labelled chips in a fixed order, and lists them in the sheet', () => {
-      seed({ todos: TODOS, reminder: 'Careful', status: 'archived' });
+      seed({ reminder: 'Careful', status: 'archived' });
       const r = renderRN(<Harness />);
       const ids = findAllHost(r.root, (i) =>
         String(i.props.testID ?? '').startsWith('status-chip-'),
       ).map((i) => i.props.testID);
-      expect(ids).toEqual(['status-chip-tasks', 'status-chip-reminder', 'status-chip-archived']);
-      expect(hasText(findHost(r.root, byTestId('status-chip-tasks')), '1/3')).toBe(true);
+      expect(ids).toEqual(['status-chip-reminder', 'status-chip-archived']);
       expect(queryHost(r.root, byTestId('status-chip-agent'))).toBeNull();
       openSheet(r);
       expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Reminder')).toBe(true);
@@ -140,13 +130,12 @@ describe('status line and sheet', () => {
       seed({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' } });
       const r = renderRN(<Harness />);
       expect(queryHost(r.root, byTestId('status-permission'))).toBeNull();
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
 
     it('aware lines sit above the icon line, most urgent first', () => {
       seed({
         chatStatus: { state: 'waiting_for_sign_in', since: 0 },
-        todos: TODOS,
       });
       usePresenceStore.getState().setConnection('offline');
       const r = renderRN(<Harness />);
@@ -155,120 +144,6 @@ describe('status line and sheet', () => {
         (i) => i.props.testID === 'status-signed-out' || i.props.testID === 'status-strip',
       ).map((i) => i.props.testID);
       expect(order).toEqual(['status-signed-out', 'status-strip']);
-    });
-  });
-
-  describe('Tasks', () => {
-    it('with no list yet: nothing until the menu summons it, then the sheet opens on the add row', () => {
-      seed();
-      useUiStore.getState().setTaskAddChatId(null);
-      const r = renderRN(<Harness />);
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
-      actSync(() => useUiStore.getState().setTaskAddChatId('c1'));
-      expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Add tasks')).toBe(true);
-      expect(queryHost(r.root, byTestId('task-add-input'))).not.toBeNull();
-      expect(queryHost(r.root, byTestId('status-chip-tasks'))).not.toBeNull();
-      actSync(() => findHost(r.root, byTestId('status-sheet-scrim')).props.onPress());
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
-      expect(useUiStore.getState().taskAddChatId).toBeNull();
-    });
-
-    it('queues tasks as a draft and only writes the list on Done', async () => {
-      seed({ todos: TODOS });
-      const r = renderRN(<Harness />);
-      openRow(r, 'status-tasks');
-      for (const t of ['x', 'y', 'z']) {
-        actSync(() => findHost(r.root, byTestId('task-add-input')).props.onChangeText(t));
-        actSync(() => findHost(r.root, byTestId('task-add-input')).props.onSubmitEditing());
-      }
-      await settle();
-      expect(apiMocks.setTodos).not.toHaveBeenCalled();
-      expect(findAllHost(r.root, byTestId('task-draft-row'))).toHaveLength(3);
-      expect(hasText(findHost(r.root, byTestId('status-tasks-open')), '3 queued')).toBe(true);
-
-      actSync(() => findAllHost(r.root, byTestId('task-draft-delete-btn'))[1]!.props.onPress());
-      actSync(() => findHost(r.root, byTestId('task-draft-done')).props.onPress());
-      await settle();
-      expect(apiMocks.setTodos).toHaveBeenCalledTimes(1);
-      expect(apiMocks.setTodos).toHaveBeenCalledWith('c1', [
-        ...TODOS,
-        { text: 'x', status: 'pending' },
-        { text: 'z', status: 'pending' },
-      ]);
-      expect(queryHost(r.root, byTestId('task-draft-row'))).toBeNull();
-    });
-
-    it('collapsed: the item in progress and done/total', () => {
-      seed({ todos: TODOS });
-      const r = renderRN(<Harness />);
-      openSheet(r);
-      tapRow(r, 'status-tasks');
-      expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Rebuild the index')).toBe(
-        true,
-      );
-      expect(hasText(findHost(r.root, byTestId('status-chip-tasks')), '1/3')).toBe(true);
-      expect(queryHost(r.root, byTestId('task-bar-list'))).toBeNull();
-    });
-
-    it('reads "All tasks done" once everything is complete', () => {
-      seed({ todos: [{ text: 'a', status: 'completed' }] });
-      const r = renderRN(<Harness />);
-      openSheet(r);
-      expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'All tasks done')).toBe(true);
-    });
-
-    it('expanded: cycling a status sends the WHOLE list', async () => {
-      seed({ todos: TODOS });
-      const r = renderRN(<Harness />);
-      openRow(r, 'status-tasks');
-      expect(findAllHost(r.root, byTestId('task-row'))).toHaveLength(3);
-      actSync(() => findAllHost(r.root, byTestId('task-status-btn'))[2]!.props.onPress());
-      await settle();
-      expect(apiMocks.setTodos).toHaveBeenCalledWith('c1', [
-        TODOS[0],
-        TODOS[1],
-        { text: 'Ship it', status: 'in_progress' },
-      ]);
-    });
-
-    it('expanded: delete, rename and add each write the whole list', async () => {
-      seed({ todos: TODOS });
-      const r = renderRN(<Harness />);
-      openRow(r, 'status-tasks');
-
-      actSync(() => findAllHost(r.root, byTestId('task-delete-btn'))[0]!.props.onPress());
-      await settle();
-      expect(apiMocks.setTodos).toHaveBeenLastCalledWith('c1', [TODOS[1], TODOS[2]]);
-
-      actSync(() => findAllHost(r.root, byTestId('task-text'))[0]!.props.onPress());
-      actSync(() => findHost(r.root, byTestId('task-text-input')).props.onChangeText('Rebuild it'));
-      actSync(() => findHost(r.root, byTestId('task-text-input')).props.onSubmitEditing());
-      await settle();
-      expect(apiMocks.setTodos).toHaveBeenLastCalledWith('c1', [
-        { text: 'Rebuild it', status: 'in_progress' },
-        TODOS[2],
-      ]);
-
-      actSync(() => findHost(r.root, byTestId('task-add-input')).props.onChangeText('  Tell Tom '));
-      actSync(() => findHost(r.root, byTestId('task-add-input')).props.onSubmitEditing());
-      actSync(() => findHost(r.root, byTestId('task-draft-done')).props.onPress());
-      await settle();
-      expect(apiMocks.setTodos).toHaveBeenLastCalledWith('c1', [
-        { text: 'Rebuild it', status: 'in_progress' },
-        TODOS[2],
-        { text: 'Tell Tom', status: 'pending' },
-      ]);
-    });
-
-    it('a refused edit reverts the list and raises a toast', async () => {
-      seed({ todos: TODOS });
-      apiMocks.setTodos.mockRejectedValueOnce(new Error('nope'));
-      const r = renderRN(<Harness />);
-      openRow(r, 'status-tasks');
-      actSync(() => findAllHost(r.root, byTestId('task-delete-btn'))[0]!.props.onPress());
-      await settle();
-      expect(useChatStore.getState().chats['c1']!.todos).toEqual(TODOS);
-      expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Update tasks failed: nope');
     });
   });
 
@@ -864,7 +739,7 @@ describe('Running', () => {
     it('nothing renders when nothing runs', async () => {
       const r = renderRN(<StatusHarness />);
       await tick();
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
 
     it('a watch is a command row with its clock; the clock ticks without any new list', async () => {
@@ -891,7 +766,7 @@ describe('Running', () => {
       setRunning([watch({ id: 'b' })]);
       expect(backgroundCount(r)).toBe('1');
       setRunning([]);
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
 
     it('expanding a watch shows the command and log; Terminal tails its output file', async () => {
@@ -1187,7 +1062,7 @@ describe('Running', () => {
       const r = renderRN(<StatusHarness />);
       expect(queryHost(r.root, byTestId('status-strip'))).not.toBeNull();
       act(() => useBrowserHandoffStore.getState().applyStatus(status({ active: false, tabs: [] })));
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
 
     it('when the agent needs the user there is no status line: the sign-in card in the transcript is the prompt', () => {
@@ -1197,7 +1072,7 @@ describe('Running', () => {
       });
       const r = renderRN(<StatusHarness />);
       expect(queryHost(r.root, byTestId('browser-status'))).toBeNull();
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
   });
 
@@ -1280,14 +1155,14 @@ describe('Running', () => {
     ])('has no row with %s', (_name, value) => {
       const r = renderRN(<StatusHarness />);
       session(value);
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
 
     it('has no row while the host is offline', () => {
       const r = renderRN(<StatusHarness />);
       session(agent);
       act(() => usePresenceStore.setState({ hosts: { d1: { online: false } } } as never));
-      expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+      expect(textOf(findHost(r.root, byTestId('status-strip')))).toBe('Goal');
     });
   });
 });

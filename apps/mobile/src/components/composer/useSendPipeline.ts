@@ -13,7 +13,6 @@ import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
 import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
-import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import {
@@ -23,6 +22,8 @@ import {
   type CardAnswering,
   type ChatRow,
   type OpenRequest,
+  addToGoal,
+  clearGoal,
   hostOutage,
   isRunning,
   markDictatedSend,
@@ -38,8 +39,6 @@ import {
 } from '@patch/client';
 import { sendMessage } from '../../lib/outbox';
 import { useUiStore } from '../../stores/uiStore';
-import { writeGoal } from '../../lib/chatMeta';
-import { showGoalEditor } from '../goal/GoalEditorSheet';
 import type { HostLink } from './useHostLink';
 import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
@@ -270,15 +269,7 @@ export function useSendPipeline({
       hostId: row?.hostId ?? null,
       reminder: row?.reminder ?? null,
       reminderEvery: row?.reminderEvery ?? null,
-      clearGoal: () => void writeGoal(chatId, null),
-      // The editor confirms the goals, then the text goes as the turn.
-      editGoal: (goal, message) =>
-        showGoalEditor({
-          chatId,
-          text: goal,
-          onConfirmed: () =>
-            message !== '' && void sendTurn(chatId, message, pending, draftAtSend, flags, true),
-        }),
+      clearGoal: () => clearGoal(chatId),
       setReminder: (r, every) => useChatStore.getState().setReminder(chatId, r, every),
       clearTimeline: () => useChatStore.getState().clearTimeline(chatId),
       chooseModel,
@@ -412,7 +403,7 @@ export function useSendPipeline({
             empty: nothingToSend,
             canInterrupt: modelHasCapability(row?.model, 'interrupt'),
             canSchedule: att.all.length === 0,
-            canTodo: micState === 'idle',
+            canAddToGoal: micState === 'idle' && att.all.length === 0 && !nothingToSend,
           }
         : null,
     /** One message at a later time (a one-shot loop). A time already past is refused by the sheet's parser. */
@@ -428,24 +419,11 @@ export function useSendPipeline({
       d.updateDraft('');
       return true;
     },
-    async addToTodo(): Promise<void> {
+    addToGoal(): void {
       const text = d.draftRef.current.trim();
-      const files = att.all;
-      if (!text && files.length === 0) return;
-      try {
-        await addToTodo(chatId, text, files, att.waitForOwnUpload);
-      } catch (e) {
-        useUiStore.getState().pushError(errorCopy.failed('add task'), { detail: e as Error });
-        return;
-      }
+      if (!text) return;
+      addToGoal(chatId, text);
       d.updateDraft('');
-      const released = att.detach(files.map((a) => a.key));
-      const ready = released.filter((a) => a.status === 'uploaded').map((a) => a.key);
-      if (ready.length > 0) {
-        api.detachAttachments(chatId, ready).catch((err: Error) => {
-          console.error('draft attachment release:', err.message);
-        });
-      }
     },
     /** Stop replaces Send while a turn runs and there is nothing to send. */
     showStop:

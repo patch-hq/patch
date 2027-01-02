@@ -5,6 +5,7 @@
 import type { ChatRow } from '../chat/row.js';
 import { newRow } from '../chat/rows.js';
 import {
+  editedGoal,
   errorCopy,
   taskOpFrame,
   type TaskOp,
@@ -19,10 +20,12 @@ import {
   type ChatModelRequestEvent,
   type ChatSettingsEvent,
   type WireEvent,
+  type GoalSetInput,
   type MeetingControlRequestEvent,
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
 import { createSignal } from '../connection/signal.js';
+import { deepEqual } from '../lib/deepEqual.js';
 import { platform } from '../platform.js';
 import { ApiError } from '../rest/request.js';
 import { TRY_LATER_CODES } from '../delivery/tryLater.js';
@@ -319,6 +322,17 @@ export const changeKinds = {
     replaces: true,
     send: (b, signal) => api.renameChat(b.chatId, b.name, signal),
     apply: (row, b) => ({ ...row, name: b.name }),
+  }),
+  /** The whole goal as the person left it: the latest edit is the one that counts. */
+  'chat.goal': kind<{ chatId: string; goals: GoalSetInput | null }>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal) => api.setGoal(b.chatId, b.goals, signal),
+    apply: (row, b, at) => {
+      const goalSet = b.goals === null ? null : editedGoal(row.goalSet, b.goals, at * 1000);
+      // A row that reads as the edit already is the same row: laying it over again changes nothing.
+      return deepEqual(goalSet, row.goalSet) ? row : { ...row, goalSet };
+    },
   }),
   'chat.read': kind<{ chatId: string }>({
     lane: (b) => b.chatId,

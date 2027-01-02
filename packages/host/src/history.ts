@@ -168,7 +168,7 @@ export function recordedUserContent(prompt: string, job: JobSource | undefined):
  * notes as `<system-reminder>` blocks. This names one from its inner text so an
  * old chat still replays its notes as labelled entries; nothing writes the
  * old form any more. Matched on a stable substring of
- * each site's own wording (`chatRunner.ts` / `todos.ts` / `specialThreads.ts`)
+ * each site's own wording
  * rather than the whole string, so a wording tweak that keeps the substring
  * keeps the label. The pending-decision variant of the restart reminder is
  * checked before the plain one because both share the phrase "cut off

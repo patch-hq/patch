@@ -49,7 +49,6 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
     statusDeclared: null,
     goal: null,
     reminder: null,
-    todos: [],
     disabled: false,
     ...over,
   } as ChatRow;
