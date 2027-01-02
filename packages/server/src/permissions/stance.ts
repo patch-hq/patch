@@ -115,13 +115,27 @@ export const need = (
   how: Pick<Need, 'lineage' | 'narrows' | 'freeInOrdinary' | 'body' | 'query'> = {},
 ): Need => ({ uses: [use(request, subject)], ...how });
 
-/** A field of the body, whatever the body turned out to be. */
-export const field = (body: unknown, name: string): unknown =>
+const reads = new WeakMap<object, Set<string>>();
+
+/** A field of the body read to decide something, which is not shown for it. */
+export const peek = (body: unknown, name: string): unknown =>
   body !== null && typeof body === 'object' ? (body as Record<string, unknown>)[name] : undefined;
+
+/** A field of the body, whatever the body turned out to be. Reading it is how a subject says the card shows it. */
+export const field = (body: unknown, name: string): unknown => {
+  if (body !== null && typeof body === 'object') {
+    reads.set(body, (reads.get(body) ?? new Set()).add(name));
+  }
+  return peek(body, name);
+};
 export const textField = (body: unknown, name: string): string | undefined => {
   const value = field(body, name);
   return typeof value === 'string' && value !== '' ? value : undefined;
 };
+
+/** Whether a subject read this field of the query or body, and so the card has a row for it. */
+export const wasRead = (from: unknown, name: string): boolean =>
+  from !== null && typeof from === 'object' && (reads.get(from)?.has(name) ?? false);
 
 export const isRecord = (body: unknown): body is Record<string, unknown> =>
   body !== null && typeof body === 'object' && !Array.isArray(body);

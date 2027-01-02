@@ -47,6 +47,24 @@ const outsideContentStartedTurn = (r: ReturnType<typeof rig>, chatId = 'me', job
     source: { kind: 'job', jobId: jobId ?? 'job-1', mark: 'outside' },
   } as unknown as WireEvent);
 
+describe('a chat a restricted chat messages', () => {
+  it('is a run of the same job, so its requests count against that job and on down the line', () => {
+    const r = permissionsRig(() => undefined);
+    outsideContentStartedTurn(r, 'me', 'job-1');
+    const message = (from: string, to: string) =>
+      r.restrictedTurns.delivered({
+        type: 'patch.send_to',
+        sourceChatId: from,
+        targetChatId: to,
+        restricted: true,
+      } as unknown as WireEvent);
+    message('me', 'second');
+    message('second', 'third');
+    expect(r.restrictedTurns.jobOf('second')).toBe('job-1');
+    expect(r.restrictedTurns.jobOf('third')).toBe('job-1');
+  });
+});
+
 describe('the chat a card is shown on', () => {
   const nested: Record<string, ChatSummary> = {
     ...rows,

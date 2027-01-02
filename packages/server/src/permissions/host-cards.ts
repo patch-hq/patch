@@ -4,14 +4,22 @@
 import type { RequestId } from '@patch/wire/access';
 
 export class HostCards {
-  private readonly open = new Map<string, { chatId: string; request: RequestId | undefined }>();
+  private readonly open = new Map<
+    string,
+    { hostId: string; chatId: string; request: RequestId | undefined }
+  >();
 
-  shown(requestId: string, chatId: string, request: RequestId | undefined): void {
-    this.open.set(requestId, { chatId, request });
+  shown(hostId: string, requestId: string, chatId: string, request: RequestId | undefined): void {
+    this.open.set(requestId, { hostId, chatId, request });
   }
 
   settled(requestId: string): void {
     this.open.delete(requestId);
+  }
+
+  /** A host that is gone says nothing of what it dropped; it shows the cards it still holds again when it is back. */
+  forgetHost(hostId: string): void {
+    for (const [id, card] of this.open) if (card.hostId === hostId) this.open.delete(id);
   }
 
   forgetChat(chatId: string): void {

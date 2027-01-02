@@ -54,7 +54,7 @@ export abstract class Requests {
   /** Asked of this host's person and of nobody's call: not kept for a restart, which asks again when it matters. */
   protected readonly transient = new Set<string>();
 
-  /** The kept allowances whose fresh turn is under way: the end of that turn ends them. */
+  /** The kept answers whose turn is under way: the end of that turn ends them. */
   protected readonly awaitingTurn = new Set<string>();
 
   /** What waits on each request: the call that asked, and any identical ones the server gave the same id. */
@@ -148,7 +148,7 @@ export abstract class Requests {
   restore(chatId: string): void {
     for (const held of readOpenRequests(chatDirOf(this.host.metaStore, chatId))) {
       this.requests.set(held.ev.requestId, held);
-      if (held.carried !== undefined) this.awaitingTurn.add(held.ev.requestId);
+      if (held.answer !== undefined && !isOwn(held)) this.awaitingTurn.add(held.ev.requestId);
       if (held.answer) this.settle(held, held.answer);
       else this.hold(held);
     }
@@ -206,8 +206,11 @@ export abstract class Requests {
     shown: Shown,
     branchId: string = this.host.events.branchIdFor(chatId),
   ): Promise<PermissionResult> | undefined {
+    // What a restricted turn asks is never answered by what was allowed before: it asks.
+    const restricted = this.host.permissionMode.restrictedNow(chatId);
     const again = [...this.requests.values()].find(
       (r) =>
+        !(restricted && r.answer !== undefined) &&
         !this.calls.has(r.ev.requestId) &&
         r.ev.chatId === chatId &&
         r.ev.branchId === branchId &&
@@ -225,13 +228,13 @@ export abstract class Requests {
   }
 
   /**
-   * The turn an allowance was kept for has ended: a call it did not make is not the one the person allowed. What
+   * The turn an answer was kept for has ended: a call it did not make is not the one the person allowed. What
    * `restore` found waits for the next turn to end, for the one it was kept for began before the restart.
    */
   turnEnded(chatId: string, branchId: string): void {
     let any = false;
     for (const r of [...this.requests.values()]) {
-      if (r.carried === undefined || r.ev.chatId !== chatId || r.ev.branchId !== branchId) continue;
+      if (r.ev.chatId !== chatId || r.ev.branchId !== branchId) continue;
       if (!this.awaitingTurn.has(r.ev.requestId)) continue;
       this.requests.delete(r.ev.requestId);
       this.awaitingTurn.delete(r.ev.requestId);
