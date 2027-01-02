@@ -5,11 +5,13 @@ import { registerAppItemRoutes } from '../app-items/routes.js';
 import { AppItemStore } from '../app-items/store.js';
 import { AppTasks } from '../app-items/tasks.js';
 import { AppUpdates } from '../app-items/updates.js';
+import type { PushNoticesDeps } from '../a2a/push.js';
 import { registerA2aRoutes } from '../a2a/routes.js';
 import type { ChatStarter } from '../chat-starter.js';
 import type { FolderRegistry } from '../folder-registry.js';
 import type { SubscriptionStore } from '../jobs/webhook/subscriptions.js';
 import { configuredPublicUrl } from '../public-url.js';
+import { defaultKeysDir, obtainKey, platformKeyStore } from '../secrets-key/index.js';
 import { VERSION } from '../version.js';
 import type { CoreArea } from './core.js';
 
@@ -33,14 +35,17 @@ export function buildAppItemsArea(
     chatStarter,
     folders,
     subscriptions,
+    pushFetch,
   }: {
     store: AppItemStore;
     chatStarter: ChatStarter;
     folders: FolderRegistry;
     subscriptions: SubscriptionStore;
+    pushFetch: PushNoticesDeps['fetch'];
   },
 ): AppItemsArea {
-  const { registry, hostLink, idGenerator, now } = core;
+  const { registry, hostLink, idGenerator, now, accountDir, serverDir: dataDir } = core;
+  const keyStore = platformKeyStore({ accountDir, dataDir, keysDir: defaultKeysDir() });
   const { db, roster, records } = core.store;
   const logger = logOf(core);
   const tasks = new AppTasks({
@@ -85,6 +90,12 @@ export function buildAppItemsArea(
   registerA2aRoutes(app, {
     store,
     tasks,
+    push: {
+      db,
+      key: () => obtainKey(keyStore, accountDir),
+      idGenerator,
+      ...(pushFetch ? { fetch: pushFetch } : {}),
+    },
     publicUrl: configuredPublicUrl,
     version: VERSION,
     logger,

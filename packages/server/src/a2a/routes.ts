@@ -10,16 +10,20 @@ import type { AppTasks } from '../app-items/tasks.js';
 import type { ReadTask } from '../app-items/tasks-ops.js';
 import { agentCard } from './card.js';
 import { eventStream } from './stream.js';
-import { artifactsOf, eventsOf, statusOf } from './tasks.js';
+import { PushNotices, type PushNoticesDeps } from './push.js';
+import { eventsOf, taskShown } from './tasks.js';
 import {
   A2A_VERSION,
   A2aError,
   CARD_PATH,
   CHAT_EXTENSION,
+  CreatePushConfigParams,
   GetTaskParams,
+  ListPushConfigsParams,
   ListTasksParams,
   pageToken,
   parseParams,
+  PushConfigParams,
   RPC_PATH,
   rpcError,
   rpcRequest,
@@ -30,10 +34,14 @@ import {
 
 const CARD_MAX_AGE_S = 300;
 const BODY_LIMIT = 64 * 1024;
+/** The standard's own methods that are not answered here. */
+const NOT_YET = new Set(['SendMessage', 'SendStreamingMessage', 'CancelTask']);
+const NO_ADDRESS = 'This server has no public address (PATCH_PUBLIC_URL)';
 
 export interface A2aDeps {
   store: AppItemStore;
-  tasks: Pick<AppTasks, 'get' | 'page' | 'watch'>;
+  tasks: Pick<AppTasks, 'get' | 'page' | 'watch' | 'onRecorded'>;
+  push: Pick<PushNoticesDeps, 'db' | 'key' | 'idGenerator' | 'fetch'>;
   publicUrl: () => string;
   version: string;
   logger: Logger;
@@ -51,26 +59,28 @@ type StreamMethod = (
 export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
   const { store, tasks, publicUrl } = deps;
 
-  const shown = (task: ReadTask, { artifacts }: { artifacts: boolean }) => {
-    const item = store.item(task.appId, task.itemId);
-    const url = chatUrl(publicUrl(), task.chatId);
-    return {
-      id: task.taskId,
-      contextId: task.chatId,
-      status: statusOf(task),
-      ...(artifacts ? { artifacts: artifactsOf(task) } : {}),
-      metadata: {
-        [CHAT_EXTENSION]: {
-          itemId: task.itemId,
-          title: item.title,
-          ...(url !== null ? { url } : {}),
-          offline: task.offline,
-          ...(task.ended !== null ? { ended: task.ended } : {}),
-          ...(task.reason !== null ? { reason: task.reason } : {}),
-        },
+  const shown = (task: ReadTask, show: { artifacts: boolean }) =>
+    taskShown(
+      task,
+      {
+        title: store.item(task.appId, task.itemId).title,
+        url: chatUrl(publicUrl(), task.chatId),
       },
-    };
-  };
+      show,
+    );
+
+  const push = new PushNotices({
+    ...deps.push,
+    store,
+    tasks,
+    logger: deps.logger,
+    shown: (task) => shown(task, { artifacts: true }),
+  });
+  tasks.onRecorded((appId, taskId) => {
+    push.changed(appId, taskId).catch((err: unknown) => deps.logger.error({ err }, 'a2a push'));
+  });
+  app.addHook('onReady', () => push.start());
+  app.addHook('onClose', async () => push.stop());
 
   const listTasks: Method = async (from, params) => {
     const ask = parseParams(ListTasksParams, params);
@@ -112,17 +122,44 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
     return watch.stop;
   };
 
-  const noNotices: Method = async () => {
-    throw new A2aError('PUSH_NOTIFICATION_NOT_SUPPORTED', 'This agent sends no notifications');
+  const createPushConfig: Method = (from, params) =>
+    push.create(from.id, parseParams(CreatePushConfigParams, params));
+
+  const getPushConfig: Method = (from, params) => {
+    const { taskId, id } = parseParams(PushConfigParams, params);
+    return push.get(from.id, taskId, id);
+  };
+
+  const listPushConfigs: Method = async (from, params) => {
+    const { taskId } = parseParams(ListPushConfigsParams, params);
+    return { configs: await push.list(from.id, taskId), nextPageToken: '' };
+  };
+
+  const deletePushConfig: Method = async (from, params) => {
+    const { taskId, id } = parseParams(PushConfigParams, params);
+    await push.drop(from.id, taskId, id);
+    return {};
+  };
+
+  const cardHere = () => {
+    const origin = originOf(publicUrl());
+    return origin === '' ? null : agentCard(origin, deps.version);
+  };
+
+  const getExtendedCard: Method = async () => {
+    const card = cardHere();
+    if (!card) throw new A2aError('EXTENDED_AGENT_CARD_NOT_CONFIGURED', NO_ADDRESS);
+    return card;
   };
 
   const methods = new Map<string, Method>([
     ['ListTasks', listTasks],
     ['GetTask', getTask],
-    ['CreateTaskPushNotificationConfig', noNotices],
-    ['GetTaskPushNotificationConfig', noNotices],
-    ['ListTaskPushNotificationConfigs', noNotices],
-    ['DeleteTaskPushNotificationConfig', noNotices],
+    ['CreateTaskPushNotificationConfig', createPushConfig],
+    ['GetTaskPushNotificationConfig', getPushConfig],
+    ['ListTaskPushNotificationConfigs', listPushConfigs],
+    ['DeleteTaskPushNotificationConfig', deletePushConfig],
+    ['GetExtendedAgentCard', getExtendedCard],
   ]);
 
   const streams = new Map<string, StreamMethod>([['SubscribeToTask', subscribeToTask]]);
@@ -157,13 +194,9 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
   };
 
   app.get(CARD_PATH, async (req, reply) => {
-    const origin = originOf(publicUrl());
-    if (origin === '') {
-      return reply
-        .code(503)
-        .send({ error: 'This server has no public address (PATCH_PUBLIC_URL)' });
-    }
-    const card = JSON.stringify(agentCard(origin, deps.version));
+    const here = cardHere();
+    if (!here) return reply.code(503).send({ error: NO_ADDRESS });
+    const card = JSON.stringify(here);
     const etag = `"${createHash('sha256').update(card).digest('base64url')}"`;
     reply.header('cache-control', `public, max-age=${CARD_MAX_AGE_S}`).header('etag', etag);
     if (req.headers['if-none-match'] === etag) return reply.code(304).send();
@@ -195,7 +228,8 @@ export function registerA2aRoutes(app: FastifyInstance, deps: A2aDeps): void {
           }
           const method = methods.get(call.method);
           if (!method) {
-            throw new A2aError('UNSUPPORTED_OPERATION', `${call.method} is not supported`);
+            const reason = NOT_YET.has(call.method) ? 'UNSUPPORTED_OPERATION' : 'METHOD_NOT_FOUND';
+            throw new A2aError(reason, `${call.method} is not supported`);
           }
           const result = await method(from, call.params);
           return reply.send(rpcResult(id, result));

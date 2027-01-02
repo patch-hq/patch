@@ -12,8 +12,8 @@ export const agentCard = (origin: string, version: string) => ({
   ],
   capabilities: {
     streaming: true,
-    pushNotifications: false,
-    extendedAgentCard: false,
+    pushNotifications: true,
+    extendedAgentCard: true,
     extensions: [
       {
         uri: CHAT_EXTENSION,

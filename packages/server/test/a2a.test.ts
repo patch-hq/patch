@@ -9,6 +9,8 @@ import { AppItemStore } from '../src/app-items/store.js';
 import type { ReadTask } from '../src/app-items/tasks-ops.js';
 import { accountFolder } from './helpers/store.js';
 
+/** A server that owes no notification. */
+const NO_PUSH = { read: async () => '[]', write: async () => undefined } as never;
 const silent = pino({ level: 'silent' });
 let publicUrl = '';
 const pages = vi.fn();
@@ -43,7 +45,8 @@ function rig() {
   const app = Fastify();
   registerA2aRoutes(app, {
     store,
-    tasks: { get: async () => null, page: pages, watch: watches },
+    tasks: { get: async () => null, page: pages, watch: watches, onRecorded: () => undefined },
+    push: { db: NO_PUSH, key: () => Buffer.alloc(32), idGenerator: () => 'id' },
     publicUrl: () => publicUrl,
     version: '1.2.3',
     logger: silent,
@@ -93,7 +96,18 @@ describe('the agent card', () => {
 
   it('is refused on a server that does not know its own address', async () => {
     publicUrl = '';
-    expect((await rig().app.inject(CARD_PATH)).statusCode).toBe(503);
+    const { app, rpc } = rig();
+    expect((await app.inject(CARD_PATH)).statusCode).toBe(503);
+    expect((await rpc('GetExtendedAgentCard')).body.error.code).toBe(-32007);
+  });
+
+  it('is given to a signed-in app by the standard’s own method, and to nobody else', async () => {
+    const { app, rpc } = rig();
+    const { capabilities, ...card } = (await app.inject(CARD_PATH)).json();
+    expect(capabilities.extendedAgentCard).toBe(true);
+    expect((await rpc('GetExtendedAgentCard')).body.result).toEqual({ capabilities, ...card });
+    const wrong = await rpc('GetExtendedAgentCard', {}, { authorization: 'Bearer patchapp_no' });
+    expect(wrong.status).toBe(401);
   });
 });
 
@@ -111,9 +125,8 @@ describe('the JSON-RPC route', () => {
 
   it.each([
     ['SendMessage', -32004, 'UNSUPPORTED_OPERATION'],
+    ['SendStreamingMessage', -32004, 'UNSUPPORTED_OPERATION'],
     ['CancelTask', -32004, 'UNSUPPORTED_OPERATION'],
-    ['GetExtendedAgentCard', -32004, 'UNSUPPORTED_OPERATION'],
-    ['CreateTaskPushNotificationConfig', -32003, 'PUSH_NOTIFICATION_NOT_SUPPORTED'],
   ])('%s is refused as the standard says', async (method, code, reason) => {
     const { status, body } = await rig().rpc(method);
     expect(status).toBe(200);
@@ -133,6 +146,7 @@ describe('the JSON-RPC route', () => {
     expect(await code(rpc('ListTasks', { pageToken: 'made up' }))).toBe(-32602);
     expect(await code(rpc('ListTasks', { statusTimestampAfter: 'yesterday' }))).toBe(-32602);
     expect(await code(rpc('GetTask', { id: 'none' }))).toBe(-32001);
+    expect(await code(rpc('tasks/get'))).toBe(-32601);
     expect(await code(rpc('ListTasks', {}, { 'a2a-version': '0.3' }))).toBe(-32009);
   });
 

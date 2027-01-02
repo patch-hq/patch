@@ -24,6 +24,10 @@ const APP_TASKS_MODULE = moduleUrls(join(import.meta.dirname, 'app-items'), impo
   'tasks-ops',
 ])[0]!;
 
+const A2A_PUSH_MODULE = moduleUrls(join(import.meta.dirname, 'a2a'), import.meta.filename, [
+  'push-ops',
+])[0]!;
+
 const OLD_CHAT_LOGS_MODULE = moduleUrls(
   join(import.meta.dirname, 'upgrades'),
   import.meta.filename,
@@ -36,6 +40,7 @@ export const STORE_MODULES = [
   SEARCH_MODULE,
   NEEDS_YOU_MODULE,
   APP_TASKS_MODULE,
+  A2A_PUSH_MODULE,
   OLD_CHAT_LOGS_MODULE,
 ];
 

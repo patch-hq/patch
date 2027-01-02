@@ -59,7 +59,7 @@ import { ensureSpecialThread } from '../../../host/src/specialThreads.js';
 // is its destructive sibling (create / rename / delete — file-ops.e2e.test.ts).
 import { handleHostFilesRequest } from '../../../host/src/hostFiles/handler.js';
 import { OpenFiles } from '../../../host/src/hostFiles/openFiles.js';
-import { buildAll, type BuiltApp } from '../../src/app.js';
+import { buildAll, type BuildOptions, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
 import { fakeAccountService, withAvailability } from '../../../host/src/testingAccountService.js';
 
@@ -97,6 +97,8 @@ export interface HarnessOptions {
    * stop / mid-turn-drop scenarios. Abortable (stop unwinds it). Default 0.
    */
   turnDelayMs?: number;
+  /** What sends A2A push notifications, which otherwise go to public addresses alone. */
+  a2aPushFetch?: BuildOptions['a2aPushFetch'];
   /**
    * Stub title summariser (spec/04 § Name). Injected directly into the host —
    * it NEVER touches the mock SDK queue, so it can't interfere with enqueued
@@ -260,6 +262,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     registry,
     logger: false,
     hostAway: { graceMs: 0 },
+    ...(opts.a2aPushFetch ? { a2aPushFetch: opts.a2aPushFetch } : {}),
   });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;

@@ -71,6 +71,11 @@ const S = defineStatements('appTasks', {
       :afterTurn, :afterSeq, :afterAt, :lastTurn, :through, :said, :statusAt)
     ON CONFLICT (task_id) DO UPDATE SET state = excluded.state, ended = excluded.ended, result = excluded.result, reason = excluded.reason,
       offline = excluded.offline, last_turn = excluded.last_turn, through = excluded.through, said = excluded.said, status_at = excluded.status_at`,
+  owe: 'UPDATE a2a_push SET owed = owed + 1 WHERE task_id = :taskId',
+  forgetItemPush: `DELETE FROM a2a_push WHERE task_id IN
+    (SELECT task_id FROM app_tasks WHERE app_id = :appId AND item_id = :itemId)`,
+  forgetAppPush: `DELETE FROM a2a_push WHERE task_id IN
+    (SELECT task_id FROM app_tasks WHERE app_id = :appId)`,
   forgetItem: 'DELETE FROM app_tasks WHERE app_id = :appId AND item_id = :itemId',
   forgetApp: 'DELETE FROM app_tasks WHERE app_id = :appId',
 });
@@ -131,9 +136,15 @@ export const APP_TASKS = defineOps('appTasks', {
       result: task.result && JSON.stringify(task.result),
       statusAt: Math.max(now, newest),
     });
+    tx.run(S.owe, { taskId: task.taskId });
   },
   forget: (tx, { appId, itemId }: { appId: string; itemId: string | null }) => {
-    if (itemId === null) tx.run(S.forgetApp, { appId });
-    else tx.run(S.forgetItem, { appId, itemId });
+    if (itemId === null) {
+      tx.run(S.forgetAppPush, { appId });
+      tx.run(S.forgetApp, { appId });
+    } else {
+      tx.run(S.forgetItemPush, { appId, itemId });
+      tx.run(S.forgetItem, { appId, itemId });
+    }
   },
 });
