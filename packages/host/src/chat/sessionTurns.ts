@@ -701,6 +701,8 @@ export class SessionTurns {
       chatId,
       ledger,
       admit: async () => {
+        // A message taken into a folder nobody has decided about waits for the person's answer here, not where it was taken.
+        await host.intake.trustDecided(chatId);
         const go = await runner.admit();
         // Stopped while it was asked: nothing is left to start.
         if (go !== undefined && ledger.in('accepted').length === 0) {

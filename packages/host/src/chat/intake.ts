@@ -88,6 +88,25 @@ export class Intake {
     return this.host.chatEvents.branchIdFor(chatId);
   }
 
+  /** The folder-trust cards raised and not yet answered, by chat. */
+  private readonly trusting = new Map<string, Promise<void>>();
+
+  private askTrust(chatId: string): void {
+    if (this.trusting.has(chatId)) return;
+    const asked = askFolderTrust(this.host.permissions, this.host, chatId);
+    const done = asked.finally(() => {
+      if (this.trusting.get(chatId) === done) this.trusting.delete(chatId);
+    });
+    this.trusting.set(chatId, done);
+    // A failure reaches whoever starts the turn, which awaits it; it is not also an unhandled rejection here.
+    done.catch(() => undefined);
+  }
+
+  /** Resolves once no folder-trust card of the chat waits: what starts a turn awaits it. */
+  async trustDecided(chatId: string): Promise<void> {
+    await this.trusting.get(chatId);
+  }
+
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.host.chatState.require(req.chatId);
     // Only the host's own record of a request's outcome is a Permission line, and only it holds such an id.
@@ -114,10 +133,6 @@ export class Intake {
       );
       return;
     }
-    // A person's message into a folder nobody has decided about asks first, and starts the turn once it is answered.
-    if (req.fromUser === true && isPersonsMessage(req)) {
-      await askFolderTrust(this.host.permissions, this.host, req.chatId);
-    }
     // Only a person's own message lifts a Stop on the chat's screen use.
     if (req.fromUser === true && isPersonsMessage(req))
       this.host.screen.session.personMessaged(req.chatId);
@@ -128,8 +143,15 @@ export class Intake {
     if (req.restricted !== true) this.host.permissionMode.givenOtherWork(req.chatId);
     req.restricted = this.restrictedAs(req, state);
     this.host.delegates.rearm(req.chatId);
+    const person = req.fromUser === true && isPersonsMessage(req);
+    // A message sent while the card waits is Not now: that is settled before it cancels the card as it answers.
+    if (person && this.trusting.has(req.chatId))
+      void askFolderTrust(this.host.permissions, this.host, req.chatId);
     const released =
       req.deliver === undefined ? this.host.admission.answerQuestions(req) : undefined;
+    // A person's message into a folder nobody has decided about raises the card, after this message has answered what it answers: it must not cancel its own card. The message is taken now; its turn
+    // starts once the card is answered (`trustDecided`), for nothing that handles a frame may wait for a person.
+    if (person) this.askTrust(req.chatId);
     // `/goal` is Patch's, not Claude Code's: a person's turn still leading with it sets the goal
     // and sends only the text after it.
     if (isPersonsMessage(req)) {
