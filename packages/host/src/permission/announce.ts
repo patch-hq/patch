@@ -33,7 +33,7 @@ export interface Raise {
   run?: Run;
   /** The card to draw, when it is not one of an agent's tools. */
   access?: AccessCard;
-  /** Asked of the person and of no call: a message answers it, and a restart does not keep it. */
+  /** Asked of the person and of no call: a message answers it, and a restart ends it. */
   transient?: true;
 }
 

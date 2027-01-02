@@ -121,6 +121,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     intro: 'What agents may do without asking you.',
     sections: [
       {
+        title: 'Agents can',
         entries: [
           'access-patch',
           'access-accounts',
@@ -129,8 +130,8 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'outside-content',
         ],
       },
-      { title: 'Screen control', entries: ['access-screens'] },
-      { title: 'New chats', entries: ['access-files'] },
+      { title: 'Use the screen, mouse and keyboard', entries: ['access-screens'] },
+      { title: 'Files and commands in new chats', entries: ['access-files'] },
       { title: 'Trusted folders', entries: ['access-folders'] },
     ],
   },

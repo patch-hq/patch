@@ -363,8 +363,13 @@ describe('every route, asked for by an agent', () => {
         ['PATCH', '/api/settings', { outsideContent: 'settings' }],
       ] as const) {
         const res = await rig.bridge('host-a', method, path, body, AGENT);
-        const { approvalId, levels } = ApprovalRequired.parse(res.body);
+        const { approvalId, levels, card } = ApprovalRequired.parse(res.body);
         expect(levels, `${mode} ${path}`).toEqual([]);
+        if ('outsideContent' in body)
+          expect(card.details.map((d) => `${d.label}: ${d.value}`)).toEqual([
+            'Setting: Work started by webhooks',
+            'To: Use my settings',
+          ]);
         await cancel(approvalId);
       }
       for (const [method, path, body] of [

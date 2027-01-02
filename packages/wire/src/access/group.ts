@@ -50,6 +50,8 @@ export const ACCESS_ROW_LABELS: Record<SettingGroup, string> = {
   devices: 'Use my phone, speakers and TV',
 };
 
+export const CONTROL_PATCH_HINT = 'Extra permission still required for accounts, keys and devices';
+
 /** Asked before `accounts` is set to Allow. */
 export const ACCOUNTS_ALLOW_WARNING = {
   title: 'Let agents change accounts, keys and devices without asking?',

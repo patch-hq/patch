@@ -4,7 +4,7 @@ import type { ExperimentalFeatureKey, SharedSettings } from '../events.js';
 import { SETTINGS } from './entries/index.js';
 import type { SettingId } from './ids.js';
 import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from './pages.js';
-import { readValue } from './read-write.js';
+import { readPath, readValue } from './read-write.js';
 import { schemaAt } from './schema.js';
 import type {
   ChoiceEntry,
@@ -13,6 +13,7 @@ import type {
   NumberEntry,
   Platform,
   SettingEntry,
+  SettingPath,
   SettingsPage,
   TextEntry,
   TimeEntry,
@@ -178,3 +179,26 @@ export function describeValue(entry: SettingEntry, s: SharedSettings): string | 
       return value === undefined || value === '' ? 'Not set' : String(value);
   }
 }
+
+/** What a write of `key` changes, in the words its rows use. Empty when a row does not show the whole of it. */
+export function describeChange(
+  key: string,
+  value: unknown,
+  s: SharedSettings,
+): { label: string; value: string }[] {
+  const next = { ...s, [key]: value } as SharedSettings;
+  const rows = Object.values<SettingEntry>(SETTINGS).filter(isGeneric);
+  const changed = (isRecord(value) ? Object.keys(value) : [undefined])
+    .map((part) => (part === undefined ? key : `${key}.${part}`))
+    .filter(
+      (path) => !sameValue(readPath(s, path as SettingPath), readPath(next, path as SettingPath)),
+    )
+    .map((path) => rows.find((row) => row.path === path));
+  return changed.every((row) => row !== undefined)
+    ? changed.map((row) => ({ label: row.label, value: describeValue(row, next) ?? '' }))
+    : [];
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
